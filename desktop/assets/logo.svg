@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="mvBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="55%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#DB2777"/>
+    </linearGradient>
+    <linearGradient id="mvGold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#FACC15"/>
+    </linearGradient>
+    <linearGradient id="mvShirt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FB7185"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <clipPath id="mvClip">
+      <rect x="12" y="12" width="232" height="232" rx="54" ry="54"/>
+    </clipPath>
+  </defs>
+
+  <!-- Rounded app badge -->
+  <rect x="12" y="12" width="232" height="232" rx="54" ry="54" fill="url(#mvBg)"/>
+  <rect x="18" y="18" width="220" height="220" rx="48" ry="48" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="4"/>
+
+  <!-- Vault ring subtle background -->
+  <g clip-path="url(#mvClip)">
+    <circle cx="128" cy="128" r="96" fill="#0F172A" fill-opacity="0.22"/>
+
+    <!-- Playful cartoon meme mascot silhouette (spiky yellow hair, big wide eyes, cheeky smile) -->
+    <!-- Shirt / shoulders -->
+    <path d="M 72 246 C 74 202, 92 186, 128 186 C 164 186, 182 202, 184 246 Z" fill="url(#mvShirt)" stroke="#111827" stroke-width="7" stroke-linejoin="round"/>
+    <!-- Neck -->
+    <rect x="112" y="168" width="32" height="28" rx="10" fill="url(#mvGold)" stroke="#111827" stroke-width="7"/>
+    <!-- Spiky head -->
+    <path d="M 84 166
+             L 84 94
+             L 78 62
+             L 94 74
+             L 104 50
+             L 116 70
+             L 128 46
+             L 140 70
+             L 152 50
+             L 162 74
+             L 178 62
+             L 172 94
+             L 172 152
+             C 172 172, 154 182, 128 182
+             C 100 182, 84 176, 84 166 Z"
+          fill="url(#mvGold)" stroke="#111827" stroke-width="7" stroke-linejoin="round"/>
+    <!-- Ear -->
+    <circle cx="174" cy="134" r="13" fill="url(#mvGold)" stroke="#111827" stroke-width="6"/>
+    <path d="M 171 131 C 175 131, 177 134, 174 138" fill="none" stroke="#111827" stroke-width="4" stroke-linecap="round"/>
+    <!-- Big wide cartoon eyes -->
+    <circle cx="106" cy="122" r="22" fill="#FFFFFF" stroke="#111827" stroke-width="6"/>
+    <circle cx="144" cy="122" r="22" fill="#FFFFFF" stroke="#111827" stroke-width="6"/>
+    <circle cx="110" cy="123" r="5.5" fill="#111827"/>
+    <circle cx="148" cy="123" r="5.5" fill="#111827"/>
+    <!-- Cute nose -->
+    <path d="M 118 136 C 102 138, 102 150, 120 150" fill="url(#mvGold)" stroke="#111827" stroke-width="5.5" stroke-linecap="round"/>
+    <!-- Cheeky grin -->
+    <path d="M 100 164 C 118 172, 138 170, 152 162" fill="none" stroke="#111827" stroke-width="5.5" stroke-linecap="round"/>
+
+    <!-- Video Play Vault Badge (bottom-right) -->
+    <circle cx="196" cy="194" r="36" fill="#0F172A" stroke="#FFFFFF" stroke-width="6"/>
+    <polygon points="187,178 187,210 214,194" fill="#38BDF8"/>
+  </g>
+</svg>

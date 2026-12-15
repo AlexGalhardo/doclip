@@ -1,0 +1,211 @@
+use axum::body::Body;
+use http::header;
+use laravel::axum::Json as AxumJson;
+use laravel::http::{File, IntoResponse, Redirect, Request, Response, StatusCode};
+use laravel::inertia::{self, props};
+use laravel::routing::Params;
+use laravel::session::Session;
+use serde::Deserialize;
+
+use crate::auth;
+use crate::domain::{AuthSession, MediaPlatform};
+use crate::store;
+
+const APP_JS: &[u8] = include_bytes!("../../../public/build/assets/app.js");
+const APP_CSS: &[u8] = include_bytes!("../../../public/build/assets/app.css");
+const LOGO_SVG: &[u8] = include_bytes!("../../../public/logo.svg");
+const LOGO_PNG: &[u8] = include_bytes!("../../../public/logo.png");
+
+fn require_auth(request: &Request) -> Option<AuthSession> {
+    if !auth::enabled() {
+        return Some(AuthSession::direct_access());
+    }
+    request
+        .session()
+        .ok()
+        .and_then(|s| s.get::<AuthSession>("auth_user"))
+}
+
+fn static_bytes_response(bytes: &'static [u8], content_type: &'static str) -> Response {
+    let http_resp = http::Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "public, max-age=300")
+        .body(Body::from(bytes))
+        .expect("static response builder must succeed");
+    Response::from_http(http_resp)
+}
+
+pub async fn asset_js() -> Response {
+    static_bytes_response(APP_JS, "application/javascript; charset=utf-8")
+}
+
+pub async fn asset_css() -> Response {
+    static_bytes_response(APP_CSS, "text/css; charset=utf-8")
+}
+
+pub async fn logo_svg() -> Response {
+    static_bytes_response(LOGO_SVG, "image/svg+xml; charset=utf-8")
+}
+
+pub async fn logo_png() -> Response {
+    static_bytes_response(LOGO_PNG, "image/png")
+}
+
+pub async fn root(request: Request) -> Response {
+    if require_auth(&request).is_some() {
+        Redirect::to("/vault").into_response()
+    } else {
+        Redirect::to("/login").into_response()
+    }
+}
+
+pub async fn login_page(request: Request) -> Response {
+    if require_auth(&request).is_some() {
+        return Redirect::to("/vault").into_response();
+    }
+    inertia::render("Login", props! { error => Option::<String>::None }).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct LoginPayload {
+    pub username: String,
+    pub password: String,
+}
+
+pub async fn login_submit(session: Session, AxumJson(payload): AxumJson<LoginPayload>) -> Response {
+    let users = store::list_users().await.unwrap_or_default();
+    if let Some(session_user) =
+        auth::authenticate_with_users(&payload.username, &payload.password, &users)
+    {
+        session.put("auth_user", &session_user);
+        return Redirect::to("/vault").into_response();
+    }
+
+    inertia::render(
+        "Login",
+        props! {
+            error => "Usuário ou senha inválidos. (Padrão inicial: alex / alex123)"
+        },
+    )
+    .with_status(StatusCode::UNPROCESSABLE_ENTITY)
+    .into_response()
+}
+
+pub async fn logout(request: Request) -> Response {
+    if let Ok(session) = request.session() {
+        session.forget("auth_user");
+    }
+    Redirect::to("/login").into_response()
+}
+
+pub async fn vault_page(request: Request) -> Response {
+    if require_auth(&request).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+    let snap = store::load_snapshot().await.unwrap_or_default();
+    inertia::render(
+        "Vault",
+        props! {
+            vaults => snap.vaults,
+            assets => snap.assets,
+            categories => snap.categories,
+        },
+    )
+    .into_response()
+}
+
+pub async fn download_page(Params(platform_raw): Params<String>, request: Request) -> Response {
+    if require_auth(&request).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+    let platform = platform_raw
+        .parse::<MediaPlatform>()
+        .unwrap_or(MediaPlatform::YouTube);
+    let snap = store::load_snapshot().await.unwrap_or_default();
+    let slug = platform.as_str();
+    let recent_assets: Vec<_> = snap
+        .assets
+        .into_iter()
+        .filter(|a| a.platform.eq_ignore_ascii_case(slug))
+        .take(25)
+        .collect();
+
+    inertia::render(
+        "Download",
+        props! {
+            platform => slug,
+            platform_label => platform.display_name(),
+            placeholder => platform.url_placeholder(),
+            vaults => snap.vaults,
+            categories => snap.categories,
+            recent_assets => recent_assets,
+        },
+    )
+    .into_response()
+}
+
+pub async fn edit_video_page(request: Request) -> Response {
+    if require_auth(&request).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+    let snap = store::load_snapshot().await.unwrap_or_default();
+    inertia::render(
+        "EditVideo",
+        props! {
+            vaults => snap.vaults,
+            assets => snap.assets,
+            categories => snap.categories,
+        },
+    )
+    .into_response()
+}
+
+pub async fn split60_page(request: Request) -> Response {
+    if require_auth(&request).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+    let snap = store::load_snapshot().await.unwrap_or_default();
+    inertia::render(
+        "Split60",
+        props! {
+            vaults => snap.vaults,
+            assets => snap.assets,
+            categories => snap.categories,
+        },
+    )
+    .into_response()
+}
+
+/// Streams a Vault video/audio file with full HTTP 206 Partial Content byte-range support.
+pub async fn stream_media(Params(asset_id): Params<i64>) -> Response {
+    let Ok(Some(asset)) = store::find_asset(asset_id).await else {
+        return Response::new("Asset não encontrado.").with_status(StatusCode::NOT_FOUND);
+    };
+    let path = std::path::PathBuf::from(&asset.file_path);
+    if !path.is_file() {
+        return Response::new("Arquivo de mídia não encontrado no disco.")
+            .with_status(StatusCode::NOT_FOUND);
+    }
+    let mime = if asset.format.eq_ignore_ascii_case("mp3") {
+        "audio/mpeg"
+    } else {
+        "video/mp4"
+    };
+    File::new(path).content_type(mime).into_response()
+}
+
+/// Serves an asset's generated JPEG poster thumbnail.
+pub async fn stream_thumb(Params(asset_id): Params<i64>) -> Response {
+    let Ok(Some(asset)) = store::find_asset(asset_id).await else {
+        return Response::new("Miniatura não encontrada.").with_status(StatusCode::NOT_FOUND);
+    };
+    if asset.thumbnail_path.is_empty() {
+        return Response::new("Sem miniatura.").with_status(StatusCode::NOT_FOUND);
+    }
+    let path = std::path::PathBuf::from(&asset.thumbnail_path);
+    if !path.is_file() {
+        return Response::new("Miniatura ausente no disco.").with_status(StatusCode::NOT_FOUND);
+    }
+    File::new(path).content_type("image/jpeg").into_response()
+}

@@ -1,0 +1,33 @@
+#!/usr/bin/env sh
+# Pre-push hook do monorepo MemeVault
+# Garante consistencia estrutural antes de enviar commits ao GitHub.
+
+set -e
+
+# 1. Verifica que os 3 alvos e a documentacao existem na raiz
+for dir in desktop mobile web shared docs .agents; do
+    if [ ! -d "$dir" ]; then
+        echo "[pre-push] ERRO: Diretorio obrigatorio ausente na raiz: $dir/"
+        exit 1
+    fi
+done
+
+# 2. Verifica que migracoes e logo estao sincronizados entre os 3 alvos
+d="desktop/database/migrations/2026_12_15_000001_create_memevault_tables.rs"
+m="mobile/database/migrations/2026_12_15_000001_create_memevault_tables.rs"
+w="web/database/migrations/2026_12_15_000001_create_memevault_tables.rs"
+
+if [ -f "$d" ] && [ -f "$m" ] && ! cmp -s "$d" "$m"; then
+    echo "[pre-push] ERRO: Divergencia detectada entre $d e $m."
+    exit 1
+fi
+if [ -f "$d" ] && [ -f "$w" ] && ! cmp -s "$d" "$w"; then
+    echo "[pre-push] ERRO: Divergencia detectada entre $d e $w."
+    exit 1
+fi
+if [ -f "desktop/assets/logo.png" ] && [ -f "mobile/assets/logo.png" ] && ! cmp -s "desktop/assets/logo.png" "mobile/assets/logo.png"; then
+    echo "[pre-push] ERRO: Divergencia detectada em assets/logo.png."
+    exit 1
+fi
+
+exit 0

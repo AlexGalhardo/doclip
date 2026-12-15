@@ -1,0 +1,45 @@
+[package]
+name = "memevault-web"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.99"
+description = "MemeVault Web App (Laravel Rust + React + Inertia.js + Tailwind CSS v4 + SQLite)"
+publish = false
+
+[lib]
+name = "app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "memevault-web"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+http = "1"
+laravel-rust = { version = "0.3.0", features = ["database-sqlite", "inertia", "minijinja"] }
+ring = "0.17.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync"] }
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

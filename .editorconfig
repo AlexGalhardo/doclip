@@ -1,0 +1,29 @@
+# EditorConfig — https://editorconfig.org
+# Padrao do monorepo MemeVault: 1 tab = 4 espacos
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[*.{rs,toml,slint,js,mjs,ts,tsx,jsx,css,html,json,md,sh}]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[*.{bat,cmd}]
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[Makefile]
+indent_style = tab
+indent_size = 4
+tab_width = 4

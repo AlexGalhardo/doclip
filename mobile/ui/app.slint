@@ -1,0 +1,749 @@
+import { ButtonIntent, ControlWidth, KitButton, KitTextField, KitTheme, KitThemes, TextPurpose } from "@kit";
+import { ScrollView } from "std-widgets.slint";
+
+export struct VaultItemData {
+    id: int,
+    name: string,
+    path: string,
+    count-label: string,
+    size-label: string,
+    selected: bool,
+}
+
+export struct CategoryItemData {
+    id: int,
+    name: string,
+    selected: bool,
+}
+
+export struct AssetItemData {
+    id: int,
+    title: string,
+    subtitle: string,
+    vault-name: string,
+    category-name: string,
+    size-label: string,
+    duration-label: string,
+    format: string,
+}
+
+export component MemeVaultWindow inherits Window {
+    title: "MemeVault";
+    min-width: 360px;
+    min-height: 640px;
+
+    in-out property <bool> dark-mode: true;
+    property <KitTheme> theme: root.dark-mode ? KitThemes.dark : KitThemes.light;
+
+    // Auth state
+    in-out property <bool> logged-in: false;
+    in-out property <string> current-user: "";
+    in-out property <string> login-username: "alex";
+    in-out property <string> login-password: "";
+    in-out property <string> login-error: "";
+    in-out property <string> build-display: "v1.0.0";
+
+    // Navigation (8 main sidebar links + settings)
+    // 0: Vault, 1: YouTube, 2: X.com, 3: Reddit, 4: Instagram, 5: TikTok, 6: Edit Video, 7: 60 seconds, 8: Config
+    in-out property <int> active-tab: 0;
+    in-out property <bool> menu-open: false;
+    in-out property <string> status-message: "";
+    in-out property <bool> status-is-error: false;
+    in-out property <string> total-size-label: "0 B";
+
+    // Vault data
+    in-out property <[VaultItemData]> vaults;
+    in-out property <[CategoryItemData]> categories;
+    in-out property <[AssetItemData]> assets;
+    in-out property <string> search-query: "";
+    in-out property <string> new-vault-name: "";
+    in-out property <int> selected-vault-id: 0;
+    in-out property <int> selected-category-id: 0;
+
+    // Download form
+    in-out property <string> download-url: "";
+    in-out property <string> download-name: "";
+    in-out property <bool> download-is-mp3: false;
+
+    // Edit Video form
+    in-out property <string> edit-source-label: "Nenhum vídeo selecionado";
+    in-out property <string> edit-start: "00:00";
+    in-out property <string> edit-end: "00:30";
+    in-out property <string> edit-crop-x: "0";
+    in-out property <string> edit-crop-y: "0";
+    in-out property <string> edit-crop-w: "720";
+    in-out property <string> edit-crop-h: "1280";
+    in-out property <string> edit-output-name: "";
+
+    // 60 seconds form
+    in-out property <string> split-source-label: "Envie um vídeo > 1 min (máx. 10 min)";
+    in-out property <string> split-plan-summary: "";
+    in-out property <string> split-base-name: "";
+
+    // PC LAN Server bridge URL
+    in-out property <string> server-url: "";
+
+    callback login-submit();
+    callback logout();
+    callback toggle-theme();
+    callback select-tab(int);
+    callback search-changed(string);
+    callback select-vault(int);
+    callback select-category(int);
+    callback create-vault(string);
+    callback delete-vault(int);
+    callback import-local-video(string);
+    callback play-asset(int);
+    callback move-asset-next(int);
+    callback cycle-asset-category(int);
+    callback delete-asset(int);
+    callback start-download();
+    callback start-edit();
+    callback start-split60();
+    callback save-server-url(string);
+    callback back();
+
+    background: root.theme.canvas;
+
+    // LOGIN SCREEN
+    if !root.logged-in: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: root.theme.canvas;
+
+        VerticalLayout {
+            alignment: center;
+            padding: 24px;
+            spacing: 16px;
+
+            Image {
+                source: @image-url("../assets/logo.svg");
+                width: 72px;
+                height: 72px;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "MemeVault";
+                font-size: 24px;
+                font-weight: 700;
+                color: root.theme.text-primary;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "Hub de vídeos curtos, Reels e memes";
+                font-size: 13px;
+                color: root.theme.text-secondary;
+                horizontal-alignment: center;
+            }
+
+            KitTextField {
+                theme: root.theme;
+                label: "Usuário";
+                placeholder: "alex";
+                text <=> root.login-username;
+            }
+
+            KitTextField {
+                theme: root.theme;
+                label: "Senha";
+                placeholder: "Digite sua senha";
+                purpose: TextPurpose.password;
+                reveal-label: "Mostrar";
+                hide-label: "Ocultar";
+                text <=> root.login-password;
+            }
+
+            if root.login-error != "": Text {
+                text: root.login-error;
+                color: #f43f5e;
+                font-size: 13px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+
+            KitButton {
+                theme: root.theme;
+                intent: ButtonIntent.primary;
+                control-width: ControlWidth.fill;
+                text: "Entrar no MemeVault";
+                activated => { root.login-submit(); }
+            }
+
+            Text {
+                text: "Build " + root.build-display;
+                font-size: 11px;
+                color: root.theme.text-secondary;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    // MAIN AUTHENTICATED APP
+    if root.logged-in: VerticalLayout {
+        width: 100%;
+        height: 100%;
+
+        // Top Bar
+        Rectangle {
+            height: 56px;
+            background: root.theme.surface;
+            border-width: 1px;
+            border-color: root.theme.border-subtle;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 10px;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.secondary;
+                        text: root.menu-open ? "✕" : "☰";
+                        activated => { root.menu-open = !root.menu-open; }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: root.active-tab == 0 ? "Vault" :
+                                  root.active-tab == 1 ? "YouTube" :
+                                  root.active-tab == 2 ? "X.com" :
+                                  root.active-tab == 3 ? "Reddit" :
+                                  root.active-tab == 4 ? "Instagram" :
+                                  root.active-tab == 5 ? "TikTok" :
+                                  root.active-tab == 6 ? "Edit Video" :
+                                  root.active-tab == 7 ? "60 seconds" : "Servidor & Tema";
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: root.theme.text-primary;
+                        }
+                        Text {
+                            text: "Espaço: " + root.total-size-label + " · Máx 10 min";
+                            font-size: 11px;
+                            color: root.theme.text-secondary;
+                        }
+                    }
+                }
+
+                KitButton {
+                    theme: root.theme;
+                    intent: ButtonIntent.secondary;
+                    text: root.dark-mode ? "☀" : "☾";
+                    activated => { root.toggle-theme(); }
+                }
+            }
+        }
+
+        // Slide-down Navigation Drawer (all 8 sidebar links + Settings + Logout)
+        if root.menu-open: Rectangle {
+            background: root.theme.surface;
+            border-width: 1px;
+            border-color: root.theme.border-subtle;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 0 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "1. Vault";
+                        activated => { root.select-tab(0); root.menu-open = false; }
+                    }
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 1 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "2. YouTube";
+                        activated => { root.select-tab(1); root.menu-open = false; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 2 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "3. X.com";
+                        activated => { root.select-tab(2); root.menu-open = false; }
+                    }
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 3 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "4. Reddit";
+                        activated => { root.select-tab(3); root.menu-open = false; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 4 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "5. Instagram";
+                        activated => { root.select-tab(4); root.menu-open = false; }
+                    }
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 5 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "6. TikTok";
+                        activated => { root.select-tab(5); root.menu-open = false; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 6 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "7. Edit Video";
+                        activated => { root.select-tab(6); root.menu-open = false; }
+                    }
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 7 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "8. 60 seconds";
+                        activated => { root.select-tab(7); root.menu-open = false; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 8 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "Servidor PC LAN";
+                        activated => { root.select-tab(8); root.menu-open = false; }
+                    }
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "Sair (@" + root.current-user + ")";
+                        activated => { root.menu-open = false; root.logout(); }
+                    }
+                }
+            }
+        }
+
+        // Status banner
+        if root.status-message != "": Rectangle {
+            background: root.status-is-error ? #7f1d1d : #064e3b;
+            HorizontalLayout {
+                padding: 10px;
+                Text {
+                    text: root.status-message;
+                    color: #ffffff;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Scrollable Screen Content
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 12px;
+
+                // TAB 0: VAULT
+                if root.active-tab == 0: VerticalLayout {
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        KitTextField {
+                            theme: root.theme;
+                            placeholder: "Nova pasta (Vault)...";
+                            text <=> root.new-vault-name;
+                        }
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.primary;
+                            text: "+ Criar";
+                            activated => {
+                                root.create-vault(root.new-vault-name);
+                                root.new-vault-name = "";
+                            }
+                        }
+                    }
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "+ Importar Vídeo da Galeria para o Vault";
+                        activated => { root.import-local-video("vault"); }
+                    }
+
+                    // Vault folder list with disk usage
+                    Text {
+                        text: "Pastas (Vaults)";
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: root.theme.text-primary;
+                    }
+
+                    for v in root.vaults: Rectangle {
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: v.selected ? #6366f1 : root.theme.border-subtle;
+                        background: root.theme.surface;
+
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            alignment: space-between;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                TouchArea {
+                                    clicked => { root.select-vault(v.id); }
+                                    VerticalLayout {
+                                        Text {
+                                            text: v.name + "  (" + v.size-label + ")";
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: root.theme.text-primary;
+                                        }
+                                        Text {
+                                            text: v.count-label;
+                                            font-size: 11px;
+                                            color: root.theme.text-secondary;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if v.id > 0: KitButton {
+                                theme: root.theme;
+                                intent: ButtonIntent.secondary;
+                                text: "Excluir";
+                                activated => { root.delete-vault(v.id); }
+                            }
+                        }
+                    }
+
+                    // Categories filter
+                    Text {
+                        text: "Categorias";
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: root.theme.text-primary;
+                    }
+
+                    for c in root.categories: KitButton {
+                        theme: root.theme;
+                        intent: c.selected ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: c.name;
+                        activated => { root.select-category(c.id); }
+                    }
+
+                    KitTextField {
+                        theme: root.theme;
+                        placeholder: "Buscar vídeo por nome ou categoria...";
+                        text <=> root.search-query;
+                        edited(val) => { root.search-changed(val); }
+                    }
+
+                    // Assets list with Play (VideoView), Move Vault, Change Category, Delete
+                    Text {
+                        text: "Vídeos e Áudios (" + root.assets.length + ")";
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: root.theme.text-primary;
+                    }
+
+                    if root.assets.length == 0: Text {
+                        text: "Nenhum asset neste vault. Importe um vídeo da galeria ou baixe nas abas YouTube, X.com, Reddit, Instagram e TikTok.";
+                        font-size: 12px;
+                        color: root.theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    for a in root.assets: Rectangle {
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: root.theme.border-subtle;
+                        background: root.theme.surface;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+
+                            Text {
+                                text: a.title;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: root.theme.text-primary;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: a.vault-name + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
+                                font-size: 12px;
+                                color: root.theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.primary;
+                                    control-width: ControlWidth.fill;
+                                    text: "▶ Assistir";
+                                    activated => { root.play-asset(a.id); }
+                                }
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    text: "Mover";
+                                    activated => { root.move-asset-next(a.id); }
+                                }
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    text: "Cat.";
+                                    activated => { root.cycle-asset-category(a.id); }
+                                }
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    text: "✕";
+                                    activated => { root.delete-asset(a.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // TABS 1..5: DOWNLOAD PLATFORMS (YouTube, X.com, Reddit, Instagram, TikTok)
+                if root.active-tab >= 1 && root.active-tab <= 5: VerticalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: "Cole o link do vídeo (máx. 10 min). Configure o endereço do servidor PC LAN em 'Servidor PC LAN' no menu para executar yt-dlp automaticamente e baixar o vídeo direto para o celular.";
+                        font-size: 12px;
+                        color: root.theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    KitTextField {
+                        theme: root.theme;
+                        label: "Link do Vídeo";
+                        placeholder: "https://...";
+                        text <=> root.download-url;
+                    }
+
+                    KitTextField {
+                        theme: root.theme;
+                        label: "Nome do Arquivo (opcional)";
+                        placeholder: "meu_meme";
+                        text <=> root.download-name;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        KitButton {
+                            theme: root.theme;
+                            intent: !root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: ".mp4 (Vídeo)";
+                            activated => { root.download-is-mp3 = false; }
+                        }
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: ".mp3 (Áudio)";
+                            activated => { root.download-is-mp3 = true; }
+                        }
+                    }
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.primary;
+                        control-width: ControlWidth.fill;
+                        text: "Baixar Vídeo para o Vault";
+                        activated => { root.start-download(); }
+                    }
+                }
+
+                // TAB 6: EDIT VIDEO (Trim + Crop)
+                if root.active-tab == 6: VerticalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: root.edit-source-label;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: root.theme.text-primary;
+                        wrap: word-wrap;
+                    }
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "Escolher Vídeo da Galeria (máx. 10 min)";
+                        activated => { root.import-local-video("edit"); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Início (X — MM:SS)";
+                            text <=> root.edit-start;
+                        }
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Fim (Y — MM:SS)";
+                            text <=> root.edit-end;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Crop X";
+                            text <=> root.edit-crop-x;
+                        }
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Crop Y";
+                            text <=> root.edit-crop-y;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Largura";
+                            text <=> root.edit-crop-w;
+                        }
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Altura";
+                            text <=> root.edit-crop-h;
+                        }
+                    }
+
+                    KitTextField {
+                        theme: root.theme;
+                        label: "Nome do vídeo editado";
+                        placeholder: "video_editado";
+                        text <=> root.edit-output-name;
+                    }
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.primary;
+                        control-width: ControlWidth.fill;
+                        text: "Aplicar Corte e Salvar no Vault";
+                        activated => { root.start-edit(); }
+                    }
+                }
+
+                // TAB 7: 60 SECONDS AUTO-SPLIT
+                if root.active-tab == 7: VerticalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: "Corte automático em blocos de 60 segundos para Instagram Reels (funciona 100% offline no Android!).";
+                        font-size: 12px;
+                        color: root.theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: root.split-source-label;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: root.theme.text-primary;
+                        wrap: word-wrap;
+                    }
+
+                    if root.split-plan-summary != "": Text {
+                        text: root.split-plan-summary;
+                        font-size: 12px;
+                        color: #34d399;
+                        wrap: word-wrap;
+                    }
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: "Escolher Vídeo (> 1 min e <= 10 min)";
+                        activated => { root.import-local-video("split60"); }
+                    }
+
+                    KitTextField {
+                        theme: root.theme;
+                        label: "Nome base dos vídeos";
+                        placeholder: "reels_corte";
+                        text <=> root.split-base-name;
+                    }
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.primary;
+                        control-width: ControlWidth.fill;
+                        text: "Cortar Automaticamente em 60s (1 Clique)";
+                        activated => { root.start-split60(); }
+                    }
+                }
+
+                // TAB 8: PC LAN SERVER BRIDGE
+                if root.active-tab == 8: VerticalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: "Conecte o app Android ao servidor MemeVault Web rodando no seu PC Windows 10 na mesma rede Wi-Fi para baixar vídeos do YouTube, X.com, Reddit, Instagram e TikTok direto no celular.";
+                        font-size: 12px;
+                        color: root.theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    KitTextField {
+                        theme: root.theme;
+                        label: "URL do Servidor PC (ex.: http://192.168.1.10:8080)";
+                        placeholder: "http://192.168.1.10:8080";
+                        text <=> root.server-url;
+                    }
+
+                    KitButton {
+                        theme: root.theme;
+                        intent: ButtonIntent.primary;
+                        control-width: ControlWidth.fill;
+                        text: "Salvar Endereço do Servidor";
+                        activated => { root.save-server-url(root.server-url); }
+                    }
+                }
+            }
+        }
+    }
+}

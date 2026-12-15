@@ -1,0 +1,39 @@
+# Rust / Cargo build outputs
+**/target/
+
+# Node / Vite / Bun build caches
+**/node_modules/
+web/public/build/
+web/dist/
+
+# SQLite runtime databases
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+
+# Compiled Windows & Android binaries (distributed via GitHub Releases)
+*.exe
+*.apk
+
+# Local media files, vaults and thumbnails
+vaults/
+media/
+thumbnails/
+*.mp4
+*.mp3
+*.mkv
+*.webm
+*.mov
+
+# Secrets, backups and OS clutter
+.env
+.env.*
+*.keystore
+*.jks
+memevault-backup-*.json
+desktop/memevault_*.json
+.DS_Store
+Thumbs.db

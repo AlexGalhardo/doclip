@@ -1,0 +1,754 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use chrono::Local;
+use laravel::db;
+
+use crate::auth::{self, DEFAULT_PASSWORD, DEFAULT_USERNAME};
+use crate::domain::{
+    AppPrefs, Category, DEFAULT_CATEGORIES, MediaAsset, UserAccount, VaultFolder, VaultSnapshot,
+    compute_directory_size, sanitize_filename,
+};
+
+/// Input payload for registering a new media asset in SQLite.
+#[derive(Debug, Clone)]
+pub struct NewAssetRecord {
+    pub vault_id: i64,
+    pub category_id: Option<i64>,
+    pub title: String,
+    pub file_name: String,
+    pub file_path: String,
+    pub format: String,
+    pub platform: String,
+    pub source_url: String,
+    pub duration_secs: f64,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: u64,
+    pub thumbnail_path: String,
+}
+
+/// Deletion mode when removing a Vault folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultDeleteMode {
+    DatabaseOnly,
+    AlsoRemoveDiskFiles,
+}
+
+/// Converts a filesystem path into a SQLite connection URL.
+#[must_use]
+pub fn sqlite_url_for_path(path: &Path) -> String {
+    if path.as_os_str() == ":memory:" {
+        return "sqlite::memory:".to_string();
+    }
+    let normalized = path.to_string_lossy().replace('\\', "/");
+    format!("sqlite:{normalized}?mode=rwc")
+}
+
+/// Resolves the default SQLite path in the OS application data directory (Windows/macOS/Linux).
+#[must_use]
+pub fn resolve_default_db_path() -> PathBuf {
+    if let Ok(env_url) = std::env::var("DATABASE_URL") {
+        let trimmed = env_url.trim();
+        if !trimmed.is_empty() {
+            let cleaned = trimmed
+                .strip_prefix("sqlite://")
+                .or_else(|| trimmed.strip_prefix("sqlite:"))
+                .or_else(|| trimmed.strip_prefix("file:"))
+                .unwrap_or(trimmed);
+            let path_only = cleaned.split('?').next().unwrap_or(cleaned);
+            if !path_only.is_empty() {
+                return PathBuf::from(path_only);
+            }
+        }
+    }
+
+    if let Some(app_data) = std::env::var_os("APPDATA") {
+        let dir = PathBuf::from(app_data).join("MemeVault");
+        let _ = std::fs::create_dir_all(&dir);
+        return dir.join("memevault.sqlite");
+    }
+
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        let dir = PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("MemeVault");
+        let _ = std::fs::create_dir_all(&dir);
+        return dir.join("memevault.sqlite");
+    }
+
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        let dir = PathBuf::from(xdg).join("memevault");
+        let _ = std::fs::create_dir_all(&dir);
+        return dir.join("memevault.sqlite");
+    }
+
+    if let Some(home) = std::env::var_os("HOME") {
+        let dir = PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("memevault");
+        let _ = std::fs::create_dir_all(&dir);
+        return dir.join("memevault.sqlite");
+    }
+
+    PathBuf::from("memevault.sqlite")
+}
+
+/// Resolves the default root directory where new Vault folders are created on disk.
+#[must_use]
+pub fn resolve_default_vault_root(db_path: &Path) -> PathBuf {
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        let videos = PathBuf::from(profile).join("Videos").join("MemeVault");
+        if std::fs::create_dir_all(&videos).is_ok() {
+            return videos;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        let movies = PathBuf::from(home).join("Movies").join("MemeVault");
+        if std::fs::create_dir_all(&movies).is_ok() {
+            return movies;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(home) = std::env::var_os("HOME") {
+        let videos = PathBuf::from(home).join("Videos").join("MemeVault");
+        if std::fs::create_dir_all(&videos).is_ok() {
+            return videos;
+        }
+    }
+    let base = db_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let vaults = base.join("vaults");
+    let _ = std::fs::create_dir_all(&vaults);
+    vaults
+}
+
+/// Resolves the thumbnail cache directory beside the database.
+#[must_use]
+pub fn resolve_thumb_dir(db_path: &Path) -> PathBuf {
+    let base = db_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let dir = base.join("thumbnails");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// Configures SQLite pragmas for WAL concurrency and foreign key integrity.
+pub async fn configure_sqlite_pragmas() -> laravel::Result<()> {
+    db::query!("PRAGMA journal_mode = WAL;").statement().await?;
+    db::query!("PRAGMA foreign_keys = ON;").statement().await?;
+    db::query!("PRAGMA busy_timeout = 5000;")
+        .statement()
+        .await?;
+    Ok(())
+}
+
+fn now_timestamp() -> String {
+    Local::now().format("%d/%m/%Y %H:%M").to_string()
+}
+
+/// Ensures initial user (`alex`/`alex123`), 6 default categories, and a starter Vault folder exist.
+pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
+    let now = now_timestamp();
+
+    // 1. Seed default user `alex` / `alex123`
+    let user_count = db::query!("SELECT COUNT(*) FROM users")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+    if user_count == 0 {
+        let (iterations, salt, digest) =
+            auth::hash_password(DEFAULT_PASSWORD).map_err(laravel::Error::msg)?;
+        let salt_hex = auth::encode_hex(&salt);
+        let digest_hex = auth::encode_hex(&digest);
+        let iters = i64::from(iterations);
+        db::query!(
+            "INSERT INTO users (username, iterations, salt, digest, is_admin, created_at, updated_at)
+             VALUES ({DEFAULT_USERNAME}, {iters}, {salt_hex}, {digest_hex}, 1, {now}, {now})"
+        )
+        .insert()
+        .await?;
+    }
+
+    // 2. Seed initial 6 categories
+    for (idx, &(name, slug, color)) in DEFAULT_CATEGORIES.iter().enumerate() {
+        let sort_order = i64::try_from(idx + 1).unwrap_or(0);
+        db::query!(
+            "INSERT OR IGNORE INTO categories (name, slug, color, sort_order)
+             VALUES ({name}, {slug}, {color}, {sort_order})"
+        )
+        .insert()
+        .await?;
+    }
+
+    // 3. Seed starter Vault folders if none exist yet
+    let vault_count = db::query!("SELECT COUNT(*) FROM vaults")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+    if vault_count == 0 {
+        let starter_vaults = [
+            ("Geral", "Pasta principal para memes e vídeos curtos"),
+            (
+                "Reels & Shorts",
+                "Clipes verticais prontos para Reels, Shorts e TikTok",
+            ),
+            ("Reações", "Cortes rápidos para WhatsApp, Telegram e edição"),
+        ];
+        for (name, desc) in starter_vaults {
+            let folder = default_vault_root.join(sanitize_filename(name, "vault"));
+            let _ = std::fs::create_dir_all(&folder);
+            let folder_str = folder.to_string_lossy().to_string();
+            db::query!(
+                "INSERT OR IGNORE INTO vaults (name, folder_path, description, created_at, updated_at)
+                 VALUES ({name}, {folder_str}, {desc}, {now}, {now})"
+            )
+            .insert()
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Lists all registered user accounts.
+pub async fn list_users() -> laravel::Result<Vec<UserAccount>> {
+    let rows = db::query!(
+        "SELECT id, username, iterations, salt, digest, is_admin, created_at, updated_at
+           FROM users
+          ORDER BY username ASC, id ASC"
+    )
+    .select()
+    .await?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let salt_hex: String = row.try_get("salt")?;
+        let digest_hex: String = row.try_get("digest")?;
+        let salt = auth::decode_hex(&salt_hex).map_err(laravel::Error::msg)?;
+        let digest = auth::decode_hex(&digest_hex).map_err(laravel::Error::msg)?;
+        let iterations: i64 = row.try_get("iterations")?;
+        let is_admin: i64 = row.try_get("is_admin")?;
+        out.push(UserAccount {
+            id: row.try_get("id")?,
+            username: row.try_get("username")?,
+            iterations: u32::try_from(iterations).unwrap_or(0),
+            salt,
+            digest,
+            is_admin: is_admin != 0,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        });
+    }
+    Ok(out)
+}
+
+/// Lists all categories sorted by `sort_order`.
+pub async fn list_categories() -> laravel::Result<Vec<Category>> {
+    let rows = db::query!(
+        "SELECT id, name, slug, color, sort_order
+           FROM categories
+          ORDER BY sort_order ASC, name ASC"
+    )
+    .select()
+    .await?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        out.push(Category {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            slug: row.try_get("slug")?,
+            color: row.try_get("color")?,
+            sort_order: row.try_get("sort_order")?,
+        });
+    }
+    Ok(out)
+}
+
+/// Loads all vaults, assets, categories, and live disk usage totals.
+pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
+    let categories = list_categories().await?;
+    let cat_map: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
+
+    let vault_rows = db::query!(
+        "SELECT id, name, folder_path, description, created_at, updated_at
+           FROM vaults
+          ORDER BY name COLLATE NOCASE ASC, id ASC"
+    )
+    .select()
+    .await?;
+
+    let mut vaults = Vec::with_capacity(vault_rows.len());
+    let mut vault_names: HashMap<i64, String> = HashMap::with_capacity(vault_rows.len());
+
+    for row in vault_rows {
+        let id: i64 = row.try_get("id")?;
+        let name: String = row.try_get("name")?;
+        let folder_path: String = row.try_get("folder_path")?;
+        vault_names.insert(id, name.clone());
+        vaults.push(VaultFolder {
+            id,
+            name,
+            folder_path,
+            description: row.try_get("description")?,
+            asset_count: 0,
+            size_bytes: 0,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        });
+    }
+
+    let asset_rows = db::query!(
+        "SELECT id, vault_id, category_id, title, file_name, file_path, format, platform,
+                source_url, duration_secs, width, height, size_bytes, thumbnail_path,
+                created_at, updated_at
+           FROM assets
+          ORDER BY id DESC"
+    )
+    .select()
+    .await?;
+
+    let mut assets = Vec::with_capacity(asset_rows.len());
+    let mut vault_asset_counts: HashMap<i64, usize> = HashMap::new();
+    let mut vault_db_sizes: HashMap<i64, u64> = HashMap::new();
+
+    for row in asset_rows {
+        let vault_id: i64 = row.try_get("vault_id")?;
+        let category_id: Option<i64> = row.try_get("category_id")?;
+        let file_path: String = row.try_get("file_path")?;
+        let db_size: i64 = row.try_get("size_bytes")?;
+        let live_size = std::fs::metadata(&file_path)
+            .map(|m| m.len())
+            .unwrap_or_else(|_| u64::try_from(db_size).unwrap_or(0));
+
+        *vault_asset_counts.entry(vault_id).or_insert(0) += 1;
+        *vault_db_sizes.entry(vault_id).or_insert(0) += live_size;
+
+        let (category_name, category_color) =
+            category_id.and_then(|cid| cat_map.get(&cid)).map_or_else(
+                || ("Sem categoria".to_string(), "#64748b".to_string()),
+                |cat| (cat.name.clone(), cat.color.clone()),
+            );
+
+        let width_i: i64 = row.try_get("width")?;
+        let height_i: i64 = row.try_get("height")?;
+
+        assets.push(MediaAsset {
+            id: row.try_get("id")?,
+            vault_id,
+            vault_name: vault_names
+                .get(&vault_id)
+                .cloned()
+                .unwrap_or_else(|| "Vault".into()),
+            category_id,
+            category_name,
+            category_color,
+            title: row.try_get("title")?,
+            file_name: row.try_get("file_name")?,
+            file_path,
+            format: row.try_get("format")?,
+            platform: row.try_get("platform")?,
+            source_url: row.try_get("source_url")?,
+            duration_secs: row.try_get("duration_secs")?,
+            width: u32::try_from(width_i).unwrap_or(0),
+            height: u32::try_from(height_i).unwrap_or(0),
+            size_bytes: live_size,
+            thumbnail_path: row.try_get("thumbnail_path")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        });
+    }
+
+    let mut total_size_bytes = 0u64;
+    for vault in &mut vaults {
+        vault.asset_count = vault_asset_counts.get(&vault.id).copied().unwrap_or(0);
+        let disk_size = compute_directory_size(Path::new(&vault.folder_path));
+        let db_sum = vault_db_sizes.get(&vault.id).copied().unwrap_or(0);
+        vault.size_bytes = disk_size.max(db_sum);
+        total_size_bytes = total_size_bytes.saturating_add(vault.size_bytes);
+    }
+
+    Ok(VaultSnapshot {
+        categories,
+        vaults,
+        assets,
+        total_size_bytes,
+    })
+}
+
+/// Creates a new Vault folder on disk and in SQLite.
+pub async fn create_vault(
+    name: &str,
+    folder_path: Option<&str>,
+    description: &str,
+    default_root: &Path,
+) -> laravel::Result<VaultFolder> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err(laravel::Error::msg("Informe o nome da pasta (Vault)."));
+    }
+
+    let target_path = match folder_path.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(custom) => PathBuf::from(custom),
+        None => default_root.join(sanitize_filename(clean_name, "vault")),
+    };
+
+    std::fs::create_dir_all(&target_path)
+        .map_err(|err| laravel::Error::msg(format!("Erro ao criar pasta no disco: {err}")))?;
+
+    let folder_str = target_path.to_string_lossy().to_string();
+    let desc = description.trim().to_string();
+    let now = now_timestamp();
+
+    let id = db::query!(
+        "INSERT INTO vaults (name, folder_path, description, created_at, updated_at)
+         VALUES ({clean_name}, {folder_str}, {desc}, {now}, {now})
+         RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("Falha ao criar pasta no banco SQLite."))?;
+
+    let size_bytes = compute_directory_size(&target_path);
+
+    Ok(VaultFolder {
+        id,
+        name: clean_name.to_string(),
+        folder_path: folder_str,
+        description: desc,
+        asset_count: 0,
+        size_bytes,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+/// Edits a Vault folder name, description, and optionally changes its disk path (moving files if needed).
+pub async fn update_vault(
+    vault_id: i64,
+    new_name: &str,
+    new_folder_path: Option<&str>,
+    new_description: &str,
+) -> laravel::Result<()> {
+    let clean_name = new_name.trim();
+    if clean_name.is_empty() {
+        return Err(laravel::Error::msg("Informe o nome da pasta (Vault)."));
+    }
+
+    let existing = db::query!("SELECT folder_path FROM vaults WHERE id = {vault_id}")
+        .select()
+        .await?;
+    let Some(row) = existing.into_iter().next() else {
+        return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
+    };
+    let old_path: String = row.try_get("folder_path")?;
+    let final_path = match new_folder_path.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(p) => p.to_string(),
+        None => old_path.clone(),
+    };
+
+    if final_path != old_path {
+        let src = Path::new(&old_path);
+        let dst = Path::new(&final_path);
+        if src.is_dir() && !dst.exists() {
+            if let Some(parent) = dst.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if std::fs::rename(src, dst).is_err() {
+                std::fs::create_dir_all(dst).map_err(|err| {
+                    laravel::Error::msg(format!("Erro ao criar nova pasta no disco: {err}"))
+                })?;
+            }
+        } else {
+            std::fs::create_dir_all(dst).map_err(|err| {
+                laravel::Error::msg(format!("Erro ao preparar pasta no disco: {err}"))
+            })?;
+        }
+    }
+
+    let now = now_timestamp();
+    let desc = new_description.trim().to_string();
+    db::query!(
+        "UPDATE vaults
+            SET name = {clean_name}, folder_path = {final_path}, description = {desc}, updated_at = {now}
+          WHERE id = {vault_id}"
+    )
+    .update()
+    .await?;
+
+    if final_path != old_path {
+        let asset_rows =
+            db::query!("SELECT id, file_name, file_path FROM assets WHERE vault_id = {vault_id}")
+                .select()
+                .await?;
+        for arow in asset_rows {
+            let aid: i64 = arow.try_get("id")?;
+            let fname: String = arow.try_get("file_name")?;
+            let old_file: String = arow.try_get("file_path")?;
+            let new_file = Path::new(&final_path).join(&fname);
+            if Path::new(&old_file).is_file() && !new_file.exists() {
+                let _ = std::fs::rename(&old_file, &new_file);
+            }
+            let new_file_str = new_file.to_string_lossy().to_string();
+            db::query!(
+                "UPDATE assets SET file_path = {new_file_str}, updated_at = {now} WHERE id = {aid}"
+            )
+            .update()
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Deletes a Vault folder from SQLite (and optionally removes its directory from disk).
+pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Result<()> {
+    let rows = db::query!("SELECT folder_path FROM vaults WHERE id = {vault_id}")
+        .select()
+        .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
+    };
+    let folder_path: String = row.try_get("folder_path")?;
+
+    let thumb_rows = db::query!("SELECT thumbnail_path FROM assets WHERE vault_id = {vault_id}")
+        .select()
+        .await?;
+
+    db::query!("DELETE FROM vaults WHERE id = {vault_id}")
+        .delete()
+        .await?;
+
+    for trow in thumb_rows {
+        let tpath: String = trow.try_get("thumbnail_path")?;
+        if !tpath.is_empty() {
+            let _ = std::fs::remove_file(&tpath);
+        }
+    }
+
+    if mode == VaultDeleteMode::AlsoRemoveDiskFiles {
+        let p = Path::new(&folder_path);
+        if p.is_dir() {
+            let _ = std::fs::remove_dir_all(p);
+        }
+    }
+
+    Ok(())
+}
+
+/// Inserts a new media asset record into SQLite.
+pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
+    let now = now_timestamp();
+    let width_i = i64::from(rec.width);
+    let height_i = i64::from(rec.height);
+    let size_i = i64::try_from(rec.size_bytes).unwrap_or(0);
+
+    let id = db::query!(
+        "INSERT INTO assets (
+            vault_id, category_id, title, file_name, file_path, format, platform,
+            source_url, duration_secs, width, height, size_bytes, thumbnail_path,
+            created_at, updated_at
+         )
+         VALUES (
+            {rec.vault_id}, {rec.category_id}, {rec.title}, {rec.file_name}, {rec.file_path},
+            {rec.format}, {rec.platform}, {rec.source_url}, {rec.duration_secs},
+            {width_i}, {height_i}, {size_i}, {rec.thumbnail_path}, {now}, {now}
+         )
+         RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("Falha ao salvar asset no SQLite."))?;
+
+    Ok(id)
+}
+
+/// Moves an asset from its current Vault folder into another Vault folder on disk and in SQLite.
+pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<()> {
+    let asset_rows =
+        db::query!("SELECT vault_id, file_name, file_path FROM assets WHERE id = {asset_id}")
+            .select()
+            .await?;
+    let Some(arow) = asset_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Asset não encontrado."));
+    };
+    let current_vault_id: i64 = arow.try_get("vault_id")?;
+    if current_vault_id == target_vault_id {
+        return Ok(());
+    }
+    let file_name: String = arow.try_get("file_name")?;
+    let src_path: String = arow.try_get("file_path")?;
+
+    let vault_rows = db::query!("SELECT folder_path FROM vaults WHERE id = {target_vault_id}")
+        .select()
+        .await?;
+    let Some(vrow) = vault_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Pasta de destino não encontrada."));
+    };
+    let dest_dir: String = vrow.try_get("folder_path")?;
+
+    let dest_path = move_file_between_dirs(Path::new(&src_path), Path::new(&dest_dir), &file_name)
+        .map_err(laravel::Error::msg)?;
+    let new_file_name = dest_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&file_name)
+        .to_string();
+    let new_file_path = dest_path.to_string_lossy().to_string();
+    let new_size = std::fs::metadata(&dest_path)
+        .map(|m| i64::try_from(m.len()).unwrap_or(0))
+        .unwrap_or(0);
+    let now = now_timestamp();
+
+    db::query!(
+        "UPDATE assets
+            SET vault_id = {target_vault_id}, file_name = {new_file_name}, file_path = {new_file_path},
+                size_bytes = CASE WHEN {new_size} > 0 THEN {new_size} ELSE size_bytes END,
+                updated_at = {now}
+          WHERE id = {asset_id}"
+    )
+    .update()
+    .await?;
+
+    Ok(())
+}
+
+fn move_file_between_dirs(src: &Path, dest_dir: &Path, file_name: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dest_dir)
+        .map_err(|err| format!("Erro ao criar pasta destino: {err}"))?;
+    let mut candidate = dest_dir.join(file_name);
+    if candidate.exists() && candidate != src {
+        let stem = Path::new(file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("meme");
+        let ext = Path::new(file_name)
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("mp4");
+        for n in 2..=9999 {
+            let alt = dest_dir.join(format!("{stem}_{n}.{ext}"));
+            if !alt.exists() {
+                candidate = alt;
+                break;
+            }
+        }
+    }
+    if src.is_file() && src != candidate && std::fs::rename(src, &candidate).is_err() {
+        std::fs::copy(src, &candidate).map_err(|err| format!("Erro ao copiar arquivo: {err}"))?;
+        let _ = std::fs::remove_file(src);
+    }
+    Ok(candidate)
+}
+
+/// Updates an asset's title and/or category classification.
+pub async fn update_asset(
+    asset_id: i64,
+    title: &str,
+    category_id: Option<i64>,
+) -> laravel::Result<()> {
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        return Err(laravel::Error::msg("Informe um título para o asset."));
+    }
+    let now = now_timestamp();
+    db::query!(
+        "UPDATE assets
+            SET title = {clean_title}, category_id = {category_id}, updated_at = {now}
+          WHERE id = {asset_id}"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
+/// Deletes an asset from SQLite and removes its media + thumbnail files from disk.
+pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
+    let rows = db::query!("SELECT file_path, thumbnail_path FROM assets WHERE id = {asset_id}")
+        .select()
+        .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Asset não encontrado."));
+    };
+    let file_path: String = row.try_get("file_path")?;
+    let thumb_path: String = row.try_get("thumbnail_path")?;
+
+    db::query!("DELETE FROM assets WHERE id = {asset_id}")
+        .delete()
+        .await?;
+
+    if !file_path.is_empty() {
+        let _ = std::fs::remove_file(&file_path);
+    }
+    if !thumb_path.is_empty() {
+        let _ = std::fs::remove_file(&thumb_path);
+    }
+    Ok(())
+}
+
+/// Loads a single asset by ID.
+pub async fn find_asset(asset_id: i64) -> laravel::Result<Option<MediaAsset>> {
+    let snap = load_snapshot().await?;
+    Ok(snap.assets.into_iter().find(|a| a.id == asset_id))
+}
+
+/// Loads a single vault by ID.
+pub async fn find_vault(vault_id: i64) -> laravel::Result<Option<VaultFolder>> {
+    let snap = load_snapshot().await?;
+    Ok(snap.vaults.into_iter().find(|v| v.id == vault_id))
+}
+
+/// Loads persisted application preferences.
+pub async fn load_prefs() -> laravel::Result<AppPrefs> {
+    let rows = db::query!("SELECT key, value FROM app_prefs")
+        .select()
+        .await?;
+    let mut prefs = AppPrefs::default();
+    for row in rows {
+        let k: String = row.try_get("key")?;
+        let v: String = row.try_get("value")?;
+        match k.as_str() {
+            "theme" => prefs.theme = v,
+            "side_min" => prefs.side_min = v == "1" || v == "true",
+            "yt_dlp_path" => prefs.yt_dlp_path = v,
+            "ffmpeg_path" => prefs.ffmpeg_path = v,
+            "ffprobe_path" => prefs.ffprobe_path = v,
+            "default_vault_root" => prefs.default_vault_root = v,
+            "server_url" => prefs.server_url = v,
+            _ => {}
+        }
+    }
+    Ok(prefs)
+}
+
+/// Persists application preferences in `app_prefs`.
+pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
+    let pairs = [
+        ("theme", prefs.theme.as_str()),
+        ("side_min", if prefs.side_min { "1" } else { "0" }),
+        ("yt_dlp_path", prefs.yt_dlp_path.as_str()),
+        ("ffmpeg_path", prefs.ffmpeg_path.as_str()),
+        ("ffprobe_path", prefs.ffprobe_path.as_str()),
+        ("default_vault_root", prefs.default_vault_root.as_str()),
+        ("server_url", prefs.server_url.as_str()),
+    ];
+    for (k, v) in pairs {
+        db::query!(
+            "INSERT INTO app_prefs (key, value)
+             VALUES ({k}, {v})
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        )
+        .insert()
+        .await?;
+    }
+    Ok(())
+}

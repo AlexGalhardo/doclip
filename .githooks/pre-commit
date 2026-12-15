@@ -1,0 +1,61 @@
+#!/usr/bin/env sh
+# Pre-commit hook do monorepo MemeVault
+# Ativado via: git config core.hooksPath .githooks
+
+set -e
+
+staged_files=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged_files" ] && exit 0
+
+# 1. Bloqueia binarios compilados, bancos locais, midias e keystores
+for f in $staged_files; do
+    case "$f" in
+        *.exe|*.apk|*.sqlite|*.sqlite-wal|*.sqlite-shm|*.keystore|*.jks|.env|.env.*|*.mp4|*.mp3|*.mkv|*.webm)
+            echo "[pre-commit] ERRO: Arquivo bloqueado no Git: $f"
+            echo "  Binarios (.exe/.apk) devem ser publicados via GitHub Releases (build-all-release.bat --publish)."
+            echo "  Bancos SQLite, midias, .env e keystores nunca devem ser commitados."
+            exit 1
+            ;;
+    esac
+done
+
+# 2. Bloqueia arquivos individuais acima de 25 MB (previne bloat no repositorio)
+max_bytes=26214400
+for f in $staged_files; do
+    if [ -f "$f" ]; then
+        size=$(wc -c < "$f" 2>/dev/null || echo 0)
+        if [ "$size" -gt "$max_bytes" ]; then
+            echo "[pre-commit] ERRO: Arquivo maior que 25 MB: $f ($size bytes)"
+            echo "  Use GitHub Releases para distribuir arquivos grandes."
+            exit 1
+        fi
+    fi
+done
+
+# 3. Garante que arquivos compartilhados entre desktop/, mobile/ e web/ estao sincronizados
+shared_migrations="
+database/migrations/2026_12_15_000001_create_memevault_tables.rs
+"
+
+for rel in $shared_migrations; do
+    d="desktop/$rel"
+    m="mobile/$rel"
+    w="web/$rel"
+    if [ -f "$d" ] && [ -f "$m" ] && ! cmp -s "$d" "$m"; then
+        echo "[pre-commit] ERRO: Migracao divergente entre $d e $m."
+        exit 1
+    fi
+    if [ -f "$d" ] && [ -f "$w" ] && ! cmp -s "$d" "$w"; then
+        echo "[pre-commit] ERRO: Migracao divergente entre $d e $w."
+        exit 1
+    fi
+done
+
+if [ -f "desktop/assets/logo.png" ] && [ -f "mobile/assets/logo.png" ]; then
+    if ! cmp -s "desktop/assets/logo.png" "mobile/assets/logo.png"; then
+        echo "[pre-commit] ERRO: desktop/assets/logo.png e mobile/assets/logo.png divergentes."
+        exit 1
+    fi
+fi
+
+exit 0

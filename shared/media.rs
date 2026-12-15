@@ -1,0 +1,871 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Deserialize;
+
+use crate::domain::{
+    CropRect, DownloadFormat, MediaPlatform, SplitSegment, TrimRange, plan_60s_splits,
+    sanitize_filename, validate_duration,
+};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt as _;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Resolved external media binary paths (`yt-dlp`/`youtube-dl`, `ffmpeg`, `ffprobe`).
+#[derive(Debug, Clone, Default)]
+pub struct MediaTools {
+    pub yt_dlp: Option<PathBuf>,
+    pub ffmpeg: Option<PathBuf>,
+    pub ffprobe: Option<PathBuf>,
+}
+
+/// Metadata extracted from a local media file via `ffprobe`.
+#[derive(Debug, Clone)]
+pub struct MediaProbe {
+    pub duration_secs: f64,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: u64,
+}
+
+/// Metadata extracted from a remote URL via `yt-dlp --dump-json` prior to download.
+#[derive(Debug, Clone)]
+pub struct RemoteProbe {
+    pub title: String,
+    pub duration_secs: f64,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Result of a completed download, edit, or 60s split operation.
+#[derive(Debug, Clone)]
+pub struct ProcessedMedia {
+    pub title: String,
+    pub file_name: String,
+    pub file_path: PathBuf,
+    pub format: DownloadFormat,
+    pub duration_secs: f64,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: u64,
+    pub thumbnail_path: PathBuf,
+}
+
+/// Parameters for downloading media from a social platform.
+#[derive(Debug, Clone)]
+pub struct DownloadRequest {
+    pub platform: MediaPlatform,
+    pub url: String,
+    pub custom_name: String,
+    pub format: DownloadFormat,
+    pub output_dir: PathBuf,
+    pub thumb_dir: PathBuf,
+}
+
+/// Parameters for trimming and/or cropping a video.
+#[derive(Debug, Clone)]
+pub struct EditRequest {
+    pub input_path: PathBuf,
+    pub output_name: String,
+    pub output_dir: PathBuf,
+    pub thumb_dir: PathBuf,
+    pub trim: Option<TrimRange>,
+    pub crop: Option<CropRect>,
+}
+
+/// Parameters for splitting a >1 min video into 60-second Reels chunks.
+#[derive(Debug, Clone)]
+pub struct Split60Request {
+    pub input_path: PathBuf,
+    pub base_name: String,
+    pub output_dir: PathBuf,
+    pub thumb_dir: PathBuf,
+}
+
+fn new_hidden_command(program: &Path) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Returns the user-local `%LOCALAPPDATA%\MemeVault\bin` directory for managed tools.
+#[must_use]
+pub fn managed_bin_dir() -> PathBuf {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        PathBuf::from(local).join("MemeVault").join("bin")
+    } else if let Some(home) = std::env::var_os("HOME") {
+        PathBuf::from(home).join(".memevault").join("bin")
+    } else {
+        PathBuf::from("bin")
+    }
+}
+
+/// Resolves `yt-dlp`/`youtube-dl`, `ffmpeg`, and `ffprobe` from prefs, PATH, and standard Windows locations.
+#[must_use]
+pub fn discover_tools(pref_yt_dlp: &str, pref_ffmpeg: &str, pref_ffprobe: &str) -> MediaTools {
+    let yt_dlp = resolve_binary(
+        pref_yt_dlp,
+        &["yt-dlp.exe", "yt-dlp", "youtube-dl.exe", "youtube-dl"],
+        &extra_yt_dlp_dirs(),
+    );
+    let ffmpeg = resolve_binary(pref_ffmpeg, &["ffmpeg.exe", "ffmpeg"], &extra_ffmpeg_dirs());
+    let ffprobe = resolve_binary(
+        pref_ffprobe,
+        &["ffprobe.exe", "ffprobe"],
+        &extra_ffmpeg_dirs(),
+    );
+
+    MediaTools {
+        yt_dlp,
+        ffmpeg,
+        ffprobe,
+    }
+}
+
+fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![managed_bin_dir()];
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let local_path = PathBuf::from(local);
+        dirs.push(
+            local_path
+                .join("Programs")
+                .join("Stuarty-FFmpeg")
+                .join("bin"),
+        );
+        dirs.push(local_path.join("Microsoft").join("WinGet").join("Links"));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        dirs.push(parent.to_path_buf());
+        dirs.push(parent.join("bin"));
+    }
+    dirs
+}
+
+fn extra_yt_dlp_dirs() -> Vec<PathBuf> {
+    let mut dirs = extra_ffmpeg_dirs();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let py_root = PathBuf::from(local).join("Programs").join("Python");
+        if let Ok(entries) = std::fs::read_dir(py_root) {
+            for entry in entries.flatten() {
+                dirs.push(entry.path().join("Scripts"));
+            }
+        }
+    }
+    dirs
+}
+
+fn resolve_binary(preferred: &str, names: &[&str], extra_dirs: &[PathBuf]) -> Option<PathBuf> {
+    let trimmed = preferred.trim();
+    if !trimmed.is_empty() {
+        let p = PathBuf::from(trimmed);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for name in names {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    for dir in extra_dirs {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
+}
+
+/// Downloads the official `yt-dlp` release binary for Windows, Linux, or macOS into the managed bin directory.
+///
+/// # Errors
+/// Returns a Portuguese error message when the download or write fails.
+pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
+    let bin_dir = managed_bin_dir();
+    std::fs::create_dir_all(&bin_dir)
+        .map_err(|err| format!("Erro ao criar pasta {}: {err}", bin_dir.display()))?;
+
+    #[cfg(windows)]
+    let (file_name, url, curl_bin) = (
+        "yt-dlp.exe",
+        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+        "curl.exe",
+    );
+    #[cfg(target_os = "macos")]
+    let (file_name, url, curl_bin) = (
+        "yt-dlp",
+        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
+        "curl",
+    );
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let (file_name, url, curl_bin) = (
+        "yt-dlp",
+        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
+        "curl",
+    );
+
+    let target = bin_dir.join(file_name);
+
+    let status = new_hidden_command(Path::new(curl_bin))
+        .args(["-fSL", "--retry", "2", "-o"])
+        .arg(&target)
+        .arg(url)
+        .status()
+        .map_err(|err| format!("Falha ao executar {curl_bin} para baixar yt-dlp: {err}"))?;
+
+    if !status.success() || !target.is_file() {
+        let _ = std::fs::remove_file(&target);
+        return Err(
+            "Não foi possível baixar yt-dlp automaticamente. Verifique a conexão com a internet."
+                .into(),
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Ok(meta) = std::fs::metadata(&target) {
+            let mut perms = meta.permissions();
+            perms.set_mode(0o755);
+            let _ = std::fs::set_permissions(&target, perms);
+        }
+    }
+
+    Ok(target)
+}
+
+#[derive(Deserialize)]
+struct FfprobeOutput {
+    #[serde(default)]
+    streams: Vec<FfprobeStream>,
+    #[serde(default)]
+    format: FfprobeFormat,
+}
+
+#[derive(Deserialize)]
+struct FfprobeStream {
+    #[serde(default)]
+    codec_type: String,
+    #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
+}
+
+#[derive(Default, Deserialize)]
+struct FfprobeFormat {
+    #[serde(default)]
+    duration: Option<String>,
+    #[serde(default)]
+    size: Option<String>,
+}
+
+/// Inspects a local media file using `ffprobe` (duration, resolution, size).
+///
+/// # Errors
+/// Returns a Portuguese error if `ffprobe` is missing, fails, or returns invalid JSON.
+pub fn probe_local_media(tools: &MediaTools, path: &Path) -> Result<MediaProbe, String> {
+    if !path.is_file() {
+        return Err(format!("Arquivo não encontrado: {}", path.display()));
+    }
+    let fs_size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+
+    let Some(ffprobe) = tools.ffprobe.as_deref() else {
+        return Ok(MediaProbe {
+            duration_secs: 0.0,
+            width: 0,
+            height: 0,
+            size_bytes: fs_size,
+        });
+    };
+
+    let output = new_hidden_command(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+        ])
+        .arg(path)
+        .output()
+        .map_err(|err| format!("Falha ao executar ffprobe: {err}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "ffprobe falhou ao ler o arquivo: {}",
+            stderr.trim()
+        ));
+    }
+
+    let parsed: FfprobeOutput = serde_json::from_slice(&output.stdout)
+        .map_err(|err| format!("Saída inválida do ffprobe: {err}"))?;
+
+    let duration_secs = parsed
+        .format
+        .duration
+        .as_deref()
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(0.0);
+
+    let size_bytes = parsed
+        .format
+        .size
+        .as_deref()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(fs_size);
+
+    let video_stream = parsed.streams.iter().find(|s| s.codec_type == "video");
+    let width = video_stream.and_then(|s| s.width).unwrap_or(0);
+    let height = video_stream.and_then(|s| s.height).unwrap_or(0);
+
+    Ok(MediaProbe {
+        duration_secs,
+        width,
+        height,
+        size_bytes,
+    })
+}
+
+#[derive(Deserialize)]
+struct YtDlpJson {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    duration: Option<f64>,
+    #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
+}
+
+/// Probes remote video metadata via `yt-dlp --dump-json` and enforces the 10-minute ceiling.
+///
+/// # Errors
+/// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 10 minutes.
+pub fn probe_remote_url(tools: &MediaTools, url: &str) -> Result<RemoteProbe, String> {
+    let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
+        "yt-dlp / youtube-dl não encontrado. Clique em 'Baixar yt-dlp' nas ferramentas ou instale no PATH."
+            .to_string()
+    })?;
+
+    let output = new_hidden_command(yt_dlp)
+        .args(["--dump-json", "--no-playlist", "--no-warnings", url])
+        .output()
+        .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let snippet = stderr.lines().last().unwrap_or("Erro desconhecido").trim();
+        return Err(format!("Não foi possível consultar o vídeo: {snippet}"));
+    }
+
+    let first_line = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let parsed: YtDlpJson = serde_json::from_str(&first_line)
+        .map_err(|err| format!("Metadados inválidos retornados pelo downloader: {err}"))?;
+
+    let duration_secs = parsed.duration.unwrap_or(0.0);
+    if duration_secs > 0.0 {
+        validate_duration(duration_secs)?;
+    }
+
+    Ok(RemoteProbe {
+        title: parsed.title.unwrap_or_else(|| "video".into()),
+        duration_secs,
+        width: parsed.width.unwrap_or(0),
+        height: parsed.height.unwrap_or(0),
+    })
+}
+
+/// Generates a unique destination file path inside `dir` without overwriting existing clips.
+#[must_use]
+pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    let base = sanitize_filename(stem, "meme");
+    let first = dir.join(format!("{base}.{ext}"));
+    if !first.exists() {
+        return first;
+    }
+    for n in 2..=9999 {
+        let candidate = dir.join(format!("{base}_{n}.{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dir.join(format!("{base}_{}.{}", std::process::id(), ext))
+}
+
+/// Generates a JPEG poster thumbnail for a video file using `ffmpeg`.
+pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Path) -> bool {
+    let Some(ffmpeg) = tools.ffmpeg.as_deref() else {
+        return false;
+    };
+    if let Some(parent) = thumb_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let status = new_hidden_command(ffmpeg)
+        .args(["-y", "-ss", "00:00:01", "-i"])
+        .arg(video_path)
+        .args([
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            "-vf",
+            "scale=480:-2",
+            "-q:v",
+            "4",
+        ])
+        .arg(thumb_path)
+        .status();
+
+    if status.is_ok_and(|s| s.success()) && thumb_path.is_file() {
+        return true;
+    }
+    // Retry at frame 0 for ultra-short clips (< 1 second).
+    let retry = new_hidden_command(ffmpeg)
+        .args(["-y", "-ss", "0", "-i"])
+        .arg(video_path)
+        .args([
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            "-vf",
+            "scale=480:-2",
+            "-q:v",
+            "4",
+        ])
+        .arg(thumb_path)
+        .status();
+    retry.is_ok_and(|s| s.success()) && thumb_path.is_file()
+}
+
+/// Downloads a video or audio clip from YouTube, X.com, Reddit, Instagram, or TikTok.
+///
+/// # Errors
+/// Returns a Portuguese error when the URL is invalid, exceeds 10 minutes, or download fails.
+pub fn download_from_platform(
+    tools: &MediaTools,
+    req: &DownloadRequest,
+) -> Result<ProcessedMedia, String> {
+    let url = req.platform.validate_url(&req.url)?;
+    let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
+        "yt-dlp / youtube-dl não encontrado. Instale via botão 'Baixar yt-dlp' nas ferramentas."
+            .to_string()
+    })?;
+
+    std::fs::create_dir_all(&req.output_dir)
+        .map_err(|err| format!("Erro ao criar pasta do vault: {err}"))?;
+    std::fs::create_dir_all(&req.thumb_dir)
+        .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
+
+    let remote = probe_remote_url(tools, &url)?;
+    let chosen_title = if req.custom_name.trim().is_empty() {
+        remote.title.clone()
+    } else {
+        req.custom_name.trim().to_string()
+    };
+
+    let ext = req.format.extension();
+    let dest_path = unique_output_path(&req.output_dir, &chosen_title, ext);
+    let stem = dest_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("meme")
+        .to_string();
+    let template = req.output_dir.join(format!("{stem}.%(ext)s"));
+
+    let mut cmd = new_hidden_command(yt_dlp);
+    cmd.args(["--no-playlist", "--no-warnings"]);
+    if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
+        cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
+    }
+
+    match req.format {
+        DownloadFormat::Mp4 => {
+            cmd.args([
+                "-f",
+                "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+                "--merge-output-format",
+                "mp4",
+            ]);
+        }
+        DownloadFormat::Mp3 => {
+            cmd.args(["-x", "--audio-format", "mp3", "--audio-quality", "0"]);
+        }
+    }
+
+    cmd.arg("-o").arg(&template).arg(&url);
+
+    let output = cmd
+        .output()
+        .map_err(|err| format!("Falha ao executar download: {err}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let snippet = stderr.lines().last().unwrap_or("Falha no download").trim();
+        return Err(format!(
+            "Erro ao baixar de {}: {snippet}",
+            req.platform.display_name()
+        ));
+    }
+
+    let final_path = if dest_path.is_file() {
+        dest_path
+    } else {
+        find_downloaded_file(&req.output_dir, &stem, ext).ok_or_else(|| {
+            "Download finalizado, mas o arquivo de saída não foi encontrado na pasta do vault."
+                .to_string()
+        })?
+    };
+
+    let probe = probe_local_media(tools, &final_path)?;
+    let duration_secs = if probe.duration_secs > 0.0 {
+        probe.duration_secs
+    } else {
+        remote.duration_secs
+    };
+    if duration_secs > 0.0
+        && let Err(err) = validate_duration(duration_secs)
+    {
+        let _ = std::fs::remove_file(&final_path);
+        return Err(err);
+    }
+
+    let file_name = final_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("meme.mp4")
+        .to_string();
+
+    let thumb_path = if req.format == DownloadFormat::Mp4 {
+        let candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+        if generate_thumbnail(tools, &final_path, &candidate) {
+            candidate
+        } else {
+            PathBuf::new()
+        }
+    } else {
+        PathBuf::new()
+    };
+
+    Ok(ProcessedMedia {
+        title: chosen_title,
+        file_name,
+        file_path: final_path,
+        format: req.format,
+        duration_secs,
+        width: if probe.width > 0 {
+            probe.width
+        } else {
+            remote.width
+        },
+        height: if probe.height > 0 {
+            probe.height
+        } else {
+            remote.height
+        },
+        size_bytes: probe.size_bytes,
+        thumbnail_path: thumb_path,
+    })
+}
+
+fn find_downloaded_file(dir: &Path, stem: &str, ext: &str) -> Option<PathBuf> {
+    let direct = dir.join(format!("{stem}.{ext}"));
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file()
+            && let Some(name) = p.file_stem().and_then(|s| s.to_str())
+            && name == stem
+        {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Picks the best available H.264-compatible video encoder supported by the installed FFmpeg build
+/// (`libx264` on GPL builds, `libopenh264` on LGPL builds like Stuarty-FFmpeg, or `mpeg4` fallback).
+fn select_video_encoder_args(ffmpeg: &Path) -> Vec<&'static str> {
+    let out = new_hidden_command(ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .output();
+    let list = out
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+
+    if list.contains(" libx264 ") {
+        vec![
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+        ]
+    } else if list.contains(" libopenh264 ") {
+        vec!["-c:v", "libopenh264", "-b:v", "4M", "-pix_fmt", "yuv420p"]
+    } else if list.contains(" h264_mf ") {
+        vec!["-c:v", "h264_mf", "-pix_fmt", "yuv420p"]
+    } else {
+        vec!["-c:v", "mpeg4", "-q:v", "4", "-pix_fmt", "yuv420p"]
+    }
+}
+
+/// Trims and/or crops a video file using `ffmpeg` and enforces the 10-minute ceiling.
+///
+/// # Errors
+/// Returns a Portuguese error when `ffmpeg` is missing, input exceeds 10 min, or encoding fails.
+pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedia, String> {
+    let ffmpeg = tools
+        .ffmpeg
+        .as_deref()
+        .ok_or_else(|| "FFmpeg não encontrado no PC. Configure o caminho do ffmpeg.".to_string())?;
+
+    let src_probe = probe_local_media(tools, &req.input_path)?;
+    if src_probe.duration_secs > 0.0 {
+        validate_duration(src_probe.duration_secs)?;
+    }
+
+    if req.trim.is_none() && req.crop.is_none() {
+        return Err("Informe um intervalo de corte (início/fim) ou dimensões de crop.".into());
+    }
+
+    std::fs::create_dir_all(&req.output_dir)
+        .map_err(|err| format!("Erro ao criar pasta de destino: {err}"))?;
+    std::fs::create_dir_all(&req.thumb_dir)
+        .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
+
+    let stem_base = if req.output_name.trim().is_empty() {
+        let orig = req
+            .input_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("editado");
+        format!("{orig}_edit")
+    } else {
+        req.output_name.trim().to_string()
+    };
+    let dest_path = unique_output_path(&req.output_dir, &stem_base, "mp4");
+
+    let video_args = select_video_encoder_args(ffmpeg);
+    let mut cmd = new_hidden_command(ffmpeg);
+    cmd.arg("-y");
+    if let Some(trim) = req.trim {
+        cmd.args([
+            "-ss",
+            &format!("{:.3}", trim.start_secs),
+            "-to",
+            &format!("{:.3}", trim.end_secs),
+        ]);
+    }
+    cmd.arg("-i").arg(&req.input_path);
+    if let Some(crop) = req.crop {
+        cmd.args(["-vf", &crop.ffmpeg_filter()]);
+    }
+    cmd.args(&video_args)
+        .args(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
+        .arg(&dest_path);
+
+    let output = cmd
+        .output()
+        .map_err(|err| format!("Falha ao executar ffmpeg: {err}"))?;
+
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&dest_path);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let snippet = stderr.lines().last().unwrap_or("Erro no FFmpeg").trim();
+        return Err(format!("Falha ao editar vídeo: {snippet}"));
+    }
+
+    let out_probe = probe_local_media(tools, &dest_path)?;
+    let stem = dest_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("editado")
+        .to_string();
+    let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+    let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
+        thumb_candidate
+    } else {
+        PathBuf::new()
+    };
+
+    let file_name = dest_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("editado.mp4")
+        .to_string();
+
+    Ok(ProcessedMedia {
+        title: stem_base,
+        file_name,
+        file_path: dest_path,
+        format: DownloadFormat::Mp4,
+        duration_secs: out_probe.duration_secs,
+        width: out_probe.width,
+        height: out_probe.height,
+        size_bytes: out_probe.size_bytes,
+        thumbnail_path,
+    })
+}
+
+/// Splits a video (> 1 min and <= 10 min) automatically into 60-second chunks for Instagram Reels.
+///
+/// # Errors
+/// Returns a Portuguese error when duration is invalid, `ffmpeg` is unavailable, or cutting fails.
+pub fn split_video_60s(
+    tools: &MediaTools,
+    req: &Split60Request,
+) -> Result<(Vec<SplitSegment>, Vec<ProcessedMedia>), String> {
+    let ffmpeg = tools
+        .ffmpeg
+        .as_deref()
+        .ok_or_else(|| "FFmpeg não encontrado no PC. Configure o caminho do ffmpeg.".to_string())?;
+
+    let src_probe = probe_local_media(tools, &req.input_path)?;
+    let segments = plan_60s_splits(src_probe.duration_secs)?;
+
+    std::fs::create_dir_all(&req.output_dir)
+        .map_err(|err| format!("Erro ao criar pasta de destino: {err}"))?;
+    std::fs::create_dir_all(&req.thumb_dir)
+        .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
+
+    let base_stem = if req.base_name.trim().is_empty() {
+        req.input_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("reels")
+            .to_string()
+    } else {
+        req.base_name.trim().to_string()
+    };
+
+    let video_args = select_video_encoder_args(ffmpeg);
+    let mut outputs = Vec::with_capacity(segments.len());
+
+    for seg in &segments {
+        let part_title = format!("{base_stem}_parte{:02}", seg.index);
+        let dest_path = unique_output_path(&req.output_dir, &part_title, "mp4");
+
+        let output = new_hidden_command(ffmpeg)
+            .args([
+                "-y",
+                "-ss",
+                &format!("{:.3}", seg.start_secs),
+                "-t",
+                &format!("{:.3}", seg.duration_secs),
+                "-i",
+            ])
+            .arg(&req.input_path)
+            .args(&video_args)
+            .args(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
+            .arg(&dest_path)
+            .output()
+            .map_err(|err| format!("Falha ao executar ffmpeg na parte {}: {err}", seg.index))?;
+
+        if !output.status.success() {
+            let _ = std::fs::remove_file(&dest_path);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let snippet = stderr.lines().last().unwrap_or("Erro no FFmpeg").trim();
+            return Err(format!("Erro ao gerar parte {}: {snippet}", seg.index));
+        }
+
+        let probe = probe_local_media(tools, &dest_path)?;
+        let stem = dest_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("parte")
+            .to_string();
+        let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+        let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
+            thumb_candidate
+        } else {
+            PathBuf::new()
+        };
+        let file_name = dest_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("parte.mp4")
+            .to_string();
+
+        outputs.push(ProcessedMedia {
+            title: part_title,
+            file_name,
+            file_path: dest_path,
+            format: DownloadFormat::Mp4,
+            duration_secs: if probe.duration_secs > 0.0 {
+                probe.duration_secs
+            } else {
+                seg.duration_secs
+            },
+            width: probe.width,
+            height: probe.height,
+            size_bytes: probe.size_bytes,
+            thumbnail_path,
+        });
+    }
+
+    Ok((segments, outputs))
+}
+
+/// Moves a media file into a target Vault folder (falling back to copy + delete across drives).
+///
+/// # Errors
+/// Returns a Portuguese error message when the file cannot be moved.
+pub fn move_asset_file(
+    src_path: &Path,
+    dest_dir: &Path,
+    file_name: &str,
+) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dest_dir)
+        .map_err(|err| format!("Erro ao preparar pasta de destino: {err}"))?;
+
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("mp4");
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("meme");
+    let dest_path = unique_output_path(dest_dir, stem, ext);
+
+    if !src_path.is_file() {
+        return Ok(dest_path);
+    }
+    if src_path == dest_path {
+        return Ok(dest_path);
+    }
+
+    if std::fs::rename(src_path, &dest_path).is_err() {
+        std::fs::copy(src_path, &dest_path)
+            .map_err(|err| format!("Erro ao copiar arquivo para a nova pasta: {err}"))?;
+        let _ = std::fs::remove_file(src_path);
+    }
+
+    Ok(dest_path)
+}

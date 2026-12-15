@@ -1,0 +1,53 @@
+[package]
+name = "memevault-desktop"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.99"
+description = "MemeVault Desktop Windows (Rust + GPUI Kit + Laravel Rust + SQLite)"
+publish = false
+
+[lib]
+name = "app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "memevault-desktop"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+gpui-kit = "1.0.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+laravel-rust = { version = "0.3.0", default-features = false, features = ["database-sqlite"] }
+rfd = "0.18.0"
+ring = "0.17.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "sync"] }
+tracing = "0.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.build-override]
+opt-level = 1
+debug = 0
+
+[profile.test]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
