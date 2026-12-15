@@ -18,7 +18,11 @@ web/dist/
 *.exe
 *.apk
 
-# Local media files, vaults and thumbnails
+# Local media files (uploads/ and exports/ folders stay tracked in Git via .gitkeep)
+uploads/*
+!uploads/.gitkeep
+exports/*
+!exports/.gitkeep
 vaults/
 media/
 thumbnails/
@@ -27,6 +31,9 @@ thumbnails/
 *.mkv
 *.webm
 *.mov
+*.avi
+*.m4a
+*.wav
 
 # Secrets, backups and OS clutter
 .env

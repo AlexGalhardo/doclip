@@ -182,13 +182,13 @@ mod tests {
             updated_at: "15/12/2026 08:30".into(),
         };
 
-        let session = authenticate_with_users("alex", "alex123", &[alex.clone()])
+        let session = authenticate_with_users("alex", "alex123", std::slice::from_ref(&alex))
             .expect("alex / alex123 must authenticate");
         assert_eq!(session.username, "alex");
         assert!(session.is_admin);
 
-        assert!(authenticate_with_users("ALEX", "alex123", &[alex.clone()]).is_some());
-        assert!(authenticate_with_users("alex", "errada", &[alex.clone()]).is_none());
+        assert!(authenticate_with_users("ALEX", "alex123", std::slice::from_ref(&alex)).is_some());
+        assert!(authenticate_with_users("alex", "errada", std::slice::from_ref(&alex)).is_none());
         assert!(authenticate_with_users("outro", "alex123", &[alex]).is_none());
     }
 

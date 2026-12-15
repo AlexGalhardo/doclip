@@ -3,7 +3,7 @@ use gpui_kit::{Hsla, IntoElement, ParentElement as _, Styled, div, rgb};
 
 use crate::domain::MediaPlatform;
 
-/// All 8 main sidebar destinations required by MemeVault.
+/// All sidebar destinations (8 core MemeVault sections + Configurações).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageId {
     Vault,
@@ -14,6 +14,7 @@ pub enum PageId {
     TikTok,
     EditVideo,
     Split60,
+    Configuracoes,
 }
 
 impl PageId {
@@ -28,6 +29,7 @@ impl PageId {
             Self::TikTok => "TikTok",
             Self::EditVideo => "Edit Video",
             Self::Split60 => "60 seconds",
+            Self::Configuracoes => "Configurações",
         }
     }
 
@@ -46,6 +48,9 @@ impl PageId {
                 "Corte tempo (início → fim) e dimensões (crop x, y, largura, altura)"
             }
             Self::Split60 => "Corte vídeos (> 1 min e <= 10 min) automaticamente em blocos de 60s",
+            Self::Configuracoes => {
+                "Proteção de exclusão, zoom da interface, tela cheia, pastas uploads/exports e ferramentas"
+            }
         }
     }
 
@@ -57,7 +62,7 @@ impl PageId {
             Self::Reddit => Some(MediaPlatform::Reddit),
             Self::Instagram => Some(MediaPlatform::Instagram),
             Self::TikTok => Some(MediaPlatform::TikTok),
-            Self::Vault | Self::EditVideo | Self::Split60 => None,
+            Self::Vault | Self::EditVideo | Self::Split60 | Self::Configuracoes => None,
         }
     }
 }
@@ -86,11 +91,48 @@ pub fn emerald_text(dark: bool) -> Hsla {
 }
 
 #[must_use]
+pub fn emerald_soft(dark: bool) -> Hsla {
+    if dark {
+        Hsla::from(rgb(0x064e3b))
+    } else {
+        Hsla::from(rgb(0xd1fae5))
+    }
+}
+
+#[must_use]
 pub fn amber_text(dark: bool) -> Hsla {
     if dark {
         Hsla::from(rgb(0xfbbf24))
     } else {
         Hsla::from(rgb(0xb45309))
+    }
+}
+
+#[must_use]
+pub fn red_danger() -> Hsla {
+    Hsla::from(rgb(0xdc2626))
+}
+
+#[must_use]
+pub fn red_danger_hover() -> Hsla {
+    Hsla::from(rgb(0xb91c1c))
+}
+
+#[must_use]
+pub fn red_soft(dark: bool) -> Hsla {
+    if dark {
+        Hsla::from(rgb(0x450a0a))
+    } else {
+        Hsla::from(rgb(0xfee2e2))
+    }
+}
+
+#[must_use]
+pub fn red_text(dark: bool) -> Hsla {
+    if dark {
+        Hsla::from(rgb(0xfca5a5))
+    } else {
+        Hsla::from(rgb(0xb91c1c))
     }
 }
 

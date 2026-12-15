@@ -1,9 +1,24 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { router } from "@inertiajs/react";
-import { Download as DownloadIcon, Link2, Play, HardDrive, Clock } from "lucide-react";
+import {
+    Download as DownloadIcon,
+    Link2,
+    Play,
+    HardDrive,
+    Clock,
+    FolderCheck,
+} from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { MediaPreview } from "../components/MediaPreview";
-import { Category, MediaAsset, VaultFolder, formatBytes, formatDuration } from "../types";
+import {
+    Category,
+    MediaAsset,
+    RemotePreviewInfo,
+    VaultFolder,
+    formatBytes,
+    formatDuration,
+    sanitizeFilename,
+} from "../types";
 
 interface DownloadPageProps {
     platform: string;
@@ -13,6 +28,11 @@ interface DownloadPageProps {
     categories: Category[];
     recent_assets: MediaAsset[];
 }
+
+type DownloadStage =
+    | { kind: "idle" }
+    | { kind: "stage1" }
+    | { kind: "stage2"; percent: number };
 
 export default function Download({
     platform,
@@ -27,19 +47,67 @@ export default function Download({
     const [format, setFormat] = useState<"mp4" | "mp3">("mp4");
     const [vaultId, setVaultId] = useState<number>(vaults[0]?.id ?? 0);
     const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
-    const [downloading, setDownloading] = useState(false);
+    const [stage, setStage] = useState<DownloadStage>({ kind: "idle" });
     const [statusMsg, setStatusMsg] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [remotePreview, setRemotePreview] = useState<RemotePreviewInfo | null>(null);
     const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(recent_assets[0] ?? null);
+
+    const selectedVault = useMemo(
+        () => vaults.find((v) => v.id === vaultId) ?? vaults[0] ?? null,
+        [vaults, vaultId]
+    );
+
+    const fullDestinationPath = useMemo(() => {
+        if (!selectedVault) return "Crie ou selecione uma pasta (Vault) primeiro.";
+        const sep = selectedVault.folder_path.includes("\\") ? "\\" : "/";
+        const base = selectedVault.folder_path.replace(/[\\/]+$/, "");
+        const stem = customName.trim()
+            ? sanitizeFilename(customName, "meme")
+            : "<nome_do_arquivo>";
+        return `${base}${sep}${stem}.${format}`;
+    }, [selectedVault, customName, format]);
+
+    const busy = stage.kind !== "idle";
 
     const handleDownload = async (e: React.FormEvent) => {
         e.preventDefault();
-        setDownloading(true);
+        if (!url.trim()) {
+            setErrorMsg("Informe o link do vídeo (campo obrigatório).");
+            return;
+        }
+        if (!customName.trim()) {
+            setErrorMsg("Informe o nome do arquivo (campo obrigatório).");
+            return;
+        }
+
         setErrorMsg(null);
-        setStatusMsg("Consultando metadados e baixando via yt-dlp / youtube-dl...");
+        setRemotePreview(null);
+        setStage({ kind: "stage1" });
+        setStatusMsg("Etapa 1/2: Buscando vídeo na URL e carregando preview...");
 
         try {
-            const resp = await fetch("/api/v1/downloads", {
+            // Stage 1: Probe metadata & display preview thumbnail
+            const probeResp = await fetch("/api/v1/downloads/probe", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ platform, url }),
+            });
+            const probeData = await probeResp.json();
+            if (!probeResp.ok) {
+                setErrorMsg(probeData.error || "Falha ao buscar vídeo na URL informada.");
+                setStatusMsg(null);
+                setStage({ kind: "idle" });
+                return;
+            }
+            setRemotePreview(probeData as RemotePreviewInfo);
+            setStage({ kind: "stage2", percent: 0 });
+            setStatusMsg(
+                `Etapa 2/2: Preview carregado (${probeData.title}) — iniciando download...`
+            );
+
+            // Stage 2: Start async job & poll live 0..100% progress
+            const startResp = await fetch("/api/v1/downloads/start", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -51,24 +119,68 @@ export default function Download({
                     category_id: categoryId || null,
                 }),
             });
-            const data = await resp.json();
-            if (!resp.ok) {
-                setErrorMsg(data.error || "Falha ao baixar vídeo.");
+            const startData = await startResp.json();
+            if (!startResp.ok) {
+                setErrorMsg(startData.error || "Falha ao iniciar download.");
                 setStatusMsg(null);
-            } else {
-                setStatusMsg(`Download concluído: ${data.asset.file_name} (${formatBytes(data.asset.size_bytes)})`);
-                setPreviewAsset(data.asset);
-                setUrl("");
-                setCustomName("");
-                router.reload({ only: ["recent_assets", "vaults", "total_size_bytes"] });
+                setRemotePreview(null);
+                setStage({ kind: "idle" });
+                return;
+            }
+
+            const jobId: string = startData.job_id;
+            let done = false;
+            while (!done) {
+                await new Promise((r) => setTimeout(r, 250));
+                const pollResp = await fetch(`/api/v1/downloads/jobs/${jobId}`);
+                const pollData = await pollResp.json();
+                if (!pollResp.ok) {
+                    setErrorMsg(pollData.error || "Falha ao consultar progresso.");
+                    setRemotePreview(null);
+                    setStage({ kind: "idle" });
+                    return;
+                }
+                if (pollData.stage === "downloading") {
+                    const pct = Number(pollData.percent || 0);
+                    setStage({ kind: "stage2", percent: pct });
+                    setStatusMsg(`Etapa 2/2: Baixando vídeo... ${pct.toFixed(0)}%`);
+                } else if (pollData.stage === "done") {
+                    done = true;
+                    setRemotePreview(null);
+                    setStage({ kind: "idle" });
+                    if (pollData.asset) {
+                        setPreviewAsset(pollData.asset);
+                        setStatusMsg(
+                            `Download concluído (100%): ${pollData.asset.file_name} (${formatBytes(
+                                pollData.asset.size_bytes
+                            )})`
+                        );
+                    }
+                    setUrl("");
+                    setCustomName("");
+                    router.reload({ only: ["recent_assets", "vaults", "total_size_bytes"] });
+                } else if (pollData.stage === "error") {
+                    done = true;
+                    setRemotePreview(null);
+                    setStage({ kind: "idle" });
+                    setStatusMsg(null);
+                    setErrorMsg(pollData.error || "Falha ao baixar vídeo.");
+                }
             }
         } catch {
             setErrorMsg("Erro de rede ao comunicar com o backend.");
             setStatusMsg(null);
-        } finally {
-            setDownloading(false);
+            setRemotePreview(null);
+            setStage({ kind: "idle" });
         }
     };
+
+    const barPct =
+        stage.kind === "stage1"
+            ? 20
+            : stage.kind === "stage2"
+              ? Math.max(5, Math.min(100, stage.percent))
+              : 0;
 
     return (
         <AppLayout
@@ -84,7 +196,7 @@ export default function Download({
                     >
                         <div>
                             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                                Link do {platform_label} *
+                                Link do {platform_label} * (obrigatório)
                             </label>
                             <div className="relative">
                                 <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -102,10 +214,11 @@ export default function Download({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
                                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                                    Nome do Arquivo (opcional)
+                                    Nome do Arquivo * (obrigatório)
                                 </label>
                                 <input
                                     type="text"
+                                    required
                                     value={customName}
                                     onChange={(e) => setCustomName(e.target.value)}
                                     placeholder="Ex.: risada_chaves"
@@ -180,6 +293,53 @@ export default function Download({
                             </div>
                         </div>
 
+                        {/* Explicit full destination path */}
+                        <div className="rounded-xl border border-indigo-500/40 bg-slate-950/90 p-3">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-400">
+                                <FolderCheck className="h-3.5 w-3.5" />
+                                Caminho completo onde o vídeo será salvo:
+                            </div>
+                            <div className="mt-1 break-all font-mono text-xs text-slate-200">
+                                {fullDestinationPath}
+                            </div>
+                        </div>
+
+                        {/* 2-Stage Loading Bar */}
+                        {busy && (
+                            <div className="space-y-2 rounded-xl border border-indigo-500/60 bg-slate-950 p-3.5">
+                                <div className="flex items-center justify-between text-xs font-semibold">
+                                    <span
+                                        className={
+                                            stage.kind === "stage2"
+                                                ? "text-emerald-400"
+                                                : "text-indigo-400"
+                                        }
+                                    >
+                                        {stage.kind === "stage2"
+                                            ? "✓ Etapa 1: Preview carregado"
+                                            : "⏳ Etapa 1: Buscando vídeo e preview..."}
+                                    </span>
+                                    <span
+                                        className={
+                                            stage.kind === "stage2"
+                                                ? "text-indigo-400"
+                                                : "text-slate-500"
+                                        }
+                                    >
+                                        {stage.kind === "stage2"
+                                            ? `⏳ Etapa 2: Download ${stage.percent.toFixed(0)}%`
+                                            : "Etapa 2: Aguardando..."}
+                                    </span>
+                                </div>
+                                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                                    <div
+                                        className="h-full rounded-full bg-indigo-500 transition-all duration-200"
+                                        style={{ width: `${barPct}%` }}
+                                    />
+                                </div>
+                            </div>
+                        )}
+
                         {statusMsg && (
                             <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
                                 {statusMsg}
@@ -193,13 +353,15 @@ export default function Download({
 
                         <button
                             type="submit"
-                            disabled={downloading || vaults.length === 0}
+                            disabled={busy || vaults.length === 0}
                             className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-indigo-500 disabled:opacity-50"
                         >
                             <DownloadIcon className="h-4 w-4" />
-                            {downloading
-                                ? "Baixando mídia..."
-                                : `Baixar do ${platform_label} (.${format})`}
+                            {stage.kind === "stage1"
+                                ? "Etapa 1/2: Buscando vídeo e preview..."
+                                : stage.kind === "stage2"
+                                  ? `Etapa 2/2: Baixando... ${stage.percent.toFixed(0)}%`
+                                  : `Baixar do ${platform_label} (.${format})`}
                         </button>
                     </form>
 
@@ -218,7 +380,10 @@ export default function Download({
                                     <button
                                         key={item.id}
                                         type="button"
-                                        onClick={() => setPreviewAsset(item)}
+                                        onClick={() => {
+                                            setRemotePreview(null);
+                                            setPreviewAsset(item);
+                                        }}
                                         className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
                                             previewAsset?.id === item.id
                                                 ? "border-indigo-500 bg-indigo-950/40"
@@ -245,7 +410,7 @@ export default function Download({
                                         </div>
                                         <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600/20 px-2.5 py-1 text-xs font-semibold text-indigo-300">
                                             <Play className="h-3 w-3" />
-                                            Ver
+                                            Assistir
                                         </span>
                                     </button>
                                 ))}
@@ -257,7 +422,7 @@ export default function Download({
                 {/* Full Preview */}
                 <div className="xl:col-span-6">
                     <div className="sticky top-24">
-                        <MediaPreview asset={previewAsset} />
+                        <MediaPreview asset={previewAsset} remotePreview={remotePreview} />
                     </div>
                 </div>
             </div>

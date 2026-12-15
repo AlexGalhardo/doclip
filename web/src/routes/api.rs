@@ -6,6 +6,8 @@ use crate::http::handlers::api;
 pub fn routes(route: &mut Router) {
     route.prefix("/v1").group(|v1| {
         v1.get("/state", api::state);
+        v1.get("/prefs", api::get_prefs);
+        v1.put("/prefs", api::update_prefs);
         v1.post("/tools/install-ytdlp", api::install_ytdlp);
 
         v1.post("/vaults", api::create_vault);
@@ -17,6 +19,9 @@ pub fn routes(route: &mut Router) {
         v1.delete("/assets/{id}", api::delete_asset);
 
         v1.post("/downloads", api::download_media);
+        v1.post("/downloads/probe", api::probe_download);
+        v1.post("/downloads/start", api::start_download_job);
+        v1.get("/downloads/jobs/{id}", api::download_job_status);
         v1.post("/edit-video", api::edit_video_from_vault);
         v1.post("/edit-video/upload", api::edit_video_upload)
             .middleware(LimitUploads::megabytes(500));

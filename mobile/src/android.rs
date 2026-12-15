@@ -180,6 +180,22 @@ pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onMedia
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onDownloadProgress(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    stage: i32,
+    percent: i32,
+    label: JString<'_>,
+) {
+    let label_str = env.get_string(&label).map(String::from).unwrap_or_default();
+    on_window(move |ui| {
+        ui.set_download_stage(stage);
+        ui.set_download_progress(percent);
+        ui.set_download_progress_label(label_str.into());
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onStatusMessage(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,

@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 use axum::extract::Query;
 use laravel::axum::Json as AxumJson;
@@ -8,10 +11,49 @@ use laravel::validation::{Valid, Validate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::domain::{CropRect, DownloadFormat, MediaPlatform, TrimRange, parse_timestamp};
+use crate::domain::{
+    CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, normalize_zoom_pct,
+    parse_timestamp, sanitize_filename,
+};
 use crate::http::inertia::current_tools_status;
 use crate::media::{self, DownloadRequest, EditRequest, Split60Request};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
+
+#[derive(Debug, Clone, Serialize)]
+struct DownloadJobState {
+    job_id: String,
+    stage: String,
+    percent: f32,
+    asset: Option<MediaAsset>,
+    error: Option<String>,
+}
+
+static DOWNLOAD_JOBS: LazyLock<Mutex<HashMap<String, DownloadJobState>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
+
+fn archive_uploaded_file(uploaded: &UploadedFile) -> PathBuf {
+    let db_path = resolve_db_path();
+    let uploads_dir = store::resolve_uploads_dir(&db_path);
+    let _ = std::fs::create_dir_all(&uploads_dir);
+    let raw_name = uploaded.client_name();
+    let ext = std::path::Path::new(raw_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("mp4");
+    let stem = std::path::Path::new(raw_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("upload");
+    let safe_stem = sanitize_filename(stem, "upload");
+    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let dest = uploads_dir.join(format!("{safe_stem}_{stamp}.{ext}"));
+    if std::fs::copy(uploaded.path(), &dest).is_ok() {
+        dest
+    } else {
+        uploaded.path().to_path_buf()
+    }
+}
 
 fn json_err(status: StatusCode, msg: impl Into<String>) -> Response {
     Json(json!({ "error": msg.into() }))
@@ -48,6 +90,51 @@ pub async fn state() -> Response {
             }))
             .into_response()
         }
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+/// Returns persisted user preferences.
+pub async fn get_prefs() -> Response {
+    match store::load_prefs().await {
+        Ok(prefs) => Json(json!({ "prefs": prefs })).into_response(),
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UpdatePrefsPayload {
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
+    pub zoom_pct: Option<u16>,
+    #[serde(default)]
+    pub fullscreen: Option<bool>,
+    #[serde(default)]
+    pub auto_upgrade: Option<bool>,
+}
+
+/// Persists UI preferences (theme, zoom, fullscreen, auto_upgrade).
+pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Response {
+    let mut prefs = store::load_prefs().await.unwrap_or_default();
+    if let Some(theme) = payload.theme {
+        prefs.theme = if theme == "light" {
+            "light".into()
+        } else {
+            "dark".into()
+        };
+    }
+    if let Some(zoom) = payload.zoom_pct {
+        prefs.zoom_pct = normalize_zoom_pct(zoom);
+    }
+    if let Some(fs) = payload.fullscreen {
+        prefs.fullscreen = fs;
+    }
+    if let Some(au) = payload.auto_upgrade {
+        prefs.auto_upgrade = au;
+    }
+    match store::save_prefs(&prefs).await {
+        Ok(()) => Json(json!({ "ok": true, "prefs": prefs })).into_response(),
         Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
     }
 }
@@ -150,14 +237,26 @@ pub async fn move_asset(
 pub struct UpdateAssetPayload {
     pub title: String,
     #[serde(default)]
+    pub file_stem: Option<String>,
+    #[serde(default)]
     pub category_id: Option<i64>,
+    #[serde(default)]
+    pub vault_id: Option<i64>,
 }
 
 pub async fn update_asset(
     Params(id): Params<i64>,
     AxumJson(payload): AxumJson<UpdateAssetPayload>,
 ) -> Response {
-    match store::update_asset(id, &payload.title, payload.category_id).await {
+    match store::edit_asset_full(
+        id,
+        &payload.title,
+        payload.file_stem.as_deref(),
+        payload.category_id,
+        payload.vault_id,
+    )
+    .await
+    {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
     }
@@ -192,6 +291,12 @@ pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Res
         Ok(p) => p,
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
     };
+    if payload.custom_name.trim().is_empty() {
+        return json_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Informe o nome do arquivo (campo obrigatório).",
+        );
+    }
     let format = match payload.format.parse::<DownloadFormat>() {
         Ok(f) => f,
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
@@ -249,6 +354,178 @@ pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Res
                 .with_status(StatusCode::CREATED)
         }
         Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ProbePayload {
+    pub platform: String,
+    pub url: String,
+}
+
+/// Stage 1 of 2-stage download: fetches remote video metadata + preview thumbnail URL.
+pub async fn probe_download(AxumJson(payload): AxumJson<ProbePayload>) -> Response {
+    let platform = match payload.platform.parse::<MediaPlatform>() {
+        Ok(p) => p,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
+    if let Err(err) = platform.validate_url(&payload.url) {
+        return json_err(StatusCode::UNPROCESSABLE_ENTITY, err);
+    }
+    let tools = resolve_tools().await;
+    let url = payload.url.clone();
+    match tokio::task::spawn_blocking(move || media::probe_remote_url(&tools, &url)).await {
+        Ok(Ok(probe)) => Json(json!({
+            "title": probe.title,
+            "duration_secs": probe.duration_secs,
+            "width": probe.width,
+            "height": probe.height,
+            "thumbnail_url": probe.thumbnail_url,
+            "uploader": probe.uploader,
+        }))
+        .into_response(),
+        Ok(Err(err)) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+/// Stage 2 of 2-stage download: starts async download job streaming live 0..100% progress.
+pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) -> Response {
+    let platform = match payload.platform.parse::<MediaPlatform>() {
+        Ok(p) => p,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
+    if let Err(err) = platform.validate_url(&payload.url) {
+        return json_err(StatusCode::UNPROCESSABLE_ENTITY, err);
+    }
+    if payload.custom_name.trim().is_empty() {
+        return json_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Informe o nome do arquivo (campo obrigatório).",
+        );
+    }
+    let format = match payload.format.parse::<DownloadFormat>() {
+        Ok(f) => f,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
+    let Ok(Some(vault)) = store::find_vault(payload.vault_id).await else {
+        return json_err(
+            StatusCode::NOT_FOUND,
+            "Pasta (Vault) selecionada não encontrada.",
+        );
+    };
+
+    let job_id = format!("dl-{}", NEXT_JOB_ID.fetch_add(1, Ordering::Relaxed));
+    if let Ok(mut jobs) = DOWNLOAD_JOBS.lock() {
+        jobs.insert(
+            job_id.clone(),
+            DownloadJobState {
+                job_id: job_id.clone(),
+                stage: "downloading".into(),
+                percent: 0.0,
+                asset: None,
+                error: None,
+            },
+        );
+    }
+
+    let tools = resolve_tools().await;
+    let db_path = resolve_db_path();
+    let thumb_dir = store::resolve_thumb_dir(&db_path);
+    let job_id_bg = job_id.clone();
+
+    tokio::spawn(async move {
+        let req = DownloadRequest {
+            platform,
+            url: payload.url.clone(),
+            custom_name: payload.custom_name.clone(),
+            format,
+            output_dir: PathBuf::from(&vault.folder_path),
+            thumb_dir,
+        };
+        let jid_progress = job_id_bg.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            media::download_from_platform_with_progress(&tools, &req, None, move |pct| {
+                if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
+                    && let Some(job) = jobs.get_mut(&jid_progress)
+                {
+                    job.percent = pct;
+                }
+            })
+        })
+        .await;
+
+        match res {
+            Ok(Ok(processed)) => {
+                let record = NewAssetRecord {
+                    vault_id: vault.id,
+                    category_id: payload.category_id,
+                    title: processed.title,
+                    file_name: processed.file_name,
+                    file_path: processed.file_path.to_string_lossy().to_string(),
+                    format: processed.format.extension().to_string(),
+                    platform: platform.as_str().to_string(),
+                    source_url: payload.url,
+                    duration_secs: processed.duration_secs,
+                    width: processed.width,
+                    height: processed.height,
+                    size_bytes: processed.size_bytes,
+                    thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+                };
+                match store::create_asset(&record).await {
+                    Ok(id) => {
+                        let asset = store::find_asset(id).await.ok().flatten();
+                        if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
+                            && let Some(job) = jobs.get_mut(&job_id_bg)
+                        {
+                            job.stage = "done".into();
+                            job.percent = 100.0;
+                            job.asset = asset;
+                        }
+                    }
+                    Err(err) => {
+                        if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
+                            && let Some(job) = jobs.get_mut(&job_id_bg)
+                        {
+                            job.stage = "error".into();
+                            job.error = Some(err.to_string());
+                        }
+                    }
+                }
+            }
+            Ok(Err(err)) => {
+                if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
+                    && let Some(job) = jobs.get_mut(&job_id_bg)
+                {
+                    job.stage = "error".into();
+                    job.error = Some(err);
+                }
+            }
+            Err(err) => {
+                if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
+                    && let Some(job) = jobs.get_mut(&job_id_bg)
+                {
+                    job.stage = "error".into();
+                    job.error = Some(err.to_string());
+                }
+            }
+        }
+    });
+
+    Json(json!({ "job_id": job_id }))
+        .into_response()
+        .with_status(StatusCode::ACCEPTED)
+}
+
+/// Polls live progress (0..100%) for a background download job.
+pub async fn download_job_status(Params(id): Params<String>) -> Response {
+    let job = DOWNLOAD_JOBS
+        .lock()
+        .ok()
+        .and_then(|jobs| jobs.get(&id).cloned());
+    match job {
+        Some(state) => Json(state).into_response(),
+        None => json_err(StatusCode::NOT_FOUND, "Job de download não encontrado."),
     }
 }
 
@@ -480,8 +757,9 @@ pub async fn edit_video_upload(Valid(form): Valid<EditUploadForm>) -> Response {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| form.video.client_name().to_string());
 
+    let archived_path = archive_uploaded_file(&form.video);
     execute_edit(EditParams {
-        input_path: form.video.path().to_path_buf(),
+        input_path: archived_path,
         start_time: form.start_time.unwrap_or_default(),
         end_time: form.end_time.unwrap_or_default(),
         enable_crop,
@@ -612,11 +890,6 @@ pub async fn split60_upload(Valid(form): Valid<Split60UploadForm>) -> Response {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| form.video.client_name().to_string());
 
-    execute_split60(
-        form.video.path().to_path_buf(),
-        base_name,
-        vault_id,
-        category_id,
-    )
-    .await
+    let archived_path = archive_uploaded_file(&form.video);
+    execute_split60(archived_path, base_name, vault_id, category_id).await
 }

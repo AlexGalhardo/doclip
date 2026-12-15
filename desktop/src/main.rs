@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use app::services::backend::DesktopBackend;
+use app::services::updater::{self, UpdateCheckResult};
 use app::store::resolve_default_db_path;
 use app::ui::assets::AppAssets;
 use app::ui::login::DesktopRoot;
@@ -22,19 +23,27 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    let mut no_auto_upgrade = false;
     let mut db_override: Option<PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--db"
-            && let Some(val) = args.get(i + 1)
-        {
-            db_override = Some(PathBuf::from(val));
-            i += 1;
+        match args[i].as_str() {
+            "--no-auto-upgrade" => no_auto_upgrade = true,
+            "--db" => {
+                if let Some(val) = args.get(i + 1) {
+                    db_override = Some(PathBuf::from(val));
+                    i += 1;
+                }
+            }
+            other if other.starts_with("--db=") => {
+                db_override = Some(PathBuf::from(&other["--db=".len()..]));
+            }
+            _ => {}
         }
         i += 1;
     }
 
-    let db_path = db_override.unwrap_or_else(resolve_default_db_path);
+    let db_path = db_override.clone().unwrap_or_else(resolve_default_db_path);
     let backend = match DesktopBackend::boot(db_path) {
         Ok(b) => b,
         Err(err) => {
@@ -42,6 +51,17 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    if !no_auto_upgrade
+        && backend
+            .load_prefs()
+            .map(|p| p.auto_upgrade)
+            .unwrap_or(false)
+        && let Ok(UpdateCheckResult::Available(update)) = updater::check_for_update()
+        && updater::launch_upgrade(&update, db_override.as_deref()).is_ok()
+    {
+        return ExitCode::SUCCESS;
+    }
 
     gpui_kit::application()
         .with_assets(AppAssets)

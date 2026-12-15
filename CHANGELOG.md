@@ -4,6 +4,19 @@ Todas as alterações relevantes do **MemeVault** são documentadas neste arquiv
 
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto segue [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] - 2026-12-15
+
+### Added
+
+- **video-player:** Player de vídeo completo nos 3 alvos com reprodução fluida em tempo real, Play/Pause, seek (`0:00`, `-5s`, `+5s`) e controle de velocidade estilo YouTube até **2x** (`0.5x`, `1x`, `1.25x`, `1.5x`, `2x`) — decoder FFmpeg BGRA ao vivo no GPUI Desktop, HTML5 `<video>` com controle `playbackRate` na Web e `VideoView` + `MediaPlayer.setPlaybackParams` no Android.
+- **settings:** Nova tela **Configurações** com link na sidebar/menu nos 3 alvos seguindo o padrão do projeto `patrimonio/`:
+  - Trava de segurança por sessão **"Deletar itens nessa sessão?"** (sempre **desativada por padrão** ao abrir o app);
+  - **Auto-atualização (Auto-upgrade)** no padrão `patrimonio/` (`desktop/src/services/updater.rs`, `--no-auto-upgrade`, verificação local de builds mais novas, limpeza automática de `.exe`/`.apk` obsoletos e parser pronto para GitHub Releases);
+  - **Zoom geral** (`-20% (80%)`, `Padrão (100%)`, `+20% (120%)`), **Tela Cheia**, tema claro/escuro e visualização/cópia das pastas padrão (`exports/`, `uploads/`, SQLite).
+- **downloads:** Barra de loading em **2 etapas** nos downloads (Etapa 1: busca metadados + exibe preview do vídeo da URL; Etapa 2: barra de progresso ao vivo `0%` → `100%` via `yt-dlp`), campos **Link** e **Nome do Arquivo** obrigatórios e exibição explícita do caminho completo onde o vídeo será salvo.
+- **ux-modals:** Botões de exclusão vermelhos arredondados (`rounded-full`), botões com rótulos explícitos (`Criar Pasta`, `Escanear`, `Editar`, `Assistir`, `Renomear / Editar`, `Excluir`) e modais dedicados para criação, edição/renomeação de arquivo no disco e **confirmação obrigatória de exclusão**.
+- **storage:** Pastas padrão `uploads/` e `exports/` criadas e versionadas vazias (`.gitkeep`) na raiz do repositório, com `.gitignore` ignorando arquivos de vídeo e `.mp3`.
+
 ## [1.0.0] - 2026-12-15
 
 ### Added

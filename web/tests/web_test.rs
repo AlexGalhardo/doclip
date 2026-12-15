@@ -111,7 +111,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     // 5. Rejects invalid platform URL via API
     let bad_dl = application
         .post("/api/v1/downloads")
-        .json(&json!({
+        .json(json!({
             "platform": "youtube",
             "url": "https://tiktok.com/@x/video/1",
             "custom_name": "teste",
@@ -120,4 +120,32 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         }))
         .await;
     bad_dl.assert_unprocessable();
+
+    // 6. Rejects empty custom_name (filename is mandatory)
+    let missing_name = application
+        .post("/api/v1/downloads")
+        .json(json!({
+            "platform": "youtube",
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "custom_name": "   ",
+            "format": "mp4",
+            "vault_id": 1
+        }))
+        .await;
+    missing_name.assert_unprocessable();
+
+    // 7. Persists zoom, fullscreen and auto_upgrade via /api/v1/prefs
+    let prefs_put = application
+        .put("/api/v1/prefs")
+        .json(json!({
+            "zoom_pct": 120,
+            "fullscreen": true,
+            "auto_upgrade": false
+        }))
+        .await;
+    prefs_put.assert_ok();
+    let prefs_json: serde_json::Value = prefs_put.json();
+    assert_eq!(prefs_json["prefs"]["zoom_pct"], 120);
+    assert_eq!(prefs_json["prefs"]["fullscreen"], true);
+    assert_eq!(prefs_json["prefs"]["auto_upgrade"], false);
 }

@@ -9,7 +9,9 @@ use crate::domain::{
     AppPrefs, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, UserAccount,
     VaultFolder, VaultSnapshot, validate_duration,
 };
-use crate::media::{self, DownloadRequest, EditRequest, MediaProbe, MediaTools, Split60Request};
+use crate::media::{
+    self, DownloadRequest, EditRequest, MediaProbe, MediaTools, RemoteProbe, Split60Request,
+};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 
 #[cfg(windows)]
@@ -95,6 +97,121 @@ impl DesktopBackend {
     #[must_use]
     pub fn default_vault_root(&self) -> &Path {
         &self.default_vault_root
+    }
+
+    #[must_use]
+    pub fn uploads_dir(&self) -> PathBuf {
+        store::resolve_uploads_dir(&self.db_path)
+    }
+
+    /// Copies a locally picked upload video into `uploads/` for organized processing.
+    pub fn archive_upload(&self, source_path: &Path) -> Result<PathBuf, String> {
+        let dir = self.uploads_dir();
+        std::fs::create_dir_all(&dir)
+            .map_err(|err| format!("Erro ao criar pasta uploads/: {err}"))?;
+        let name = source_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("upload.mp4");
+        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+        let dest = dir.join(format!("{ts}_{name}"));
+        if source_path == dest {
+            return Ok(dest);
+        }
+        std::fs::copy(source_path, &dest)
+            .map_err(|err| format!("Erro ao copiar arquivo para uploads/: {err}"))?;
+        Ok(dest)
+    }
+
+    pub fn edit_asset_full(
+        &self,
+        asset_id: i64,
+        new_title: &str,
+        new_file_stem: Option<&str>,
+        category_id: Option<i64>,
+        target_vault_id: Option<i64>,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::edit_asset_full(
+                    asset_id,
+                    new_title,
+                    new_file_stem,
+                    category_id,
+                    target_vault_id,
+                )
+                .await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    /// Stage 1 of two-stage download: fetches remote metadata & preview thumbnail and validates <= 10 min.
+    pub fn probe_remote_url(
+        &self,
+        platform: MediaPlatform,
+        url: &str,
+    ) -> Result<RemoteProbe, String> {
+        let valid_url = platform.validate_url(url)?;
+        let tools = self.discover_tools();
+        media::probe_remote_url_with_thumb(&tools, &valid_url, Some(&self.thumb_dir))
+    }
+
+    /// Stage 2 of two-stage download: downloads media with live 0..100% progress callbacks.
+    #[allow(clippy::too_many_arguments)]
+    pub fn download_media_with_progress<F>(
+        &self,
+        platform: MediaPlatform,
+        url: &str,
+        custom_name: &str,
+        format: DownloadFormat,
+        vault_id: i64,
+        category_id: Option<i64>,
+        prefetched: Option<RemoteProbe>,
+        on_progress: F,
+    ) -> Result<MediaAsset, String>
+    where
+        F: FnMut(f32),
+    {
+        let snap = self.load_snapshot()?;
+        let vault = snap
+            .vaults
+            .into_iter()
+            .find(|v| v.id == vault_id)
+            .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
+        let tools = self.discover_tools();
+        let req = DownloadRequest {
+            platform,
+            url: url.to_string(),
+            custom_name: custom_name.to_string(),
+            format,
+            output_dir: PathBuf::from(&vault.folder_path),
+            thumb_dir: self.thumb_dir.clone(),
+        };
+        let processed =
+            media::download_from_platform_with_progress(&tools, &req, prefetched, on_progress)?;
+        let rec = NewAssetRecord {
+            vault_id,
+            category_id,
+            title: processed.title,
+            file_name: processed.file_name,
+            file_path: processed.file_path.to_string_lossy().to_string(),
+            format: processed.format.extension().to_string(),
+            platform: platform.as_str().to_string(),
+            source_url: url.to_string(),
+            duration_secs: processed.duration_secs,
+            width: processed.width,
+            height: processed.height,
+            size_bytes: processed.size_bytes,
+            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+        };
+        let id = self
+            .rt
+            .block_on(self.app.scope(async || store::create_asset(&rec).await))
+            .map_err(|err| err.to_string())?;
+        self.rt
+            .block_on(self.app.scope(async || store::find_asset(id).await))
+            .map_err(|err| err.to_string())?
+            .ok_or_else(|| "Falha ao recarregar asset salvo.".into())
     }
 
     #[must_use]

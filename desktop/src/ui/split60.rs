@@ -323,13 +323,17 @@ pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -
                                             .small()
                                             .icon(IconName::Play)
                                             .label("Assistir")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.select_preview_asset(c.clone(), cx);
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.select_and_play_asset(
+                                                    c.clone(),
+                                                    window,
+                                                    cx,
+                                                );
                                             })),
                                     )
                             })),
                     )
                 }),
         )
-        .child(v_flex().w(px(420.)).flex_shrink_0().child(render_preview_panel(app, cx)))
+        .child(v_flex().w(px(450.)).flex_shrink_0().child(render_preview_panel(app, cx)))
 }

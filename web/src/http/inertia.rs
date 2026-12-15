@@ -69,6 +69,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         };
 
         let tools = current_tools_status().await;
+        let prefs = store::load_prefs().await.unwrap_or_default();
         let total_size_bytes = store::load_snapshot()
             .await
             .map(|snap| snap.total_size_bytes)
@@ -79,6 +80,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             build_tag => crate::BUILD_TAG,
             build_display => crate::BUILD_DISPLAY,
             tools => tools,
+            prefs => prefs,
             total_size_bytes => total_size_bytes,
         })
     }

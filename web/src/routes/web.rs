@@ -19,4 +19,5 @@ pub fn routes(route: &mut Router) {
     route.get("/download/{platform}", pages::download_page);
     route.get("/edit-video", pages::edit_video_page);
     route.get("/split-60s", pages::split60_page);
+    route.get("/configuracoes", pages::settings_page);
 }

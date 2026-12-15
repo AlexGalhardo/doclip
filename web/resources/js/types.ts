@@ -45,6 +45,28 @@ export interface ToolsStatus {
     ffprobe: string | null;
 }
 
+export interface AppPrefs {
+    theme: string;
+    side_min: boolean;
+    zoom_pct: number;
+    fullscreen: boolean;
+    auto_upgrade: boolean;
+    yt_dlp_path: string;
+    ffmpeg_path: string;
+    ffprobe_path: string;
+    default_vault_root: string;
+    server_url: string;
+}
+
+export interface RemotePreviewInfo {
+    title: string;
+    duration_secs: number;
+    width: number;
+    height: number;
+    thumbnail_url: string;
+    uploader: string;
+}
+
 export interface SharedProps {
     auth: {
         username: string;
@@ -53,11 +75,44 @@ export interface SharedProps {
     build_tag: string;
     build_display: string;
     tools: ToolsStatus;
+    prefs?: AppPrefs;
     total_size_bytes: number;
     flash?: {
         success?: string;
         error?: string;
     };
+}
+
+export const PLAYBACK_SPEEDS = [0.5, 1, 1.25, 1.5, 2] as const;
+
+// Session-only deletion guard (always starts false on every new session / page reload).
+let _sessionDeleteEnabled = false;
+const _sessionDeleteListeners = new Set<(enabled: boolean) => void>();
+
+export function getSessionDeleteEnabled(): boolean {
+    return _sessionDeleteEnabled;
+}
+
+export function setSessionDeleteEnabled(next: boolean): void {
+    _sessionDeleteEnabled = next;
+    _sessionDeleteListeners.forEach((fn) => fn(next));
+}
+
+export function subscribeSessionDelete(fn: (enabled: boolean) => void): () => void {
+    _sessionDeleteListeners.add(fn);
+    return () => {
+        _sessionDeleteListeners.delete(fn);
+    };
+}
+
+export function sanitizeFilename(raw: string, fallback = "meme"): string {
+    const cleaned = raw
+        .trim()
+        .replace(/[^a-zA-Z0-9_\-\s.]/g, "_")
+        .replace(/\s+/g, "_")
+        .replace(/_+/g, "_")
+        .replace(/^[._]+|[._]+$/g, "");
+    return cleaned.slice(0, 80) || fallback;
 }
 
 export function formatBytes(bytes: number): string {

@@ -12,7 +12,7 @@ use crate::auth;
 use crate::domain::validate_duration;
 use crate::domain::{
     AppPrefs, DownloadFormat, MediaPlatform, TrimRange, VaultSnapshot, format_bytes,
-    format_duration, parse_timestamp, plan_60s_splits, sanitize_filename,
+    format_duration, normalize_zoom_pct, parse_timestamp, plan_60s_splits, sanitize_filename,
 };
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::{AssetItemData, CategoryItemData, MemeVaultWindow, VaultItemData};
@@ -195,6 +195,21 @@ impl MobileBackend {
             .map_err(|err| err.to_string())
     }
 
+    pub fn edit_asset_full(
+        &self,
+        asset_id: i64,
+        title: &str,
+        file_stem: Option<&str>,
+        category_id: Option<i64>,
+        vault_id: Option<i64>,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::edit_asset_full(asset_id, title, file_stem, category_id, vault_id).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
     pub fn delete_asset(&self, asset_id: i64) -> Result<(), String> {
         self.rt
             .block_on(self.app.scope(async || store::delete_asset(asset_id).await))
@@ -248,8 +263,32 @@ impl UiController {
         }
     }
 
+    fn update_download_dest_path(&self, ui: &MemeVaultWindow) {
+        let raw_name = ui.get_download_name().to_string();
+        let stem = if raw_name.trim().is_empty() {
+            "<nome_do_arquivo>".to_string()
+        } else {
+            sanitize_filename(&raw_name, "meme")
+        };
+        let ext = if ui.get_download_is_mp3() {
+            "mp3"
+        } else {
+            "mp4"
+        };
+        let full = if let Some((_, dir)) = self.active_target_vault() {
+            Path::new(&dir)
+                .join(format!("{stem}.{ext}"))
+                .display()
+                .to_string()
+        } else {
+            "Crie uma pasta (Vault) primeiro.".into()
+        };
+        ui.set_download_dest_path(full.into());
+    }
+
     fn sync_window(&self, ui: &MemeVaultWindow) {
         ui.set_total_size_label(format_bytes(self.snapshot.total_size_bytes).into());
+        self.update_download_dest_path(ui);
 
         let mut vault_items = vec![VaultItemData {
             id: 0,
@@ -361,6 +400,9 @@ pub fn run(
     bridge.configure(window.as_weak());
     window.set_build_display(crate::BUILD_DISPLAY.into());
     window.set_dark_mode(prefs.theme != "light");
+    window.set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
+    window.set_auto_upgrade(prefs.auto_upgrade);
+    window.set_session_delete_enabled(false);
     window.set_server_url(prefs.server_url.into());
 
     if !auth::enabled() {
@@ -416,7 +458,7 @@ pub fn run(
         });
     }
 
-    // Theme toggle
+    // Theme toggle, Session Delete guard, Auto-upgrade & Zoom
     {
         let st = Rc::clone(&state);
         let weak = window.as_weak();
@@ -427,6 +469,58 @@ pub fn run(
             let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
             prefs.theme = if next { "dark".into() } else { "light".into() };
             let _ = st.borrow().backend.save_prefs(&prefs);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.on_toggle_session_delete(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let next = !ui.get_session_delete_enabled();
+            ui.set_session_delete_enabled(next);
+            ui.set_status_is_error(false);
+            ui.set_status_message(
+                if next {
+                    "Exclusão ATIVADA apenas para esta sessão."
+                } else {
+                    "Exclusão DESATIVADA nesta sessão (protegido)."
+                }
+                .into(),
+            );
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_toggle_auto_upgrade(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let next = !ui.get_auto_upgrade();
+            ui.set_auto_upgrade(next);
+            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
+            prefs.auto_upgrade = next;
+            let _ = st.borrow().backend.save_prefs(&prefs);
+            ui.set_status_is_error(false);
+            ui.set_status_message(
+                if next {
+                    "Auto-upgrade ativado."
+                } else {
+                    "Auto-upgrade desativado."
+                }
+                .into(),
+            );
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_set_zoom_pct(move |pct| {
+            let Some(ui) = weak.upgrade() else { return };
+            let normalized = normalize_zoom_pct(u16::try_from(pct.max(80)).unwrap_or(100));
+            ui.set_zoom_pct(i32::from(normalized));
+            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
+            prefs.zoom_pct = normalized;
+            let _ = st.borrow().backend.save_prefs(&prefs);
+            ui.set_status_is_error(false);
+            ui.set_status_message(format!("Zoom salvo: {normalized}%.").into());
         });
     }
 
@@ -494,7 +588,33 @@ pub fn run(
     {
         let st = Rc::clone(&state);
         let weak = window.as_weak();
-        window.on_delete_vault(move |vid| {
+        window.on_request_delete_vault(move |vid| {
+            let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_session_delete_enabled() {
+                ui.set_status_is_error(true);
+                ui.set_status_message(
+                    "Exclusão desativada nesta sessão. Ative em Configurações → 'Deletar itens nessa sessão?'."
+                        .into(),
+                );
+                return;
+            }
+            let name = st
+                .borrow()
+                .snapshot
+                .vaults
+                .iter()
+                .find(|v| v.id == i64::from(vid))
+                .map(|v| v.name.clone())
+                .unwrap_or_else(|| "Pasta".into());
+            ui.set_modal_target_id(vid);
+            ui.set_modal_target_label(name.into());
+            ui.set_modal_kind("confirm-delete-vault".into());
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_confirm_delete_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             let res = st.borrow().backend.delete_vault(i64::from(vid));
             match res {
@@ -628,17 +748,114 @@ pub fn run(
         });
     }
 
-    // Delete asset
+    // Open & Save Edit/Rename Asset modal
     {
         let st = Rc::clone(&state);
         let weak = window.as_weak();
-        window.on_delete_asset(move |aid| {
+        window.on_open_edit_asset(move |aid| {
+            let Some(ui) = weak.upgrade() else { return };
+            let found = st
+                .borrow()
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| a.id == i64::from(aid))
+                .cloned();
+            if let Some(a) = found {
+                let stem = Path::new(&a.file_name)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&a.title)
+                    .to_string();
+                ui.set_modal_target_id(aid);
+                ui.set_edit_asset_title(a.title.into());
+                ui.set_edit_asset_stem(stem.into());
+                ui.set_modal_kind("edit-asset".into());
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_save_edit_asset(move |aid, title, stem| {
+            let Some(ui) = weak.upgrade() else { return };
+            let (cat_id, vault_id) = st
+                .borrow()
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| a.id == i64::from(aid))
+                .map(|a| (a.category_id, Some(a.vault_id)))
+                .unwrap_or((None, None));
+            match st.borrow().backend.edit_asset_full(
+                i64::from(aid),
+                title.as_str(),
+                Some(stem.as_str()),
+                cat_id,
+                vault_id,
+            ) {
+                Ok(()) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("Asset renomeado / atualizado!".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+
+    // Request & Confirm Delete asset (guarded by session_delete_enabled)
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_request_delete_asset(move |aid| {
+            let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_session_delete_enabled() {
+                ui.set_status_is_error(true);
+                ui.set_status_message(
+                    "Exclusão desativada nesta sessão. Ative em Configurações → 'Deletar itens nessa sessão?'."
+                        .into(),
+                );
+                return;
+            }
+            let title = st
+                .borrow()
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| a.id == i64::from(aid))
+                .map(|a| a.title.clone())
+                .unwrap_or_else(|| "Asset".into());
+            ui.set_modal_target_id(aid);
+            ui.set_modal_target_label(title.into());
+            ui.set_modal_kind("confirm-delete-asset".into());
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_confirm_delete_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             if st.borrow().backend.delete_asset(i64::from(aid)).is_ok() {
                 st.borrow_mut().reload();
                 st.borrow().sync_window(&ui);
                 ui.set_status_is_error(false);
                 ui.set_status_message("Vídeo excluído.".into());
+            }
+        });
+    }
+
+    // Live update download destination path
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_download_inputs_changed(move || {
+            if let Some(ui) = weak.upgrade() {
+                st.borrow().update_download_dest_path(&ui);
             }
         });
     }
@@ -652,16 +869,22 @@ pub fn run(
             let Some(ui) = weak.upgrade() else { return };
             let platform = tab_to_platform(ui.get_active_tab());
             let url = ui.get_download_url().to_string();
+            let custom_name = ui.get_download_name().to_string();
             if let Err(err) = platform.validate_url(&url) {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
+                return;
+            }
+            if custom_name.trim().is_empty() {
+                ui.set_status_is_error(true);
+                ui.set_status_message("Informe o nome do arquivo (campo obrigatório).".into());
                 return;
             }
             let server_url = ui.get_server_url().to_string();
             if server_url.trim().is_empty() {
                 ui.set_status_is_error(true);
                 ui.set_status_message(
-                    "Configure o endereço do servidor PC LAN (Menu → Servidor PC LAN) para baixar via yt-dlp."
+                    "Configure o endereço do servidor PC LAN (Menu → Configurações) para baixar via yt-dlp."
                         .into(),
                 );
                 return;
@@ -679,15 +902,18 @@ pub fn run(
             let payload = serde_json::json!({
                 "platform": platform.as_str(),
                 "url": url,
-                "custom_name": ui.get_download_name().to_string(),
+                "custom_name": custom_name,
                 "format": format.extension(),
                 "vault_id": vault_id,
                 "category_id": st.borrow().active_target_category(),
             })
             .to_string();
 
+            ui.set_download_stage(1);
+            ui.set_download_progress(15);
+            ui.set_download_progress_label("Etapa 1/2: Buscando vídeo e preview...".into());
             ui.set_status_is_error(false);
-            ui.set_status_message("Baixando pelo servidor PC LAN...".into());
+            ui.set_status_message("Iniciando download em 2 etapas pelo servidor PC LAN...".into());
             if let Err(err) = br.remote_download(&server_url, &payload, &folder_path) {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
@@ -814,7 +1040,9 @@ pub fn run(
         let weak = window.as_weak();
         window.on_back(move || {
             if let Some(ui) = weak.upgrade() {
-                if ui.get_menu_open() {
+                if !ui.get_modal_kind().is_empty() {
+                    ui.set_modal_kind("".into());
+                } else if ui.get_menu_open() {
                     ui.set_menu_open(false);
                 } else if ui.get_active_tab() != 0 {
                     ui.set_active_tab(0);

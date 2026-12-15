@@ -177,6 +177,36 @@ pub async fn split60_page(request: Request) -> Response {
     .into_response()
 }
 
+pub async fn settings_page(request: Request) -> Response {
+    if require_auth(&request).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+    let db_path = std::env::var("MEMEVAULT_DB_PATH")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(store::resolve_default_db_path);
+    let exports_dir = store::resolve_default_vault_root(&db_path);
+    let uploads_dir = store::resolve_uploads_dir(&db_path);
+    let abs_str = |p: &std::path::Path| {
+        std::path::absolute(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .display()
+            .to_string()
+    };
+    let prefs = store::load_prefs().await.unwrap_or_default();
+    inertia::render(
+        "Settings",
+        props! {
+            exports_dir => abs_str(&exports_dir),
+            uploads_dir => abs_str(&uploads_dir),
+            db_path => abs_str(&db_path),
+            prefs => prefs,
+        },
+    )
+    .into_response()
+}
+
 /// Streams a Vault video/audio file with full HTTP 206 Partial Content byte-range support.
 pub async fn stream_media(Params(asset_id): Params<i64>) -> Response {
     let Ok(Some(asset)) = store::find_asset(asset_id).await else {

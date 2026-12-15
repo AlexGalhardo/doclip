@@ -388,7 +388,7 @@ pub fn render_edit_video_page(
         )
         .child(
             v_flex()
-                .w(px(420.))
+                .w(px(450.))
                 .flex_shrink_0()
                 .child(render_preview_panel(app, cx)),
         )

@@ -7,7 +7,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{LogoutRequested, MemeVaultApp};
+use super::{LogoutRequested, MemeVaultApp, apply_ui_zoom};
 use crate::auth;
 use crate::domain::AuthSession;
 use crate::services::backend::DesktopBackend;
@@ -58,6 +58,10 @@ impl DesktopRoot {
         let prefs = backend.load_prefs().unwrap_or_default();
         let dark = prefs.theme != "light";
         apply_theme(dark, window, cx);
+        apply_ui_zoom(prefs.zoom_pct, window, cx);
+        if prefs.fullscreen && !window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
 
         let username = cx.new(|cx| {
             let mut input = InputState::new(window, cx).placeholder("usuário (ex.: alex)");

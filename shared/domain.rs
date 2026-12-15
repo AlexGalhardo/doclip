@@ -319,11 +319,29 @@ impl AuthSession {
     }
 }
 
+/// Supported YouTube-style video playback speeds (up to 2x).
+pub const PLAYBACK_SPEEDS: &[f32] = &[0.5, 1.0, 1.25, 1.5, 2.0];
+
+/// Normalizes UI zoom percentage to supported stops (80%, 100%, 120%).
+#[must_use]
+pub const fn normalize_zoom_pct(pct: u16) -> u16 {
+    if pct <= 90 {
+        80
+    } else if pct >= 110 {
+        120
+    } else {
+        100
+    }
+}
+
 /// Persisted UI and tooling preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppPrefs {
     pub theme: String,
     pub side_min: bool,
+    pub zoom_pct: u16,
+    pub fullscreen: bool,
+    pub auto_upgrade: bool,
     pub yt_dlp_path: String,
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
@@ -336,6 +354,9 @@ impl Default for AppPrefs {
         Self {
             theme: "dark".into(),
             side_min: false,
+            zoom_pct: 100,
+            fullscreen: false,
+            auto_upgrade: true,
             yt_dlp_path: String::new(),
             ffmpeg_path: String::new(),
             ffprobe_path: String::new(),

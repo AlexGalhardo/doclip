@@ -1,62 +1,12 @@
-# Projeto MemeVault
+# Tarefas
 
-## Contexto
-
-Vamos criar um projeto chamado MemeVault, onde o objetivo principal é criar um hub para eu salvar assets, 
-principalmente vídeos, para eu usar em redes sociais, reels, stories, shorts, videos curtos, grupos de mensagem como whatsapp
-e telegram etc.
-
-A ideia principal é eu passar links dos videos curtos dos sites: YouTube Shorts, Reddit, X.com, Instagram, TikTok -> e a aplicação
-salvar automaticamente esses videos em pastas pré criadas por mim, de forma organizada, para eu usar na edição de videos e compartilhar na internet
-
-A tecnologia principal será o https://github.com/ytdl-org/youtube-dl como esperado.
-
-## Requisitos técnicos e funcionais
-
-- Git privado para salvar o trabalho: https://github.com/AlexGalhardo/meme-vault
-
-- Usar rust como linguagem principal
-- Usar laravel-rust como framework principal e sqlite como banco principal
-- Usar https://gpui-kit.com/ no frontend
-- Usar a estrutura desse outro projeto meu que estou desenvolvendo em paralelo: https://github.com/AlexGalhardo/patrimonio como scaffold desse novo projet
-	- Precisa ter README.md
-	- .editorconfig
-	- .githooks/
-	- .agents/
-		- usar mesmas skills do beautfiullrust e adaptar as outras skills, assim como o rules/ e os workflows/
-	- versão desktop/ mobile/ e web/
-	- seguir o mesmo fluxo de release com changelog e semver e conventional commits
-	- criar os arquivos AGENTS, CLAUDE e GEMINI.md também
-	- pasta docs/ para documentação geral do projeto, para agentes de i.a
-	- Na versão web, usar laravel rust também com reactjs e inertia no frontend, além do tailwindcss v4
-
-- Ter login igual com nome e senha -> crie como usuário default ja no seed inicial username 'alex' e senha 'alex123'
-
-- Categorias iniciais dos assets que eu posso escolher para classificar cada asset individualmente:
-	- Risadas
-	- Danças
-	- Não Acredito
-	- Games
-	- Filmes
-	- Chorando
-
-- Nos links principais da sidebar deve ter 6 links principais:
-	- 1. Vault -> vai mostrar as principais pastas do meu PC onde os assets são gerados -> aqui eu consigo criar, editar, excluir pastas, além de mover os itens de uma pasta para a outra
-	- 2. YouTube -> baixar videos do youtube, escolher nome do arquivo .mp4 ou .mp3, escolher pasta onde será salvo, categoria, etc
-	- 3. X.com -> baixar videos do x.com, escolher nome do arquivo .mp4 ou .mp3, escolher pasta onde será salvo, categoria, etc
-	- 4. Reddit -> baixar videos do reddit, escolher nome do arquivo .mp4 ou .mp3, escolher pasta onde será salvo, categoria, etc
-	- 5. Instagram -> baixar videos dos reels do instagram, escolher nome do arquivo .mp4 ou .mp3, escolher pasta onde será salvo, categoria, etc
-	- 6. TikTok -> baixar videos curtos do tiktok, escolher nome do arquivo .mp4 ou .mp3, escolher pasta onde será salvo, categoria, etc
-	- 7. Edit Video -> eu escolho algum video do meu vault ou faço upload e posso cortar o video de minuto x até minuto y e fazer crop das dimensões (x, y) do video também
-	- 8. 60 seconds -> faço upload do video com mais de 1 minuto -> e clicando em apenas 1 botão, é feito automaticamente os cortes de 60 segundos do video e salvo em alguma pasta pré-selecionada
-		- Exemplo: video tem 2minutos e 25 segundos -> será cortados os primeiros 60 segundos, depois a segunda parte do segundo 61 até 120 e o terceiro video com 25 segundos -> 3 videos
-		- Reels do instagram aceitam videos de até 1 minuto no máximo
-	- Por questões práticas, não aceite vídeos maiores de 10 minutos agora no sistema.
-    - Coloque informação de quanto cada vault (pasta) e quanto cada video individual está ocupando de espaço atualmente no PC também
-    - Nos preview dos videos, coloque um preview para eu poder assistir o video completo também, seja na edição, nos download ou ver os assets individuais também
-
-## grill-me
-
-- Se você tiver dúvidas técnicas, de produto, sugestões, perguntas etc -> use a skill https://github.com/mattpocock/skills/blob/main/docs/productivity/grill-me.md e me faça essas perguntas para vc não ter nenhuma dúvida
-
-
+1. Coloque botões redondos em cor vermelho para excluir assets;
+2. Coloque nas configurações o mesmo padrão do projeto patrimonio para -> enable/disabled excluir assets na sessão atual (disabled default);
+3. Crie a tela configurações também com link na sidebar, no mesmo padrão do projeto patrimonio -> aumentar/diminuir zoom, colocar em modo tela inteira, etc;
+4. O player de video preview do video não está funcionando, o video não roda, fica em freeze eterno -> implemente esse video player completo, para poder ver o video, pausar, e aumentar velocidade em até 2x, igual youtube;
+5. No download dos videos -> coloque barra de loading em 2 etapas -> pegando o video da url e mostrando o preview dele e depois o loading com % de 0 a 100% do video sendo baixado;
+6. Deixe os icones de edição também com botões com a palavra explicita: Renomear, Editar, etc -> use modais para edição, criação e deleção dos assets -> na exclusão, o modal deve pedir para o usuário confirmar deleção do asset;
+7. Inputs de link e nome do arquivo devem ser obrigatórios ali nas telas de download;
+	- Deixar explicito também o caminho completa da pasta onde aquele video será salvado nessas telas de download;
+8. Por padrão, crie a pasta uploads/ na raiz aqui do projeto que serão onde ficarão os uploads dos arquivos e exports/ onde ficarão salvos os videos do vault;
+	- coloque no .gitignore para ignorar os arquivos do tipo video e mp3, mas salve as 2 pastas para serem salvas no github em assets dentro;

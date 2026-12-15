@@ -97,36 +97,62 @@ pub fn resolve_default_db_path() -> PathBuf {
     PathBuf::from("memevault.sqlite")
 }
 
-/// Resolves the default root directory where new Vault folders are created on disk.
-#[must_use]
-pub fn resolve_default_vault_root(db_path: &Path) -> PathBuf {
-    if let Some(profile) = std::env::var_os("USERPROFILE") {
-        let videos = PathBuf::from(profile).join("Videos").join("MemeVault");
-        if std::fs::create_dir_all(&videos).is_ok() {
-            return videos;
+/// Locates the project root (or executable parent) that holds default `uploads/` and `exports/` dirs.
+fn resolve_workspace_root(db_path: &Path) -> Option<PathBuf> {
+    if let Ok(cwd) = std::env::current_dir() {
+        if cwd.join("exports").is_dir() || cwd.join("uploads").is_dir() {
+            return Some(cwd);
+        }
+        if let Some(parent) = cwd.parent()
+            && (parent.join("exports").is_dir() || parent.join("uploads").is_dir())
+        {
+            return Some(parent.to_path_buf());
         }
     }
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        let movies = PathBuf::from(home).join("Movies").join("MemeVault");
-        if std::fs::create_dir_all(&movies).is_ok() {
-            return movies;
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        if exe_dir.join("exports").is_dir() || exe_dir.join("uploads").is_dir() {
+            return Some(exe_dir.to_path_buf());
+        }
+        if let Some(parent) = exe_dir.parent()
+            && (parent.join("exports").is_dir() || parent.join("uploads").is_dir())
+        {
+            return Some(parent.to_path_buf());
         }
     }
-    #[cfg(target_os = "linux")]
-    if let Some(home) = std::env::var_os("HOME") {
-        let videos = PathBuf::from(home).join("Videos").join("MemeVault");
-        if std::fs::create_dir_all(&videos).is_ok() {
-            return videos;
-        }
-    }
-    let base = db_path
+    db_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let vaults = base.join("vaults");
-    let _ = std::fs::create_dir_all(&vaults);
-    vaults
+        .map(Path::to_path_buf)
+}
+
+/// Resolves the default root directory where Vault folders are saved (`exports/` by default).
+#[must_use]
+pub fn resolve_default_vault_root(db_path: &Path) -> PathBuf {
+    if let Some(root) = resolve_workspace_root(db_path) {
+        let exports = root.join("exports");
+        if std::fs::create_dir_all(&exports).is_ok() {
+            return exports;
+        }
+    }
+    let fallback = PathBuf::from("exports");
+    let _ = std::fs::create_dir_all(&fallback);
+    fallback
+}
+
+/// Resolves the default directory where uploaded files are archived (`uploads/` by default).
+#[must_use]
+pub fn resolve_uploads_dir(db_path: &Path) -> PathBuf {
+    if let Some(root) = resolve_workspace_root(db_path) {
+        let uploads = root.join("uploads");
+        if std::fs::create_dir_all(&uploads).is_ok() {
+            return uploads;
+        }
+    }
+    let fallback = PathBuf::from("uploads");
+    let _ = std::fs::create_dir_all(&fallback);
+    fallback
 }
 
 /// Resolves the thumbnail cache directory beside the database.
@@ -650,7 +676,7 @@ fn move_file_between_dirs(src: &Path, dest_dir: &Path, file_name: &str) -> Resul
     Ok(candidate)
 }
 
-/// Updates an asset's title and/or category classification.
+/// Updates an asset's title, optional category, and optionally renames its file on disk.
 pub async fn update_asset(
     asset_id: i64,
     title: &str,
@@ -668,6 +694,82 @@ pub async fn update_asset(
     )
     .update()
     .await?;
+    Ok(())
+}
+
+/// Renames an asset's title and physical file on disk, optionally updating category and moving vault.
+pub async fn edit_asset_full(
+    asset_id: i64,
+    new_title: &str,
+    new_file_stem: Option<&str>,
+    category_id: Option<i64>,
+    target_vault_id: Option<i64>,
+) -> laravel::Result<()> {
+    let clean_title = new_title.trim();
+    if clean_title.is_empty() {
+        return Err(laravel::Error::msg("Informe um nome/título para o asset."));
+    }
+
+    if let Some(dest_vid) = target_vault_id {
+        move_asset(asset_id, dest_vid).await?;
+    }
+
+    let rows = db::query!("SELECT file_name, file_path, format FROM assets WHERE id = {asset_id}")
+        .select()
+        .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Asset não encontrado."));
+    };
+    let mut file_name: String = row.try_get("file_name")?;
+    let mut file_path: String = row.try_get("file_path")?;
+    let format: String = row.try_get("format")?;
+
+    if let Some(stem_raw) = new_file_stem.map(str::trim).filter(|s| !s.is_empty()) {
+        let ext = Path::new(&file_name)
+            .extension()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&format);
+        let clean_stem = sanitize_filename(stem_raw, "meme");
+        let desired_name = format!("{clean_stem}.{ext}");
+        if desired_name != file_name {
+            let src = Path::new(&file_path);
+            if let Some(parent) = src.parent() {
+                let mut dst = parent.join(&desired_name);
+                if dst.exists() && dst != src {
+                    for n in 2..=9999 {
+                        let alt = parent.join(format!("{clean_stem}_{n}.{ext}"));
+                        if !alt.exists() {
+                            dst = alt;
+                            break;
+                        }
+                    }
+                }
+                if src.is_file() && src != dst {
+                    std::fs::rename(src, &dst).map_err(|err| {
+                        laravel::Error::msg(format!("Erro ao renomear arquivo no disco: {err}"))
+                    })?;
+                }
+                file_name = dst
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&desired_name)
+                    .to_string();
+                file_path = dst.to_string_lossy().to_string();
+            }
+        }
+    }
+
+    let now = now_timestamp();
+    db::query!(
+        "UPDATE assets
+            SET title = {clean_title}, file_name = {file_name}, file_path = {file_path},
+                category_id = {category_id}, updated_at = {now}
+          WHERE id = {asset_id}"
+    )
+    .update()
+    .await?;
+
     Ok(())
 }
 
@@ -719,6 +821,13 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
         match k.as_str() {
             "theme" => prefs.theme = v,
             "side_min" => prefs.side_min = v == "1" || v == "true",
+            "zoom_pct" => {
+                if let Ok(pct) = v.parse::<u16>() {
+                    prefs.zoom_pct = crate::domain::normalize_zoom_pct(pct);
+                }
+            }
+            "fullscreen" => prefs.fullscreen = v == "1" || v == "true",
+            "auto_upgrade" => prefs.auto_upgrade = v == "1" || v == "true",
             "yt_dlp_path" => prefs.yt_dlp_path = v,
             "ffmpeg_path" => prefs.ffmpeg_path = v,
             "ffprobe_path" => prefs.ffprobe_path = v,
@@ -732,9 +841,13 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
 
 /// Persists application preferences in `app_prefs`.
 pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
+    let zoom_str = crate::domain::normalize_zoom_pct(prefs.zoom_pct).to_string();
     let pairs = [
         ("theme", prefs.theme.as_str()),
         ("side_min", if prefs.side_min { "1" } else { "0" }),
+        ("zoom_pct", zoom_str.as_str()),
+        ("fullscreen", if prefs.fullscreen { "1" } else { "0" }),
+        ("auto_upgrade", if prefs.auto_upgrade { "1" } else { "0" }),
         ("yt_dlp_path", prefs.yt_dlp_path.as_str()),
         ("ffmpeg_path", prefs.ffmpeg_path.as_str()),
         ("ffprobe_path", prefs.ffprobe_path.as_str()),

@@ -41,15 +41,28 @@ export component MemeVaultWindow inherits Window {
     in-out property <string> login-username: "alex";
     in-out property <string> login-password: "";
     in-out property <string> login-error: "";
-    in-out property <string> build-display: "v1.0.0";
+    in-out property <string> build-display: "v1.1.0";
 
-    // Navigation (8 main sidebar links + settings)
-    // 0: Vault, 1: YouTube, 2: X.com, 3: Reddit, 4: Instagram, 5: TikTok, 6: Edit Video, 7: 60 seconds, 8: Config
+    // Navigation (8 core + Configurações)
+    // 0: Vault, 1: YouTube, 2: X.com, 3: Reddit, 4: Instagram, 5: TikTok, 6: Edit Video, 7: 60 seconds, 8: Configurações
     in-out property <int> active-tab: 0;
     in-out property <bool> menu-open: false;
     in-out property <string> status-message: "";
     in-out property <bool> status-is-error: false;
     in-out property <string> total-size-label: "0 B";
+
+    // Settings (Patrimonio pattern: session-delete starts FALSE every launch!)
+    in-out property <bool> session-delete-enabled: false;
+    in-out property <bool> auto-upgrade: true;
+    in-out property <int> zoom-pct: 100;
+    in-out property <string> server-url: "";
+
+    // Modals: "", "edit-asset", "confirm-delete-asset", "confirm-delete-vault"
+    in-out property <string> modal-kind: "";
+    in-out property <int> modal-target-id: 0;
+    in-out property <string> modal-target-label: "";
+    in-out property <string> edit-asset-title: "";
+    in-out property <string> edit-asset-stem: "";
 
     // Vault data
     in-out property <[VaultItemData]> vaults;
@@ -60,10 +73,14 @@ export component MemeVaultWindow inherits Window {
     in-out property <int> selected-vault-id: 0;
     in-out property <int> selected-category-id: 0;
 
-    // Download form
+    // Download form + 2-stage loading bar + explicit destination path
     in-out property <string> download-url: "";
     in-out property <string> download-name: "";
     in-out property <bool> download-is-mp3: false;
+    in-out property <string> download-dest-path: "";
+    in-out property <int> download-stage: 0; // 0 = idle, 1 = stage1 preview, 2 = stage2 progress
+    in-out property <int> download-progress: 0;
+    in-out property <string> download-progress-label: "";
 
     // Edit Video form
     in-out property <string> edit-source-label: "Nenhum vídeo selecionado";
@@ -80,23 +97,28 @@ export component MemeVaultWindow inherits Window {
     in-out property <string> split-plan-summary: "";
     in-out property <string> split-base-name: "";
 
-    // PC LAN Server bridge URL
-    in-out property <string> server-url: "";
-
     callback login-submit();
     callback logout();
     callback toggle-theme();
+    callback toggle-session-delete();
+    callback toggle-auto-upgrade();
+    callback set-zoom-pct(int);
     callback select-tab(int);
     callback search-changed(string);
     callback select-vault(int);
     callback select-category(int);
     callback create-vault(string);
-    callback delete-vault(int);
+    callback request-delete-vault(int);
+    callback confirm-delete-vault(int);
     callback import-local-video(string);
     callback play-asset(int);
+    callback open-edit-asset(int);
+    callback save-edit-asset(int, string, string);
     callback move-asset-next(int);
     callback cycle-asset-category(int);
-    callback delete-asset(int);
+    callback request-delete-asset(int);
+    callback confirm-delete-asset(int);
+    callback download-inputs-changed();
     callback start-download();
     callback start-edit();
     callback start-split60();
@@ -181,206 +203,57 @@ export component MemeVaultWindow inherits Window {
     }
 
     // MAIN AUTHENTICATED APP
-    if root.logged-in: VerticalLayout {
+    if root.logged-in: Rectangle {
         width: 100%;
         height: 100%;
 
-        // Top Bar
-        Rectangle {
-            height: 56px;
-            background: root.theme.surface;
-            border-width: 1px;
-            border-color: root.theme.border-subtle;
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
 
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 10px;
-                alignment: space-between;
+            // Top Bar
+            Rectangle {
+                height: 56px;
+                background: root.theme.surface;
+                border-width: 1px;
+                border-color: root.theme.border-subtle;
 
                 HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
                     spacing: 10px;
-                    alignment: start;
-
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.secondary;
-                        text: root.menu-open ? "✕" : "☰";
-                        activated => { root.menu-open = !root.menu-open; }
-                    }
-
-                    VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: root.active-tab == 0 ? "Vault" :
-                                  root.active-tab == 1 ? "YouTube" :
-                                  root.active-tab == 2 ? "X.com" :
-                                  root.active-tab == 3 ? "Reddit" :
-                                  root.active-tab == 4 ? "Instagram" :
-                                  root.active-tab == 5 ? "TikTok" :
-                                  root.active-tab == 6 ? "Edit Video" :
-                                  root.active-tab == 7 ? "60 seconds" : "Servidor & Tema";
-                            font-size: 16px;
-                            font-weight: 700;
-                            color: root.theme.text-primary;
-                        }
-                        Text {
-                            text: "Espaço: " + root.total-size-label + " · Máx 10 min";
-                            font-size: 11px;
-                            color: root.theme.text-secondary;
-                        }
-                    }
-                }
-
-                KitButton {
-                    theme: root.theme;
-                    intent: ButtonIntent.secondary;
-                    text: root.dark-mode ? "☀" : "☾";
-                    activated => { root.toggle-theme(); }
-                }
-            }
-        }
-
-        // Slide-down Navigation Drawer (all 8 sidebar links + Settings + Logout)
-        if root.menu-open: Rectangle {
-            background: root.theme.surface;
-            border-width: 1px;
-            border-color: root.theme.border-subtle;
-
-            VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
-
-                HorizontalLayout {
-                    spacing: 6px;
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 0 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "1. Vault";
-                        activated => { root.select-tab(0); root.menu-open = false; }
-                    }
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 1 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "2. YouTube";
-                        activated => { root.select-tab(1); root.menu-open = false; }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 2 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "3. X.com";
-                        activated => { root.select-tab(2); root.menu-open = false; }
-                    }
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 3 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "4. Reddit";
-                        activated => { root.select-tab(3); root.menu-open = false; }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 4 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "5. Instagram";
-                        activated => { root.select-tab(4); root.menu-open = false; }
-                    }
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 5 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "6. TikTok";
-                        activated => { root.select-tab(5); root.menu-open = false; }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 6 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "7. Edit Video";
-                        activated => { root.select-tab(6); root.menu-open = false; }
-                    }
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 7 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "8. 60 seconds";
-                        activated => { root.select-tab(7); root.menu-open = false; }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    KitButton {
-                        theme: root.theme;
-                        intent: root.active-tab == 8 ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "Servidor PC LAN";
-                        activated => { root.select-tab(8); root.menu-open = false; }
-                    }
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "Sair (@" + root.current-user + ")";
-                        activated => { root.menu-open = false; root.logout(); }
-                    }
-                }
-            }
-        }
-
-        // Status banner
-        if root.status-message != "": Rectangle {
-            background: root.status-is-error ? #7f1d1d : #064e3b;
-            HorizontalLayout {
-                padding: 10px;
-                Text {
-                    text: root.status-message;
-                    color: #ffffff;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
-            }
-        }
-
-        // Scrollable Screen Content
-        ScrollView {
-            vertical-stretch: 1;
-            horizontal-scrollbar-policy: always-off;
-            content-width: self.visible-width;
-
-            VerticalLayout {
-                padding: 14px;
-                spacing: 12px;
-
-                // TAB 0: VAULT
-                if root.active-tab == 0: VerticalLayout {
-                    spacing: 12px;
+                    alignment: space-between;
 
                     HorizontalLayout {
-                        spacing: 8px;
-                        KitTextField {
-                            theme: root.theme;
-                            placeholder: "Nova pasta (Vault)...";
-                            text <=> root.new-vault-name;
-                        }
+                        spacing: 10px;
+                        alignment: start;
+
                         KitButton {
                             theme: root.theme;
-                            intent: ButtonIntent.primary;
-                            text: "+ Criar";
-                            activated => {
-                                root.create-vault(root.new-vault-name);
-                                root.new-vault-name = "";
+                            intent: ButtonIntent.secondary;
+                            text: root.menu-open ? "Fechar" : "Menu";
+                            activated => { root.menu-open = !root.menu-open; }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: root.active-tab == 0 ? "Vault" :
+                                      root.active-tab == 1 ? "YouTube" :
+                                      root.active-tab == 2 ? "X.com" :
+                                      root.active-tab == 3 ? "Reddit" :
+                                      root.active-tab == 4 ? "Instagram" :
+                                      root.active-tab == 5 ? "TikTok" :
+                                      root.active-tab == 6 ? "Edit Video" :
+                                      root.active-tab == 7 ? "60 seconds" : "Configurações";
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: root.theme.text-primary;
+                            }
+                            Text {
+                                text: "Espaço: " + root.total-size-label + " · Máx 10 min";
+                                font-size: 11px;
+                                color: root.theme.text-secondary;
                             }
                         }
                     }
@@ -388,359 +261,908 @@ export component MemeVaultWindow inherits Window {
                     KitButton {
                         theme: root.theme;
                         intent: ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "+ Importar Vídeo da Galeria para o Vault";
-                        activated => { root.import-local-video("vault"); }
+                        text: root.dark-mode ? "Claro" : "Escuro";
+                        activated => { root.toggle-theme(); }
                     }
+                }
+            }
 
-                    // Vault folder list with disk usage
+            // Slide-down Navigation Drawer
+            if root.menu-open: Rectangle {
+                background: root.theme.surface;
+                border-width: 1px;
+                border-color: root.theme.border-subtle;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 0 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Vault";
+                            activated => { root.select-tab(0); root.menu-open = false; }
+                        }
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 1 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "YouTube";
+                            activated => { root.select-tab(1); root.menu-open = false; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 2 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "X.com";
+                            activated => { root.select-tab(2); root.menu-open = false; }
+                        }
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 3 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Reddit";
+                            activated => { root.select-tab(3); root.menu-open = false; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 4 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Instagram";
+                            activated => { root.select-tab(4); root.menu-open = false; }
+                        }
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 5 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "TikTok";
+                            activated => { root.select-tab(5); root.menu-open = false; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 6 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Edit Video";
+                            activated => { root.select-tab(6); root.menu-open = false; }
+                        }
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 7 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "60 seconds";
+                            activated => { root.select-tab(7); root.menu-open = false; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.active-tab == 8 ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Configurações";
+                            activated => { root.select-tab(8); root.menu-open = false; }
+                        }
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Sair (@" + root.current-user + ")";
+                            activated => { root.menu-open = false; root.logout(); }
+                        }
+                    }
+                }
+            }
+
+            // Status banner
+            if root.status-message != "": Rectangle {
+                background: root.status-is-error ? #7f1d1d : #064e3b;
+                HorizontalLayout {
+                    padding: 10px;
                     Text {
-                        text: "Pastas (Vaults)";
-                        font-size: 14px;
-                        font-weight: 700;
-                        color: root.theme.text-primary;
+                        text: root.status-message;
+                        color: #ffffff;
+                        font-size: 12px;
+                        wrap: word-wrap;
                     }
+                }
+            }
 
-                    for v in root.vaults: Rectangle {
-                        border-radius: 10px;
-                        border-width: 1px;
-                        border-color: v.selected ? #6366f1 : root.theme.border-subtle;
-                        background: root.theme.surface;
+            // Scrollable Screen Content
+            ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+
+                    // TAB 0: VAULT
+                    if root.active-tab == 0: VerticalLayout {
+                        spacing: 12px;
 
                         HorizontalLayout {
-                            padding: 10px;
                             spacing: 8px;
-                            alignment: space-between;
+                            KitTextField {
+                                theme: root.theme;
+                                placeholder: "Nova pasta (Vault)...";
+                                text <=> root.new-vault-name;
+                            }
+                            KitButton {
+                                theme: root.theme;
+                                intent: ButtonIntent.primary;
+                                text: "Criar Pasta";
+                                activated => {
+                                    root.create-vault(root.new-vault-name);
+                                    root.new-vault-name = "";
+                                }
+                            }
+                        }
 
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
-                                TouchArea {
-                                    clicked => { root.select-vault(v.id); }
-                                    VerticalLayout {
-                                        Text {
-                                            text: v.name + "  (" + v.size-label + ")";
-                                            font-size: 14px;
-                                            font-weight: 700;
-                                            color: root.theme.text-primary;
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Importar Vídeo da Galeria para o Vault";
+                            activated => { root.import-local-video("vault"); }
+                        }
+
+                        Text {
+                            text: "Pastas (Vaults)";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: root.theme.text-primary;
+                        }
+
+                        for v in root.vaults: Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: v.selected ? #6366f1 : root.theme.border-subtle;
+                            background: root.theme.surface;
+
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                alignment: space-between;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    TouchArea {
+                                        clicked => { root.select-vault(v.id); }
+                                        VerticalLayout {
+                                            Text {
+                                                text: v.name + "  (" + v.size-label + ")";
+                                                font-size: 14px;
+                                                font-weight: 700;
+                                                color: root.theme.text-primary;
+                                            }
+                                            Text {
+                                                text: v.count-label;
+                                                font-size: 11px;
+                                                color: root.theme.text-secondary;
+                                            }
                                         }
+                                    }
+                                }
+
+                                // Red round delete button for Vault
+                                if v.id > 0: Rectangle {
+                                    border-radius: 16px;
+                                    background: root.session-delete-enabled ? #dc2626 : #7f1d1d;
+                                    height: 32px;
+                                    min-width: 72px;
+
+                                    TouchArea {
+                                        clicked => { root.request-delete-vault(v.id); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        alignment: center;
                                         Text {
-                                            text: v.count-label;
-                                            font-size: 11px;
-                                            color: root.theme.text-secondary;
+                                            text: "Excluir";
+                                            color: #ffffff;
+                                            font-size: 12px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
                                         }
                                     }
                                 }
                             }
+                        }
 
-                            if v.id > 0: KitButton {
-                                theme: root.theme;
-                                intent: ButtonIntent.secondary;
-                                text: "Excluir";
-                                activated => { root.delete-vault(v.id); }
+                        Text {
+                            text: "Categorias";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: root.theme.text-primary;
+                        }
+
+                        for c in root.categories: KitButton {
+                            theme: root.theme;
+                            intent: c.selected ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: c.name;
+                            activated => { root.select-category(c.id); }
+                        }
+
+                        KitTextField {
+                            theme: root.theme;
+                            placeholder: "Buscar vídeo por nome ou categoria...";
+                            text <=> root.search-query;
+                            edited(val) => { root.search-changed(val); }
+                        }
+
+                        Text {
+                            text: "Vídeos e Áudios (" + root.assets.length + ")";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: root.theme.text-primary;
+                        }
+
+                        if root.assets.length == 0: Text {
+                            text: "Nenhum asset neste vault. Importe um vídeo da galeria ou baixe nas abas YouTube, X.com, Reddit, Instagram e TikTok.";
+                            font-size: 12px;
+                            color: root.theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+
+                        for a in root.assets: Rectangle {
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: root.theme.border-subtle;
+                            background: root.theme.surface;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: a.title;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: root.theme.text-primary;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: a.vault-name + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
+                                    font-size: 12px;
+                                    color: root.theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: ButtonIntent.primary;
+                                        control-width: ControlWidth.fill;
+                                        text: "Assistir (2x)";
+                                        activated => { root.play-asset(a.id); }
+                                    }
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: ButtonIntent.secondary;
+                                        text: "Renomear";
+                                        activated => { root.open-edit-asset(a.id); }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: ButtonIntent.secondary;
+                                        text: "Mover Pasta";
+                                        activated => { root.move-asset-next(a.id); }
+                                    }
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: ButtonIntent.secondary;
+                                        text: "Categoria";
+                                        activated => { root.cycle-asset-category(a.id); }
+                                    }
+                                    // Red round delete button for Asset
+                                    Rectangle {
+                                        border-radius: 18px;
+                                        background: root.session-delete-enabled ? #dc2626 : #7f1d1d;
+                                        height: 36px;
+                                        horizontal-stretch: 1;
+
+                                        TouchArea {
+                                            clicked => { root.request-delete-asset(a.id); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            alignment: center;
+                                            Text {
+                                                text: "Excluir";
+                                                color: #ffffff;
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Categories filter
-                    Text {
-                        text: "Categorias";
-                        font-size: 14px;
-                        font-weight: 700;
-                        color: root.theme.text-primary;
-                    }
+                    // TABS 1..5: DOWNLOAD PLATFORMS
+                    if root.active-tab >= 1 && root.active-tab <= 5: VerticalLayout {
+                        spacing: 12px;
 
-                    for c in root.categories: KitButton {
-                        theme: root.theme;
-                        intent: c.selected ? ButtonIntent.primary : ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: c.name;
-                        activated => { root.select-category(c.id); }
-                    }
+                        Text {
+                            text: "Link e Nome do Arquivo são obrigatórios (máx. 10 min). Configure o servidor PC LAN em Configurações.";
+                            font-size: 12px;
+                            color: root.theme.text-secondary;
+                            wrap: word-wrap;
+                        }
 
-                    KitTextField {
-                        theme: root.theme;
-                        placeholder: "Buscar vídeo por nome ou categoria...";
-                        text <=> root.search-query;
-                        edited(val) => { root.search-changed(val); }
-                    }
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Link do Vídeo * (obrigatório)";
+                            placeholder: "https://...";
+                            text <=> root.download-url;
+                            edited(_) => { root.download-inputs-changed(); }
+                        }
 
-                    // Assets list with Play (VideoView), Move Vault, Change Category, Delete
-                    Text {
-                        text: "Vídeos e Áudios (" + root.assets.length + ")";
-                        font-size: 14px;
-                        font-weight: 700;
-                        color: root.theme.text-primary;
-                    }
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Nome do Arquivo * (obrigatório)";
+                            placeholder: "meu_meme";
+                            text <=> root.download-name;
+                            edited(_) => { root.download-inputs-changed(); }
+                        }
 
-                    if root.assets.length == 0: Text {
-                        text: "Nenhum asset neste vault. Importe um vídeo da galeria ou baixe nas abas YouTube, X.com, Reddit, Instagram e TikTok.";
-                        font-size: 12px;
-                        color: root.theme.text-secondary;
-                        wrap: word-wrap;
-                    }
-
-                    for a in root.assets: Rectangle {
-                        border-radius: 12px;
-                        border-width: 1px;
-                        border-color: root.theme.border-subtle;
-                        background: root.theme.surface;
-
-                        VerticalLayout {
-                            padding: 12px;
-                            spacing: 6px;
-
-                            Text {
-                                text: a.title;
-                                font-size: 14px;
-                                font-weight: 700;
-                                color: root.theme.text-primary;
-                                wrap: word-wrap;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            KitButton {
+                                theme: root.theme;
+                                intent: !root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: ".mp4 (Vídeo)";
+                                activated => {
+                                    root.download-is-mp3 = false;
+                                    root.download-inputs-changed();
+                                }
                             }
-
-                            Text {
-                                text: a.vault-name + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
-                                font-size: 12px;
-                                color: root.theme.text-secondary;
-                                wrap: word-wrap;
+                            KitButton {
+                                theme: root.theme;
+                                intent: root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: ".mp3 (Áudio)";
+                                activated => {
+                                    root.download-is-mp3 = true;
+                                    root.download-inputs-changed();
+                                }
                             }
+                        }
 
-                            HorizontalLayout {
+                        // Explicit destination path
+                        Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: #6366f1;
+                            background: root.theme.surface;
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 4px;
+                                Text {
+                                    text: "Caminho completo onde o vídeo será salvo:";
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    color: #818cf8;
+                                }
+                                Text {
+                                    text: root.download-dest-path;
+                                    font-size: 11px;
+                                    color: root.theme.text-primary;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+
+                        // 2-Stage Loading Bar
+                        if root.download-stage > 0: Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: #6366f1;
+                            background: root.theme.surface;
+
+                            VerticalLayout {
+                                padding: 10px;
                                 spacing: 6px;
+                                Text {
+                                    text: root.download-progress-label;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    color: root.theme.text-primary;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle {
+                                    height: 10px;
+                                    border-radius: 5px;
+                                    background: root.theme.border-subtle;
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0;
+                                        y: 0;
+                                        height: 100%;
+                                        width: parent.width * max(5, min(100, root.download-progress)) / 100;
+                                        border-radius: 5px;
+                                        background: #6366f1;
+                                    }
+                                }
+                            }
+                        }
+
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.primary;
+                            control-width: ControlWidth.fill;
+                            text: root.download-stage == 1 ? "Etapa 1/2: Buscando preview..." :
+                                  root.download-stage == 2 ? "Etapa 2/2: Baixando (" + root.download-progress + "%)..." :
+                                  "Baixar Vídeo para o Vault";
+                            activated => { root.start-download(); }
+                        }
+                    }
+
+                    // TAB 6: EDIT VIDEO
+                    if root.active-tab == 6: VerticalLayout {
+                        spacing: 12px;
+
+                        Text {
+                            text: root.edit-source-label;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: root.theme.text-primary;
+                            wrap: word-wrap;
+                        }
+
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Escolher Vídeo da Galeria (máx. 10 min)";
+                            activated => { root.import-local-video("edit"); }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Início (X — MM:SS)";
+                                text <=> root.edit-start;
+                            }
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Fim (Y — MM:SS)";
+                                text <=> root.edit-end;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Crop X";
+                                text <=> root.edit-crop-x;
+                            }
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Crop Y";
+                                text <=> root.edit-crop-y;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Largura";
+                                text <=> root.edit-crop-w;
+                            }
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Altura";
+                                text <=> root.edit-crop-h;
+                            }
+                        }
+
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Nome do vídeo editado";
+                            placeholder: "video_editado";
+                            text <=> root.edit-output-name;
+                        }
+
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.primary;
+                            control-width: ControlWidth.fill;
+                            text: "Aplicar Corte e Salvar no Vault";
+                            activated => { root.start-edit(); }
+                        }
+                    }
+
+                    // TAB 7: 60 SECONDS AUTO-SPLIT
+                    if root.active-tab == 7: VerticalLayout {
+                        spacing: 12px;
+
+                        Text {
+                            text: "Corte automático em blocos de 60 segundos para Instagram Reels (funciona 100% offline no Android!).";
+                            font-size: 12px;
+                            color: root.theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+
+                        Text {
+                            text: root.split-source-label;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: root.theme.text-primary;
+                            wrap: word-wrap;
+                        }
+
+                        if root.split-plan-summary != "": Text {
+                            text: root.split-plan-summary;
+                            font-size: 12px;
+                            color: #34d399;
+                            wrap: word-wrap;
+                        }
+
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Escolher Vídeo (> 1 min e <= 10 min)";
+                            activated => { root.import-local-video("split60"); }
+                        }
+
+                        KitTextField {
+                            theme: root.theme;
+                            label: "Nome base dos vídeos";
+                            placeholder: "reels_corte";
+                            text <=> root.split-base-name;
+                        }
+
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.primary;
+                            control-width: ControlWidth.fill;
+                            text: "Cortar Automaticamente em 60s (1 Clique)";
+                            activated => { root.start-split60(); }
+                        }
+                    }
+
+                    // TAB 8: CONFIGURAÇÕES (padrão Patrimonio)
+                    if root.active-tab == 8: VerticalLayout {
+                        spacing: 14px;
+
+                        // 1. Deletar itens nessa sessão? (disabled default)
+                        Rectangle {
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: root.theme.border-subtle;
+                            background: root.theme.surface;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Deletar itens nessa sessão?";
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: root.theme.text-primary;
+                                }
+                                Text {
+                                    text: root.session-delete-enabled
+                                        ? "Status: Enabled · Exclusão liberada apenas nesta sessão."
+                                        : "Status: Disabled · Protegido (desativado por padrão ao iniciar).";
+                                    font-size: 12px;
+                                    color: root.session-delete-enabled ? #f43f5e : #34d399;
+                                    wrap: word-wrap;
+                                }
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    control-width: ControlWidth.fill;
+                                    text: root.session-delete-enabled
+                                        ? "Desativar exclusão nesta sessão"
+                                        : "Ativar exclusão nesta sessão";
+                                    activated => { root.toggle-session-delete(); }
+                                }
+                            }
+                        }
+
+                        // 2. Auto-upgrade
+                        Rectangle {
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: root.theme.border-subtle;
+                            background: root.theme.surface;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Atualizações do aplicativo (Auto-upgrade)";
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: root.theme.text-primary;
+                                }
+                                Text {
+                                    text: "Build atual: " + root.build-display + (root.auto-upgrade ? " · Auto-upgrade Ativado" : " · Auto-upgrade Desativado");
+                                    font-size: 12px;
+                                    color: root.theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    control-width: ControlWidth.fill;
+                                    text: root.auto-upgrade ? "Desativar auto-upgrade" : "Ativar auto-upgrade";
+                                    activated => { root.toggle-auto-upgrade(); }
+                                }
+                            }
+                        }
+
+                        // 3. Aparência e Zoom
+                        Rectangle {
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: root.theme.border-subtle;
+                            background: root.theme.surface;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Aparência e Zoom (" + root.zoom-pct + "%)";
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: root.theme.text-primary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: root.zoom-pct == 80 ? ButtonIntent.primary : ButtonIntent.secondary;
+                                        control-width: ControlWidth.fill;
+                                        text: "-20% (80%)";
+                                        activated => { root.set-zoom-pct(80); }
+                                    }
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: root.zoom-pct == 100 ? ButtonIntent.primary : ButtonIntent.secondary;
+                                        control-width: ControlWidth.fill;
+                                        text: "100%";
+                                        activated => { root.set-zoom-pct(100); }
+                                    }
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: root.zoom-pct == 120 ? ButtonIntent.primary : ButtonIntent.secondary;
+                                        control-width: ControlWidth.fill;
+                                        text: "+20% (120%)";
+                                        activated => { root.set-zoom-pct(120); }
+                                    }
+                                }
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    control-width: ControlWidth.fill;
+                                    text: root.dark-mode ? "Usar Tema Claro" : "Usar Tema Escuro";
+                                    activated => { root.toggle-theme(); }
+                                }
+                            }
+                        }
+
+                        // 4. Servidor PC LAN
+                        Rectangle {
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: root.theme.border-subtle;
+                            background: root.theme.surface;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Servidor PC LAN (yt-dlp / Downloads)";
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: root.theme.text-primary;
+                                }
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: "URL do Servidor PC (ex.: http://192.168.1.10:8080)";
+                                    placeholder: "http://192.168.1.10:8080";
+                                    text <=> root.server-url;
+                                }
                                 KitButton {
                                     theme: root.theme;
                                     intent: ButtonIntent.primary;
                                     control-width: ControlWidth.fill;
-                                    text: "▶ Assistir";
-                                    activated => { root.play-asset(a.id); }
-                                }
-                                KitButton {
-                                    theme: root.theme;
-                                    intent: ButtonIntent.secondary;
-                                    text: "Mover";
-                                    activated => { root.move-asset-next(a.id); }
-                                }
-                                KitButton {
-                                    theme: root.theme;
-                                    intent: ButtonIntent.secondary;
-                                    text: "Cat.";
-                                    activated => { root.cycle-asset-category(a.id); }
-                                }
-                                KitButton {
-                                    theme: root.theme;
-                                    intent: ButtonIntent.secondary;
-                                    text: "✕";
-                                    activated => { root.delete-asset(a.id); }
+                                    text: "Salvar Endereço do Servidor";
+                                    activated => { root.save-server-url(root.server-url); }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
 
-                // TABS 1..5: DOWNLOAD PLATFORMS (YouTube, X.com, Reddit, Instagram, TikTok)
-                if root.active-tab >= 1 && root.active-tab <= 5: VerticalLayout {
-                    spacing: 12px;
+        // MODAL OVERLAYS (Edit Asset, Confirm Delete Asset, Confirm Delete Vault)
+        if root.modal-kind != "": Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #000000aa;
 
-                    Text {
-                        text: "Cole o link do vídeo (máx. 10 min). Configure o endereço do servidor PC LAN em 'Servidor PC LAN' no menu para executar yt-dlp automaticamente e baixar o vídeo direto para o celular.";
-                        font-size: 12px;
-                        color: root.theme.text-secondary;
-                        wrap: word-wrap;
-                    }
+            TouchArea {}
 
-                    KitTextField {
-                        theme: root.theme;
-                        label: "Link do Vídeo";
-                        placeholder: "https://...";
-                        text <=> root.download-url;
-                    }
+            VerticalLayout {
+                alignment: center;
+                padding: 20px;
 
-                    KitTextField {
-                        theme: root.theme;
-                        label: "Nome do Arquivo (opcional)";
-                        placeholder: "meu_meme";
-                        text <=> root.download-name;
-                    }
+                Rectangle {
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: root.modal-kind == "edit-asset" ? #6366f1 : #dc2626;
+                    background: root.theme.surface;
 
-                    HorizontalLayout {
-                        spacing: 8px;
-                        KitButton {
-                            theme: root.theme;
-                            intent: !root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
-                            control-width: ControlWidth.fill;
-                            text: ".mp4 (Vídeo)";
-                            activated => { root.download-is-mp3 = false; }
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        if root.modal-kind == "edit-asset": VerticalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Renomear / Editar Asset";
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: root.theme.text-primary;
+                            }
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Título do Vídeo/Áudio *";
+                                text <=> root.edit-asset-title;
+                            }
+                            KitTextField {
+                                theme: root.theme;
+                                label: "Nome do Arquivo no Disco (sem extensão)";
+                                text <=> root.edit-asset-stem;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    control-width: ControlWidth.fill;
+                                    text: "Cancelar";
+                                    activated => { root.modal-kind = ""; }
+                                }
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.primary;
+                                    control-width: ControlWidth.fill;
+                                    text: "Salvar";
+                                    activated => {
+                                        root.save-edit-asset(root.modal-target-id, root.edit-asset-title, root.edit-asset-stem);
+                                        root.modal-kind = "";
+                                    }
+                                }
+                            }
                         }
-                        KitButton {
-                            theme: root.theme;
-                            intent: root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
-                            control-width: ControlWidth.fill;
-                            text: ".mp3 (Áudio)";
-                            activated => { root.download-is-mp3 = true; }
+
+                        if root.modal-kind == "confirm-delete-asset": VerticalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Confirmar Exclusão do Asset";
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: #f43f5e;
+                            }
+                            Text {
+                                text: "Tem certeza que deseja excluir \"" + root.modal-target-label + "\" permanentemente?";
+                                font-size: 13px;
+                                color: root.theme.text-primary;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    control-width: ControlWidth.fill;
+                                    text: "Cancelar";
+                                    activated => { root.modal-kind = ""; }
+                                }
+                                Rectangle {
+                                    border-radius: 18px;
+                                    background: #dc2626;
+                                    height: 40px;
+                                    horizontal-stretch: 1;
+                                    TouchArea {
+                                        clicked => {
+                                            root.confirm-delete-asset(root.modal-target-id);
+                                            root.modal-kind = "";
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Text {
+                                            text: "Confirmar Exclusão";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    }
 
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.primary;
-                        control-width: ControlWidth.fill;
-                        text: "Baixar Vídeo para o Vault";
-                        activated => { root.start-download(); }
-                    }
-                }
-
-                // TAB 6: EDIT VIDEO (Trim + Crop)
-                if root.active-tab == 6: VerticalLayout {
-                    spacing: 12px;
-
-                    Text {
-                        text: root.edit-source-label;
-                        font-size: 13px;
-                        font-weight: 600;
-                        color: root.theme.text-primary;
-                        wrap: word-wrap;
-                    }
-
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "Escolher Vídeo da Galeria (máx. 10 min)";
-                        activated => { root.import-local-video("edit"); }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        KitTextField {
-                            theme: root.theme;
-                            label: "Início (X — MM:SS)";
-                            text <=> root.edit-start;
+                        if root.modal-kind == "confirm-delete-vault": VerticalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Confirmar Exclusão da Pasta";
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: #f43f5e;
+                            }
+                            Text {
+                                text: "Tem certeza que deseja excluir a pasta \"" + root.modal-target-label + "\" e seus arquivos?";
+                                font-size: 13px;
+                                color: root.theme.text-primary;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                KitButton {
+                                    theme: root.theme;
+                                    intent: ButtonIntent.secondary;
+                                    control-width: ControlWidth.fill;
+                                    text: "Cancelar";
+                                    activated => { root.modal-kind = ""; }
+                                }
+                                Rectangle {
+                                    border-radius: 18px;
+                                    background: #dc2626;
+                                    height: 40px;
+                                    horizontal-stretch: 1;
+                                    TouchArea {
+                                        clicked => {
+                                            root.confirm-delete-vault(root.modal-target-id);
+                                            root.modal-kind = "";
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Text {
+                                            text: "Confirmar Exclusão";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        KitTextField {
-                            theme: root.theme;
-                            label: "Fim (Y — MM:SS)";
-                            text <=> root.edit-end;
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        KitTextField {
-                            theme: root.theme;
-                            label: "Crop X";
-                            text <=> root.edit-crop-x;
-                        }
-                        KitTextField {
-                            theme: root.theme;
-                            label: "Crop Y";
-                            text <=> root.edit-crop-y;
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        KitTextField {
-                            theme: root.theme;
-                            label: "Largura";
-                            text <=> root.edit-crop-w;
-                        }
-                        KitTextField {
-                            theme: root.theme;
-                            label: "Altura";
-                            text <=> root.edit-crop-h;
-                        }
-                    }
-
-                    KitTextField {
-                        theme: root.theme;
-                        label: "Nome do vídeo editado";
-                        placeholder: "video_editado";
-                        text <=> root.edit-output-name;
-                    }
-
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.primary;
-                        control-width: ControlWidth.fill;
-                        text: "Aplicar Corte e Salvar no Vault";
-                        activated => { root.start-edit(); }
-                    }
-                }
-
-                // TAB 7: 60 SECONDS AUTO-SPLIT
-                if root.active-tab == 7: VerticalLayout {
-                    spacing: 12px;
-
-                    Text {
-                        text: "Corte automático em blocos de 60 segundos para Instagram Reels (funciona 100% offline no Android!).";
-                        font-size: 12px;
-                        color: root.theme.text-secondary;
-                        wrap: word-wrap;
-                    }
-
-                    Text {
-                        text: root.split-source-label;
-                        font-size: 13px;
-                        font-weight: 600;
-                        color: root.theme.text-primary;
-                        wrap: word-wrap;
-                    }
-
-                    if root.split-plan-summary != "": Text {
-                        text: root.split-plan-summary;
-                        font-size: 12px;
-                        color: #34d399;
-                        wrap: word-wrap;
-                    }
-
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.secondary;
-                        control-width: ControlWidth.fill;
-                        text: "Escolher Vídeo (> 1 min e <= 10 min)";
-                        activated => { root.import-local-video("split60"); }
-                    }
-
-                    KitTextField {
-                        theme: root.theme;
-                        label: "Nome base dos vídeos";
-                        placeholder: "reels_corte";
-                        text <=> root.split-base-name;
-                    }
-
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.primary;
-                        control-width: ControlWidth.fill;
-                        text: "Cortar Automaticamente em 60s (1 Clique)";
-                        activated => { root.start-split60(); }
-                    }
-                }
-
-                // TAB 8: PC LAN SERVER BRIDGE
-                if root.active-tab == 8: VerticalLayout {
-                    spacing: 12px;
-
-                    Text {
-                        text: "Conecte o app Android ao servidor MemeVault Web rodando no seu PC Windows 10 na mesma rede Wi-Fi para baixar vídeos do YouTube, X.com, Reddit, Instagram e TikTok direto no celular.";
-                        font-size: 12px;
-                        color: root.theme.text-secondary;
-                        wrap: word-wrap;
-                    }
-
-                    KitTextField {
-                        theme: root.theme;
-                        label: "URL do Servidor PC (ex.: http://192.168.1.10:8080)";
-                        placeholder: "http://192.168.1.10:8080";
-                        text <=> root.server-url;
-                    }
-
-                    KitButton {
-                        theme: root.theme;
-                        intent: ButtonIntent.primary;
-                        control-width: ControlWidth.fill;
-                        text: "Salvar Endereço do Servidor";
-                        activated => { root.save-server-url(root.server-url); }
                     }
                 }
             }

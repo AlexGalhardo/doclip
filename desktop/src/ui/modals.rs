@@ -1,0 +1,536 @@
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{
+    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::store::VaultDeleteMode;
+use crate::ui::MemeVaultApp;
+use crate::ui::common::{labeled_field, red_danger, red_danger_hover};
+
+/// Active modal dialog state for creation, editing/renaming, and deletion confirmation.
+#[derive(Clone)]
+pub enum ActiveModal {
+    VaultForm {
+        editing_vault_id: Option<i64>,
+    },
+    AssetEdit {
+        asset_id: i64,
+        selected_category_id: Option<i64>,
+        selected_vault_id: i64,
+    },
+    ConfirmDeleteAsset {
+        asset_id: i64,
+        title: String,
+        file_name: String,
+    },
+    ConfirmDeleteVault {
+        vault_id: i64,
+        name: String,
+        folder_path: String,
+        also_delete_disk: bool,
+    },
+}
+
+pub struct ModalInputs {
+    pub asset_title_input: Entity<InputState>,
+    pub asset_filename_input: Entity<InputState>,
+}
+
+impl ModalInputs {
+    pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
+        let asset_title_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Título do vídeo/áudio"));
+        let asset_filename_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Nome do arquivo (sem extensão)"));
+        Self {
+            asset_title_input,
+            asset_filename_input,
+        }
+    }
+}
+
+pub fn render_active_modal(
+    app: &MemeVaultApp,
+    modal: &ActiveModal,
+    cx: &mut Context<MemeVaultApp>,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let snap = &app.snapshot;
+
+    // Full-screen translucent modal overlay
+    div()
+        .id("modal-overlay")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(hsla(0.0, 0.0, 0.0, 0.68))
+        .p_6()
+        .child(match modal {
+            ActiveModal::VaultForm { editing_vault_id } => {
+                let is_edit = editing_vault_id.is_some();
+                let edit_id = *editing_vault_id;
+                v_flex()
+                    .w(px(540.))
+                    .p_6()
+                    .gap_4()
+                    .rounded_2xl()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .shadow_lg()
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .items_center()
+                            .child(div().text_lg().font_bold().child(if is_edit {
+                                "Editar Pasta (Vault)"
+                            } else {
+                                "Criar Nova Pasta (Vault)"
+                            }))
+                            .child(
+                                Button::new("modal-close-vault")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Close)
+                                    .label("Fechar")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(labeled_field(
+                        "Nome da Pasta *",
+                        Input::new(&app.vault_ui.vault_name_input),
+                        muted,
+                    ))
+                    .child(labeled_field(
+                        "Caminho completo no PC (vazio cria automaticamente em exports/)",
+                        h_flex()
+                            .gap_2()
+                            .child(Input::new(&app.vault_ui.vault_path_input).flex_1())
+                            .child(
+                                Button::new("modal-pick-folder")
+                                    .outline()
+                                    .icon(IconName::FolderOpen)
+                                    .label("Escolher Pasta")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                                            let s = dir.to_string_lossy().to_string();
+                                            this.vault_ui
+                                                .vault_path_input
+                                                .update(cx, |inp, cx| inp.set_value(s, window, cx));
+                                        }
+                                    })),
+                            ),
+                        muted,
+                    ))
+                    .child(labeled_field(
+                        "Descrição",
+                        Input::new(&app.vault_ui.vault_desc_input),
+                        muted,
+                    ))
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .pt_2()
+                            .child(
+                                Button::new("modal-cancel-vault")
+                                    .outline()
+                                    .label("Cancelar")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("modal-save-vault")
+                                    .primary()
+                                    .label(if is_edit {
+                                        "Salvar Alterações"
+                                    } else {
+                                        "Criar Pasta"
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let name =
+                                            this.vault_ui.vault_name_input.read(cx).value().to_string();
+                                        let path =
+                                            this.vault_ui.vault_path_input.read(cx).value().to_string();
+                                        let desc =
+                                            this.vault_ui.vault_desc_input.read(cx).value().to_string();
+                                        let res = if let Some(vid) = edit_id {
+                                            this.backend.update_vault(vid, &name, Some(&path), &desc)
+                                        } else {
+                                            this.backend
+                                                .create_vault(&name, Some(&path), &desc)
+                                                .map(|_| ())
+                                        };
+                                        match res {
+                                            Ok(()) => {
+                                                this.active_modal = None;
+                                                this.reload_snapshot();
+                                                this.set_status("Pasta salva com sucesso!", cx);
+                                            }
+                                            Err(err) => this.set_error(err, cx),
+                                        }
+                                    })),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            ActiveModal::AssetEdit {
+                asset_id,
+                selected_category_id,
+                selected_vault_id,
+            } => {
+                let aid = *asset_id;
+                let cur_cat = *selected_category_id;
+                let cur_vault = *selected_vault_id;
+                v_flex()
+                    .w(px(560.))
+                    .p_6()
+                    .gap_4()
+                    .rounded_2xl()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .shadow_lg()
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .items_center()
+                            .child(div().text_lg().font_bold().child("Renomear / Editar Asset"))
+                            .child(
+                                Button::new("modal-close-asset")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Close)
+                                    .label("Fechar")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(labeled_field(
+                        "Título do Asset *",
+                        Input::new(&app.modal_inputs.asset_title_input),
+                        muted,
+                    ))
+                    .child(labeled_field(
+                        "Renomear Arquivo no Disco (sem extensão)",
+                        Input::new(&app.modal_inputs.asset_filename_input),
+                        muted,
+                    ))
+                    .child(labeled_field(
+                        "Pasta (Vault) de Destino",
+                        h_flex().flex_wrap().gap_1p5().children(snap.vaults.iter().map(|v| {
+                            let vid = v.id;
+                            let active = cur_vault == vid;
+                            Button::new(format!("modal-asset-vault-{vid}"))
+                                .small()
+                                .when(active, ButtonVariants::primary)
+                                .when(!active, |b| b.outline())
+                                .label(v.name.clone())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(ActiveModal::AssetEdit {
+                                        selected_vault_id, ..
+                                    }) = &mut this.active_modal
+                                    {
+                                        *selected_vault_id = vid;
+                                        cx.notify();
+                                    }
+                                }))
+                        })),
+                        muted,
+                    ))
+                    .child(labeled_field(
+                        "Categoria",
+                        h_flex().flex_wrap().gap_1p5().children(snap.categories.iter().map(|c| {
+                            let cid = c.id;
+                            let active = cur_cat == Some(cid);
+                            Button::new(format!("modal-asset-cat-{cid}"))
+                                .small()
+                                .when(active, ButtonVariants::primary)
+                                .when(!active, |b| b.outline())
+                                .label(c.name.clone())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(ActiveModal::AssetEdit {
+                                        selected_category_id,
+                                        ..
+                                    }) = &mut this.active_modal
+                                    {
+                                        *selected_category_id = Some(cid);
+                                        cx.notify();
+                                    }
+                                }))
+                        })),
+                        muted,
+                    ))
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .pt_2()
+                            .child(
+                                Button::new("modal-cancel-asset")
+                                    .outline()
+                                    .label("Cancelar")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("modal-save-asset")
+                                    .primary()
+                                    .label("Salvar Alterações")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let title = this
+                                            .modal_inputs
+                                            .asset_title_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
+                                        let fname = this
+                                            .modal_inputs
+                                            .asset_filename_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
+                                        let (cat_id, vault_id) = match &this.active_modal {
+                                            Some(ActiveModal::AssetEdit {
+                                                selected_category_id,
+                                                selected_vault_id,
+                                                ..
+                                            }) => (*selected_category_id, Some(*selected_vault_id)),
+                                            _ => (cur_cat, Some(cur_vault)),
+                                        };
+                                        match this.backend.edit_asset_full(
+                                            aid,
+                                            &title,
+                                            Some(fname.as_str()),
+                                            cat_id,
+                                            vault_id,
+                                        ) {
+                                            Ok(()) => {
+                                                this.active_modal = None;
+                                                this.reload_snapshot();
+                                                if let Some(updated) = this
+                                                    .snapshot
+                                                    .assets
+                                                    .iter()
+                                                    .find(|a| a.id == aid)
+                                                    .cloned()
+                                                    && this
+                                                        .preview
+                                                        .asset
+                                                        .as_ref()
+                                                        .is_some_and(|p| p.id == aid)
+                                                {
+                                                    this.preview.asset = Some(updated);
+                                                }
+                                                this.set_status("Asset atualizado com sucesso!", cx);
+                                            }
+                                            Err(err) => this.set_error(err, cx),
+                                        }
+                                    })),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            ActiveModal::ConfirmDeleteAsset {
+                asset_id,
+                title,
+                file_name,
+            } => {
+                let aid = *asset_id;
+                v_flex()
+                    .w(px(460.))
+                    .p_6()
+                    .gap_4()
+                    .rounded_2xl()
+                    .border_1()
+                    .border_color(red_danger())
+                    .bg(theme.background)
+                    .shadow_lg()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_bold()
+                            .text_color(red_danger())
+                            .child("Confirmar Exclusão do Asset"),
+                    )
+                    .child(div().text_sm().child(format!(
+                        "Tem certeza que deseja excluir \"{title}\" ({file_name}) do Vault e do disco?"
+                    )))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child("Esta ação remove o arquivo permanentemente e não pode ser desfeita."),
+                    )
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .pt_2()
+                            .child(
+                                Button::new("modal-cancel-del-asset")
+                                    .outline()
+                                    .label("Cancelar")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("modal-confirm-del-asset")
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_full()
+                                    .bg(red_danger())
+                                    .hover(|s| s.bg(red_danger_hover()))
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(gpui_kit::white())
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.stop_video_player(window, cx);
+                                        match this.backend.delete_asset(aid) {
+                                            Ok(()) => {
+                                                this.active_modal = None;
+                                                if this
+                                                    .preview
+                                                    .asset
+                                                    .as_ref()
+                                                    .is_some_and(|p| p.id == aid)
+                                                {
+                                                    this.preview.clear();
+                                                }
+                                                this.reload_snapshot();
+                                                this.set_status("Asset excluído com sucesso.", cx);
+                                            }
+                                            Err(err) => {
+                                                this.active_modal = None;
+                                                this.set_error(err, cx);
+                                            }
+                                        }
+                                    }))
+                                    .child("Confirmar Exclusão"),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            ActiveModal::ConfirmDeleteVault {
+                vault_id,
+                name,
+                folder_path,
+                also_delete_disk,
+            } => {
+                let vid = *vault_id;
+                let del_disk = *also_delete_disk;
+                v_flex()
+                    .w(px(500.))
+                    .p_6()
+                    .gap_4()
+                    .rounded_2xl()
+                    .border_1()
+                    .border_color(red_danger())
+                    .bg(theme.background)
+                    .shadow_lg()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_bold()
+                            .text_color(red_danger())
+                            .child("Confirmar Exclusão da Pasta (Vault)"),
+                    )
+                    .child(div().text_sm().child(format!(
+                        "Tem certeza que deseja excluir a pasta \"{name}\"?"
+                    )))
+                    .child(div().text_xs().text_color(muted).child(format!("Caminho: {folder_path}")))
+                    .child(
+                        Button::new("modal-toggle-disk-del")
+                            .small()
+                            .when(del_disk, ButtonVariants::primary)
+                            .when(!del_disk, |b| b.outline())
+                            .label(if del_disk {
+                                "☑ Apagar também os arquivos físicos do disco"
+                            } else {
+                                "☐ Manter arquivos físicos no disco (remover apenas do MemeVault)"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(ActiveModal::ConfirmDeleteVault {
+                                    also_delete_disk,
+                                    ..
+                                }) = &mut this.active_modal
+                                {
+                                    *also_delete_disk = !*also_delete_disk;
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .pt_2()
+                            .child(
+                                Button::new("modal-cancel-del-vault")
+                                    .outline()
+                                    .label("Cancelar")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("modal-confirm-del-vault")
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_full()
+                                    .bg(red_danger())
+                                    .hover(|s| s.bg(red_danger_hover()))
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(gpui_kit::white())
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let mode = if del_disk {
+                                            VaultDeleteMode::AlsoRemoveDiskFiles
+                                        } else {
+                                            VaultDeleteMode::DatabaseOnly
+                                        };
+                                        this.stop_video_player(window, cx);
+                                        match this.backend.delete_vault(vid, mode) {
+                                            Ok(()) => {
+                                                this.active_modal = None;
+                                                if this.vault_ui.selected_vault_id == Some(vid) {
+                                                    this.vault_ui.selected_vault_id = None;
+                                                }
+                                                this.reload_snapshot();
+                                                this.set_status("Pasta (Vault) excluída.", cx);
+                                            }
+                                            Err(err) => {
+                                                this.active_modal = None;
+                                                this.set_error(err, cx);
+                                            }
+                                        }
+                                    }))
+                                    .child("Confirmar Exclusão"),
+                            ),
+                    )
+                    .into_any_element()
+            }
+        })
+}

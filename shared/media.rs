@@ -1,7 +1,8 @@
+use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     CropRect, DownloadFormat, MediaPlatform, SplitSegment, TrimRange, plan_60s_splits,
@@ -31,13 +32,16 @@ pub struct MediaProbe {
     pub size_bytes: u64,
 }
 
-/// Metadata extracted from a remote URL via `yt-dlp --dump-json` prior to download.
-#[derive(Debug, Clone)]
+/// Metadata extracted from a remote URL via `yt-dlp --dump-json` prior to download (Stage 1).
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteProbe {
     pub title: String,
     pub duration_secs: f64,
     pub width: u32,
     pub height: u32,
+    pub thumbnail_url: String,
+    pub uploader: String,
+    pub local_thumbnail: Option<PathBuf>,
 }
 
 /// Result of a completed download, edit, or 60s split operation.
@@ -357,6 +361,10 @@ struct YtDlpJson {
     width: Option<u32>,
     #[serde(default)]
     height: Option<u32>,
+    #[serde(default)]
+    thumbnail: Option<String>,
+    #[serde(default)]
+    uploader: Option<String>,
 }
 
 /// Probes remote video metadata via `yt-dlp --dump-json` and enforces the 10-minute ceiling.
@@ -364,8 +372,20 @@ struct YtDlpJson {
 /// # Errors
 /// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 10 minutes.
 pub fn probe_remote_url(tools: &MediaTools, url: &str) -> Result<RemoteProbe, String> {
+    probe_remote_url_with_thumb(tools, url, None)
+}
+
+/// Probes remote video metadata and optionally downloads its preview thumbnail into `thumb_dir`.
+///
+/// # Errors
+/// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 10 minutes.
+pub fn probe_remote_url_with_thumb(
+    tools: &MediaTools,
+    url: &str,
+    thumb_dir: Option<&Path>,
+) -> Result<RemoteProbe, String> {
     let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
-        "yt-dlp / youtube-dl não encontrado. Clique em 'Baixar yt-dlp' nas ferramentas ou instale no PATH."
+        "yt-dlp / youtube-dl não encontrado. Clique em 'Instalar yt-dlp' nas Configurações ou instale no PATH."
             .to_string()
     })?;
 
@@ -393,12 +413,87 @@ pub fn probe_remote_url(tools: &MediaTools, url: &str) -> Result<RemoteProbe, St
         validate_duration(duration_secs)?;
     }
 
+    let thumbnail_url = parsed.thumbnail.unwrap_or_default();
+    let local_thumbnail = if let Some(dir) = thumb_dir
+        && !thumbnail_url.is_empty()
+    {
+        download_preview_thumbnail(&thumbnail_url, dir, tools.ffmpeg.as_deref())
+    } else {
+        None
+    };
+
     Ok(RemoteProbe {
         title: parsed.title.unwrap_or_else(|| "video".into()),
         duration_secs,
         width: parsed.width.unwrap_or(0),
         height: parsed.height.unwrap_or(0),
+        thumbnail_url,
+        uploader: parsed.uploader.unwrap_or_default(),
+        local_thumbnail,
     })
+}
+
+fn download_preview_thumbnail(
+    url: &str,
+    thumb_dir: &Path,
+    ffmpeg: Option<&Path>,
+) -> Option<PathBuf> {
+    let _ = std::fs::create_dir_all(thumb_dir);
+    let ts = chrono::Local::now().timestamp_millis();
+    let raw_file = thumb_dir.join(format!("remote_preview_{ts}.img"));
+    let jpg_file = thumb_dir.join(format!("remote_preview_{ts}.jpg"));
+
+    #[cfg(windows)]
+    let curl_bin = Path::new("curl.exe");
+    #[cfg(not(windows))]
+    let curl_bin = Path::new("curl");
+
+    let ok = new_hidden_command(curl_bin)
+        .args(["-fSL", "--max-time", "12", "-o"])
+        .arg(&raw_file)
+        .arg(url)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok || !raw_file.is_file() {
+        let _ = std::fs::remove_file(&raw_file);
+        return None;
+    }
+
+    // Convert any webp/png/jpg thumbnail to clean JPEG via ffmpeg so GPUI & browsers always load it.
+    if let Some(ff) = ffmpeg {
+        let converted = new_hidden_command(ff)
+            .args(["-y", "-i"])
+            .arg(&raw_file)
+            .args(["-frames:v", "1", "-update", "1", "-q:v", "4"])
+            .arg(&jpg_file)
+            .status()
+            .is_ok_and(|s| s.success());
+        let _ = std::fs::remove_file(&raw_file);
+        if converted && jpg_file.is_file() {
+            return Some(jpg_file);
+        }
+        return None;
+    }
+
+    Some(raw_file)
+}
+
+/// Parses a `yt-dlp` progress percentage from a stdout line (`MEMEVAULT_PCT: 42.3%` or `[download] 42.3%`).
+#[must_use]
+pub fn parse_ytdlp_percent(line: &str) -> Option<f32> {
+    let candidate = if let Some(rest) = line.split("MEMEVAULT_PCT:").nth(1) {
+        rest.trim()
+    } else if line.contains("[download]") && line.contains('%') {
+        line.split_whitespace().find(|tok| tok.ends_with('%'))?
+    } else {
+        return None;
+    };
+    let clean = candidate.trim().trim_end_matches('%').trim();
+    clean
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.0, 100.0))
 }
 
 /// Generates a unique destination file path inside `dir` without overwriting existing clips.
@@ -467,14 +562,35 @@ pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Pa
 /// Downloads a video or audio clip from YouTube, X.com, Reddit, Instagram, or TikTok.
 ///
 /// # Errors
-/// Returns a Portuguese error when the URL is invalid, exceeds 10 minutes, or download fails.
+/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 10 minutes, or download fails.
 pub fn download_from_platform(
     tools: &MediaTools,
     req: &DownloadRequest,
 ) -> Result<ProcessedMedia, String> {
+    download_from_platform_with_progress(tools, req, None, |_| {})
+}
+
+/// Two-stage download with live 0..100% progress callbacks (reusing an optional Stage 1 `RemoteProbe`).
+///
+/// # Errors
+/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 10 minutes, or download fails.
+pub fn download_from_platform_with_progress<F>(
+    tools: &MediaTools,
+    req: &DownloadRequest,
+    prefetched_probe: Option<RemoteProbe>,
+    mut on_progress: F,
+) -> Result<ProcessedMedia, String>
+where
+    F: FnMut(f32),
+{
     let url = req.platform.validate_url(&req.url)?;
+    let chosen_title = req.custom_name.trim().to_string();
+    if chosen_title.is_empty() {
+        return Err("Informe o nome do arquivo antes de baixar.".into());
+    }
+
     let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
-        "yt-dlp / youtube-dl não encontrado. Instale via botão 'Baixar yt-dlp' nas ferramentas."
+        "yt-dlp / youtube-dl não encontrado. Instale via botão 'Instalar yt-dlp' nas Configurações."
             .to_string()
     })?;
 
@@ -483,11 +599,9 @@ pub fn download_from_platform(
     std::fs::create_dir_all(&req.thumb_dir)
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
 
-    let remote = probe_remote_url(tools, &url)?;
-    let chosen_title = if req.custom_name.trim().is_empty() {
-        remote.title.clone()
-    } else {
-        req.custom_name.trim().to_string()
+    let remote = match prefetched_probe {
+        Some(probe) => probe,
+        None => probe_remote_url_with_thumb(tools, &url, Some(&req.thumb_dir))?,
     };
 
     let ext = req.format.extension();
@@ -500,7 +614,13 @@ pub fn download_from_platform(
     let template = req.output_dir.join(format!("{stem}.%(ext)s"));
 
     let mut cmd = new_hidden_command(yt_dlp);
-    cmd.args(["--no-playlist", "--no-warnings"]);
+    cmd.args([
+        "--no-playlist",
+        "--no-warnings",
+        "--newline",
+        "--progress-template",
+        "download:MEMEVAULT_PCT:%(progress._percent_str)s",
+    ]);
     if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
         cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
     }
@@ -519,11 +639,30 @@ pub fn download_from_platform(
         }
     }
 
-    cmd.arg("-o").arg(&template).arg(&url);
+    cmd.arg("-o")
+        .arg(&template)
+        .arg(&url)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
-    let output = cmd
-        .output()
+    let mut child = cmd
+        .spawn()
         .map_err(|err| format!("Falha ao executar download: {err}"))?;
+
+    on_progress(0.0);
+
+    if let Some(stdout) = child.stdout.take() {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            if let Some(pct) = parse_ytdlp_percent(&line) {
+                on_progress(pct);
+            }
+        }
+    }
+
+    let output = child
+        .wait_with_output()
+        .map_err(|err| format!("Falha ao aguardar término do download: {err}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -533,6 +672,8 @@ pub fn download_from_platform(
             req.platform.display_name()
         ));
     }
+
+    on_progress(100.0);
 
     let final_path = if dest_path.is_file() {
         dest_path
@@ -868,4 +1009,20 @@ pub fn move_asset_file(
     }
 
     Ok(dest_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_ytdlp_percentage_lines() {
+        assert_eq!(parse_ytdlp_percent("MEMEVAULT_PCT: 42.5%"), Some(42.5));
+        assert_eq!(parse_ytdlp_percent("MEMEVAULT_PCT: 100.0%"), Some(100.0));
+        assert_eq!(
+            parse_ytdlp_percent("[download]  67.8% of 12.34MiB at 2.10MiB/s ETA 00:02"),
+            Some(67.8)
+        );
+        assert_eq!(parse_ytdlp_percent("[Merger] Merging formats"), None);
+    }
 }

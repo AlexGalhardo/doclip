@@ -11,7 +11,9 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaMuxer;
+import android.media.MediaPlayer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
@@ -54,6 +56,7 @@ public final class MemeVaultActivity extends NativeActivity {
             long sizeBytes
     );
     private native void onMediaJobFinished(String kind, String jsonPayload);
+    private native void onDownloadProgress(int stage, int percent, String label);
     private native void onStatusMessage(String message, boolean isError);
     private native void onSharedLink(String url);
     private native void onBackKey();
@@ -99,7 +102,8 @@ public final class MemeVaultActivity extends NativeActivity {
     }
 
     /**
-     * Opens a fullscreen native Android VideoView + MediaController dialog for full-video playback with audio.
+     * Opens a fullscreen native Android VideoView + MediaController dialog with YouTube-style
+     * playback speed buttons (0.5x, 1x, 1.25x, 1.5x, 2x).
      */
     public void playVideo(String pathOrUrl, String title) {
         runOnUiThread(() -> {
@@ -155,8 +159,62 @@ public final class MemeVaultActivity extends NativeActivity {
                     videoView.setVideoPath(pathOrUrl);
                 }
 
+                final MediaPlayer[] activePlayer = new MediaPlayer[1];
+                final float[] currentSpeed = new float[]{1.0f};
+
+                // YouTube-style Playback Speed Bar (0.5x .. 2x)
+                LinearLayout speedBar = new LinearLayout(this);
+                speedBar.setOrientation(LinearLayout.HORIZONTAL);
+                speedBar.setPadding(16, 12, 16, 16);
+                speedBar.setBackgroundColor(Color.parseColor("#111827"));
+                speedBar.setGravity(Gravity.CENTER);
+
+                final float[] speeds = new float[]{0.5f, 1.0f, 1.25f, 1.5f, 2.0f};
+                final String[] speedLabels = new String[]{"0.5x", "1x", "1.25x", "1.5x", "2x"};
+                final Button[] speedButtons = new Button[speeds.length];
+
+                for (int i = 0; i < speeds.length; i++) {
+                    final int idx = i;
+                    final float spd = speeds[i];
+                    Button btn = new Button(this);
+                    btn.setText(speedLabels[i]);
+                    btn.setTextSize(12f);
+                    btn.setTextColor(Color.WHITE);
+                    btn.setBackgroundColor(spd == 1.0f
+                            ? Color.parseColor("#4F46E5")
+                            : Color.parseColor("#1F2937"));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    lp.setMargins(6, 0, 6, 0);
+                    btn.setLayoutParams(lp);
+                    btn.setOnClickListener(v -> {
+                        currentSpeed[0] = spd;
+                        for (int j = 0; j < speedButtons.length; j++) {
+                            speedButtons[j].setBackgroundColor(j == idx
+                                    ? Color.parseColor("#4F46E5")
+                                    : Color.parseColor("#1F2937"));
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && activePlayer[0] != null) {
+                            try {
+                                activePlayer[0].setPlaybackParams(
+                                        activePlayer[0].getPlaybackParams().setSpeed(spd));
+                            } catch (RuntimeException ignored) {
+                            }
+                        }
+                    });
+                    speedButtons[i] = btn;
+                    speedBar.addView(btn);
+                }
+
                 videoView.setOnPreparedListener(mp -> {
+                    activePlayer[0] = mp;
                     mp.setLooping(false);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        try {
+                            mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(currentSpeed[0]));
+                        } catch (RuntimeException ignored) {
+                        }
+                    }
                     videoView.start();
                     controller.show(3000);
                 });
@@ -168,6 +226,7 @@ public final class MemeVaultActivity extends NativeActivity {
 
                 videoContainer.addView(videoView);
                 root.addView(videoContainer);
+                root.addView(speedBar);
 
                 dialog.setContentView(root);
                 dialog.show();
@@ -209,9 +268,9 @@ public final class MemeVaultActivity extends NativeActivity {
     private void copyAndProbeVideo(Uri uri, String purpose) {
         try {
             String displayName = queryDisplayName(uri);
-            File cacheDir = new File(getCacheDir(), "picked");
-            cacheDir.mkdirs();
-            File dest = new File(cacheDir, "pick_" + System.currentTimeMillis() + ".mp4");
+            File uploadsDir = new File(getFilesDir(), "uploads");
+            uploadsDir.mkdirs();
+            File dest = new File(uploadsDir, "pick_" + System.currentTimeMillis() + ".mp4");
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new FileOutputStream(dest)) {
                 if (in == null) throw new IOException("Arquivo indisponível");
@@ -329,41 +388,52 @@ public final class MemeVaultActivity extends NativeActivity {
     }
 
     /**
-     * Delegates platform download (YouTube/X/Reddit/Instagram/TikTok) to the PC MemeVault Web server on LAN
-     * and downloads the resulting MP4/MP3 file directly into the phone's local Vault folder.
+     * 2-Stage download via PC MemeVault LAN server:
+     * Stage 1: POST /api/v1/downloads/probe (fetches video preview metadata)
+     * Stage 2: POST /api/v1/downloads/start + poll GET /api/v1/downloads/jobs/{id} (0..100%)
      */
     public void remoteDownload(String serverUrl, String requestJson, String outputDir) {
         new Thread(() -> {
             try {
                 String base = serverUrl.trim();
                 while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-                URL url = new URL(base + "/api/v1/downloads");
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("POST");
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(240000);
-                conn.setDoOutput(true);
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
 
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(requestJson.getBytes(StandardCharsets.UTF_8));
-                }
+                // Stage 1: Probe URL metadata & preview
+                onDownloadProgress(1, 20, "Etapa 1/2: Buscando vídeo e preview...");
+                JSONObject reqObj = new JSONObject(requestJson);
+                JSONObject probePayload = new JSONObject();
+                probePayload.put("platform", reqObj.optString("platform", "youtube"));
+                probePayload.put("url", reqObj.optString("url", ""));
 
-                int status = conn.getResponseCode();
-                InputStream respStream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-                String body = readAllUtf8(respStream);
-                if (status >= 400) {
-                    String err = body;
-                    try {
-                        err = new JSONObject(body).optString("error", body);
-                    } catch (Exception ignored) {
+                String probeBody = postJson(base + "/api/v1/downloads/probe", probePayload.toString(), 60000);
+                JSONObject probeJson = new JSONObject(probeBody);
+                String previewTitle = probeJson.optString("title", "Vídeo");
+                onDownloadProgress(2, 0, "Etapa 2/2: Preview OK (" + previewTitle + ") — baixando 0%");
+
+                // Stage 2: Start background download job & poll 0..100%
+                String startBody = postJson(base + "/api/v1/downloads/start", requestJson, 30000);
+                String jobId = new JSONObject(startBody).getString("job_id");
+
+                JSONObject asset = null;
+                while (asset == null) {
+                    Thread.sleep(300);
+                    String statusBody = getJson(base + "/api/v1/downloads/jobs/" + jobId, 15000);
+                    JSONObject job = new JSONObject(statusBody);
+                    String st = job.optString("stage", "downloading");
+                    int pct = (int) Math.round(job.optDouble("percent", 0.0));
+                    if ("downloading".equals(st)) {
+                        onDownloadProgress(2, pct, "Etapa 2/2: Baixando vídeo... " + pct + "%");
+                    } else if ("done".equals(st)) {
+                        asset = job.getJSONObject("asset");
+                    } else {
+                        String err = job.optString("error", "Falha no download.");
+                        onDownloadProgress(0, 0, "");
+                        onStatusMessage("Servidor PC: " + err, true);
+                        return;
                     }
-                    onStatusMessage("Servidor PC: " + err, true);
-                    return;
                 }
 
-                JSONObject resp = new JSONObject(body);
-                JSONObject asset = resp.getJSONObject("asset");
+                onDownloadProgress(2, 95, "Etapa 2/2: Salvando arquivo no celular...");
                 long remoteId = asset.getLong("id");
                 String fileName = asset.optString("file_name", "meme.mp4");
 
@@ -385,11 +455,53 @@ public final class MemeVaultActivity extends NativeActivity {
 
                 asset.put("local_file_path", localFile.getAbsolutePath());
                 asset.put("local_size_bytes", localFile.length());
+                onDownloadProgress(0, 100, "");
                 onMediaJobFinished("download", asset.toString());
             } catch (Exception ex) {
-                onStatusMessage("Falha ao conectar no servidor PC LAN: " + ex.getMessage(), true);
+                onDownloadProgress(0, 0, "");
+                onStatusMessage("Falha no download via servidor PC LAN: " + ex.getMessage(), true);
             }
         }, "MemeVault-Download").start();
+    }
+
+    private static String postJson(String endpoint, String jsonBody, int readTimeoutMs) throws IOException {
+        URL url = new URL(endpoint);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(readTimeoutMs);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+        }
+        int status = conn.getResponseCode();
+        InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        String body = readAllUtf8(stream);
+        if (status >= 400) {
+            String err = body;
+            try {
+                err = new JSONObject(body).optString("error", body);
+            } catch (Exception ignored) {
+            }
+            throw new IOException(err);
+        }
+        return body;
+    }
+
+    private static String getJson(String endpoint, int readTimeoutMs) throws IOException {
+        URL url = new URL(endpoint);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(readTimeoutMs);
+        int status = conn.getResponseCode();
+        InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        String body = readAllUtf8(stream);
+        if (status >= 400) {
+            throw new IOException(body);
+        }
+        return body;
     }
 
     private static void muxSegment(String srcPath, String dstPath, long startUs, long endUs) throws IOException {

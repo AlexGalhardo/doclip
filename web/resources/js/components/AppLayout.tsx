@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, router, usePage } from "@inertiajs/react";
 import {
     FolderKanban,
@@ -9,6 +9,7 @@ import {
     Clapperboard,
     Scissors,
     Timer,
+    Settings,
     LogOut,
     HardDrive,
     CheckCircle2,
@@ -35,6 +36,7 @@ const NAV_LINKS = [
     { id: "tiktok", label: "TikTok", href: "/download/tiktok", icon: Clapperboard },
     { id: "edit", label: "Edit Video", href: "/edit-video", icon: Scissors },
     { id: "split60", label: "60 seconds", href: "/split-60s", icon: Timer },
+    { id: "settings", label: "Configurações", href: "/configuracoes", icon: Settings },
 ];
 
 export function AppLayout({ active, title, subtitle, children }: AppLayoutProps) {
@@ -42,6 +44,19 @@ export function AppLayout({ active, title, subtitle, children }: AppLayoutProps)
     const shared = props as unknown as SharedProps;
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [installingYtDlp, setInstallingYtDlp] = useState(false);
+
+    const zoomPct = shared.prefs?.zoom_pct ?? 100;
+    const theme = shared.prefs?.theme ?? "dark";
+
+    useEffect(() => {
+        const pxSize = (16 * zoomPct) / 100;
+        document.documentElement.style.fontSize = `${pxSize}px`;
+        if (theme === "light") {
+            document.documentElement.classList.remove("dark");
+        } else {
+            document.documentElement.classList.add("dark");
+        }
+    }, [zoomPct, theme]);
 
     const handleLogout = () => {
         router.post("/logout");
@@ -65,12 +80,18 @@ export function AppLayout({ active, title, subtitle, children }: AppLayoutProps)
     };
 
     return (
-        <div className="flex min-h-screen bg-slate-950 text-slate-100">
+        <div
+            className={`flex min-h-screen ${
+                theme === "light"
+                    ? "bg-slate-100 text-slate-900"
+                    : "bg-slate-950 text-slate-100"
+            }`}
+        >
             {/* Sidebar Desktop */}
             <aside
                 className={`${
                     mobileMenuOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden lg:flex"
-                } w-64 shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/95 backdrop-blur`}
+                } w-64 shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/95 text-slate-100 backdrop-blur`}
             >
                 <div className="flex items-center justify-between border-b border-slate-800 px-4 py-4">
                     <Link href="/vault" className="flex items-center gap-3">
@@ -84,7 +105,7 @@ export function AppLayout({ active, title, subtitle, children }: AppLayoutProps)
                                 MemeVault
                             </div>
                             <div className="text-[11px] text-slate-400">
-                                {shared.build_display || "v1.0.0"}
+                                {shared.build_display || "v1.1.0"}
                             </div>
                         </div>
                     </Link>
@@ -184,7 +205,7 @@ export function AppLayout({ active, title, subtitle, children }: AppLayoutProps)
 
             {/* Main area */}
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/90 px-4 py-3.5 backdrop-blur lg:px-8">
+                <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/90 px-4 py-3.5 text-white backdrop-blur lg:px-8">
                     <div className="flex items-center gap-3">
                         <button
                             type="button"
@@ -200,9 +221,14 @@ export function AppLayout({ active, title, subtitle, children }: AppLayoutProps)
                             {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
                         </div>
                     </div>
-                    <div className="hidden items-center gap-2 rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-400 sm:flex">
-                        <span>Limite máximo por vídeo:</span>
-                        <strong className="text-indigo-400">10 minutos</strong>
+                    <div className="hidden items-center gap-2 sm:flex">
+                        <span className="rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-400">
+                            Zoom: <strong className="text-slate-200">{zoomPct}%</strong>
+                        </span>
+                        <span className="rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-400">
+                            Limite máximo por vídeo:{" "}
+                            <strong className="text-indigo-400">10 minutos</strong>
+                        </span>
                     </div>
                 </header>
 
