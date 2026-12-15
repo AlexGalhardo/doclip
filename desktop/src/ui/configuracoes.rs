@@ -644,10 +644,14 @@ pub fn render_configuracoes_page(
                                 .child(tr(lang, "reddit.auth_title")),
                         )
                         .child(
-                            div()
+                            v_flex()
+                                .gap_1()
                                 .text_xs()
                                 .text_color(muted)
-                                .child(tr(lang, "reddit.auth_hint")),
+                                .child("1. Open reddit.com in Brave, Chrome, Edge, or Firefox and sign in to your account.")
+                                .child("2. Install 'Get cookies.txt LOCALLY' and export your reddit.com cookies as cookies.txt.")
+                                .child("3. Click 'Select cookies.txt' below (recommended on Windows — Brave/Chrome/Edge lock their live DB via DPAPI).")
+                                .child("4. YouTube, X.com, Instagram, and TikTok always try anonymous download first so browser cookies never break them."),
                         )
                         .child(
                             h_flex()

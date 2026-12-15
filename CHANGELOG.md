@@ -4,6 +4,27 @@ Todas as alterações relevantes do **MemeVault** são documentadas neste arquiv
 
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto segue [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [1.4.0] - 2026-12-15
+
+### Added
+
+- **spotify-mp3-audio-player:** Built a full Spotify-style inline `.mp3` audio player inside Preview across Desktop (real-time native Windows `winmm.dll` `waveOut` + FFmpeg PCM streaming, Play/Pause, clickable timeline scrubber, `-10s`/`+10s`, volume presets + Mute, playback speed `0.5x–2x`) and Web (custom Spotify-style HTML5 `<audio>` player with scrubber, volume slider, mute, and speed).
+- **subfolders-depth-2:** Added Level-2 subfolder creation inside the `Create Folder` modal across Desktop, Web, and Mobile (`0. exports/` -> `1. exports/games/` -> `2. exports/games/gta6/`, strictly enforced to max depth 2 with automatic `video/` + `audio/` subfolders and linked UPPERCASE categories).
+- **activity-history:** Added a new **`History` (`Histórico`)** sidebar tab backed by the synchronized SQLite migration `2026_12_15_000002_create_activity_history.rs` (byte-identical across `desktop/`, `web/`, and `mobile/`) and `GET /api/v1/history`, logging folder creations, category creations, downloads, video edits, 60s splits, MP3 extractions, renames, moves, and deletions.
+- **mcp-server-and-docs:** Implemented a complete built-in **JSON-RPC 2.0 MCP Server** (`desktop/src/services/mcp.rs`) supporting both **stdio** (`memevault-desktop.exe --mcp`) and **local HTTP** (`127.0.0.1:7337/mcp` with Start/Stop toggle in the new **`MCP`** sidebar tab), exposing 11 autonomous tools, 2 live resources, copyable AI client configs, and [docs/mcp-server.md](docs/mcp-server.md).
+- **processing-spinners:** Added animated spinning loaders and active processing banners on **Edit Video** and **60 Seconds** screens while FFmpeg / MediaMuxer runs in the background.
+- **didactic-guides-and-tooltips:** Added a numbered 4-step `cookies.txt` setup tutorial for Reddit downloads (Brave/Chrome/Edge Windows DPAPI lock explanation + recommended `cookies.txt`/Firefox workflow) and helpful tooltips/hints on main inputs.
+
+### Fixed
+
+- **desktop-file-dialog-crash:** Fixed the Windows Desktop crash when clicking `Upload / Pick Video` (Edit Video & 60 Seconds) or `Select cookies.txt` by moving all `rfd::FileDialog` invocations off the GPUI UI thread onto dedicated OS threads (`std::thread::Builder`) bridged via async channels so Win32 COM modal pumps never re-enter GPUI.
+- **smart-cookie-scoping:** Fixed the Reddit/Brave cookies DPAPI bug that also broke YouTube and X.com downloads: non-Reddit-post URLs (YouTube, X.com, Instagram, TikTok, `v.redd.it`) now always run anonymously first and only retry with cookies when authentication is explicitly required.
+
+### Changed
+
+- **home-filter-bar-redesign:** Main Home search now searches strictly by asset description/name (`title`/`file_name`), and the category pill/check bar has been replaced by 3 clean dropdown filters (**Folder**, **Category**, and **Format** `.mp4`/`.mp3`).
+- **destination-folder-label:** Simplified the Download destination label from `'Destination Vault Folder (exports/)'` / `'Pasta Vault de Destino (exports/)'` to **`'Destination Folder'`** / **`'Pasta de Destino'`**.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added

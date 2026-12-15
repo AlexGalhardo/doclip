@@ -11,13 +11,13 @@ use crate::auth;
 #[cfg(target_os = "android")]
 use crate::domain::validate_duration;
 use crate::domain::{
-    AppPrefs, DownloadFormat, MediaPlatform, TrimRange, VaultSnapshot, format_bytes,
+    AppPrefs, DownloadFormat, HistoryEntry, MediaPlatform, TrimRange, VaultSnapshot, format_bytes,
     format_duration, normalize_zoom_pct, parse_timestamp, plan_60s_splits, sanitize_filename,
     validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
-use crate::{AssetItemData, CategoryItemData, MemeVaultWindow, VaultItemData};
+use crate::{AssetItemData, CategoryItemData, HistoryItemData, MemeVaultWindow, VaultItemData};
 
 /// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
 pub trait PlatformBridge {
@@ -151,11 +151,29 @@ impl MobileBackend {
     }
 
     pub fn create_vault(&self, name: &str) -> Result<(), String> {
+        self.create_vault_in_parent(name, None)
+    }
+
+    pub fn create_vault_in_parent(
+        &self,
+        name: &str,
+        parent_vault_id: Option<i64>,
+    ) -> Result<(), String> {
         let root = self.vault_root.clone();
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::create_vault_in_parent(name, parent_vault_id, "", &root)
+                    .await
+                    .map(|_| ())
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn list_history(&self, limit: usize) -> Result<Vec<HistoryEntry>, String> {
         self.rt
             .block_on(
                 self.app
-                    .scope(async || store::create_vault(name, None, "", &root).await.map(|_| ())),
+                    .scope(async || store::list_history(limit, None).await),
             )
             .map_err(|err| err.to_string())
     }
@@ -236,8 +254,10 @@ struct PickedVideo {
 pub(crate) struct UiController {
     backend: MobileBackend,
     snapshot: VaultSnapshot,
+    history: Vec<HistoryEntry>,
     selected_vault_id: i64,
     selected_category_id: i64,
+    format_filter: String,
     search: String,
     edit_source: Option<PickedVideo>,
     split_source: Option<PickedVideo>,
@@ -247,6 +267,9 @@ impl UiController {
     fn reload(&mut self) {
         if let Ok(snap) = self.backend.load_snapshot() {
             self.snapshot = snap;
+        }
+        if let Ok(hist) = self.backend.list_history(150) {
+            self.history = hist;
         }
     }
 
@@ -348,12 +371,14 @@ impl UiController {
                 {
                     return false;
                 }
+                if self.format_filter != "all"
+                    && !a.format.eq_ignore_ascii_case(&self.format_filter)
+                {
+                    return false;
+                }
                 if !q.is_empty() {
-                    let hay = format!(
-                        "{} {} {} {} {}",
-                        a.title, a.file_name, a.vault_name, a.category_name, a.platform
-                    )
-                    .to_lowercase();
+                    // Task 7a: Search strictly by asset name / description
+                    let hay = format!("{} {}", a.title, a.file_name).to_lowercase();
                     if !hay.contains(&q) {
                         return false;
                     }
@@ -373,6 +398,20 @@ impl UiController {
             })
             .collect();
         ui.set_assets(ModelRc::new(VecModel::from(asset_items)));
+
+        let hist_items: Vec<HistoryItemData> = self
+            .history
+            .iter()
+            .map(|h| HistoryItemData {
+                id: i32::try_from(h.id).unwrap_or(0),
+                action: h.action.clone().into(),
+                title: h.title.clone().into(),
+                details: h.details.clone().into(),
+                created_at: h.created_at.clone().into(),
+            })
+            .collect();
+        ui.set_history_entries(ModelRc::new(VecModel::from(hist_items)));
+        ui.set_format_filter(self.format_filter.clone().into());
     }
 }
 
@@ -404,6 +443,7 @@ fn apply_lang_to_window(ui: &MemeVaultWindow, lang: Lang) {
     ui.set_lbl_home(tr(lang, "nav.home").into());
     ui.set_lbl_edit_video(tr(lang, "nav.edit_video").into());
     ui.set_lbl_split60(tr(lang, "nav.split60").into());
+    ui.set_lbl_history(tr(lang, "nav.history").into());
     ui.set_lbl_settings(tr(lang, "nav.settings").into());
     ui.set_lbl_login_btn(tr(lang, "login.submit").into());
     ui.set_lbl_user(tr(lang, "login.username").into());
@@ -422,6 +462,7 @@ pub fn run(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let backend = MobileBackend::boot(db_path).map_err(std::io::Error::other)?;
     let snapshot = backend.load_snapshot().unwrap_or_default();
+    let history = backend.list_history(150).unwrap_or_default();
     let prefs = backend.load_prefs().unwrap_or_default();
 
     bridge.configure(window.as_weak());
@@ -441,8 +482,10 @@ pub fn run(
     let state = Rc::new(RefCell::new(UiController {
         backend,
         snapshot,
+        history,
         selected_vault_id: 0,
         selected_category_id: 0,
+        format_filter: "all".into(),
         search: String::new(),
         edit_source: None,
         split_source: None,
@@ -570,12 +613,35 @@ pub fn run(
 
     // Tabs
     {
+        let st = Rc::clone(&state);
         let weak = window.as_weak();
         window.on_select_tab(move |tab| {
             if let Some(ui) = weak.upgrade() {
                 ui.set_active_tab(tab);
                 ui.set_status_message("".into());
+                if tab == 9 {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                }
             }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_refresh_history(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().reload();
+            st.borrow().sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_select_format_filter(move |fmt| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().format_filter = fmt.to_string();
+            st.borrow().sync_window(&ui);
         });
     }
 
@@ -608,13 +674,42 @@ pub fn run(
         });
     }
 
-    // Create & Delete Vault
+    // Create & Delete Vault (supports Level-2 subfolders!)
     {
         let st = Rc::clone(&state);
         let weak = window.as_weak();
         window.on_create_vault(move |name| {
             let Some(ui) = weak.upgrade() else { return };
             let res = st.borrow().backend.create_vault(name.as_str());
+            match res {
+                Ok(()) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(format!("Pasta '{name}' criada!").into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_create_vault_in_parent(move |name, as_subfolder| {
+            let Some(ui) = weak.upgrade() else { return };
+            let parent_id = if as_subfolder {
+                let sel = st.borrow().selected_vault_id;
+                if sel > 0 { Some(sel) } else { None }
+            } else {
+                None
+            };
+            let res = st
+                .borrow()
+                .backend
+                .create_vault_in_parent(name.as_str(), parent_id);
             match res {
                 Ok(()) => {
                     st.borrow_mut().reload();
@@ -1037,6 +1132,7 @@ pub fn run(
             let video_dir = vault_media_subdir(Path::new(&output_dir), "mp4");
             let _ = std::fs::create_dir_all(&video_dir);
             let out_path = video_dir.join(format!("{stem}.mp4"));
+            ui.set_edit_busy(true);
             ui.set_status_is_error(false);
             ui.set_status_message("Cortando vídeo nativamente no Android...".into());
             if let Err(err) = br.trim_video(
@@ -1045,6 +1141,7 @@ pub fn run(
                 trim.start_secs,
                 trim.end_secs,
             ) {
+                ui.set_edit_busy(false);
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
             }
@@ -1083,9 +1180,11 @@ pub fn run(
             let video_dir = vault_media_subdir(Path::new(&output_dir), "mp4");
             let _ = std::fs::create_dir_all(&video_dir);
             let video_dir_str = video_dir.to_string_lossy().to_string();
+            ui.set_split_busy(true);
             ui.set_status_is_error(false);
             ui.set_status_message("Gerando blocos automáticos de 60 segundos...".into());
             if let Err(err) = br.split_video_60(&input_path, &video_dir_str, &base, duration) {
+                ui.set_split_busy(false);
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
             }
@@ -1272,6 +1371,7 @@ pub(crate) fn handle_media_job_finished(
 
     match kind {
         "edit" => {
+            ui.set_edit_busy(false);
             let file_path = val["file_path"].as_str().unwrap_or("").to_string();
             let file_name = val["file_name"]
                 .as_str()
@@ -1301,6 +1401,7 @@ pub(crate) fn handle_media_job_finished(
             ui.set_status_message("Corte salvo no Vault! Toque em Assistir na aba Vault.".into());
         }
         "split60" => {
+            ui.set_split_busy(false);
             let clips = val["clips"].as_array().cloned().unwrap_or_default();
             let count = clips.len();
             for clip in clips {

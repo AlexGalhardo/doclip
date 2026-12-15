@@ -3,7 +3,9 @@ pub mod common;
 pub mod configuracoes;
 pub mod download;
 pub mod edit_video;
+pub mod history;
 pub mod login;
+pub mod mcp;
 pub mod modals;
 pub mod preview;
 pub mod split60;
@@ -25,12 +27,15 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    AuthSession, MAX_CATEGORIES, MediaAsset, MediaPlatform, TrimRange, VaultFolder, VaultSnapshot,
-    format_bytes, format_duration, normalize_zoom_pct, parse_timestamp, validate_asset_name,
+    AuthSession, HistoryEntry, MAX_CATEGORIES, MediaAsset, MediaPlatform, TrimRange, VaultFolder,
+    VaultSnapshot, format_bytes, format_duration, normalize_zoom_pct, parse_timestamp,
+    validate_asset_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::{self, MediaTools};
+use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::DesktopBackend;
+use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::LiveVideoStream;
 use crate::ui::assets::LOGO_ASSET_PATH;
@@ -38,6 +43,8 @@ use crate::ui::common::{PageId, apply_theme_and_zoom, indigo, indigo_soft};
 use crate::ui::configuracoes::render_configuracoes_page;
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{EditVideoUiState, VisualCropBox, render_edit_video_page};
+use crate::ui::history::render_history_page;
+use crate::ui::mcp::render_mcp_page;
 use crate::ui::modals::{ActiveModal, ModalInputs, render_active_modal};
 use crate::ui::preview::{LocalPreview, PreviewState};
 use crate::ui::split60::{Split60UiState, render_split60_page};
@@ -52,6 +59,8 @@ const SIDEBAR_MAIN_ITEMS: &[(PageId, IconName)] = &[
     (PageId::TikTok, IconName::GalleryVerticalEnd),
     (PageId::EditVideo, IconName::Settings2),
     (PageId::Split60, IconName::RotateCw),
+    (PageId::History, IconName::RefreshCw),
+    (PageId::Mcp, IconName::SquareTerminal),
 ];
 
 pub struct LogoutRequested;
@@ -83,9 +92,13 @@ pub struct MemeVaultApp {
     pub split_ui: Split60UiState,
     pub active_modal: Option<ActiveModal>,
     pub modal_inputs: ModalInputs,
+    pub history_entries: Vec<HistoryEntry>,
+    pub history_filter: String,
+    pub mcp_server: Option<McpHttpServer>,
 
     _cat_input_sub: Subscription,
     _video_pump_task: Option<Task<()>>,
+    _audio_pump_task: Option<Task<()>>,
     _download_poll_task: Option<Task<()>>,
 }
 
@@ -100,6 +113,7 @@ impl MemeVaultApp {
         cx: &mut Context<Self>,
     ) -> Self {
         let snapshot = backend.load_snapshot().unwrap_or_default();
+        let history_entries = backend.list_history(200, None).unwrap_or_default();
         let tools = backend.discover_tools();
         let prefs = backend.load_prefs().unwrap_or_default();
         let dark = prefs.theme != "light";
@@ -193,8 +207,12 @@ impl MemeVaultApp {
             split_ui,
             active_modal: None,
             modal_inputs,
+            history_entries,
+            history_filter: "all".into(),
+            mcp_server: None,
             _cat_input_sub: cat_input_sub,
             _video_pump_task: None,
+            _audio_pump_task: None,
             _download_poll_task: None,
         }
     }
@@ -203,7 +221,34 @@ impl MemeVaultApp {
         if let Ok(snap) = self.backend.load_snapshot() {
             self.snapshot = snap;
         }
+        self.refresh_history();
         self.tools = self.backend.discover_tools();
+    }
+
+    pub fn refresh_history(&mut self) {
+        if let Ok(entries) = self.backend.list_history(200, None) {
+            self.history_entries = entries;
+        }
+    }
+
+    pub fn toggle_mcp_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(server) = self.mcp_server.take() {
+            server.stop();
+            self.toast_success("Local HTTP MCP server stopped.", window, cx);
+            return;
+        }
+        match McpHttpServer::start(self.backend.clone(), DEFAULT_MCP_HTTP_PORT) {
+            Ok(server) => {
+                let url = server.endpoint_url();
+                self.mcp_server = Some(server);
+                self.toast_success(
+                    format!("Local HTTP MCP server running at {url}"),
+                    window,
+                    cx,
+                );
+            }
+            Err(err) => self.toast_error(err, window, cx),
+        }
     }
 
     fn persist_prefs(&self) {
@@ -280,20 +325,39 @@ impl MemeVaultApp {
         cx.notify();
     }
 
+    /// Picks a `cookies.txt` file on a dedicated OS thread so Win32 COM never re-enters GPUI.
     pub fn pick_cookies_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = rfd::FileDialog::new()
-            .add_filter("Cookies (.txt)", &["txt"])
-            .set_title("Select Netscape cookies.txt for yt-dlp (Reddit / social auth)")
-            .pick_file();
-        if let Some(path) = picked {
-            let path_str = path.display().to_string();
-            let mut prefs = self.backend.load_prefs().unwrap_or_default();
-            prefs.yt_dlp_cookies_file = path_str.clone();
-            prefs.yt_dlp_cookies_browser.clear();
-            let _ = self.backend.save_prefs(&prefs);
-            self.tools = self.backend.discover_tools();
-            self.toast_success(format!("Cookies file configured: {path_str}"), window, cx);
-        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("memevault-pick-cookies".into())
+            .spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("Cookies (.txt)", &["txt"])
+                    .set_title("Select Netscape cookies.txt for yt-dlp (Reddit / social auth)")
+                    .pick_file();
+                let _ = tx.send(picked);
+            })
+            .ok();
+
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = cx
+                .background_executor()
+                .spawn(async move { rx.recv().ok().flatten() })
+                .await;
+            let Some(path) = picked else {
+                return;
+            };
+            let _ = this.update_in(cx, |app, window, cx| {
+                let path_str = path.display().to_string();
+                let mut prefs = app.backend.load_prefs().unwrap_or_default();
+                prefs.yt_dlp_cookies_file = path_str.clone();
+                prefs.yt_dlp_cookies_browser.clear();
+                let _ = app.backend.save_prefs(&prefs);
+                app.tools = app.backend.discover_tools();
+                app.toast_success(format!("Cookies file configured: {path_str}"), window, cx);
+            });
+        })
+        .detach();
     }
 
     pub fn set_cookies_browser(
@@ -425,6 +489,7 @@ impl MemeVaultApp {
             .update(cx, |s, cx| s.set_value("", window, cx));
         self.active_modal = Some(ActiveModal::VaultForm {
             editing_vault_id: None,
+            parent_vault_id: None,
         });
         cx.notify();
     }
@@ -443,6 +508,7 @@ impl MemeVaultApp {
             .update(cx, |s, cx| s.set_value(vault.description, window, cx));
         self.active_modal = Some(ActiveModal::VaultForm {
             editing_vault_id: Some(vault.id),
+            parent_vault_id: None,
         });
         cx.notify();
     }
@@ -510,9 +576,10 @@ impl MemeVaultApp {
         .detach();
     }
 
-    /// Stops the live FFmpeg decoder stream and frees any cached GPU texture.
+    /// Stops any live video or audio decoder stream and frees cached GPU textures.
     pub fn stop_video_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._video_pump_task = None;
+        self._audio_pump_task = None;
         self.preview.stop_stream();
         if let Some(old_frame) = self.preview.live_frame.take() {
             let _ = window.drop_image(old_frame);
@@ -520,7 +587,7 @@ impl MemeVaultApp {
         cx.notify();
     }
 
-    /// Loads an asset into the inline player and starts smooth playback immediately.
+    /// Loads an asset into the inline player and starts smooth playback immediately (.mp4 or .mp3).
     pub fn select_and_play_asset(
         &mut self,
         asset: MediaAsset,
@@ -532,6 +599,135 @@ impl MemeVaultApp {
         self.preview.set_asset(asset);
         if is_video {
             self.start_live_video_stream(0.0, window, cx);
+        } else {
+            self.start_live_audio_stream(0.0, window, cx);
+        }
+    }
+
+    fn start_live_audio_stream(
+        &mut self,
+        start_secs: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self._audio_pump_task = None;
+        self.preview.stop_stream();
+        let Some(audio_path) = self.preview.active_path() else {
+            return;
+        };
+        if !self.preview.is_audio() || !audio_path.is_file() {
+            cx.notify();
+            return;
+        }
+        let Some(ffmpeg) = self.tools.ffmpeg.clone() else {
+            self.toast_error(
+                "FFmpeg not found for inline MP3 audio playback.",
+                window,
+                cx,
+            );
+            return;
+        };
+
+        let speed = self.preview.speed;
+        let effective_vol = if self.preview.muted {
+            0
+        } else {
+            self.preview.volume_pct
+        };
+        let player = LiveAudioPlayer::start(ffmpeg, audio_path, start_secs, speed, effective_vol);
+        self.preview.audio_player = Some(player);
+        self.preview.playing = true;
+        self.preview.current_secs = start_secs.max(0.0);
+
+        let task = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
+                let keep_going = this
+                    .update_in(cx, |app, window, cx| {
+                        let Some(player) = &app.preview.audio_player else {
+                            return false;
+                        };
+                        let dur = app.preview.active_duration();
+                        let pos = player.current_secs();
+                        app.preview.current_secs = if dur > 0.0 { pos.min(dur) } else { pos };
+                        if let Some(err) = player.take_error() {
+                            app.preview.stop_stream();
+                            app.toast_error(err, window, cx);
+                            return false;
+                        }
+                        if player.is_ended() {
+                            app.preview.playing = false;
+                            app.preview.audio_player = None;
+                            cx.notify();
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        });
+        self._audio_pump_task = Some(task);
+        cx.notify();
+    }
+
+    pub fn toggle_audio_play_pause(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(player) = &self.preview.audio_player {
+            let next_paused = !player.is_paused();
+            player.set_paused(next_paused);
+            self.preview.playing = !next_paused;
+            cx.notify();
+        } else {
+            let dur = self.preview.active_duration();
+            let start = if dur > 0.0 && self.preview.current_secs >= (dur - 0.5).max(0.0) {
+                0.0
+            } else {
+                self.preview.current_secs
+            };
+            self.start_live_audio_stream(start, window, cx);
+        }
+    }
+
+    pub fn seek_audio_to(&mut self, target_secs: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let clamped = target_secs.max(0.0);
+        self.preview.current_secs = clamped;
+        self.start_live_audio_stream(clamped, window, cx);
+    }
+
+    pub fn set_audio_volume(&mut self, pct: u32, cx: &mut Context<Self>) {
+        let clamped = pct.min(100);
+        self.preview.volume_pct = clamped;
+        self.preview.muted = clamped == 0;
+        if let Some(player) = &self.preview.audio_player {
+            player.set_volume_pct(clamped);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_audio_mute(&mut self, cx: &mut Context<Self>) {
+        self.preview.muted = !self.preview.muted;
+        let effective = if self.preview.muted {
+            0
+        } else {
+            self.preview.volume_pct
+        };
+        if let Some(player) = &self.preview.audio_player {
+            player.set_volume_pct(effective);
+        }
+        cx.notify();
+    }
+
+    pub fn set_audio_speed(&mut self, speed: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let clamped = speed.clamp(0.5, 2.0);
+        self.preview.speed = clamped;
+        if self.preview.audio_player.is_some() {
+            let pos = self.preview.current_secs;
+            self.start_live_audio_stream(pos, window, cx);
         } else {
             cx.notify();
         }
@@ -825,56 +1021,79 @@ impl MemeVaultApp {
         self.select_and_play_asset(asset, window, cx);
     }
 
+    /// Picks a local video for Edit Video on a dedicated OS thread (fixes Win32 COM GPUI crash).
     pub fn pick_edit_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(raw_path) = rfd::FileDialog::new()
-            .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
-            .pick_file()
-        else {
-            return;
-        };
-        let path = self.backend.archive_upload(&raw_path).unwrap_or(raw_path);
-        let probe = match self.backend.probe_local(&path) {
-            Ok(p) => p,
-            Err(err) => {
-                self.toast_error(err, window, cx);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("memevault-pick-edit-video".into())
+            .spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
+                    .set_title("Select local video to edit (max 10 min)")
+                    .pick_file();
+                let _ = tx.send(picked);
+            })
+            .ok();
+
+        let backend = self.backend.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    let raw_path = rx.recv().ok().flatten()?;
+                    let path = backend.archive_upload(&raw_path).unwrap_or(raw_path);
+                    let probe = match backend.probe_local(&path) {
+                        Ok(p) => p,
+                        Err(err) => return Some(Err(err)),
+                    };
+                    if probe.duration_secs > 0.0
+                        && let Err(err) = crate::domain::validate_duration(probe.duration_secs)
+                    {
+                        return Some(Err(err));
+                    }
+                    let frame = backend.extract_preview_frame(&path, 1.0, "edit_local");
+                    Some(Ok((path, probe, frame)))
+                })
+                .await;
+
+            let Some(outcome) = loaded else {
                 return;
-            }
-        };
-        if probe.duration_secs > 0.0
-            && let Err(err) = crate::domain::validate_duration(probe.duration_secs)
-        {
-            self.toast_error(err, window, cx);
-            return;
-        }
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("video")
-            .to_string();
-        let frame = self.backend.extract_preview_frame(&path, 1.0, "edit_local");
-        self.edit_ui.local_file = Some(path.clone());
-        self.edit_ui.selected_asset_id = None;
-        self.edit_ui.local_duration = probe.duration_secs;
-        self.edit_ui.local_width = probe.width;
-        self.edit_ui.local_height = probe.height;
-        self.edit_ui.crop_box = None;
-        self.edit_ui.end_input.update(cx, |s, cx| {
-            s.set_value(format_duration(probe.duration_secs), window, cx);
-        });
-        self.edit_ui.output_name_input.update(cx, |s, cx| {
-            s.set_value(format!("{stem}_edit"), window, cx);
-        });
-        self.stop_video_player(window, cx);
-        self.preview.set_local(LocalPreview {
-            path,
-            title: stem,
-            duration: probe.duration_secs,
-            size: probe.size_bytes,
-            width: probe.width,
-            height: probe.height,
-            frame,
-        });
-        self.start_live_video_stream(0.0, window, cx);
+            };
+            let _ = this.update_in(cx, |app, window, cx| match outcome {
+                Ok((path, probe, frame)) => {
+                    let stem = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("video")
+                        .to_string();
+                    app.edit_ui.local_file = Some(path.clone());
+                    app.edit_ui.selected_asset_id = None;
+                    app.edit_ui.local_duration = probe.duration_secs;
+                    app.edit_ui.local_width = probe.width;
+                    app.edit_ui.local_height = probe.height;
+                    app.edit_ui.crop_box = None;
+                    app.edit_ui.end_input.update(cx, |s, cx| {
+                        s.set_value(format_duration(probe.duration_secs), window, cx);
+                    });
+                    app.edit_ui.output_name_input.update(cx, |s, cx| {
+                        s.set_value(format!("{stem}_edit"), window, cx);
+                    });
+                    app.stop_video_player(window, cx);
+                    app.preview.set_local(LocalPreview {
+                        path,
+                        title: stem,
+                        duration: probe.duration_secs,
+                        size: probe.size_bytes,
+                        width: probe.width,
+                        height: probe.height,
+                        frame,
+                    });
+                    app.start_live_video_stream(0.0, window, cx);
+                }
+                Err(err) => app.toast_error(err, window, cx),
+            });
+        })
+        .detach();
     }
 
     pub fn apply_edit_crop_preset(
@@ -1029,47 +1248,69 @@ impl MemeVaultApp {
         self.select_and_play_asset(asset, window, cx);
     }
 
+    /// Picks a local video for 60 Seconds Split on a dedicated OS thread (fixes Win32 COM GPUI crash).
     pub fn pick_split60_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(raw_path) = rfd::FileDialog::new()
-            .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
-            .pick_file()
-        else {
-            return;
-        };
-        let path = self.backend.archive_upload(&raw_path).unwrap_or(raw_path);
-        let probe = match self.backend.probe_local(&path) {
-            Ok(p) => p,
-            Err(err) => {
-                self.toast_error(err, window, cx);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("memevault-pick-split60-video".into())
+            .spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
+                    .set_title("Select local video (> 1 min, max 10 min) to split into 60s Reels")
+                    .pick_file();
+                let _ = tx.send(picked);
+            })
+            .ok();
+
+        let backend = self.backend.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    let raw_path = rx.recv().ok().flatten()?;
+                    let path = backend.archive_upload(&raw_path).unwrap_or(raw_path);
+                    let probe = match backend.probe_local(&path) {
+                        Ok(p) => p,
+                        Err(err) => return Some(Err(err)),
+                    };
+                    let frame = backend.extract_preview_frame(&path, 1.0, "split_local");
+                    Some(Ok((path, probe, frame)))
+                })
+                .await;
+
+            let Some(outcome) = loaded else {
                 return;
-            }
-        };
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("reels")
-            .to_string();
-        let frame = self
-            .backend
-            .extract_preview_frame(&path, 1.0, "split_local");
-        self.split_ui.local_file = Some(path.clone());
-        self.split_ui.selected_asset_id = None;
-        self.split_ui.local_duration = probe.duration_secs;
-        self.split_ui.generated_clips.clear();
-        self.split_ui
-            .base_name_input
-            .update(cx, |s, cx| s.set_value(stem.clone(), window, cx));
-        self.stop_video_player(window, cx);
-        self.preview.set_local(LocalPreview {
-            path,
-            title: stem,
-            duration: probe.duration_secs,
-            size: probe.size_bytes,
-            width: probe.width,
-            height: probe.height,
-            frame,
-        });
-        self.start_live_video_stream(0.0, window, cx);
+            };
+            let _ = this.update_in(cx, |app, window, cx| match outcome {
+                Ok((path, probe, frame)) => {
+                    let stem = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("reels")
+                        .to_string();
+                    app.split_ui.local_file = Some(path.clone());
+                    app.split_ui.selected_asset_id = None;
+                    app.split_ui.local_duration = probe.duration_secs;
+                    app.split_ui.generated_clips.clear();
+                    app.split_ui
+                        .base_name_input
+                        .update(cx, |s, cx| s.set_value(stem.clone(), window, cx));
+                    app.stop_video_player(window, cx);
+                    app.preview.set_local(LocalPreview {
+                        path,
+                        title: stem,
+                        duration: probe.duration_secs,
+                        size: probe.size_bytes,
+                        width: probe.width,
+                        height: probe.height,
+                        frame,
+                    });
+                    app.start_live_video_stream(0.0, window, cx);
+                }
+                Err(err) => app.toast_error(err, window, cx),
+            });
+        })
+        .detach();
     }
 
     pub fn start_split60(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1242,6 +1483,9 @@ impl Render for MemeVaultApp {
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.active_page = p;
+                                                    if p == PageId::History {
+                                                        this.refresh_history();
+                                                    }
                                                     cx.notify();
                                                 }))
                                                 .child(Icon::new(icon.clone()))
@@ -1534,6 +1778,10 @@ impl Render for MemeVaultApp {
                                         PageId::Split60 => {
                                             render_split60_page(self, cx).into_any_element()
                                         }
+                                        PageId::History => {
+                                            render_history_page(self, cx).into_any_element()
+                                        }
+                                        PageId::Mcp => render_mcp_page(self, cx).into_any_element(),
                                         PageId::Configuracoes => {
                                             render_configuracoes_page(self, cx).into_any_element()
                                         }

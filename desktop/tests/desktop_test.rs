@@ -176,3 +176,119 @@ fn desktop_enforces_ten_minute_limit_and_60s_reels_split() {
             .is_ok()
     );
 }
+
+#[test]
+fn desktop_subfolders_depth_two_history_and_mcp_server() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "memevault_mcp_hist_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::create_dir_all(&temp_dir);
+    let db_path = temp_dir.join("memevault_mcp.sqlite");
+    let backend = DesktopBackend::boot(db_path).expect("boot desktop backend");
+
+    // 1. Create Level-2 subfolder inside seeded 'games' vault (max depth = 2)
+    let snap = backend.load_snapshot().expect("snapshot");
+    let games = snap
+        .vaults
+        .iter()
+        .find(|v| v.name == "games")
+        .expect("seeded games vault");
+    let gta6 = backend
+        .create_vault_in_parent("gta6", Some(games.id), "GTA VI clips")
+        .expect("create level-2 subfolder exports/games/gta6");
+    assert_eq!(gta6.name, "games/gta6");
+    assert!(
+        std::path::Path::new(&gta6.folder_path)
+            .join("video")
+            .is_dir()
+    );
+    assert!(
+        std::path::Path::new(&gta6.folder_path)
+            .join("audio")
+            .is_dir()
+    );
+
+    // Depth 3 must be rejected
+    assert!(
+        backend
+            .create_vault_in_parent("trailer1", Some(gta6.id), "too deep")
+            .is_err(),
+        "level-3 nested folder must be rejected"
+    );
+
+    // 2. Activity History records vault_created automatically
+    let hist = backend.list_history(50, None).expect("list history");
+    assert!(
+        hist.iter()
+            .any(|h| h.action == "vault_created" && h.title == "games/gta6"),
+        "expected vault_created history entry for games/gta6"
+    );
+
+    // 3. MCP JSON-RPC 2.0 protocol: initialize, tools/list, tools/call, resources/read
+    let init_resp = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {}
+        }),
+    )
+    .expect("initialize response");
+    assert_eq!(init_resp["result"]["serverInfo"]["name"], "memevault-mcp");
+
+    let list_resp = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/list",
+            "params": {}
+        }),
+    )
+    .expect("tools/list response");
+    let tools = list_resp["result"]["tools"]
+        .as_array()
+        .expect("tools array");
+    assert!(tools.len() >= 11);
+
+    let call_create_cat = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "create_category",
+                "arguments": { "name": "mcp tests 2026" }
+            }
+        }),
+    )
+    .expect("create_category call");
+    assert_eq!(call_create_cat["result"]["isError"], false);
+
+    let call_hist = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "get_history",
+                "arguments": { "limit": 20 }
+            }
+        }),
+    )
+    .expect("get_history call");
+    let hist_text = call_hist["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or("");
+    assert!(hist_text.contains("MCP TESTS 2026"));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}

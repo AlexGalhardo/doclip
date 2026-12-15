@@ -6,10 +6,11 @@ use laravel::db;
 
 use crate::auth::{self, DEFAULT_PASSWORD, DEFAULT_USERNAME};
 use crate::domain::{
-    AppPrefs, CATEGORY_COLOR_PALETTE, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS, MAX_CATEGORIES,
-    MediaAsset, UserAccount, VaultFolder, VaultSnapshot, compute_directory_size,
-    ensure_vault_subfolders, sanitize_category_name, sanitize_vault_folder_name,
-    validate_asset_name, vault_folder_to_category_name, vault_media_subdir,
+    AppPrefs, CATEGORY_COLOR_PALETTE, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS, HistoryEntry,
+    MAX_CATEGORIES, MAX_VAULT_DEPTH, MediaAsset, UserAccount, VaultFolder, VaultSnapshot,
+    compute_directory_size, ensure_vault_subfolders, sanitize_category_name,
+    sanitize_vault_folder_name, validate_asset_name, vault_depth, vault_folder_to_category_name,
+    vault_media_subdir,
 };
 
 /// Input payload for registering a new media asset in SQLite.
@@ -365,6 +366,14 @@ pub async fn create_category(raw_name: &str) -> laravel::Result<Category> {
     .await?
     .ok_or_else(|| laravel::Error::msg("Failed to insert category into SQLite."))?;
 
+    let _ = record_history(
+        "category_created",
+        "category",
+        &upper_name,
+        &format!("slug={slug}"),
+    )
+    .await;
+
     Ok(Category {
         id,
         name: upper_name,
@@ -632,15 +641,106 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     })
 }
 
-/// Creates a new snake_case lowercase Vault folder inside `exports/` with `video/` and `audio/`.
+/// Records an entry in `activity_history` (best-effort audit log).
+pub async fn record_history(
+    action: &str,
+    entity_type: &str,
+    title: &str,
+    details: &str,
+) -> laravel::Result<()> {
+    let now = now_timestamp();
+    let _ = db::query!(
+        "INSERT INTO activity_history (action, entity_type, title, details, created_at)
+         VALUES ({action}, {entity_type}, {title}, {details}, {now})"
+    )
+    .insert()
+    .await;
+    Ok(())
+}
+
+/// Lists recent activity history entries, optionally filtered by `action`.
+pub async fn list_history(
+    limit: usize,
+    action_filter: Option<&str>,
+) -> laravel::Result<Vec<HistoryEntry>> {
+    let lim = i64::try_from(limit.clamp(1, 500)).unwrap_or(200);
+    let rows = if let Some(act) = action_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all")
+    {
+        db::query!(
+            "SELECT id, action, entity_type, title, details, created_at
+               FROM activity_history
+              WHERE action = {act}
+              ORDER BY id DESC
+              LIMIT {lim}"
+        )
+        .select()
+        .await?
+    } else {
+        db::query!(
+            "SELECT id, action, entity_type, title, details, created_at
+               FROM activity_history
+              ORDER BY id DESC
+              LIMIT {lim}"
+        )
+        .select()
+        .await?
+    };
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        out.push(HistoryEntry {
+            id: row.try_get("id")?,
+            action: row.try_get("action")?,
+            entity_type: row.try_get("entity_type")?,
+            title: row.try_get("title")?,
+            details: row.try_get("details")?,
+            created_at: row.try_get("created_at")?,
+        });
+    }
+    Ok(out)
+}
+
+/// Creates a new snake_case lowercase Vault folder at root (`exports/<name>`) with `video/` and `audio/`.
 pub async fn create_vault(
     name: &str,
     _folder_path: Option<&str>,
     description: &str,
     default_root: &Path,
 ) -> laravel::Result<VaultFolder> {
-    let clean_name = sanitize_vault_folder_name(name).map_err(laravel::Error::msg)?;
-    let target_path = default_root.join(&clean_name);
+    create_vault_in_parent(name, None, description, default_root).await
+}
+
+/// Creates a new snake_case Vault folder either at Level 1 (`exports/<name>`) or Level 2
+/// (`exports/<parent>/<name>`), strictly enforcing `MAX_VAULT_DEPTH = 2`.
+pub async fn create_vault_in_parent(
+    name: &str,
+    parent_vault_id: Option<i64>,
+    description: &str,
+    default_root: &Path,
+) -> laravel::Result<VaultFolder> {
+    let clean_segment = sanitize_vault_folder_name(name).map_err(laravel::Error::msg)?;
+    let (clean_name, target_path) = if let Some(pid) = parent_vault_id {
+        let parent_rows = db::query!("SELECT name, folder_path FROM vaults WHERE id = {pid}")
+            .select()
+            .await?;
+        let Some(prow) = parent_rows.into_iter().next() else {
+            return Err(laravel::Error::msg("Parent folder not found."));
+        };
+        let parent_name: String = prow.try_get("name")?;
+        let parent_path: String = prow.try_get("folder_path")?;
+        if vault_depth(&parent_name) >= MAX_VAULT_DEPTH {
+            return Err(laravel::Error::msg(
+                "Maximum folder hierarchy is 2 levels: exports/<folder>/<subfolder>/.",
+            ));
+        }
+        let full_name = format!("{parent_name}/{clean_segment}");
+        let full_path = Path::new(&parent_path).join(&clean_segment);
+        (full_name, full_path)
+    } else {
+        (clean_segment.clone(), default_root.join(&clean_segment))
+    };
 
     ensure_vault_subfolders(&target_path)
         .map_err(|err| laravel::Error::msg(format!("Erro ao criar pasta no disco: {err}")))?;
@@ -662,6 +762,7 @@ pub async fn create_vault(
 
     // Automatically link/create matching UPPERCASE category for the new Vault folder
     let _ = ensure_category_for_vault(&clean_name).await;
+    let _ = record_history("vault_created", "vault", &clean_name, &folder_str).await;
 
     Ok(VaultFolder {
         id,
@@ -755,18 +856,20 @@ pub async fn update_vault(
 
     // Ensure linked UPPERCASE category exists for the updated Vault folder name
     let _ = ensure_category_for_vault(&clean_name).await;
+    let _ = record_history("vault_updated", "vault", &clean_name, &final_path).await;
 
     Ok(())
 }
 
 /// Deletes a Vault folder from SQLite (and optionally removes its directory from disk).
 pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Result<()> {
-    let rows = db::query!("SELECT folder_path FROM vaults WHERE id = {vault_id}")
+    let rows = db::query!("SELECT name, folder_path FROM vaults WHERE id = {vault_id}")
         .select()
         .await?;
     let Some(row) = rows.into_iter().next() else {
         return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
     };
+    let vname: String = row.try_get("name")?;
     let folder_path: String = row.try_get("folder_path")?;
 
     let thumb_rows = db::query!("SELECT thumbnail_path FROM assets WHERE vault_id = {vault_id}")
@@ -791,6 +894,7 @@ pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Resu
         }
     }
 
+    let _ = record_history("vault_deleted", "vault", &vname, &folder_path).await;
     Ok(())
 }
 
@@ -831,6 +935,25 @@ pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
     .insert_returning_id()
     .await?
     .ok_or_else(|| laravel::Error::msg("Falha ao salvar asset no SQLite."))?;
+
+    let action = if rec.source_url.starts_with("extracted:") {
+        "audio_extracted_mp3"
+    } else if rec.platform == "edited" {
+        "video_edited"
+    } else if rec.platform == "split60" {
+        "video_split_60s"
+    } else if rec.platform == "local" {
+        "upload_imported"
+    } else {
+        "download_completed"
+    };
+    let _ = record_history(
+        action,
+        "asset",
+        &unified_file_name,
+        &format!("platform={} · path={}", rec.platform, rec.file_path),
+    )
+    .await;
 
     Ok(id)
 }
@@ -884,6 +1007,14 @@ pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<
     )
     .update()
     .await?;
+
+    let _ = record_history(
+        "asset_moved",
+        "asset",
+        &new_file_name,
+        &format!("moved to {new_file_path}"),
+    )
+    .await;
 
     Ok(())
 }
@@ -990,17 +1121,29 @@ pub async fn edit_asset_full(
     .update()
     .await?;
 
+    let _ = record_history(
+        "asset_renamed",
+        "asset",
+        &file_name,
+        &format!("path={file_path}"),
+    )
+    .await;
+
     Ok(())
 }
 
 /// Deletes an asset from SQLite and removes its media + thumbnail files from disk.
 pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
-    let rows = db::query!("SELECT file_path, thumbnail_path FROM assets WHERE id = {asset_id}")
-        .select()
-        .await?;
+    let rows = db::query!(
+        "SELECT title, file_name, file_path, thumbnail_path FROM assets WHERE id = {asset_id}"
+    )
+    .select()
+    .await?;
     let Some(row) = rows.into_iter().next() else {
         return Err(laravel::Error::msg("Asset não encontrado."));
     };
+    let title: String = row.try_get("title")?;
+    let fname: String = row.try_get("file_name")?;
     let file_path: String = row.try_get("file_path")?;
     let thumb_path: String = row.try_get("thumbnail_path")?;
 
@@ -1014,6 +1157,13 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     if !thumb_path.is_empty() {
         let _ = std::fs::remove_file(&thumb_path);
     }
+    let _ = record_history(
+        "asset_deleted",
+        "asset",
+        if fname.is_empty() { &title } else { &fname },
+        &file_path,
+    )
+    .await;
     Ok(())
 }
 

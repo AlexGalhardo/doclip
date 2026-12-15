@@ -177,6 +177,20 @@ pub async fn split60_page(request: Request) -> Response {
     .into_response()
 }
 
+pub async fn history_page(request: Request) -> Response {
+    if require_auth(&request).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+    let entries = store::list_history(200, None).await.unwrap_or_default();
+    inertia::render(
+        "History",
+        props! {
+            entries => entries,
+        },
+    )
+    .into_response()
+}
+
 pub async fn settings_page(request: Request) -> Response {
     if require_auth(&request).is_none() {
         return Redirect::to("/login").into_response();

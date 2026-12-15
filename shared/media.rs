@@ -190,6 +190,35 @@ fn resolve_cookies_file(preferred: &str) -> Option<PathBuf> {
     None
 }
 
+fn url_requires_cookies_first(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.contains("reddit.com/") || lower.contains("://redd.it/")) && !lower.contains("v.redd.it")
+}
+
+fn has_configured_cookies(tools: &MediaTools) -> bool {
+    tools.cookies_file.as_deref().is_some_and(Path::is_file)
+        || tools
+            .cookies_browser
+            .as_deref()
+            .is_some_and(|b| !b.is_empty())
+}
+
+fn is_auth_required_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("account authentication is required")
+        || lower.contains("login required")
+        || lower.contains("sign in to confirm")
+        || lower.contains("use --cookies")
+}
+
+fn is_browser_cookie_lock_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("failed to decrypt with dpapi")
+        || lower.contains("could not copy chrome cookie database")
+        || lower.contains("could not find")
+        || lower.contains("cookie database")
+}
+
 fn apply_ytdlp_auth_args(cmd: &mut Command, tools: &MediaTools) {
     if let Some(file) = tools.cookies_file.as_deref().filter(|p| p.is_file()) {
         cmd.arg("--cookies").arg(file);
@@ -200,23 +229,18 @@ fn apply_ytdlp_auth_args(cmd: &mut Command, tools: &MediaTools) {
 
 fn format_ytdlp_error(stderr: &str, url: &str) -> String {
     let lower = stderr.to_ascii_lowercase();
-    if lower.contains("account authentication is required")
-        || lower.contains("login required")
-        || (lower.contains("reddit") && lower.contains("cookies"))
-    {
+    if is_browser_cookie_lock_error(stderr) {
+        return "Brave / Chrome / Edge on Windows lock their live cookie DB (DPAPI). Follow the 4-step guide below to export a cookies.txt file ('Get cookies.txt LOCALLY') and select it — or use Firefox / a direct v.redd.it link."
+            .to_string();
+    }
+    if is_auth_required_error(stderr) || (lower.contains("reddit") && lower.contains("cookies")) {
         if url.to_ascii_lowercase().contains("reddit.com")
             || url.to_ascii_lowercase().contains("redd.it")
         {
-            return "Reddit requires authentication cookies for post URLs. Select a cookies.txt file or browser in Settings / Reddit Auth (or paste a direct v.redd.it link)."
+            return "Reddit requires authentication cookies for post URLs. Follow the 4-step guide below to select your cookies.txt file (works with Brave, Chrome, Edge & Firefox) — or paste a direct v.redd.it link."
                 .to_string();
         }
-        return "This platform requires authentication cookies. Select a cookies.txt file or browser in Settings."
-            .to_string();
-    }
-    if lower.contains("failed to decrypt with dpapi")
-        || lower.contains("could not copy chrome cookie database")
-    {
-        return "Browser cookie DB is locked by Chrome/Edge on Windows. Export a Netscape cookies.txt file (e.g. 'Get cookies.txt LOCALLY') and select it in Settings / Reddit Auth."
+        return "This platform requires authentication cookies. Select a cookies.txt file in Settings."
             .to_string();
     }
     let snippet = stderr.lines().last().unwrap_or("Erro desconhecido").trim();
@@ -480,12 +504,31 @@ pub fn probe_remote_url_with_thumb(
             .to_string()
     })?;
 
+    // Task 1 fix: Never poison YouTube, X.com, Instagram, TikTok, or v.redd.it with a locked browser cookie DB!
+    // Try anonymous first for non-Reddit-post URLs, and only retry with cookies if the platform demands login.
+    let use_cookies_first = url_requires_cookies_first(url) && has_configured_cookies(tools);
     let mut cmd = new_hidden_command(yt_dlp);
-    apply_ytdlp_auth_args(&mut cmd, tools);
-    let output = cmd
+    if use_cookies_first {
+        apply_ytdlp_auth_args(&mut cmd, tools);
+    }
+    let mut output = cmd
         .args(["--dump-json", "--no-playlist", "--no-warnings", url])
         .output()
         .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))?;
+
+    if !output.status.success() && !use_cookies_first && has_configured_cookies(tools) {
+        let first_stderr = String::from_utf8_lossy(&output.stderr);
+        if is_auth_required_error(&first_stderr) {
+            let mut retry_cmd = new_hidden_command(yt_dlp);
+            apply_ytdlp_auth_args(&mut retry_cmd, tools);
+            if let Ok(retry_out) = retry_cmd
+                .args(["--dump-json", "--no-playlist", "--no-warnings", url])
+                .output()
+            {
+                output = retry_out;
+            }
+        }
+    }
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -704,57 +747,69 @@ where
     let stem = chosen_stem.clone();
     let template = target_dir.join(format!("{stem}.%(ext)s"));
 
-    let mut cmd = new_hidden_command(yt_dlp);
-    apply_ytdlp_auth_args(&mut cmd, tools);
-    cmd.args([
-        "--no-playlist",
-        "--no-warnings",
-        "--newline",
-        "--progress-template",
-        "download:MEMEVAULT_PCT:%(progress._percent_str)s",
-    ]);
-    if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
-        cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
-    }
-
-    match req.format {
-        DownloadFormat::Mp4 => {
-            cmd.args([
-                "-f",
-                "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
-                "--merge-output-format",
-                "mp4",
-            ]);
-        }
-        DownloadFormat::Mp3 => {
-            cmd.args(["-x", "--audio-format", "mp3", "--audio-quality", "0"]);
-        }
-    }
-
-    cmd.arg("-o")
-        .arg(&template)
-        .arg(&url)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|err| format!("Falha ao executar download: {err}"))?;
-
-    on_progress(0.0);
-
-    if let Some(stdout) = child.stdout.take() {
-        let reader = BufReader::new(stdout);
-        for line in reader.lines().map_while(Result::ok) {
-            if let Some(pct) = parse_ytdlp_percent(&line) {
-                on_progress(pct);
+    let use_cookies_first = url_requires_cookies_first(&url) && has_configured_cookies(tools);
+    let run_download_once =
+        |with_cookies: bool, on_pct: &mut F| -> Result<std::process::Output, String> {
+            let mut cmd = new_hidden_command(yt_dlp);
+            if with_cookies {
+                apply_ytdlp_auth_args(&mut cmd, tools);
             }
+            cmd.args([
+                "--no-playlist",
+                "--no-warnings",
+                "--newline",
+                "--progress-template",
+                "download:MEMEVAULT_PCT:%(progress._percent_str)s",
+            ]);
+            if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
+                cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
+            }
+            match req.format {
+                DownloadFormat::Mp4 => {
+                    cmd.args([
+                        "-f",
+                        "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+                        "--merge-output-format",
+                        "mp4",
+                    ]);
+                }
+                DownloadFormat::Mp3 => {
+                    cmd.args(["-x", "--audio-format", "mp3", "--audio-quality", "0"]);
+                }
+            }
+            cmd.arg("-o")
+                .arg(&template)
+                .arg(&url)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+
+            let mut child = cmd
+                .spawn()
+                .map_err(|err| format!("Falha ao executar download: {err}"))?;
+
+            on_pct(0.0);
+
+            if let Some(stdout) = child.stdout.take() {
+                let reader = BufReader::new(stdout);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(pct) = parse_ytdlp_percent(&line) {
+                        on_pct(pct);
+                    }
+                }
+            }
+
+            child
+                .wait_with_output()
+                .map_err(|err| format!("Falha ao aguardar término do download: {err}"))
+        };
+
+    let mut output = run_download_once(use_cookies_first, &mut on_progress)?;
+    if !output.status.success() && !use_cookies_first && has_configured_cookies(tools) {
+        let first_stderr = String::from_utf8_lossy(&output.stderr);
+        if is_auth_required_error(&first_stderr) {
+            output = run_download_once(true, &mut on_progress)?;
         }
     }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|err| format!("Falha ao aguardar término do download: {err}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    MAX_CATEGORIES, sanitize_category_name, sanitize_vault_folder_name,
+    MAX_CATEGORIES, sanitize_category_name, sanitize_vault_folder_name, vault_depth,
     vault_folder_to_category_name,
 };
 use crate::i18n::tr;
@@ -20,6 +20,7 @@ use crate::ui::common::{indigo, labeled_field, red_danger, red_danger_hover};
 pub enum ActiveModal {
     VaultForm {
         editing_vault_id: Option<i64>,
+        parent_vault_id: Option<i64>,
     },
     CategoryForm,
     AssetEdit {
@@ -78,22 +79,39 @@ pub fn render_active_modal(
         .bg(hsla(0.0, 0.0, 0.0, 0.68))
         .p_6()
         .child(match modal {
-            ActiveModal::VaultForm { editing_vault_id } => {
+            ActiveModal::VaultForm {
+                editing_vault_id,
+                parent_vault_id,
+            } => {
                 let is_edit = editing_vault_id.is_some();
                 let edit_id = *editing_vault_id;
+                let selected_parent = *parent_vault_id;
+                let parent_name_opt = selected_parent
+                    .and_then(|pid| snap.vaults.iter().find(|v| v.id == pid))
+                    .map(|v| v.name.clone());
                 let raw_name = app.vault_ui.vault_name_input.read(cx).value().to_string();
-                let preview_slug = sanitize_vault_folder_name(&raw_name)
+                let preview_leaf = sanitize_vault_folder_name(&raw_name)
                     .unwrap_or_else(|_| "<snake_case_name>".into());
-                let preview_path = app
-                    .backend
-                    .default_vault_root()
-                    .join(&preview_slug)
-                    .display()
-                    .to_string();
+                let preview_rel = if let Some(ref parent_name) = parent_name_opt {
+                    format!("{parent_name}/{preview_leaf}")
+                } else {
+                    preview_leaf.clone()
+                };
+                let mut preview_disk = app.backend.default_vault_root().to_path_buf();
+                for seg in preview_rel.split('/') {
+                    preview_disk = preview_disk.join(seg);
+                }
+                let preview_path = preview_disk.display().to_string();
+                let linked_cat = vault_folder_to_category_name(&preview_rel);
+                let level1_parents: Vec<_> = snap
+                    .vaults
+                    .iter()
+                    .filter(|v| vault_depth(&v.name) == 1)
+                    .cloned()
+                    .collect();
 
-                let linked_cat = vault_folder_to_category_name(&preview_slug);
                 v_flex()
-                    .w(px(540.))
+                    .w(px(580.))
                     .p_6()
                     .gap_4()
                     .rounded_2xl()
@@ -122,8 +140,51 @@ pub fn render_active_modal(
                                     })),
                             ),
                     )
+                    .when(!is_edit, |form| {
+                        form.child(labeled_field(
+                            tr(lang, "vault.parent_folder"),
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .child(
+                                    Button::new("modal-parent-root")
+                                        .small()
+                                        .when(selected_parent.is_none(), ButtonVariants::primary)
+                                        .when(selected_parent.is_some(), |b| b.outline())
+                                        .label(tr(lang, "vault.root_exports"))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(ActiveModal::VaultForm {
+                                                parent_vault_id, ..
+                                            }) = &mut this.active_modal
+                                            {
+                                                *parent_vault_id = None;
+                                                cx.notify();
+                                            }
+                                        })),
+                                )
+                                .children(level1_parents.into_iter().map(|pv| {
+                                    let pid = pv.id;
+                                    let active = selected_parent == Some(pid);
+                                    Button::new(format!("modal-parent-{pid}"))
+                                        .small()
+                                        .when(active, ButtonVariants::primary)
+                                        .when(!active, |b| b.outline())
+                                        .label(format!("exports/{}/", pv.name))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(ActiveModal::VaultForm {
+                                                parent_vault_id, ..
+                                            }) = &mut this.active_modal
+                                            {
+                                                *parent_vault_id = Some(pid);
+                                                cx.notify();
+                                            }
+                                        }))
+                                })),
+                            muted,
+                        ))
+                    })
                     .child(labeled_field(
-                        "Folder name * (snake_case lowercase, e.g. games, nao_acredito)",
+                        "Folder name * (snake_case lowercase — e.g. games or gta6 inside games)",
                         Input::new(&app.vault_ui.vault_name_input),
                         muted,
                     ))
@@ -141,13 +202,13 @@ pub fn render_active_modal(
                                     .font_semibold()
                                     .text_color(indigo())
                                     .child(format!(
-                                        "exports/{preview_slug} (video/ + audio/) · Category: {linked_cat}"
+                                        "exports/{preview_rel} (video/ + audio/) · Category: {linked_cat}"
                                     )),
                             )
                             .child(div().text_xs().text_color(muted).child(preview_path)),
                     )
                     .child(labeled_field(
-                        "Description",
+                        "Description (optional note about what memes belong in this folder)",
                         Input::new(&app.vault_ui.vault_desc_input),
                         muted,
                     ))
@@ -186,11 +247,17 @@ pub fn render_active_modal(
                                             .read(cx)
                                             .value()
                                             .to_string();
+                                        let cur_parent = match &this.active_modal {
+                                            Some(ActiveModal::VaultForm {
+                                                parent_vault_id, ..
+                                            }) => *parent_vault_id,
+                                            _ => selected_parent,
+                                        };
                                         let res = if let Some(vid) = edit_id {
                                             this.backend.update_vault(vid, &name, None, &desc)
                                         } else {
                                             this.backend
-                                                .create_vault(&name, None, &desc)
+                                                .create_vault_in_parent(&name, cur_parent, &desc)
                                                 .map(|_| ())
                                         };
                                         match res {

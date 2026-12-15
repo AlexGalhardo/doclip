@@ -100,6 +100,14 @@ pub async fn state() -> Response {
     }
 }
 
+/// Returns activity history entries (newest first).
+pub async fn list_history() -> Response {
+    match store::list_history(200, None).await {
+        Ok(entries) => Json(json!({ "entries": entries })).into_response(),
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
 /// Returns persisted user preferences.
 pub async fn get_prefs() -> Response {
     match store::load_prefs().await {
@@ -201,19 +209,31 @@ pub struct VaultPayload {
     pub folder_path: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub parent_vault_id: Option<i64>,
 }
 
 pub async fn create_vault(AxumJson(payload): AxumJson<VaultPayload>) -> Response {
     let db_path = resolve_db_path();
     let default_root = store::resolve_default_vault_root(&db_path);
-    match store::create_vault(
-        &payload.name,
-        Some(payload.folder_path.as_str()),
-        &payload.description,
-        &default_root,
-    )
-    .await
-    {
+    let result = if payload.parent_vault_id.is_some() {
+        store::create_vault_in_parent(
+            &payload.name,
+            payload.parent_vault_id,
+            &payload.description,
+            &default_root,
+        )
+        .await
+    } else {
+        store::create_vault(
+            &payload.name,
+            Some(payload.folder_path.as_str()),
+            &payload.description,
+            &default_root,
+        )
+        .await
+    };
+    match result {
         Ok(vault) => Json(json!({ "vault": vault }))
             .into_response()
             .with_status(StatusCode::CREATED),

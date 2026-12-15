@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import { Scissors, Upload, Crop, CheckCircle2 } from "lucide-react";
+import { Scissors, Upload, Crop, CheckCircle2, Loader2 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { CropOverlay, MediaPreview } from "../components/MediaPreview";
 import {
@@ -246,6 +246,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                 <input
                                     type="text"
                                     value={startTime}
+                                    title="Start timestamp in MM:SS or seconds (e.g. 00:05)"
                                     onChange={(e) => setStartTime(e.target.value)}
                                     placeholder="00:00"
                                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
@@ -256,6 +257,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                 <input
                                     type="text"
                                     value={endTime}
+                                    title="End timestamp in MM:SS or seconds (e.g. 00:30)"
                                     onChange={(e) => setEndTime(e.target.value)}
                                     placeholder="00:30"
                                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
@@ -317,13 +319,16 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                             <input
                                 type="text"
                                 value={outputName}
+                                title="Unique output name (4-128 chars) for the edited video"
                                 onChange={(e) => setOutputName(e.target.value)}
                                 placeholder="my_edit"
                                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
                             />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs text-slate-400">Vault</label>
+                            <label className="mb-1 block text-xs text-slate-400">
+                                {t(lang, "dl.vault_label")}
+                            </label>
                             <select
                                 value={targetVaultId}
                                 onChange={(e) => setTargetVaultId(Number(e.target.value))}
@@ -352,12 +357,25 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                         </div>
                     </div>
 
+                    {processing && (
+                        <div className="flex items-center gap-3 rounded-xl border border-indigo-500/60 bg-indigo-950/40 px-4 py-3 text-xs font-semibold text-indigo-200">
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-400" />
+                            <span>
+                                Processing video with FFmpeg (trim / visual crop)... Please wait.
+                            </span>
+                        </div>
+                    )}
+
                     <button
                         type="submit"
                         disabled={processing}
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-indigo-500 disabled:opacity-50"
                     >
-                        <Scissors className="h-4 w-4" />
+                        {processing ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                            <Scissors className="h-4 w-4" />
+                        )}
                         {processing ? "Processing with FFmpeg..." : t(lang, "edit.apply")}
                     </button>
                 </form>

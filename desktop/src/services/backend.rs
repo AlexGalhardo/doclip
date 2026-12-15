@@ -6,8 +6,8 @@ use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
 
 use crate::domain::{
-    AppPrefs, Category, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange,
-    UserAccount, VaultFolder, VaultSnapshot, validate_duration,
+    AppPrefs, Category, CropRect, DownloadFormat, HistoryEntry, MediaAsset, MediaPlatform,
+    TrimRange, UserAccount, VaultFolder, VaultSnapshot, validate_duration,
 };
 use crate::media::{
     self, DownloadRequest, EditRequest, MediaProbe, MediaTools, RemoteProbe, Split60Request,
@@ -280,6 +280,33 @@ impl DesktopBackend {
                 self.app.scope(async || {
                     store::create_vault(name, folder_path, description, &root).await
                 }),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn create_vault_in_parent(
+        &self,
+        name: &str,
+        parent_vault_id: Option<i64>,
+        description: &str,
+    ) -> Result<VaultFolder, String> {
+        let root = self.default_vault_root.clone();
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::create_vault_in_parent(name, parent_vault_id, description, &root).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn list_history(
+        &self,
+        limit: usize,
+        action_filter: Option<&str>,
+    ) -> Result<Vec<HistoryEntry>, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::list_history(limit, action_filter).await),
             )
             .map_err(|err| err.to_string())
     }

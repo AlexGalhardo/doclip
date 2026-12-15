@@ -39,6 +39,15 @@ export interface MediaAsset {
     updated_at: string;
 }
 
+export interface HistoryEntry {
+    id: number;
+    action: string;
+    entity_type: string;
+    title: string;
+    details: string;
+    created_at: string;
+}
+
 export interface ToolsStatus {
     yt_dlp: string | null;
     ffmpeg: string | null;

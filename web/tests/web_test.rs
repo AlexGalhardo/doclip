@@ -223,4 +223,49 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     assert_eq!(prefs_json["prefs"]["fullscreen"], true);
     assert_eq!(prefs_json["prefs"]["auto_upgrade"], false);
     assert_eq!(prefs_json["prefs"]["lang"], "pt");
+
+    // 8. Subfolder creation (max 2 levels) + History API
+    let state_after = application.get("/api/v1/state").await;
+    state_after.assert_ok();
+    let state_after_json: serde_json::Value = state_after.json();
+    let games_id = state_after_json["vaults"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|v| v["name"] == "games"))
+        .and_then(|v| v["id"].as_i64())
+        .expect("seeded games vault");
+
+    let sub_ok = application
+        .post("/api/v1/vaults")
+        .json(json!({
+            "name": "gta6",
+            "parent_vault_id": games_id,
+            "description": "GTA 6 subfolder"
+        }))
+        .await;
+    sub_ok.assert_created();
+    let sub_json: serde_json::Value = sub_ok.json();
+    assert_eq!(sub_json["vault"]["name"], "games/gta6");
+    let sub_id = sub_json["vault"]["id"].as_i64().expect("subfolder id");
+
+    // Level 3 must be rejected
+    let sub_too_deep = application
+        .post("/api/v1/vaults")
+        .json(json!({
+            "name": "trailer",
+            "parent_vault_id": sub_id,
+            "description": "depth 3 not allowed"
+        }))
+        .await;
+    sub_too_deep.assert_unprocessable();
+
+    // History API returns recorded actions
+    let hist_resp = application.get("/api/v1/history").await;
+    hist_resp.assert_ok();
+    let hist_json: serde_json::Value = hist_resp.json();
+    let entries = hist_json["entries"].as_array().expect("entries array");
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["action"] == "vault_created" && e["title"] == "games/gta6")
+    );
 }

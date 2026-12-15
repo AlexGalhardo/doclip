@@ -13,10 +13,11 @@ use gpui_kit::*;
 use crate::domain::{MediaAsset, PLAYBACK_SPEEDS, format_bytes, format_duration};
 use crate::i18n::tr;
 use crate::media::RemoteProbe;
+use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::services::video_player::LiveVideoStream;
 use crate::ui::MemeVaultApp;
-use crate::ui::common::{indigo, parse_hex_color};
+use crate::ui::common::{emerald_text, indigo, parse_hex_color};
 
 /// Metadata for a locally selected (unsaved) video preview.
 #[derive(Debug, Clone)]
@@ -45,10 +46,13 @@ pub struct PreviewState {
     pub live_frame: Option<Arc<RenderImage>>,
     pub live_seq: u64,
     pub stream: Option<LiveVideoStream>,
+    pub audio_player: Option<LiveAudioPlayer>,
     pub playing: bool,
     pub speed: f32,
+    pub volume_pct: u32,
+    pub muted: bool,
     pub extracting_mp3: bool,
-    /// Measured screen bounds of the clickable timeline bar for exact YouTube-style seeking.
+    /// Measured screen bounds of the clickable timeline bar for exact YouTube/Spotify-style seeking.
     pub timeline_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
@@ -68,8 +72,11 @@ impl Default for PreviewState {
             live_frame: None,
             live_seq: 0,
             stream: None,
+            audio_player: None,
             playing: false,
             speed: 1.0,
+            volume_pct: 85,
+            muted: false,
             extracting_mp3: false,
             timeline_bounds: Rc::new(Cell::new(Bounds::default())),
         }
@@ -90,6 +97,9 @@ impl PreviewState {
     pub fn stop_stream(&mut self) {
         if let Some(s) = self.stream.take() {
             s.stop();
+        }
+        if let Some(a) = self.audio_player.take() {
+            a.stop();
         }
         self.playing = false;
         self.live_seq = 0;
@@ -318,11 +328,14 @@ pub fn render_preview_panel(
     };
 
     let is_audio = format_label == "MP3";
+    let dark = app.dark;
     let live_img = preview.live_frame.clone();
     let static_img = preview.frame_image.clone();
     let cur_secs = preview.current_secs;
     let is_playing = preview.playing;
     let cur_speed = preview.speed;
+    let cur_vol = preview.volume_pct;
+    let is_muted = preview.muted;
     let extracting_mp3 = preview.extracting_mp3;
     let progress_pct = if duration > 0.0 {
         ((cur_secs / duration) * 100.0).clamp(0.0, 100.0) as f32
@@ -333,6 +346,9 @@ pub fn render_preview_panel(
     let reveal_path = active_path;
     let timeline_bounds_paint = Rc::clone(&preview.timeline_bounds);
     let timeline_bounds_click = Rc::clone(&preview.timeline_bounds);
+    let audio_title = title.clone();
+    let audio_vault = vault_label.clone();
+    let spotify_green = rgb(0x1db954);
 
     v_flex()
         .w_full()
@@ -390,26 +406,62 @@ pub fn render_preview_panel(
                 .justify_center()
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| {
-                    if !this.preview.is_audio() {
+                    if this.preview.is_audio() {
+                        this.toggle_audio_play_pause(window, cx);
+                    } else {
                         this.toggle_video_play_pause(window, cx);
                     }
                 }))
                 .child(if is_audio {
+                    // Spotify-style Audio Player Visual Stage
                     v_flex()
+                        .w_full()
+                        .h_full()
+                        .p_5()
                         .items_center()
-                        .gap_2()
+                        .justify_center()
+                        .gap_3()
+                        .bg(rgb(0x121212))
                         .child(
                             div()
-                                .text_lg()
-                                .font_bold()
-                                .text_color(gpui_kit::white())
-                                .child("MP3 Audio"),
+                                .size(px(92.))
+                                .rounded_2xl()
+                                .bg(spotify_green)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .shadow_lg()
+                                .child(
+                                    div()
+                                        .text_2xl()
+                                        .font_bold()
+                                        .text_color(gpui_kit::black())
+                                        .child(if is_playing { "♫" } else { "♪" }),
+                                ),
                         )
                         .child(
-                            div()
-                                .text_xs()
-                                .text_color(gpui_kit::white().opacity(0.75))
-                                .child(tr(lang, "btn.external_player")),
+                            v_flex()
+                                .items_center()
+                                .gap_1()
+                                .max_w_full()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_bold()
+                                        .text_color(gpui_kit::white())
+                                        .truncate()
+                                        .child(audio_title),
+                                )
+                                .child(div().text_xs().text_color(spotify_green).child(format!(
+                                    "{} · {} · {}",
+                                    if is_playing { "Now Playing" } else { "Paused" },
+                                    audio_vault,
+                                    if is_muted {
+                                        "Muted".to_string()
+                                    } else {
+                                        format!("Vol {cur_vol}%")
+                                    }
+                                ))),
                         )
                         .into_any_element()
                 } else if let Some(render_img) = live_img {
@@ -439,6 +491,206 @@ pub fn render_preview_panel(
                 .gap_2p5()
                 .border_t_1()
                 .border_color(theme.border)
+                .when(is_audio, |el| {
+                    let audio_bounds_paint = Rc::clone(&preview.timeline_bounds);
+                    let audio_bounds_click = Rc::clone(&preview.timeline_bounds);
+                    el
+                        // Spotify-style Clickable Audio Timeline Scrubber Bar
+                        .child(
+                            v_flex()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("audio-timeline-scrubber")
+                                        .relative()
+                                        .w_full()
+                                        .h(px(16.))
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(
+                                                move |this, ev: &MouseDownEvent, window, cx| {
+                                                    let bounds = audio_bounds_click.get();
+                                                    let w = f32::from(bounds.size.width);
+                                                    if w > 1.0 && duration > 0.0 {
+                                                        let dx = f32::from(
+                                                            ev.position.x - bounds.left(),
+                                                        );
+                                                        let ratio = (dx / w).clamp(0.0, 1.0);
+                                                        this.seek_audio_to(
+                                                            f64::from(ratio) * duration,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                        .child(
+                                            canvas(
+                                                move |bounds, _, _| {
+                                                    audio_bounds_paint.set(bounds);
+                                                },
+                                                |_, _, _, _| {},
+                                            )
+                                            .absolute()
+                                            .inset_0(),
+                                        )
+                                        .child(
+                                            div()
+                                                .relative()
+                                                .w_full()
+                                                .h(px(8.))
+                                                .rounded_full()
+                                                .bg(theme.background)
+                                                .border_1()
+                                                .border_color(theme.border)
+                                                .overflow_hidden()
+                                                .child(
+                                                    div()
+                                                        .h_full()
+                                                        .w(relative(progress_pct / 100.0))
+                                                        .bg(spotify_green),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    h_flex()
+                                        .justify_between()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(format!(
+                                            "{} / {}",
+                                            format_duration(cur_secs),
+                                            format_duration(duration),
+                                        ))
+                                        .child(div().text_color(emerald_text(dark)).child(
+                                            format!(
+                                                "{} {cur_speed}x · {}",
+                                                tr(lang, "player.speed"),
+                                                if is_muted {
+                                                    "Muted".to_string()
+                                                } else {
+                                                    format!("{cur_vol}%")
+                                                }
+                                            ),
+                                        )),
+                                ),
+                        )
+                        // Spotify-style Transport Controls
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .child(
+                                    Button::new("audio-play-pause")
+                                        .primary()
+                                        .small()
+                                        .icon(if is_playing {
+                                            IconName::Pause
+                                        } else {
+                                            IconName::Play
+                                        })
+                                        .label(if is_playing {
+                                            tr(lang, "btn.pause")
+                                        } else {
+                                            tr(lang, "btn.play")
+                                        })
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.toggle_audio_play_pause(window, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("audio-seek-0")
+                                        .outline()
+                                        .small()
+                                        .label("0:00")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.seek_audio_to(0.0, window, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("audio-seek-back")
+                                        .outline()
+                                        .small()
+                                        .label("-10s")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let next = (this.preview.current_secs - 10.0).max(0.0);
+                                            this.seek_audio_to(next, window, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("audio-seek-fwd")
+                                        .outline()
+                                        .small()
+                                        .label("+10s")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let max = this.preview.active_duration();
+                                            let next = (this.preview.current_secs + 10.0).min(max);
+                                            this.seek_audio_to(next, window, cx);
+                                        })),
+                                ),
+                        )
+                        // Volume + Mute Controls
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(
+                                    Button::new("audio-mute-toggle")
+                                        .small()
+                                        .when(is_muted, ButtonVariants::primary)
+                                        .when(!is_muted, |b| b.outline())
+                                        .label(if is_muted { "Unmute" } else { "Mute" })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_audio_mute(cx);
+                                        })),
+                                )
+                                .children([25u32, 50, 75, 100].into_iter().map(|vol| {
+                                    let active = !is_muted && cur_vol == vol;
+                                    Button::new(format!("audio-vol-{vol}"))
+                                        .small()
+                                        .when(active, ButtonVariants::primary)
+                                        .when(!active, |b| b.outline())
+                                        .label(format!("{vol}%"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.set_audio_volume(vol, cx);
+                                        }))
+                                })),
+                        )
+                        // Audio Playback Speed (0.5x .. 2x)
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "player.speed")),
+                                )
+                                .children(PLAYBACK_SPEEDS.iter().map(|&spd| {
+                                    let active = (cur_speed - spd).abs() < 0.01;
+                                    let label = if (spd - spd.round()).abs() < 0.01 {
+                                        format!("{}x", spd as u32)
+                                    } else {
+                                        format!("{spd}x")
+                                    };
+                                    Button::new(format!("audio-spd-{}", (spd * 100.0) as u32))
+                                        .small()
+                                        .when(active, ButtonVariants::primary)
+                                        .when(!active, |b| b.outline())
+                                        .label(label)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.set_audio_speed(spd, window, cx);
+                                        }))
+                                })),
+                        )
+                })
                 .when(!is_audio, |el| {
                     el
                         // Interactive Clickable Timeline Scrubber Bar

@@ -13,6 +13,10 @@ import {
     Gauge,
     Calendar,
     Download,
+    Volume2,
+    VolumeX,
+    SkipBack,
+    SkipForward,
 } from "lucide-react";
 import {
     MediaAsset,
@@ -68,11 +72,14 @@ export function MediaPreview({
     const lang = normalizeLang(shared.prefs?.lang);
 
     const videoRef = useRef<HTMLVideoElement | null>(null);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
 
     const [playing, setPlaying] = useState(false);
     const [speed, setSpeed] = useState<number>(1);
+    const [volume, setVolume] = useState<number>(0.85);
+    const [muted, setMuted] = useState<boolean>(false);
     const [currentTime, setCurrentTime] = useState<number>(0);
     const [mediaDuration, setMediaDuration] = useState<number>(0);
     const [extractingMp3, setExtractingMp3] = useState(false);
@@ -86,10 +93,26 @@ export function MediaPreview({
     const height = localHeight ?? asset?.height ?? 0;
 
     useEffect(() => {
+        setPlaying(false);
+        setCurrentTime(0);
+        setMediaDuration(0);
+    }, [src]);
+
+    useEffect(() => {
         if (videoRef.current) {
             videoRef.current.playbackRate = speed;
         }
+        if (audioRef.current) {
+            audioRef.current.playbackRate = speed;
+        }
     }, [speed, src]);
+
+    useEffect(() => {
+        if (audioRef.current) {
+            audioRef.current.volume = muted ? 0 : volume;
+            audioRef.current.muted = muted;
+        }
+    }, [volume, muted, src]);
 
     // Stage 1 remote URL preview
     if (remotePreview) {
@@ -140,26 +163,29 @@ export function MediaPreview({
         );
     }
 
+    const activeMediaEl = (): HTMLMediaElement | null =>
+        isAudio ? audioRef.current : videoRef.current;
+
     const togglePlayPause = () => {
-        const el = videoRef.current;
+        const el = activeMediaEl();
         if (!el) return;
         if (el.paused) void el.play();
         else el.pause();
     };
 
     const seekBy = (delta: number) => {
-        const el = videoRef.current;
+        const el = activeMediaEl();
         if (!el) return;
         el.currentTime = Math.max(0, Math.min(el.duration || duration || 600, el.currentTime + delta));
     };
 
     const seekToStart = () => {
-        const el = videoRef.current;
+        const el = activeMediaEl();
         if (el) el.currentTime = 0;
     };
 
     const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        const el = videoRef.current;
+        const el = activeMediaEl();
         const dur = el?.duration || duration;
         if (!el || !dur || dur <= 0) return;
         const rect = e.currentTarget.getBoundingClientRect();
@@ -171,6 +197,7 @@ export function MediaPreview({
     const applySpeed = (nextSpeed: number) => {
         setSpeed(nextSpeed);
         if (videoRef.current) videoRef.current.playbackRate = nextSpeed;
+        if (audioRef.current) audioRef.current.playbackRate = nextSpeed;
     };
 
     const handleExtractMp3 = async () => {
@@ -297,11 +324,40 @@ export function MediaPreview({
 
             <div className="relative flex items-center justify-center bg-black p-2">
                 {isAudio ? (
-                    <div className="flex w-full flex-col items-center gap-4 px-4 py-10">
-                        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-fuchsia-600 shadow-lg">
-                            <Music className="h-8 w-8 text-white" />
+                    <div className="flex w-full flex-col items-center gap-4 rounded-xl bg-gradient-to-b from-zinc-900 via-zinc-950 to-black px-5 py-7">
+                        <div
+                            onClick={togglePlayPause}
+                            title={playing ? "Pause audio" : "Play audio"}
+                            className={`flex h-24 w-24 cursor-pointer items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-green-600 shadow-2xl shadow-emerald-950/60 transition hover:scale-105 ${
+                                playing ? "ring-4 ring-emerald-400/35" : ""
+                            }`}
+                        >
+                            <Music className={`h-11 w-11 text-black ${playing ? "animate-pulse" : ""}`} />
                         </div>
-                        <audio controls preload="metadata" src={src} className="w-full max-w-lg" />
+                        <div className="max-w-full text-center">
+                            <div className="truncate text-sm font-bold text-white">{title}</div>
+                            <div className="mt-0.5 text-xs text-emerald-400">
+                                {playing ? "Now Playing" : "Paused"} · MP3 Audio ·{" "}
+                                {muted ? "Muted" : `${Math.round(volume * 100)}%`}
+                            </div>
+                        </div>
+                        <audio
+                            ref={audioRef}
+                            key={src}
+                            preload="metadata"
+                            src={src}
+                            className="hidden"
+                            onPlay={() => setPlaying(true)}
+                            onPause={() => setPlaying(false)}
+                            onEnded={() => setPlaying(false)}
+                            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                            onLoadedMetadata={(e) => {
+                                const el = e.currentTarget;
+                                el.playbackRate = speed;
+                                el.volume = muted ? 0 : volume;
+                                setMediaDuration(el.duration || 0);
+                            }}
+                        />
                     </div>
                 ) : (
                     <div
@@ -344,6 +400,129 @@ export function MediaPreview({
                     </div>
                 )}
             </div>
+
+            {/* Spotify-style MP3 Audio Controls (Task 3) */}
+            {isAudio && (
+                <div className="space-y-3 border-t border-zinc-800 bg-zinc-950 px-4 py-3.5">
+                    <div className="space-y-1">
+                        <div
+                            onClick={handleTimelineClick}
+                            title="Click anywhere on the timeline to jump"
+                            className="group relative h-2.5 w-full cursor-pointer overflow-hidden rounded-full bg-zinc-800"
+                        >
+                            <div
+                                className="h-full rounded-full bg-emerald-500 transition-all duration-75"
+                                style={{ width: `${progressPct}%` }}
+                            />
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-zinc-400">
+                            <span>
+                                {formatDuration(currentTime)} / {formatDuration(duration)}
+                            </span>
+                            <span className="text-emerald-400">
+                                {t(lang, "player.speed")} {speed}x
+                            </span>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={seekToStart}
+                                title="Restart from 0:00"
+                                className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                            >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => seekBy(-10)}
+                                title="Rewind 10 seconds"
+                                className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                            >
+                                <SkipBack className="h-3.5 w-3.5" /> -10s
+                            </button>
+                            <button
+                                type="button"
+                                onClick={togglePlayPause}
+                                title={playing ? "Pause" : "Play"}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold text-black transition hover:bg-emerald-400"
+                            >
+                                {playing ? (
+                                    <>
+                                        <Pause className="h-3.5 w-3.5" /> {t(lang, "btn.pause")}
+                                    </>
+                                ) : (
+                                    <>
+                                        <Play className="h-3.5 w-3.5" /> {t(lang, "btn.play")}
+                                    </>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => seekBy(10)}
+                                title="Forward 10 seconds"
+                                className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                            >
+                                +10s <SkipForward className="h-3.5 w-3.5" />
+                            </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setMuted((m) => !m)}
+                                title={muted ? "Unmute" : "Mute"}
+                                className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-200 hover:bg-zinc-800"
+                            >
+                                {muted || volume === 0 ? (
+                                    <VolumeX className="h-4 w-4 text-rose-400" />
+                                ) : (
+                                    <Volume2 className="h-4 w-4 text-emerald-400" />
+                                )}
+                            </button>
+                            <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={muted ? 0 : Math.round(volume * 100)}
+                                onChange={(e) => {
+                                    const v = Number(e.target.value) / 100;
+                                    setVolume(v);
+                                    if (v > 0 && muted) setMuted(false);
+                                }}
+                                title="Volume"
+                                className="h-1.5 w-24 cursor-pointer accent-emerald-500"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-xs text-zinc-400">
+                            <Gauge className="h-3.5 w-3.5 text-emerald-400" />
+                            {t(lang, "player.speed")}
+                        </span>
+                        {PLAYBACK_SPEEDS.map((spd) => {
+                            const active = Math.abs(speed - spd) < 0.01;
+                            return (
+                                <button
+                                    key={spd}
+                                    type="button"
+                                    onClick={() => applySpeed(spd)}
+                                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                                        active
+                                            ? "bg-emerald-500 text-black"
+                                            : "border border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                                    }`}
+                                >
+                                    {spd}x
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
 
             {/* Clickable Timeline + Play/Pause + Speed 0.5x..2x + Save Audio (.mp3) */}
             {!isAudio && (

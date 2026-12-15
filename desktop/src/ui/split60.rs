@@ -2,8 +2,9 @@ use std::path::PathBuf;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -222,12 +223,12 @@ pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -
                             ),
                         })
                         .child(labeled_field(
-                            "Nome base dos arquivos gerados",
+                            "Base file name * (4–128 chars — clips saved as <name>_parte01.mp4, ...)",
                             Input::new(&app.split_ui.base_name_input),
                             muted,
                         ))
                         .child(labeled_field(
-                            "Pasta Pré-Selecionada (Vault)",
+                            tr(lang, "dl.vault_label"),
                             h_flex()
                                 .flex_wrap()
                                 .gap_1p5()
@@ -247,7 +248,7 @@ pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -
                             muted,
                         ))
                         .child(labeled_field(
-                            "Categoria",
+                            tr(lang, "dl.category_label"),
                             h_flex()
                                 .flex_wrap()
                                 .gap_1p5()
@@ -266,13 +267,39 @@ pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -
                                 })),
                             muted,
                         ))
+                        .when(app.split_ui.busy, |col| {
+                            col.child(
+                                h_flex()
+                                    .p_3()
+                                    .gap_2p5()
+                                    .items_center()
+                                    .rounded_lg()
+                                    .border_1()
+                                    .border_color(crate::ui::common::indigo())
+                                    .bg(theme.background)
+                                    .child(
+                                        Spinner::new()
+                                            .small()
+                                            .color(crate::ui::common::indigo()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .text_color(crate::ui::common::indigo())
+                                            .child(tr(lang, "proc.splitting")),
+                                    ),
+                            )
+                        })
                         .child(
                             Button::new("btn-run-split60")
                                 .primary()
                                 .w_full()
+                                .disabled(app.split_ui.busy)
+                                .loading(app.split_ui.busy)
                                 .icon(IconName::RotateCw)
                                 .label(if app.split_ui.busy {
-                                    "Splitting into 60-second clips..."
+                                    tr(lang, "proc.splitting")
                                 } else {
                                     tr(lang, "split.run")
                                 })

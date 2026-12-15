@@ -61,6 +61,14 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "nav.split60") => "60 Segundos",
         (Lang::Es, "nav.split60") => "60 Segundos",
 
+        (Lang::En, "nav.history") => "History",
+        (Lang::Pt, "nav.history") => "Histórico",
+        (Lang::Es, "nav.history") => "Historial",
+
+        (Lang::En, "nav.mcp") => "MCP",
+        (Lang::Pt, "nav.mcp") => "MCP",
+        (Lang::Es, "nav.mcp") => "MCP",
+
         (Lang::En, "nav.settings") => "Settings",
         (Lang::Pt, "nav.settings") => "Configurações",
         (Lang::Es, "nav.settings") => "Configuración",
@@ -104,6 +112,26 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         }
         (Lang::Es, "sub.split60") => {
             "Corte automático en bloques de 60 segundos para Instagram Reels (1 clic, máx. 10 min)."
+        }
+
+        (Lang::En, "sub.history") => {
+            "Complete audit log of folder creations, downloads, edits, splits, audio extractions, and deletions."
+        }
+        (Lang::Pt, "sub.history") => {
+            "Histórico completo de criações, downloads, edições, cortes 60s, extrações de áudio e exclusões."
+        }
+        (Lang::Es, "sub.history") => {
+            "Historial completo de creaciones, descargas, ediciones, cortes 60s, extracciones y eliminaciones."
+        }
+
+        (Lang::En, "sub.mcp") => {
+            "Built-in Model Context Protocol (MCP) server & documentation for autonomous AI agents."
+        }
+        (Lang::Pt, "sub.mcp") => {
+            "Servidor MCP (Model Context Protocol) integrado e documentação para agentes de I.A autônomos."
+        }
+        (Lang::Es, "sub.mcp") => {
+            "Servidor MCP (Model Context Protocol) integrado y documentación para agentes de IA."
         }
 
         (Lang::En, "sub.settings") => {
@@ -231,6 +259,42 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "reddit.clear_cookies") => "Limpar",
         (Lang::Es, "reddit.clear_cookies") => "Limpiar",
 
+        (Lang::En, "vault.parent_folder") => {
+            "Parent Folder (optional — max 2 levels: exports/parent/subfolder)"
+        }
+        (Lang::Pt, "vault.parent_folder") => {
+            "Pasta Pai (opcional — máx. 2 níveis: exports/pasta/subpasta)"
+        }
+        (Lang::Es, "vault.parent_folder") => {
+            "Carpeta Padre (opcional — máx. 2 niveles: exports/carpeta/subcarpeta)"
+        }
+
+        (Lang::En, "vault.root_exports") => "Root (exports/) — Level 1",
+        (Lang::Pt, "vault.root_exports") => "Raiz (exports/) — Nível 1",
+        (Lang::Es, "vault.root_exports") => "Raíz (exports/) — Nivel 1",
+
+        (Lang::En, "vault.search_desc") => "Search by video/asset description or name...",
+        (Lang::Pt, "vault.search_desc") => "Pesquisar pela descrição/nome do vídeo ou áudio...",
+        (Lang::Es, "vault.search_desc") => "Buscar por descripción/nombre del video o audio...",
+
+        (Lang::En, "dl.vault_label_short") => "Destination Folder",
+        (Lang::Pt, "dl.vault_label_short") => "Pasta de Destino",
+        (Lang::Es, "dl.vault_label_short") => "Carpeta de Destino",
+
+        (Lang::En, "proc.editing") => "Processing video edit in background (FFmpeg)...",
+        (Lang::Pt, "proc.editing") => "Editando vídeo em segundo plano (FFmpeg)...",
+        (Lang::Es, "proc.editing") => "Editando video en segundo plano (FFmpeg)...",
+
+        (Lang::En, "proc.splitting") => {
+            "Splitting video into 60-second Reels in background (FFmpeg)..."
+        }
+        (Lang::Pt, "proc.splitting") => {
+            "Cortando vídeo em blocos de 60 segundos em segundo plano (FFmpeg)..."
+        }
+        (Lang::Es, "proc.splitting") => {
+            "Dividiendo video en bloques de 60 segundos en segundo plano (FFmpeg)..."
+        }
+
         (Lang::En, "btn.scan") => "Scan",
         (Lang::Pt, "btn.scan") => "Escanear",
         (Lang::Es, "btn.scan") => "Escanear",
@@ -335,9 +399,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "dl.format_label") => "Formato",
         (Lang::Es, "dl.format_label") => "Formato",
 
-        (Lang::En, "dl.vault_label") => "Destination Vault Folder (exports/)",
-        (Lang::Pt, "dl.vault_label") => "Pasta Vault de Destino (exports/)",
-        (Lang::Es, "dl.vault_label") => "Carpeta Vault de Destino (exports/)",
+        (Lang::En, "dl.vault_label") => "Destination Folder",
+        (Lang::Pt, "dl.vault_label") => "Pasta de Destino",
+        (Lang::Es, "dl.vault_label") => "Carpeta de Destino",
 
         (Lang::En, "dl.dest_label") => "Full path where the file will be saved:",
         (Lang::Pt, "dl.dest_label") => "Caminho completo onde o arquivo será salvo:",

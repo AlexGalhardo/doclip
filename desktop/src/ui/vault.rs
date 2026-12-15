@@ -19,6 +19,7 @@ pub struct VaultUiState {
     pub selected_vault_id: Option<i64>,
     pub selected_category_id: Option<i64>,
     pub format_filter: String,
+    pub open_dropdown: Option<&'static str>,
     pub search_input: Entity<InputState>,
     pub vault_name_input: Entity<InputState>,
     pub vault_desc_input: Entity<InputState>,
@@ -26,10 +27,11 @@ pub struct VaultUiState {
 
 impl VaultUiState {
     pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
-        let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search videos, files, vaults..."));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Search by asset name / description...")
+        });
         let vault_name_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. memes_whatsapp"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. gta6 or memes_whatsapp"));
         let vault_desc_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Short description"));
 
@@ -37,6 +39,7 @@ impl VaultUiState {
             selected_vault_id: None,
             selected_category_id: None,
             format_filter: "all".into(),
+            open_dropdown: None,
             search_input,
             vault_name_input,
             vault_desc_input,
@@ -78,11 +81,8 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                 return false;
             }
             if !query.is_empty() {
-                let hay = format!(
-                    "{} {} {} {} {} {}",
-                    a.title, a.file_name, a.vault_name, a.category_name, a.platform, a.created_at
-                )
-                .to_lowercase();
+                // Task 7a: Main search filters strictly by asset description/name (title & file_name)
+                let hay = format!("{} {}", a.title, a.file_name).to_lowercase();
                 if !hay.contains(&query) {
                     return false;
                 }
@@ -92,13 +92,32 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
         .cloned()
         .collect();
 
+    let active_folder_label = app
+        .vault_ui
+        .selected_vault_id
+        .and_then(|vid| snap.vaults.iter().find(|v| v.id == vid))
+        .map(|v| format!("Folder: {} ▾", v.name))
+        .unwrap_or_else(|| format!("Folder: {} ▾", tr(lang, "vault.all_folders")));
+    let active_cat_label = app
+        .vault_ui
+        .selected_category_id
+        .and_then(|cid| snap.categories.iter().find(|c| c.id == cid))
+        .map(|c| format!("Category: {} ▾", c.name))
+        .unwrap_or_else(|| format!("Category: {} ▾", tr(lang, "vault.all_categories")));
+    let active_fmt_label = match app.vault_ui.format_filter.as_str() {
+        "mp4" => "Format: .mp4 ▾".to_string(),
+        "mp3" => "Format: .mp3 ▾".to_string(),
+        _ => format!("Format: {} ▾", tr(lang, "vault.all_formats")),
+    };
+    let open_dd = app.vault_ui.open_dropdown;
+
     v_flex()
         .w_full()
         .gap_4()
-        // Task 4c: Search & category filter bar at the top of the main content section
+        // Task 7: Clean Search (asset name only) + 3 Dropdown Selectors (Folder, Category, Format)
         .child(
             v_flex()
-                .gap_2p5()
+                .gap_2()
                 .p_3()
                 .rounded_xl()
                 .border_1()
@@ -106,78 +125,231 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                 .bg(theme.secondary)
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .gap_2()
                         .items_center()
                         .child(Input::new(&app.vault_ui.search_input).flex_1())
                         .child(
-                            Button::new("fmt-all")
+                            Button::new("dd-folder")
                                 .small()
-                                .when(app.vault_ui.format_filter == "all", ButtonVariants::primary)
-                                .when(app.vault_ui.format_filter != "all", |b| b.outline())
-                                .label(tr(lang, "vault.all_formats"))
+                                .when(
+                                    open_dd == Some("folder")
+                                        || app.vault_ui.selected_vault_id.is_some(),
+                                    ButtonVariants::primary,
+                                )
+                                .when(
+                                    open_dd != Some("folder")
+                                        && app.vault_ui.selected_vault_id.is_none(),
+                                    |b| b.outline(),
+                                )
+                                .label(active_folder_label)
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.vault_ui.format_filter = "all".into();
+                                    this.vault_ui.open_dropdown =
+                                        if this.vault_ui.open_dropdown == Some("folder") {
+                                            None
+                                        } else {
+                                            Some("folder")
+                                        };
                                     cx.notify();
                                 })),
                         )
                         .child(
-                            Button::new("fmt-mp4")
+                            Button::new("dd-category")
                                 .small()
-                                .when(app.vault_ui.format_filter == "mp4", ButtonVariants::primary)
-                                .when(app.vault_ui.format_filter != "mp4", |b| b.outline())
-                                .label(".mp4")
+                                .when(
+                                    open_dd == Some("category")
+                                        || app.vault_ui.selected_category_id.is_some(),
+                                    ButtonVariants::primary,
+                                )
+                                .when(
+                                    open_dd != Some("category")
+                                        && app.vault_ui.selected_category_id.is_none(),
+                                    |b| b.outline(),
+                                )
+                                .label(active_cat_label)
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.vault_ui.format_filter = "mp4".into();
+                                    this.vault_ui.open_dropdown =
+                                        if this.vault_ui.open_dropdown == Some("category") {
+                                            None
+                                        } else {
+                                            Some("category")
+                                        };
                                     cx.notify();
                                 })),
                         )
                         .child(
-                            Button::new("fmt-mp3")
+                            Button::new("dd-format")
                                 .small()
-                                .when(app.vault_ui.format_filter == "mp3", ButtonVariants::primary)
-                                .when(app.vault_ui.format_filter != "mp3", |b| b.outline())
-                                .label(".mp3")
+                                .when(
+                                    open_dd == Some("format")
+                                        || app.vault_ui.format_filter != "all",
+                                    ButtonVariants::primary,
+                                )
+                                .when(
+                                    open_dd != Some("format")
+                                        && app.vault_ui.format_filter == "all",
+                                    |b| b.outline(),
+                                )
+                                .label(active_fmt_label)
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.vault_ui.format_filter = "mp3".into();
+                                    this.vault_ui.open_dropdown =
+                                        if this.vault_ui.open_dropdown == Some("format") {
+                                            None
+                                        } else {
+                                            Some("format")
+                                        };
                                     cx.notify();
                                 })),
                         ),
                 )
                 .child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .child(
-                            Button::new("cat-filter-all")
-                                .small()
-                                .when(
-                                    app.vault_ui.selected_category_id.is_none(),
-                                    ButtonVariants::primary,
-                                )
-                                .when(
-                                    app.vault_ui.selected_category_id.is_some(),
-                                    ButtonVariants::ghost,
-                                )
-                                .label(tr(lang, "vault.all_categories"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.vault_ui.selected_category_id = None;
-                                    cx.notify();
-                                })),
-                        )
-                        .children(snap.categories.iter().map(|cat| {
-                            let cid = cat.id;
-                            let active = app.vault_ui.selected_category_id == Some(cid);
-                            Button::new(format!("cat-filter-{cid}"))
-                                .small()
-                                .when(active, ButtonVariants::primary)
-                                .when(!active, |b| b.outline())
-                                .label(cat.name.clone())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.vault_ui.selected_category_id = Some(cid);
-                                    cx.notify();
-                                }))
-                        })),
-                ),
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(tr(lang, "vault.search_desc")),
+                )
+                .when(open_dd == Some("folder"), |bar| {
+                    bar.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .p_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(indigo().opacity(0.45))
+                            .bg(theme.background)
+                            .child(
+                                Button::new("dd-opt-folder-all")
+                                    .small()
+                                    .when(
+                                        app.vault_ui.selected_vault_id.is_none(),
+                                        ButtonVariants::primary,
+                                    )
+                                    .when(app.vault_ui.selected_vault_id.is_some(), |b| b.outline())
+                                    .label(tr(lang, "vault.all_folders"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.vault_ui.selected_vault_id = None;
+                                        this.vault_ui.open_dropdown = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .children(snap.vaults.iter().map(|v| {
+                                let vid = v.id;
+                                let active = app.vault_ui.selected_vault_id == Some(vid);
+                                Button::new(format!("dd-opt-folder-{vid}"))
+                                    .small()
+                                    .when(active, ButtonVariants::primary)
+                                    .when(!active, |b| b.outline())
+                                    .label(v.name.clone())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.vault_ui.selected_vault_id = Some(vid);
+                                        this.vault_ui.open_dropdown = None;
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
+                })
+                .when(open_dd == Some("category"), |bar| {
+                    bar.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .p_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(indigo().opacity(0.45))
+                            .bg(theme.background)
+                            .child(
+                                Button::new("dd-opt-cat-all")
+                                    .small()
+                                    .when(
+                                        app.vault_ui.selected_category_id.is_none(),
+                                        ButtonVariants::primary,
+                                    )
+                                    .when(
+                                        app.vault_ui.selected_category_id.is_some(),
+                                        |b| b.outline(),
+                                    )
+                                    .label(tr(lang, "vault.all_categories"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.vault_ui.selected_category_id = None;
+                                        this.vault_ui.open_dropdown = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .children(snap.categories.iter().map(|cat| {
+                                let cid = cat.id;
+                                let active = app.vault_ui.selected_category_id == Some(cid);
+                                Button::new(format!("dd-opt-cat-{cid}"))
+                                    .small()
+                                    .when(active, ButtonVariants::primary)
+                                    .when(!active, |b| b.outline())
+                                    .label(cat.name.clone())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.vault_ui.selected_category_id = Some(cid);
+                                        this.vault_ui.open_dropdown = None;
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
+                })
+                .when(open_dd == Some("format"), |bar| {
+                    bar.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .p_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(indigo().opacity(0.45))
+                            .bg(theme.background)
+                            .child(
+                                Button::new("dd-opt-fmt-all")
+                                    .small()
+                                    .when(
+                                        app.vault_ui.format_filter == "all",
+                                        ButtonVariants::primary,
+                                    )
+                                    .when(app.vault_ui.format_filter != "all", |b| b.outline())
+                                    .label(tr(lang, "vault.all_formats"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.vault_ui.format_filter = "all".into();
+                                        this.vault_ui.open_dropdown = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("dd-opt-fmt-mp4")
+                                    .small()
+                                    .when(
+                                        app.vault_ui.format_filter == "mp4",
+                                        ButtonVariants::primary,
+                                    )
+                                    .when(app.vault_ui.format_filter != "mp4", |b| b.outline())
+                                    .label(".mp4")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.vault_ui.format_filter = "mp4".into();
+                                        this.vault_ui.open_dropdown = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("dd-opt-fmt-mp3")
+                                    .small()
+                                    .when(
+                                        app.vault_ui.format_filter == "mp3",
+                                        ButtonVariants::primary,
+                                    )
+                                    .when(app.vault_ui.format_filter != "mp3", |b| b.outline())
+                                    .label(".mp3")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.vault_ui.format_filter = "mp3".into();
+                                        this.vault_ui.open_dropdown = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                }),
         )
         // Task 4d: 3 EQUAL-WIDTH COLUMNS (Folders | Assets | Playable Preview)
         .child(

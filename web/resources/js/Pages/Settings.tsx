@@ -407,7 +407,25 @@ export default function Settings({
                         <div className="text-sm font-semibold text-white">
                             {t(lang, "reddit.auth_title")}
                         </div>
-                        <p className="text-xs text-slate-400">{t(lang, "reddit.auth_hint")}</p>
+                        <ol className="list-decimal space-y-1 pl-4 text-xs text-slate-400">
+                            <li>
+                                Open reddit.com in Brave, Chrome, Edge, or Firefox and sign in to
+                                your account.
+                            </li>
+                            <li>
+                                Install &quot;Get cookies.txt LOCALLY&quot; and export your
+                                reddit.com cookies as <code>cookies.txt</code>.
+                            </li>
+                            <li>
+                                Paste the full path to <code>cookies.txt</code> below and save
+                                (recommended on Windows — Brave/Chrome/Edge lock their live DB via
+                                DPAPI).
+                            </li>
+                            <li>
+                                YouTube, X.com, Instagram, and TikTok always try anonymous downloads
+                                first so browser cookies never break them.
+                            </li>
+                        </ol>
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                             {["", "firefox", "chrome", "edge", "brave"].map((b) => (
                                 <button

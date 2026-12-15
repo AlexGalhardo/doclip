@@ -6,6 +6,7 @@ use crate::http::handlers::api;
 pub fn routes(route: &mut Router) {
     route.prefix("/v1").group(|v1| {
         v1.get("/state", api::state);
+        v1.get("/history", api::list_history);
         v1.get("/prefs", api::get_prefs);
         v1.put("/prefs", api::update_prefs);
         v1.post("/tools/install-ytdlp", api::install_ytdlp);

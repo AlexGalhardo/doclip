@@ -1,34 +1,28 @@
 # Tarefas
 
-1. Crie essas novas pastas em exports/ ->  musicas, memes, tech, animais, engraçado;
-2. Quando o deletar itens nessa sessão estiver desativado nas configurações -> não mostrar os botões de excluir (hidden) na interface do usuário;
-3. Colocar botão para minimizar/maximizar sidebar;
-4. Na tela de inicio, faça os ajustes:
-	a. Coloque o botão 'Criar Pasta' na primeira linha, ali na extrema direita da row 'Inicio'
-		- Do lado direito do botão 'Criar Pasta' coloque um novo botão chamado 'Criar Categoria' 
-		- Deixe criar no máximo 20 categorias
-		- Apenas letras e numeros
-		- Sem caracteres especiais e sem nome de categoria igual
-		- Padrão tudo uppercase para salvar categoria e durante a digitação;
-	b. Remova o texto 'Pastas do vault...' e seu subtexto 'exports/...'
-	c. Coloque o filtro de pesquisa no topo da section, debaixo da primeira row do inicio, no conteudo principal da página
-	d. Separe em 3 colunas, com mesma width, os dados:
-		- Primeira coluna: Os cards de cada pasta;
-		- Segunda coluna: Os assets individuais;
-		- Terceira coluna: o preview executavel do asset (video/audio)
-	- Para melhorar a UX do usuário
-	- Mantenha mesmo padrao nos cards das 3 colunas: width, spacing, padding, margin, etc
-5. O title e o file name on disk, devem sempre ser o mesmo, para facilitar identificação dos assets;
-6. As categorias devem ser sempre interligadas com os nomes das pastas, exemplo:
-	- Pasta nao_acredito foi criada -> Nova categoria criada automaticamente "Não Acredito"
-	- Pasta já existente games -> Criar categoria padrão "Games"
-7. Bloqueie a ação de salvar o mesmo audio 2x em audio .mp3 e também salvar 2 assets com nomes iguais, mesmo que estejam em pastas diferentes ou categorias diferentes;
-	- No minimo 4 characteres e no máximo 128 para nome dos videos
+1. Corrija esse novo bug -> C:\dev\vault\erro_reddit_denovo.png -> mesmo selecionando o brave que é o meu navegador padrão que eu uso no reddit e estou logado -> da esse erro novo
+    - um detalhe, que depois que eu fui para as outras abas baixar links do youtube e do x.com, também continua dando o mesmo erro, e não consigo mais baixar videos de outras plataformas -> verifique e corrija isso
 
-8. Retire ali dos select de pasta destino o tamanho total da pasta em bytes nas paginas de download, isso deve ficar na tela de inicio apenas;
-9. No Formato -> deixe apenas .mp4 e .mp3 para selecionar sem o videos/ e audio/
-10. Resolva esse problema de login do reddit -> C:\dev\vault\erro_reddit_download.png
-11. Use esse novo icone oficial para o projeto -> C:\dev\vault\icon.png -> tanto na sidebar, no favicon do site e dos apps desktop e mobile
-12. Transforme esse projeto em padrão open source, seguindo esse modelo de README.md -> https://github.com/AlexGalhardo/vukem-tools/blob/main/LICENSE.md
-	- Também crie os 4 arquivos open source adicional -> LICENSE.md, SECURITY.md, CONTRIBUTING.md e CODE_OF_CONDUCT.md
-	- Deixe o README.md, todos as skills, rules, workflows, docs/ etc em ingles;
+2. Caso seja necessário ações manuais do usuário -> crie um tutorial bem passo a passo e didática, colocando passos 1. faça x, 2. faça y etc e também use tooltips nos inputs principais da aplicação explicando os detalhes daquele input
+
+3. Implemente player de .mp3 completo nos preview também, para que seja possivel ouvir a musica, mecher no player, etc, igual spotify etc.
+
+4. Coloque aquele icone girando sinalizando que o processo esta acontecendo quando eu edito ou corto os videos em formato reels de 60 segundos nas 2 telas também, para ficar mais explicito que esta processando em background...
+
+5. No modal de 'Criar Pasta' na tela Inicio, coloque opção de criar subpasta também, dentro das pastas principais na pasta raiz exports/
+    - A hierarquia deve ser de apenas 2
+        - 0. exports/
+        - 1. exemplo: exports/games/
+        - 2. exports/games/gta6/ -> criação máxima de subpasta
+
+6. No botão 'Upload/Pick video' na edição e reels 60 segundos -> esta crashando o software desktop aqui e fechando a aplicação -> verifique e corrija também
+
+7. No filtro principal ali da tela Inicio, faça a alteração:
+    a. O input principal vai pesquisar apenas pela descrição do asset/video;
+    b. Coloque 2 filtros dropdown para o usuário selecionar o nome da pasta já criadas e pela categoria (já pré-criadas e filradas automaticamente) além do dropdown do tipo mp4, mp3 ou todos também -> retire os checks ali das categorias
+
+8. Mude o texto dos download de 'Pasta vault de destino (exports/)' para 'Pasta de Destino' apenas
+
+9. Crie uma aba histórico para o usuário conseguir ver o histórico de ações, criações, downloads, exclusão, edições etc que ele fez na aplicação;
+
+10. Coloque um servidor MCP completo e sua documentação em uma nova tela/link na sidebar chamado 'MCP', para agentes de I.A conseguirem usar o software desktop principalmente (pode ignorar mcp na versão web e mobile) de forma autonoma também;

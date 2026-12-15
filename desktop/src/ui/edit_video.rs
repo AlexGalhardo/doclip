@@ -4,8 +4,9 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -451,7 +452,7 @@ pub fn render_edit_video_page(
                     )
                     // Output name & destination vault
                     .child(labeled_field(
-                        "Output file name",
+                        "Output file name * (4–128 chars, unique across all folders)",
                         Input::new(&app.edit_ui.output_name_input),
                         muted,
                     ))
@@ -495,13 +496,35 @@ pub fn render_edit_video_page(
                             })),
                         muted,
                     ))
+                    .when(app.edit_ui.busy, |col| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2p5()
+                                .items_center()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(indigo())
+                                .bg(theme.background)
+                                .child(Spinner::new().small().color(indigo()))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(indigo())
+                                        .child(tr(lang, "proc.editing")),
+                                ),
+                        )
+                    })
                     .child(
                         Button::new("btn-apply-edit")
                             .primary()
                             .w_full()
+                            .disabled(app.edit_ui.busy)
+                            .loading(app.edit_ui.busy)
                             .icon(IconName::Settings2)
                             .label(if app.edit_ui.busy {
-                                "Processing FFmpeg trim & crop..."
+                                tr(lang, "proc.editing")
                             } else {
                                 tr(lang, "edit.apply")
                             })

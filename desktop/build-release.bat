@@ -29,11 +29,13 @@ echo [1/4] Sincronizando migracoes e logo entre desktop, web e mobile (%STAMP%)
 echo ============================================================================
 if exist "%MOBILE_DIR%Cargo.toml" (
     copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_memevault_tables.rs" "%MOBILE_DIR%database\migrations\2026_12_15_000001_create_memevault_tables.rs" >nul
+    copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" "%MOBILE_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" >nul
     copy /Y "%PROJECT_DIR%assets\logo.svg" "%MOBILE_DIR%assets\logo.svg" >nul
     copy /Y "%PROJECT_DIR%assets\logo.png" "%MOBILE_DIR%assets\logo.png" >nul
 )
 if exist "%WEB_DIR%Cargo.toml" (
     copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_memevault_tables.rs" "%WEB_DIR%database\migrations\2026_12_15_000001_create_memevault_tables.rs" >nul
+    copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" "%WEB_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" >nul
     copy /Y "%PROJECT_DIR%assets\logo.svg" "%WEB_DIR%public\logo.svg" >nul
     copy /Y "%PROJECT_DIR%assets\logo.png" "%WEB_DIR%public\logo.png" >nul
 )

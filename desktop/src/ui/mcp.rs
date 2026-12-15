@@ -1,0 +1,321 @@
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{
+    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::*;
+
+use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION};
+use crate::ui::MemeVaultApp;
+use crate::ui::common::{emerald_soft, emerald_text, indigo, indigo_soft};
+
+pub fn render_mcp_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> impl IntoElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let border = theme.border;
+    let dark = app.dark;
+
+    let running = app.mcp_server.is_some();
+    let endpoint = app
+        .mcp_server
+        .as_ref()
+        .map(|s| s.endpoint_url())
+        .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/mcp"));
+    let exe_path = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "C:\\dev\\vault\\desktop\\memevault-desktop.exe".to_string());
+    let db_path = app.backend.db_path().display().to_string();
+
+    let stdio_json = format!(
+        "{{\n  \"mcpServers\": {{\n    \"memevault\": {{\n      \"command\": \"{}\",\n      \"args\": [\"--mcp\", \"--db\", \"{}\"]\n    }}\n  }}\n}}",
+        exe_path.replace('\\', "\\\\"),
+        db_path.replace('\\', "\\\\"),
+    );
+    let http_json = format!(
+        "{{\n  \"mcpServers\": {{\n    \"memevault-http\": {{\n      \"url\": \"{endpoint}\"\n    }}\n  }}\n}}"
+    );
+
+    let stdio_copy = stdio_json.clone();
+    let http_copy = http_json.clone();
+    let endpoint_copy = endpoint.clone();
+    let tools = mcp::tool_specs();
+
+    v_flex()
+        .w_full()
+        .max_w(px(1080.))
+        .gap_5()
+        // 1. Live Local HTTP MCP Server Control
+        .child(
+            v_flex()
+                .p_5()
+                .gap_3()
+                .rounded_xl()
+                .border_1()
+                .border_color(border)
+                .bg(theme.secondary)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_base()
+                                        .font_bold()
+                                        .child("MemeVault MCP Server (JSON-RPC 2.0)"),
+                                )
+                                .child(div().text_xs().text_color(muted).child(format!(
+                                    "Protocol {MCP_PROTOCOL_VERSION} · {} autonomous tools + 2 live resources · stdio & local HTTP",
+                                    tools.len()
+                                ))),
+                        )
+                        .child(
+                            div()
+                                .px_3()
+                                .py_1()
+                                .rounded_full()
+                                .bg(if running {
+                                    emerald_soft(dark)
+                                } else {
+                                    indigo_soft(dark)
+                                })
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(if running {
+                                    emerald_text(dark)
+                                } else {
+                                    indigo()
+                                })
+                                .child(if running {
+                                    "HTTP Server: RUNNING"
+                                } else {
+                                    "HTTP Server: STOPPED (stdio --mcp always ready)"
+                                }),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("mcp-toggle-http")
+                                .primary()
+                                .icon(if running {
+                                    IconName::SquareTerminal
+                                } else {
+                                    IconName::Play
+                                })
+                                .label(if running {
+                                    "Stop Local HTTP MCP Server"
+                                } else {
+                                    "Start Local HTTP MCP Server (127.0.0.1:7337)"
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_mcp_server(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("mcp-copy-endpoint")
+                                .outline()
+                                .icon(IconName::Copy)
+                                .label("Copy HTTP Endpoint")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        endpoint_copy.clone(),
+                                    ));
+                                    this.toast_success("MCP HTTP endpoint copied.", window, cx);
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .bg(theme.background)
+                        .border_1()
+                        .border_color(border)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(format!("POST {endpoint}  |  GET http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/health")),
+                ),
+        )
+        // 2. Step-by-Step Setup Tutorial for AI Agents (Claude Desktop, Cursor, Antigravity, VS Code)
+        .child(
+            v_flex()
+                .p_5()
+                .gap_3()
+                .rounded_xl()
+                .border_1()
+                .border_color(border)
+                .bg(theme.secondary)
+                .child(
+                    div()
+                        .text_base()
+                        .font_bold()
+                        .child("Step-by-Step Guide: Connect an AI Agent to MemeVault"),
+                )
+                .child(
+                    v_flex()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child("1. Choose your transport: stdio (`--mcp`, works even when the Desktop window is closed) or local HTTP (`127.0.0.1:7337/mcp`, click Start above).")
+                        .child("2. Copy one of the ready-to-use JSON configurations below using the Copy button.")
+                        .child("3. Paste it into your AI client's MCP settings (Claude Desktop `claude_desktop_config.json`, Cursor `.cursor/mcp.json`, Antigravity MCP config, or VS Code `mcp.json`).")
+                        .child("4. Restart your AI agent and ask e.g.: \"List my MemeVault folders, create exports/games/gta6, and download this YouTube short into it.\""),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_start()
+                        .gap_4()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_2()
+                                .child(
+                                    h_flex()
+                                        .justify_between()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(indigo())
+                                                .child("Option A: stdio Transport (Recommended)"),
+                                        )
+                                        .child(
+                                            Button::new("mcp-copy-stdio")
+                                                .outline()
+                                                .small()
+                                                .icon(IconName::Copy)
+                                                .label("Copy stdio JSON")
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                stdio_copy.clone(),
+                                                            ),
+                                                        );
+                                                        this.toast_success(
+                                                            "MCP stdio JSON config copied.",
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .p_3()
+                                        .rounded_lg()
+                                        .bg(theme.background)
+                                        .border_1()
+                                        .border_color(border)
+                                        .text_xs()
+                                        .child(stdio_json),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_2()
+                                .child(
+                                    h_flex()
+                                        .justify_between()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(indigo())
+                                                .child("Option B: Local HTTP Transport"),
+                                        )
+                                        .child(
+                                            Button::new("mcp-copy-http")
+                                                .outline()
+                                                .small()
+                                                .icon(IconName::Copy)
+                                                .label("Copy HTTP JSON")
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                http_copy.clone(),
+                                                            ),
+                                                        );
+                                                        this.toast_success(
+                                                            "MCP HTTP JSON config copied.",
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .p_3()
+                                        .rounded_lg()
+                                        .bg(theme.background)
+                                        .border_1()
+                                        .border_color(border)
+                                        .text_xs()
+                                        .child(http_json),
+                                ),
+                        ),
+                ),
+        )
+        // 3. Complete MCP Tools & Resources Reference
+        .child(
+            v_flex()
+                .p_5()
+                .gap_3()
+                .rounded_xl()
+                .border_1()
+                .border_color(border)
+                .bg(theme.secondary)
+                .child(
+                    div()
+                        .text_base()
+                        .font_bold()
+                        .child(format!("Available MCP Tools ({}) & Resources (2)", tools.len())),
+                )
+                .child(
+                    v_flex().gap_2().children(tools.into_iter().map(|spec| {
+                        v_flex()
+                            .p_3()
+                            .gap_1()
+                            .rounded_lg()
+                            .bg(theme.background)
+                            .border_1()
+                            .border_color(border)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_bold()
+                                    .text_color(indigo())
+                                    .child(spec.name),
+                            )
+                            .child(div().text_xs().text_color(muted).child(spec.description))
+                    })),
+                )
+                .child(
+                    v_flex()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(border)
+                        .gap_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child("Resources: `memevault://snapshot` (full live Vault JSON) · `memevault://history` (activity audit log)"),
+                ),
+        )
+}

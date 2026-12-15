@@ -13,6 +13,9 @@ pub const SPLIT_CHUNK_SECS: f64 = 60.0;
 /// Maximum number of categories allowed in MemeVault.
 pub const MAX_CATEGORIES: usize = 20;
 
+/// Maximum Vault folder nesting depth (`0: exports/`, `1: exports/games/`, `2: exports/games/gta6/`).
+pub const MAX_VAULT_DEPTH: usize = 2;
+
 /// Minimum length (in characters) for any video/audio asset name.
 pub const MIN_ASSET_NAME_LEN: usize = 4;
 
@@ -110,10 +113,19 @@ pub fn sanitize_category_name(raw: &str) -> Result<(String, String), String> {
     Ok((final_upper, slug))
 }
 
-/// Converts a `snake_case` Vault folder name (e.g. `nao_acredito`, `games`) into its linked UPPERCASE category name.
+/// Returns the nesting depth of a Vault name (`"games"` -> `1`, `"games/gta6"` -> `2`).
+#[must_use]
+pub fn vault_depth(vault_name: &str) -> usize {
+    vault_name
+        .split(['/', '\\'])
+        .filter(|seg| !seg.trim().is_empty())
+        .count()
+}
+
+/// Converts a `snake_case` Vault folder name (e.g. `nao_acredito`, `games`, `games/gta6`) into its linked UPPERCASE category name.
 #[must_use]
 pub fn vault_folder_to_category_name(folder_name: &str) -> String {
-    let spaced = folder_name.replace('_', " ");
+    let spaced = folder_name.replace(['_', '/', '\\'], " ");
     sanitize_category_name(&spaced)
         .map(|(upper, _)| upper)
         .unwrap_or_else(|_| "OUTROS".to_string())
@@ -592,6 +604,17 @@ impl Default for AppPrefs {
             server_url: String::new(),
         }
     }
+}
+
+/// Recorded user/agent activity entry shown in the History tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    pub id: i64,
+    pub action: String,
+    pub entity_type: String,
+    pub title: String,
+    pub details: String,
+    pub created_at: String,
 }
 
 /// Complete read snapshot of the MemeVault database.
@@ -1086,6 +1109,9 @@ mod tests {
             "NAO ACREDITO"
         );
         assert_eq!(vault_folder_to_category_name("games"), "GAMES");
+        assert_eq!(vault_folder_to_category_name("games/gta6"), "GAMES GTA6");
+        assert_eq!(vault_depth("games"), 1);
+        assert_eq!(vault_depth("games/gta6"), 2);
         assert_eq!(DEFAULT_VAULTS.len(), 12);
         assert_eq!(DEFAULT_CATEGORIES.len(), 12);
 

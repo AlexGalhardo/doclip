@@ -28,6 +28,14 @@ export struct AssetItemData {
     format: string,
 }
 
+export struct HistoryItemData {
+    id: int,
+    action: string,
+    title: string,
+    details: string,
+    created-at: string,
+}
+
 export component MemeVaultWindow inherits Window {
     title: "MemeVault";
     min-width: 360px;
@@ -44,6 +52,7 @@ export component MemeVaultWindow inherits Window {
     in-out property <string> lbl-home: "Home";
     in-out property <string> lbl-edit-video: "Edit Video";
     in-out property <string> lbl-split60: "60 Seconds";
+    in-out property <string> lbl-history: "History";
     in-out property <string> lbl-settings: "Settings";
     in-out property <string> lbl-login-btn: "Sign In";
     in-out property <string> lbl-user: "Username";
@@ -87,8 +96,11 @@ export component MemeVaultWindow inherits Window {
     in-out property <[VaultItemData]> vaults;
     in-out property <[CategoryItemData]> categories;
     in-out property <[AssetItemData]> assets;
+    in-out property <[HistoryItemData]> history-entries;
     in-out property <string> search-query: "";
+    in-out property <string> format-filter: "all";
     in-out property <string> new-vault-name: "";
+    in-out property <bool> new-vault-as-subfolder: false;
     in-out property <string> new-category-name: "";
     in-out property <int> selected-vault-id: 0;
     in-out property <int> selected-category-id: 0;
@@ -108,11 +120,13 @@ export component MemeVaultWindow inherits Window {
     in-out property <string> edit-end: "00:30";
     in-out property <string> edit-crop-preset: "none";
     in-out property <string> edit-output-name: "";
+    in-out property <bool> edit-busy: false;
 
     // 60 seconds form
     in-out property <string> split-source-label: "Pick a video > 1 min (max 10 min)";
     in-out property <string> split-plan-summary: "";
     in-out property <string> split-base-name: "";
+    in-out property <bool> split-busy: false;
 
     callback login-submit();
     callback logout();
@@ -123,10 +137,13 @@ export component MemeVaultWindow inherits Window {
     callback set-zoom-pct(int);
     callback select-tab(int);
     callback search-changed(string);
+    callback select-format-filter(string);
     callback select-vault(int);
     callback select-category(int);
     callback create-vault(string);
+    callback create-vault-in-parent(string, bool);
     callback create-category(string);
+    callback refresh-history();
     callback request-delete-vault(int);
     callback confirm-delete-vault(int);
     callback import-local-video(string);
@@ -250,7 +267,8 @@ export component MemeVaultWindow inherits Window {
                                       root.active-tab == 4 ? "Instagram" :
                                       root.active-tab == 5 ? "TikTok" :
                                       root.active-tab == 6 ? root.lbl-edit-video :
-                                      root.active-tab == 7 ? root.lbl-split60 : root.lbl-settings;
+                                      root.active-tab == 7 ? root.lbl-split60 :
+                                      root.active-tab == 9 ? root.lbl-history : root.lbl-settings;
                                 font-size: 16px;
                                 font-weight: 700;
                                 color: root.fg-text;
@@ -350,6 +368,13 @@ export component MemeVaultWindow inherits Window {
                             activated => { root.select-tab(7); root.menu-open = false; }
                         }
                     }
+                    KitButton {
+                        theme: root.theme;
+                        intent: root.active-tab == 9 ? ButtonIntent.primary : ButtonIntent.secondary;
+                        control-width: ControlWidth.fill;
+                        text: root.lbl-history;
+                        activated => { root.select-tab(9); root.menu-open = false; }
+                    }
 
                     // Horizontal divider (<hr/>) before Settings & Logout footer
                     Rectangle {
@@ -391,12 +416,12 @@ export component MemeVaultWindow inherits Window {
                     if root.active-tab == 0: VerticalLayout {
                         spacing: 12px;
 
-                        // Task 4a: Create Folder & Create Category controls
+                        // Task 5: Create Folder (root exports/ or Level-2 subfolder of selected folder)
                         HorizontalLayout {
                             spacing: 8px;
                             KitTextField {
                                 theme: root.theme;
-                                placeholder: "snake_case folder name...";
+                                placeholder: "snake_case folder name (e.g. games or gta6)...";
                                 text <=> root.new-vault-name;
                             }
                             KitButton {
@@ -404,10 +429,18 @@ export component MemeVaultWindow inherits Window {
                                 intent: ButtonIntent.primary;
                                 text: "Create Folder";
                                 activated => {
-                                    root.create-vault(root.new-vault-name);
+                                    root.create-vault-in-parent(root.new-vault-name, root.new-vault-as-subfolder);
                                     root.new-vault-name = "";
                                 }
                             }
+                        }
+
+                        KitButton {
+                            theme: root.theme;
+                            intent: root.new-vault-as-subfolder ? ButtonIntent.primary : ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: root.new-vault-as-subfolder ? "Parent: Selected Folder (Level 2 max)" : "Parent: Root (exports/)";
+                            activated => { root.new-vault-as-subfolder = !root.new-vault-as-subfolder; }
                         }
 
                         HorizontalLayout {
@@ -428,12 +461,37 @@ export component MemeVaultWindow inherits Window {
                             }
                         }
 
-                        // Task 4c: Search filter right at top of Home
+                        // Task 7: Search by asset description/name only + Format filter
                         KitTextField {
                             theme: root.theme;
-                            placeholder: "Search videos, folders, dates...";
+                            placeholder: "Search by asset name / description...";
                             text <=> root.search-query;
                             edited(val) => { root.search-changed(val); }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            KitButton {
+                                theme: root.theme;
+                                intent: root.format-filter == "all" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: "MP4 + MP3";
+                                activated => { root.select-format-filter("all"); }
+                            }
+                            KitButton {
+                                theme: root.theme;
+                                intent: root.format-filter == "mp4" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: ".mp4";
+                                activated => { root.select-format-filter("mp4"); }
+                            }
+                            KitButton {
+                                theme: root.theme;
+                                intent: root.format-filter == "mp3" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: ".mp3";
+                                activated => { root.select-format-filter("mp3"); }
+                            }
                         }
 
                         KitButton {
@@ -653,9 +711,9 @@ export component MemeVaultWindow inherits Window {
                             }
                         }
 
-                        // Task 3: Explicit Vault folder chooser on Download screen
+                        // Task 8: Destination Folder label
                         Text {
-                            text: "Destination Vault Folder (exports/)";
+                            text: "Destination Folder";
                             font-size: 13px;
                             font-weight: 700;
                             color: root.fg-text;
@@ -814,11 +872,19 @@ export component MemeVaultWindow inherits Window {
                             text <=> root.edit-output-name;
                         }
 
+                        if root.edit-busy: Text {
+                            text: "⏳ Processing video trim... Please wait.";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: #818cf8;
+                            wrap: word-wrap;
+                        }
+
                         KitButton {
                             theme: root.theme;
                             intent: ButtonIntent.primary;
                             control-width: ControlWidth.fill;
-                            text: "Apply Trim & Save to Vault";
+                            text: root.edit-busy ? "Processing..." : "Apply Trim & Save to Vault";
                             activated => { root.start-edit(); }
                         }
                     }
@@ -857,12 +923,69 @@ export component MemeVaultWindow inherits Window {
                             text <=> root.split-base-name;
                         }
 
+                        if root.split-busy: Text {
+                            text: "⏳ Splitting into 60-second clips... Please wait.";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: #818cf8;
+                            wrap: word-wrap;
+                        }
+
                         KitButton {
                             theme: root.theme;
                             intent: ButtonIntent.primary;
                             control-width: ControlWidth.fill;
-                            text: "Auto-Split 60 Seconds (1 Click)";
+                            text: root.split-busy ? "Splitting..." : "Auto-Split 60 Seconds (1 Click)";
                             activated => { root.start-split60(); }
+                        }
+                    }
+
+                    // TAB 9: HISTORY / AUDIT LOG (Task 9)
+                    if root.active-tab == 9: VerticalLayout {
+                        spacing: 10px;
+
+                        KitButton {
+                            theme: root.theme;
+                            intent: ButtonIntent.secondary;
+                            control-width: ControlWidth.fill;
+                            text: "Refresh History";
+                            activated => { root.refresh-history(); }
+                        }
+
+                        if root.history-entries.length == 0: Text {
+                            text: "No activity recorded yet.";
+                            font-size: 13px;
+                            color: root.fg-muted;
+                        }
+
+                        for h in root.history-entries: Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: root.theme.border-subtle;
+                            background: root.theme.surface;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 4px;
+                                Text {
+                                    text: "[" + h.action + "] " + h.title;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    color: root.fg-text;
+                                    wrap: word-wrap;
+                                }
+                                if h.details != "": Text {
+                                    text: h.details;
+                                    font-size: 11px;
+                                    color: root.fg-muted;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: h.created-at;
+                                    font-size: 10px;
+                                    color: #818cf8;
+                                }
+                            }
                         }
                     }
 

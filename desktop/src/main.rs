@@ -24,11 +24,16 @@ fn main() -> ExitCode {
     }
 
     let mut no_auto_upgrade = false;
+    let mut mcp_stdio = false;
     let mut db_override: Option<PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--no-auto-upgrade" => no_auto_upgrade = true,
+            "--mcp" => {
+                mcp_stdio = true;
+                no_auto_upgrade = true;
+            }
             "--db" => {
                 if let Some(val) = args.get(i + 1) {
                     db_override = Some(PathBuf::from(val));
@@ -51,6 +56,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    if mcp_stdio {
+        app::services::mcp::run_stdio_server(backend);
+        return ExitCode::SUCCESS;
+    }
 
     if !no_auto_upgrade
         && backend

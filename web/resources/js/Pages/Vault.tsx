@@ -58,6 +58,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const [editingVault, setEditingVault] = useState<VaultFolder | null>(null);
     const [vaultName, setVaultName] = useState("");
     const [vaultDesc, setVaultDesc] = useState("");
+    const [parentVaultId, setParentVaultId] = useState<number | null>(null);
 
     const [categoryModalOpen, setCategoryModalOpen] = useState(false);
     const [categoryName, setCategoryName] = useState("");
@@ -83,8 +84,8 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             }
             if (formatFilter !== "all" && asset.format.toLowerCase() !== formatFilter) return false;
             if (q) {
-                const hay =
-                    `${asset.title} ${asset.file_name} ${asset.vault_name} ${asset.category_name} ${asset.platform} ${asset.created_at}`.toLowerCase();
+                // Task 7a: Search filters strictly by asset description/name (title & file_name)
+                const hay = `${asset.title} ${asset.file_name}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -109,6 +110,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         setEditingVault(null);
         setVaultName("");
         setVaultDesc("");
+        setParentVaultId(null);
         setFolderModalOpen(true);
     };
 
@@ -116,6 +118,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         setEditingVault(vault);
         setVaultName(vault.name);
         setVaultDesc(vault.description);
+        setParentVaultId(null);
         setFolderModalOpen(true);
     };
 
@@ -149,6 +152,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                     name: vaultName,
                     folder_path: "",
                     description: vaultDesc,
+                    parent_vault_id: editingVault ? null : parentVaultId,
                 }),
             });
             const data = await resp.json();
@@ -262,7 +266,18 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         }
     };
 
-    const snakePreview = sanitizeVaultFolderName(vaultName) || "<snake_case_name>";
+    const level1Vaults = useMemo(
+        () => vaults.filter((v) => !v.name.includes("/")),
+        [vaults]
+    );
+    const selectedParentVault = useMemo(
+        () => (parentVaultId ? vaults.find((v) => v.id === parentVaultId) ?? null : null),
+        [vaults, parentVaultId]
+    );
+    const snakeLeaf = sanitizeVaultFolderName(vaultName) || "<snake_case_name>";
+    const snakePreview = selectedParentVault
+        ? `${selectedParentVault.name}/${snakeLeaf}`
+        : snakeLeaf;
 
     // Task 4a: 'Create Folder' + 'Create Category' buttons on far right of the Home header row
     const headerActions = (
@@ -293,7 +308,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             subtitle={t(lang, "sub.home")}
             headerActions={headerActions}
         >
-            {/* Task 4c: Search & category filter bar right at the top of the main content section */}
+            {/* Task 7: Search (asset name only) + 3 clean dropdowns (Folder, Category, Format) */}
             <section className="mb-5 rounded-2xl border border-slate-800 bg-slate-900/60 p-3">
                 <div className="flex flex-wrap items-center gap-3">
                     <div className="relative min-w-[220px] flex-1">
@@ -302,12 +317,31 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search asset, folder, category, date..."
+                            title={t(lang, "vault.search_desc")}
+                            placeholder={t(lang, "vault.search_desc")}
                             className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pr-3 pl-9 text-sm text-white outline-none focus:border-indigo-500"
                         />
                     </div>
                     <select
+                        value={selectedVaultId === "all" ? "all" : String(selectedVaultId)}
+                        title="Filter by destination folder"
+                        onChange={(e) =>
+                            setSelectedVaultId(
+                                e.target.value === "all" ? "all" : Number(e.target.value)
+                            )
+                        }
+                        className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
+                    >
+                        <option value="all">{t(lang, "vault.all_folders")}</option>
+                        {vaults.map((v) => (
+                            <option key={v.id} value={v.id}>
+                                {v.name}
+                            </option>
+                        ))}
+                    </select>
+                    <select
                         value={selectedCategoryId === "all" ? "all" : String(selectedCategoryId)}
+                        title="Filter by category"
                         onChange={(e) =>
                             setSelectedCategoryId(
                                 e.target.value === "all" ? "all" : Number(e.target.value)
@@ -324,6 +358,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                     </select>
                     <select
                         value={formatFilter}
+                        title="Filter by media format (.mp4 or .mp3)"
                         onChange={(e) => setFormatFilter(e.target.value as "all" | "mp4" | "mp3")}
                         className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
                     >
@@ -547,11 +582,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                     <div className="flex items-center justify-between px-1 text-xs font-bold uppercase tracking-wider text-slate-400">
                         <span>{t(lang, "vault.col_preview")}</span>
                     </div>
-                    <MediaPreview
-                        asset={previewAsset}
-                        lang={lang}
-                        onExtractedMp3={() => router.reload()}
-                    />
+                    <MediaPreview asset={previewAsset} />
                 </div>
             </div>
 
@@ -574,6 +605,30 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
+                        {!editingVault && (
+                            <div>
+                                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                                    {t(lang, "vault.parent_folder")}
+                                </label>
+                                <select
+                                    value={parentVaultId ?? ""}
+                                    title="Select Root (exports/) for level 1 or a parent folder for level 2 (max 2 levels)"
+                                    onChange={(e) =>
+                                        setParentVaultId(
+                                            e.target.value ? Number(e.target.value) : null
+                                        )
+                                    }
+                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
+                                >
+                                    <option value="">{t(lang, "vault.root_exports")}</option>
+                                    {level1Vaults.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                            exports/{v.name}/
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
                         <div>
                             <label className="mb-1 block text-xs font-semibold text-slate-300">
                                 Folder name * (snake_case lowercase)
@@ -582,8 +637,9 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 type="text"
                                 required
                                 value={vaultName}
+                                title="Lowercase snake_case folder name (e.g. games or gta6 inside games)"
                                 onChange={(e) => setVaultName(e.target.value)}
-                                placeholder="e.g. memes_whatsapp"
+                                placeholder="e.g. gta6 or memes_whatsapp"
                                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
                             />
                             <p className="mt-1 font-mono text-[11px] text-indigo-400">

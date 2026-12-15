@@ -35,6 +35,7 @@ done
 # 3. Garante que arquivos compartilhados entre desktop/, mobile/ e web/ estao sincronizados
 shared_migrations="
 database/migrations/2026_12_15_000001_create_memevault_tables.rs
+database/migrations/2026_12_15_000002_create_activity_history.rs
 "
 
 for rel in $shared_migrations; do

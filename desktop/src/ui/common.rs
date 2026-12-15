@@ -16,6 +16,8 @@ pub enum PageId {
     TikTok,
     EditVideo,
     Split60,
+    History,
+    Mcp,
     Configuracoes,
 }
 
@@ -31,6 +33,8 @@ impl PageId {
             Self::TikTok => "TikTok",
             Self::EditVideo => tr(lang, "nav.edit_video"),
             Self::Split60 => tr(lang, "nav.split60"),
+            Self::History => tr(lang, "nav.history"),
+            Self::Mcp => tr(lang, "nav.mcp"),
             Self::Configuracoes => tr(lang, "nav.settings"),
         }
     }
@@ -44,6 +48,8 @@ impl PageId {
             }
             Self::EditVideo => tr(lang, "sub.edit_video"),
             Self::Split60 => tr(lang, "sub.split60"),
+            Self::History => tr(lang, "sub.history"),
+            Self::Mcp => tr(lang, "sub.mcp"),
             Self::Configuracoes => tr(lang, "sub.settings"),
         }
     }
@@ -56,7 +62,12 @@ impl PageId {
             Self::Reddit => Some(MediaPlatform::Reddit),
             Self::Instagram => Some(MediaPlatform::Instagram),
             Self::TikTok => Some(MediaPlatform::TikTok),
-            Self::Vault | Self::EditVideo | Self::Split60 | Self::Configuracoes => None,
+            Self::Vault
+            | Self::EditVideo
+            | Self::Split60
+            | Self::History
+            | Self::Mcp
+            | Self::Configuracoes => None,
         }
     }
 }

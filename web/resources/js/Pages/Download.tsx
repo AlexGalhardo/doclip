@@ -232,6 +232,7 @@ export default function Download({
                                     type="url"
                                     required
                                     value={url}
+                                    title="Paste the full video URL from this platform (maximum 10 minutes duration)"
                                     onChange={(e) => setUrl(e.target.value)}
                                     placeholder={placeholder}
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-4 pl-10 text-sm text-white outline-none focus:border-indigo-500"
@@ -248,6 +249,7 @@ export default function Download({
                                     type="text"
                                     required
                                     value={customName}
+                                    title="Unique name (4-128 chars) used as both asset title and file name on disk"
                                     onChange={(e) => setCustomName(e.target.value)}
                                     placeholder="funny_clip"
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-indigo-500"
@@ -321,15 +323,33 @@ export default function Download({
                             </div>
                         </div>
 
-                        {/* Reddit / Platform Cookies bar (Task 10) */}
+                        {/* Reddit / Platform Cookies bar with 4-step didactic tutorial (Tasks 1 & 2) */}
                         {platform === "reddit" && (
                             <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/80 p-3">
                                 <div className="text-xs font-semibold text-white">
                                     {t(lang, "reddit.auth_title")}
                                 </div>
-                                <p className="text-[11px] text-slate-400">
-                                    {t(lang, "reddit.auth_hint")}
-                                </p>
+                                <ol className="list-decimal space-y-1 pl-4 text-[11px] text-slate-400">
+                                    <li>
+                                        Open reddit.com in Brave, Chrome, Edge, or Firefox and sign
+                                        in to your account.
+                                    </li>
+                                    <li>
+                                        Install the free browser extension &quot;Get cookies.txt
+                                        LOCALLY&quot; and export your reddit.com cookies as{" "}
+                                        <code>cookies.txt</code>.
+                                    </li>
+                                    <li>
+                                        Paste the full path to <code>cookies.txt</code> below and
+                                        click Save (recommended on Windows — Brave/Chrome/Edge lock
+                                        their live DB via DPAPI).
+                                    </li>
+                                    <li>
+                                        Paste your Reddit post link above and click Download!
+                                        (YouTube, X.com, Instagram, and TikTok always try anonymous
+                                        downloads first so cookies never break them.)
+                                    </li>
+                                </ol>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     {["", "firefox", "chrome", "edge", "brave"].map((b) => (
                                         <button

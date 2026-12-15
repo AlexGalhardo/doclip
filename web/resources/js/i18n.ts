@@ -17,6 +17,7 @@ const DICT: Record<string, Record<Lang, string>> = {
     "nav.home": { en: "Home", pt: "Início", es: "Inicio" },
     "nav.edit_video": { en: "Edit Video", pt: "Editar Vídeo", es: "Editar Video" },
     "nav.split60": { en: "60 Seconds", pt: "60 Segundos", es: "60 Segundos" },
+    "nav.history": { en: "History", pt: "Histórico", es: "Historial" },
     "nav.settings": { en: "Settings", pt: "Configurações", es: "Configuración" },
     "sub.home": {
         en: "Manage snake_case folders inside exports/, rename or move media, and watch previews.",
@@ -37,6 +38,11 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Automatic 60-second splitting for Instagram Reels (1 click, max 10 min).",
         pt: "Corte automático em blocos de 60 segundos para Instagram Reels (1 clique, máx. 10 min).",
         es: "Corte automático en bloques de 60 segundos para Instagram Reels (1 clic, máx. 10 min).",
+    },
+    "sub.history": {
+        en: "Audit log of folder creations, downloads, video edits, 60s splits, MP3 extractions, renames, and deletions.",
+        pt: "Registro completo de criação de pastas, downloads, edições, cortes de 60s, extrações MP3, renomeações e exclusões.",
+        es: "Registro completo de carpetas, descargas, ediciones, cortes de 60s, extracciones MP3 y eliminaciones.",
     },
     "sub.settings": {
         en: "Language, session delete guard, auto-upgrade, zoom, fullscreen, default folders and tools.",
@@ -87,10 +93,21 @@ const DICT: Record<string, Record<Lang, string>> = {
     "btn.confirm_delete": { en: "Confirm Delete", pt: "Confirmar Exclusão", es: "Confirmar Eliminación" },
     "vault.all_folders": { en: "All Folders", pt: "Todas as Pastas", es: "Todas las Carpetas" },
     "vault.all_categories": { en: "All Categories", pt: "Todas Categorias", es: "Todas Categorías" },
+    "vault.parent_folder": {
+        en: "Parent Folder (max 2 levels: 0. exports/ -> 1. folder -> 2. subfolder)",
+        pt: "Pasta Pai (máx. 2 níveis: 0. exports/ -> 1. pasta -> 2. subpasta)",
+        es: "Carpeta Padre (máx. 2 niveles: 0. exports/ -> 1. carpeta -> 2. subcarpeta)",
+    },
+    "vault.root_exports": { en: "Root (exports/)", pt: "Raiz (exports/)", es: "Raíz (exports/)" },
+    "vault.search_desc": {
+        en: "Search by asset name / description...",
+        pt: "Pesquisar por nome / descrição do asset...",
+        es: "Buscar por nombre / descripción del archivo...",
+    },
     "vault.created_at": { en: "Created", pt: "Criado em", es: "Creado" },
     "dl.link_label": { en: "Video Link * (required)", pt: "Link do Vídeo * (obrigatório)", es: "Enlace del Video * (obligatorio)" },
     "dl.name_label": { en: "File Name * (required)", pt: "Nome do Arquivo * (obrigatório)", es: "Nombre del Archivo * (obligatorio)" },
-    "dl.vault_label": { en: "Destination Vault Folder (exports/)", pt: "Pasta Vault de Destino (exports/)", es: "Carpeta Vault de Destino (exports/)" },
+    "dl.vault_label": { en: "Destination Folder", pt: "Pasta de Destino", es: "Carpeta de Destino" },
     "dl.dest_label": { en: "Full path where the file will be saved:", pt: "Caminho completo onde o arquivo será salvo:", es: "Ruta completa donde se guardará el archivo:" },
     "dl.recent": { en: "Recent downloads", pt: "Últimos downloads", es: "Descargas recientes" },
     "edit.visual_crop": { en: "Visual Crop (drag with mouse over video preview)", pt: "Crop Visual (arraste o mouse direto no preview do vídeo)", es: "Recorte Visual (arrastra el ratón sobre la vista previa)" },

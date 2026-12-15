@@ -9,6 +9,7 @@ import {
     Clapperboard,
     Scissors,
     Timer,
+    History,
     Settings,
     LogOut,
     Sun,
@@ -74,6 +75,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
         { id: "tiktok", label: "TikTok", href: "/download/tiktok", icon: Clapperboard },
         { id: "edit", label: t(lang, "nav.edit_video"), href: "/edit-video", icon: Scissors },
         { id: "split60", label: t(lang, "nav.split60"), href: "/split-60s", icon: Timer },
+        { id: "history", label: t(lang, "nav.history"), href: "/historico", icon: History },
     ];
 
     useEffect(() => subscribeToasts(setToasts), []);

@@ -133,7 +133,7 @@ pub fn render_download_page(
                         )
                         .child(labeled_field(
                             &format!(
-                                "{} ({})",
+                                "{} ({}) — paste full URL, max 10 min",
                                 tr(lang, "dl.link_label"),
                                 platform.url_placeholder()
                             ),
@@ -145,7 +145,10 @@ pub fn render_download_page(
                                 .gap_3()
                                 .child(
                                     labeled_field(
-                                        tr(lang, "dl.name_label"),
+                                        &format!(
+                                            "{} — unique title & filename on disk",
+                                            tr(lang, "dl.name_label")
+                                        ),
                                         Input::new(&app.download_ui.name_input),
                                         muted,
                                     )
@@ -303,10 +306,14 @@ pub fn render_download_page(
                                             .child(tr(lang, "reddit.auth_title")),
                                     )
                                     .child(
-                                        div()
+                                        v_flex()
+                                            .gap_1()
                                             .text_xs()
                                             .text_color(muted)
-                                            .child(tr(lang, "reddit.auth_hint")),
+                                            .child("1. Open reddit.com in Brave, Chrome, Edge, or Firefox and sign in to your account.")
+                                            .child("2. Install the free browser extension 'Get cookies.txt LOCALLY' and export your reddit.com cookies as cookies.txt.")
+                                            .child("3. Click 'Select cookies.txt' below and choose the exported file (recommended on Windows — Brave/Chrome/Edge lock their live DB via DPAPI).")
+                                            .child("4. Paste the Reddit post link above and click Download! (YouTube, X.com, Instagram, and TikTok never use Reddit browser cookies by default.)"),
                                     )
                                     .child(
                                         h_flex()

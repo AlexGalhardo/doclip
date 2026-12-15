@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import { Timer, Upload, Sparkles, Play, HardDrive, Clock, Calendar } from "lucide-react";
+import { Timer, Upload, Sparkles, Play, HardDrive, Clock, Calendar, Loader2 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { MediaPreview } from "../components/MediaPreview";
 import {
@@ -240,13 +240,16 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                             <input
                                 type="text"
                                 value={baseName}
+                                title="Base prefix used to name generated clips (e.g. reels_clip_part01.mp4)"
                                 onChange={(e) => setBaseName(e.target.value)}
                                 placeholder="reels_clip"
                                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
                             />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs text-slate-400">Vault</label>
+                            <label className="mb-1 block text-xs text-slate-400">
+                                {t(lang, "dl.vault_label")}
+                            </label>
                             <select
                                 value={targetVaultId}
                                 onChange={(e) => setTargetVaultId(Number(e.target.value))}
@@ -275,12 +278,26 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                         </div>
                     </div>
 
+                    {splitting && (
+                        <div className="flex items-center gap-3 rounded-xl border border-indigo-500/60 bg-indigo-950/40 px-4 py-3 text-xs font-semibold text-indigo-200">
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-400" />
+                            <span>
+                                Splitting video into 60-second Reels clips with FFmpeg... Please
+                                wait.
+                            </span>
+                        </div>
+                    )}
+
                     <button
                         type="submit"
                         disabled={splitting || activeDuration > 600}
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-indigo-500 disabled:opacity-50"
                     >
-                        <Timer className="h-4 w-4" />
+                        {splitting ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                            <Timer className="h-4 w-4" />
+                        )}
                         {splitting ? "Splitting into 60-second clips..." : t(lang, "split.run")}
                     </button>
 
