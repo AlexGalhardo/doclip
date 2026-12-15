@@ -1,0 +1,572 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+
+use laravel::Application;
+use laravel::testing::MakesConsoleRequests as _;
+
+use crate::domain::{
+    AppPrefs, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, UserAccount,
+    VaultFolder, VaultSnapshot, validate_duration,
+};
+use crate::media::{self, DownloadRequest, EditRequest, MediaProbe, MediaTools, Split60Request};
+use crate::store::{self, NewAssetRecord, VaultDeleteMode};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt as _;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Thread-safe handle to the in-process Laravel Rust + SQLite backend and media pipeline.
+#[derive(Clone)]
+pub struct DesktopBackend {
+    app: Application,
+    rt: Arc<tokio::runtime::Runtime>,
+    db_path: PathBuf,
+    default_vault_root: PathBuf,
+    thumb_dir: PathBuf,
+}
+
+impl DesktopBackend {
+    /// Boots SQLite via Laravel Rust, runs pending migrations, and seeds initial data.
+    ///
+    /// # Errors
+    /// Returns a Portuguese error message when database initialization fails.
+    pub fn boot(db_path: PathBuf) -> Result<Self, String> {
+        if let Some(parent) = db_path.parent()
+            && !parent.as_os_str().is_empty()
+            && db_path.as_os_str() != ":memory:"
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("Erro ao criar pasta do banco: {err}"))?;
+        }
+
+        let default_vault_root = store::resolve_default_vault_root(&db_path);
+        let thumb_dir = store::resolve_thumb_dir(&db_path);
+        let db_url = store::sqlite_url_for_path(&db_path);
+        let app = crate::app::configure_for_sqlite(&db_url, &db_path).create();
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .worker_threads(2)
+            .build()
+            .map_err(|err| format!("Erro ao iniciar runtime async: {err}"))?;
+
+        let root_ref = &default_vault_root;
+        rt.block_on(async {
+            app.boot()
+                .await
+                .map_err(|err| format!("Falha ao iniciar Laravel Rust: {err}"))?;
+
+            let migrate = app.command("migrate --force").await;
+            if migrate.exit_code() != 0 {
+                return Err(format!(
+                    "Migrações SQLite falharam: {}",
+                    migrate.error_output()
+                ));
+            }
+
+            app.scope(async || {
+                store::configure_sqlite_pragmas().await?;
+                store::ensure_seeded(root_ref).await?;
+                Ok::<(), laravel::Error>(())
+            })
+            .await
+            .map_err(|err| format!("Falha ao preparar banco SQLite: {err}"))?;
+
+            Ok::<(), String>(())
+        })?;
+
+        Ok(Self {
+            app,
+            rt: Arc::new(rt),
+            db_path,
+            default_vault_root,
+            thumb_dir,
+        })
+    }
+
+    #[must_use]
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+
+    #[must_use]
+    pub fn default_vault_root(&self) -> &Path {
+        &self.default_vault_root
+    }
+
+    #[must_use]
+    pub fn thumb_dir(&self) -> &Path {
+        &self.thumb_dir
+    }
+
+    pub fn load_snapshot(&self) -> Result<VaultSnapshot, String> {
+        self.rt
+            .block_on(self.app.scope(store::load_snapshot))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn list_users(&self) -> Result<Vec<UserAccount>, String> {
+        self.rt
+            .block_on(self.app.scope(store::list_users))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn load_prefs(&self) -> Result<AppPrefs, String> {
+        self.rt
+            .block_on(self.app.scope(store::load_prefs))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn save_prefs(&self, prefs: &AppPrefs) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || store::save_prefs(prefs).await))
+            .map_err(|err| err.to_string())
+    }
+
+    #[must_use]
+    pub fn discover_tools(&self) -> MediaTools {
+        let prefs = self.load_prefs().unwrap_or_default();
+        media::discover_tools(&prefs.yt_dlp_path, &prefs.ffmpeg_path, &prefs.ffprobe_path)
+    }
+
+    pub fn create_vault(
+        &self,
+        name: &str,
+        folder_path: Option<&str>,
+        description: &str,
+    ) -> Result<VaultFolder, String> {
+        let root = self.default_vault_root.clone();
+        self.rt
+            .block_on(
+                self.app.scope(async || {
+                    store::create_vault(name, folder_path, description, &root).await
+                }),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn update_vault(
+        &self,
+        vault_id: i64,
+        new_name: &str,
+        new_folder_path: Option<&str>,
+        new_description: &str,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::update_vault(vault_id, new_name, new_folder_path, new_description).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_vault(&self, vault_id: i64, mode: VaultDeleteMode) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::delete_vault(vault_id, mode).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn move_asset(&self, asset_id: i64, target_vault_id: i64) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::move_asset(asset_id, target_vault_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn update_asset(
+        &self,
+        asset_id: i64,
+        title: &str,
+        category_id: Option<i64>,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::update_asset(asset_id, title, category_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_asset(&self, asset_id: i64) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || store::delete_asset(asset_id).await))
+            .map_err(|err| err.to_string())
+    }
+
+    /// Scans a Vault's physical directory on disk and imports any untracked `.mp4`/`.mp3` files <= 10 min.
+    pub fn scan_vault_folder(
+        &self,
+        vault_id: i64,
+        default_category_id: Option<i64>,
+    ) -> Result<usize, String> {
+        let snap = self.load_snapshot()?;
+        let Some(vault) = snap.vaults.iter().find(|v| v.id == vault_id) else {
+            return Err("Pasta (Vault) não encontrada.".into());
+        };
+        let existing_paths: std::collections::HashSet<String> =
+            snap.assets.iter().map(|a| a.file_path.clone()).collect();
+        let tools = self.discover_tools();
+
+        let entries = std::fs::read_dir(&vault.folder_path)
+            .map_err(|err| format!("Erro ao ler pasta {}: {err}", vault.folder_path))?;
+
+        let mut imported = 0usize;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if ext != "mp4" && ext != "mp3" {
+                continue;
+            }
+            let path_str = path.to_string_lossy().to_string();
+            if existing_paths.contains(&path_str) {
+                continue;
+            }
+            let Ok(probe) = media::probe_local_media(&tools, &path) else {
+                continue;
+            };
+            if probe.duration_secs > 0.0 && validate_duration(probe.duration_secs).is_err() {
+                continue;
+            }
+
+            let file_name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("asset")
+                .to_string();
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("asset")
+                .to_string();
+            let thumb_path = if ext == "mp4" {
+                let candidate = self.thumb_dir.join(format!("{stem}.jpg"));
+                if media::generate_thumbnail(&tools, &path, &candidate) {
+                    candidate.to_string_lossy().to_string()
+                } else {
+                    String::new()
+                }
+            } else {
+                String::new()
+            };
+
+            let rec = NewAssetRecord {
+                vault_id,
+                category_id: default_category_id,
+                title: stem,
+                file_name,
+                file_path: path_str,
+                format: ext,
+                platform: MediaPlatform::Local.as_str().to_string(),
+                source_url: String::new(),
+                duration_secs: probe.duration_secs,
+                width: probe.width,
+                height: probe.height,
+                size_bytes: probe.size_bytes,
+                thumbnail_path: thumb_path,
+            };
+            if self
+                .rt
+                .block_on(self.app.scope(async || store::create_asset(&rec).await))
+                .is_ok()
+            {
+                imported += 1;
+            }
+        }
+
+        Ok(imported)
+    }
+
+    pub fn download_media(
+        &self,
+        platform: MediaPlatform,
+        url: &str,
+        custom_name: &str,
+        format: DownloadFormat,
+        vault_id: i64,
+        category_id: Option<i64>,
+    ) -> Result<MediaAsset, String> {
+        let snap = self.load_snapshot()?;
+        let vault = snap
+            .vaults
+            .into_iter()
+            .find(|v| v.id == vault_id)
+            .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
+        let tools = self.discover_tools();
+        let req = DownloadRequest {
+            platform,
+            url: url.to_string(),
+            custom_name: custom_name.to_string(),
+            format,
+            output_dir: PathBuf::from(&vault.folder_path),
+            thumb_dir: self.thumb_dir.clone(),
+        };
+        let processed = media::download_from_platform(&tools, &req)?;
+        let rec = NewAssetRecord {
+            vault_id,
+            category_id,
+            title: processed.title,
+            file_name: processed.file_name,
+            file_path: processed.file_path.to_string_lossy().to_string(),
+            format: processed.format.extension().to_string(),
+            platform: platform.as_str().to_string(),
+            source_url: url.to_string(),
+            duration_secs: processed.duration_secs,
+            width: processed.width,
+            height: processed.height,
+            size_bytes: processed.size_bytes,
+            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+        };
+        let id = self
+            .rt
+            .block_on(self.app.scope(async || store::create_asset(&rec).await))
+            .map_err(|err| err.to_string())?;
+        self.rt
+            .block_on(self.app.scope(async || store::find_asset(id).await))
+            .map_err(|err| err.to_string())?
+            .ok_or_else(|| "Falha ao recarregar asset salvo.".into())
+    }
+
+    pub fn edit_video(
+        &self,
+        input_path: PathBuf,
+        output_name: String,
+        vault_id: i64,
+        category_id: Option<i64>,
+        trim: Option<TrimRange>,
+        crop: Option<CropRect>,
+    ) -> Result<MediaAsset, String> {
+        let snap = self.load_snapshot()?;
+        let vault = snap
+            .vaults
+            .into_iter()
+            .find(|v| v.id == vault_id)
+            .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
+        let tools = self.discover_tools();
+        let req = EditRequest {
+            input_path,
+            output_name,
+            output_dir: PathBuf::from(&vault.folder_path),
+            thumb_dir: self.thumb_dir.clone(),
+            trim,
+            crop,
+        };
+        let processed = media::edit_video(&tools, &req)?;
+        let rec = NewAssetRecord {
+            vault_id,
+            category_id,
+            title: processed.title,
+            file_name: processed.file_name,
+            file_path: processed.file_path.to_string_lossy().to_string(),
+            format: processed.format.extension().to_string(),
+            platform: MediaPlatform::Edited.as_str().to_string(),
+            source_url: String::new(),
+            duration_secs: processed.duration_secs,
+            width: processed.width,
+            height: processed.height,
+            size_bytes: processed.size_bytes,
+            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+        };
+        let id = self
+            .rt
+            .block_on(self.app.scope(async || store::create_asset(&rec).await))
+            .map_err(|err| err.to_string())?;
+        self.rt
+            .block_on(self.app.scope(async || store::find_asset(id).await))
+            .map_err(|err| err.to_string())?
+            .ok_or_else(|| "Falha ao recarregar vídeo editado.".into())
+    }
+
+    pub fn split_video_60s(
+        &self,
+        input_path: PathBuf,
+        base_name: String,
+        vault_id: i64,
+        category_id: Option<i64>,
+    ) -> Result<Vec<MediaAsset>, String> {
+        let snap = self.load_snapshot()?;
+        let vault = snap
+            .vaults
+            .into_iter()
+            .find(|v| v.id == vault_id)
+            .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
+        let tools = self.discover_tools();
+        let req = Split60Request {
+            input_path,
+            base_name,
+            output_dir: PathBuf::from(&vault.folder_path),
+            thumb_dir: self.thumb_dir.clone(),
+        };
+        let (_, outputs) = media::split_video_60s(&tools, &req)?;
+        let mut saved = Vec::with_capacity(outputs.len());
+        for processed in outputs {
+            let rec = NewAssetRecord {
+                vault_id,
+                category_id,
+                title: processed.title,
+                file_name: processed.file_name,
+                file_path: processed.file_path.to_string_lossy().to_string(),
+                format: processed.format.extension().to_string(),
+                platform: MediaPlatform::Split60.as_str().to_string(),
+                source_url: String::new(),
+                duration_secs: processed.duration_secs,
+                width: processed.width,
+                height: processed.height,
+                size_bytes: processed.size_bytes,
+                thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+            };
+            let id = self
+                .rt
+                .block_on(self.app.scope(async || store::create_asset(&rec).await))
+                .map_err(|err| err.to_string())?;
+            if let Ok(Some(asset)) = self
+                .rt
+                .block_on(self.app.scope(async || store::find_asset(id).await))
+            {
+                saved.push(asset);
+            }
+        }
+        Ok(saved)
+    }
+
+    pub fn probe_local(&self, path: &Path) -> Result<MediaProbe, String> {
+        let tools = self.discover_tools();
+        media::probe_local_media(&tools, path)
+    }
+
+    /// Extracts a single JPEG frame at `timestamp_secs` for inline scrubbing/preview in GPUI.
+    #[must_use]
+    pub fn extract_preview_frame(
+        &self,
+        video_path: &Path,
+        timestamp_secs: f64,
+        cache_key: &str,
+    ) -> Option<PathBuf> {
+        let tools = self.discover_tools();
+        let ffmpeg = tools.ffmpeg?;
+        let out_dir = self.thumb_dir.join("scrub");
+        let _ = std::fs::create_dir_all(&out_dir);
+        let ts_ms = (timestamp_secs.max(0.0) * 1000.0).round() as u64;
+        let frame_path = out_dir.join(format!("{cache_key}_{ts_ms}.jpg"));
+        if frame_path.is_file() {
+            return Some(frame_path);
+        }
+        let mut cmd = Command::new(ffmpeg);
+        #[cfg(windows)]
+        {
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let ok = cmd
+            .args([
+                "-y",
+                "-ss",
+                &format!("{:.2}", timestamp_secs.max(0.0)),
+                "-i",
+            ])
+            .arg(video_path)
+            .args([
+                "-frames:v",
+                "1",
+                "-update",
+                "1",
+                "-vf",
+                "scale=640:-2",
+                "-q:v",
+                "4",
+            ])
+            .arg(&frame_path)
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok && frame_path.is_file() {
+            Some(frame_path)
+        } else {
+            None
+        }
+    }
+}
+
+/// Opens a media file in the OS native player for full-video playback with synchronized audio.
+pub fn open_in_native_player(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("Arquivo não encontrado: {}", path.display()));
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("cmd");
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.args(["/C", "start", "", &path.to_string_lossy()]);
+        cmd.spawn()
+            .map_err(|err| format!("Falha ao abrir player de vídeo: {err}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(path)
+            .spawn()
+            .map_err(|err| format!("Falha ao abrir player no macOS: {err}"))?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map_err(|err| format!("Falha ao abrir player no Linux: {err}"))?;
+        Ok(())
+    }
+}
+
+/// Opens the system file manager highlighting the media file or folder (Windows/macOS/Linux).
+pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("explorer.exe");
+        if path.is_file() {
+            cmd.arg(format!("/select,{}", path.display()));
+        } else {
+            cmd.arg(path);
+        }
+        cmd.spawn()
+            .map_err(|err| format!("Falha ao abrir Explorer: {err}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = Command::new("open");
+        if path.is_file() {
+            cmd.arg("-R").arg(path);
+        } else {
+            cmd.arg(path);
+        }
+        cmd.spawn()
+            .map_err(|err| format!("Falha ao abrir Finder: {err}"))?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let dir = if path.is_file() {
+            path.parent().unwrap_or(path)
+        } else {
+            path
+        };
+        Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|err| format!("Falha ao abrir gerenciador de arquivos: {err}"))?;
+        Ok(())
+    }
+}

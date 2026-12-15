@@ -1,0 +1,1081 @@
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use laravel::Application;
+use laravel::testing::MakesConsoleRequests as _;
+use slint::{ComponentHandle as _, ModelRc, VecModel, Weak};
+
+use crate::auth;
+#[cfg(target_os = "android")]
+use crate::domain::validate_duration;
+use crate::domain::{
+    AppPrefs, DownloadFormat, MediaPlatform, TrimRange, VaultSnapshot, format_bytes,
+    format_duration, parse_timestamp, plan_60s_splits, sanitize_filename,
+};
+use crate::store::{self, NewAssetRecord, VaultDeleteMode};
+use crate::{AssetItemData, CategoryItemData, MemeVaultWindow, VaultItemData};
+
+/// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
+pub trait PlatformBridge {
+    fn configure(&self, window: Weak<MemeVaultWindow>);
+    fn play_video(&self, path_or_url: &str, title: &str) -> Result<(), String>;
+    fn pick_video(&self, purpose: &str) -> Result<(), String>;
+    fn trim_video(
+        &self,
+        input_path: &str,
+        output_path: &str,
+        start_secs: f64,
+        end_secs: f64,
+    ) -> Result<(), String>;
+    fn split_video_60(
+        &self,
+        input_path: &str,
+        output_dir: &str,
+        base_name: &str,
+        total_duration_secs: f64,
+    ) -> Result<(), String>;
+    fn remote_download(
+        &self,
+        server_url: &str,
+        request_json: &str,
+        output_dir: &str,
+    ) -> Result<(), String>;
+    fn check_pending_share(&self) {}
+}
+
+/// Host preview stub when running `cargo run` on Windows/Linux.
+pub struct PreviewBridge;
+
+impl PlatformBridge for PreviewBridge {
+    fn configure(&self, _: Weak<MemeVaultWindow>) {}
+    fn play_video(&self, path: &str, title: &str) -> Result<(), String> {
+        let _ = (path, title);
+        Ok(())
+    }
+    fn pick_video(&self, _: &str) -> Result<(), String> {
+        Err("Seletor nativo disponível apenas no Android.".into())
+    }
+    fn trim_video(&self, _: &str, _: &str, _: f64, _: f64) -> Result<(), String> {
+        Err("Trim nativo via MediaMuxer disponível no Android.".into())
+    }
+    fn split_video_60(&self, _: &str, _: &str, _: &str, _: f64) -> Result<(), String> {
+        Err("Split 60s nativo via MediaMuxer disponível no Android.".into())
+    }
+    fn remote_download(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Err("Bridge HTTP Android disponível no dispositivo Android.".into())
+    }
+}
+
+/// In-process Laravel Rust + SQLite backend for Android.
+#[derive(Clone)]
+pub struct MobileBackend {
+    app: Application,
+    rt: Arc<tokio::runtime::Runtime>,
+    vault_root: PathBuf,
+}
+
+impl MobileBackend {
+    pub fn boot(db_path: PathBuf) -> Result<Self, String> {
+        if let Some(parent) = db_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("Erro ao criar diretório local: {err}"))?;
+        }
+        let vault_root = db_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("vaults");
+        let _ = std::fs::create_dir_all(&vault_root);
+
+        let db_url = store::sqlite_url_for_path(&db_path);
+        let app = crate::app::configure_for_sqlite(&db_url, &db_path).create();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .worker_threads(2)
+            .build()
+            .map_err(|err| format!("Erro ao criar runtime Tokio: {err}"))?;
+
+        let root_ref = &vault_root;
+        rt.block_on(async {
+            app.boot()
+                .await
+                .map_err(|err| format!("Falha ao iniciar Laravel Rust: {err}"))?;
+            let migrate = app.command("migrate --force").await;
+            if migrate.exit_code() != 0 {
+                return Err(format!("Migrações falharam: {}", migrate.error_output()));
+            }
+            app.scope(async || {
+                store::configure_sqlite_pragmas().await?;
+                store::ensure_seeded(root_ref).await?;
+                Ok::<(), laravel::Error>(())
+            })
+            .await
+            .map_err(|err| format!("Seed inicial falhou: {err}"))?;
+            Ok::<(), String>(())
+        })?;
+
+        Ok(Self {
+            app,
+            rt: Arc::new(rt),
+            vault_root,
+        })
+    }
+
+    pub fn load_snapshot(&self) -> Result<VaultSnapshot, String> {
+        self.rt
+            .block_on(self.app.scope(store::load_snapshot))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn list_users(&self) -> Result<Vec<crate::domain::UserAccount>, String> {
+        self.rt
+            .block_on(self.app.scope(store::list_users))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn load_prefs(&self) -> Result<AppPrefs, String> {
+        self.rt
+            .block_on(self.app.scope(store::load_prefs))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn save_prefs(&self, prefs: &AppPrefs) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || store::save_prefs(prefs).await))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn create_vault(&self, name: &str) -> Result<(), String> {
+        let root = self.vault_root.clone();
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::create_vault(name, None, "", &root).await.map(|_| ())),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_vault(&self, id: i64) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::delete_vault(id, VaultDeleteMode::AlsoRemoveDiskFiles).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn create_asset(&self, rec: &NewAssetRecord) -> Result<i64, String> {
+        self.rt
+            .block_on(self.app.scope(async || store::create_asset(rec).await))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn move_asset(&self, asset_id: i64, target_vault_id: i64) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::move_asset(asset_id, target_vault_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn update_asset(
+        &self,
+        asset_id: i64,
+        title: &str,
+        category_id: Option<i64>,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::update_asset(asset_id, title, category_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_asset(&self, asset_id: i64) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || store::delete_asset(asset_id).await))
+            .map_err(|err| err.to_string())
+    }
+}
+
+struct PickedVideo {
+    path: String,
+    duration_secs: f64,
+}
+
+pub(crate) struct UiController {
+    backend: MobileBackend,
+    snapshot: VaultSnapshot,
+    selected_vault_id: i64,
+    selected_category_id: i64,
+    search: String,
+    edit_source: Option<PickedVideo>,
+    split_source: Option<PickedVideo>,
+}
+
+impl UiController {
+    fn reload(&mut self) {
+        if let Ok(snap) = self.backend.load_snapshot() {
+            self.snapshot = snap;
+        }
+    }
+
+    fn active_target_vault(&self) -> Option<(i64, String)> {
+        if self.selected_vault_id > 0
+            && let Some(v) = self
+                .snapshot
+                .vaults
+                .iter()
+                .find(|v| v.id == self.selected_vault_id)
+        {
+            return Some((v.id, v.folder_path.clone()));
+        }
+        self.snapshot
+            .vaults
+            .first()
+            .map(|v| (v.id, v.folder_path.clone()))
+    }
+
+    fn active_target_category(&self) -> Option<i64> {
+        if self.selected_category_id > 0 {
+            Some(self.selected_category_id)
+        } else {
+            self.snapshot.categories.first().map(|c| c.id)
+        }
+    }
+
+    fn sync_window(&self, ui: &MemeVaultWindow) {
+        ui.set_total_size_label(format_bytes(self.snapshot.total_size_bytes).into());
+
+        let mut vault_items = vec![VaultItemData {
+            id: 0,
+            name: "Todas as Pastas".into(),
+            path: String::new().into(),
+            count_label: format!("{} itens", self.snapshot.assets.len()).into(),
+            size_label: format_bytes(self.snapshot.total_size_bytes).into(),
+            selected: self.selected_vault_id == 0,
+        }];
+        for v in &self.snapshot.vaults {
+            vault_items.push(VaultItemData {
+                id: i32::try_from(v.id).unwrap_or(0),
+                name: v.name.clone().into(),
+                path: v.folder_path.clone().into(),
+                count_label: format!("{} vídeos/áudios", v.asset_count).into(),
+                size_label: format_bytes(v.size_bytes).into(),
+                selected: self.selected_vault_id == v.id,
+            });
+        }
+        ui.set_vaults(ModelRc::new(VecModel::from(vault_items)));
+
+        let mut cat_items = vec![CategoryItemData {
+            id: 0,
+            name: "Todas Categorias".into(),
+            selected: self.selected_category_id == 0,
+        }];
+        for c in &self.snapshot.categories {
+            cat_items.push(CategoryItemData {
+                id: i32::try_from(c.id).unwrap_or(0),
+                name: c.name.clone().into(),
+                selected: self.selected_category_id == c.id,
+            });
+        }
+        ui.set_categories(ModelRc::new(VecModel::from(cat_items)));
+
+        let q = self.search.trim().to_lowercase();
+        let asset_items: Vec<AssetItemData> = self
+            .snapshot
+            .assets
+            .iter()
+            .filter(|a| {
+                if self.selected_vault_id > 0 && a.vault_id != self.selected_vault_id {
+                    return false;
+                }
+                if self.selected_category_id > 0 && a.category_id != Some(self.selected_category_id)
+                {
+                    return false;
+                }
+                if !q.is_empty() {
+                    let hay = format!(
+                        "{} {} {} {} {}",
+                        a.title, a.file_name, a.vault_name, a.category_name, a.platform
+                    )
+                    .to_lowercase();
+                    if !hay.contains(&q) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .map(|a| AssetItemData {
+                id: i32::try_from(a.id).unwrap_or(0),
+                title: a.title.clone().into(),
+                subtitle: a.file_name.clone().into(),
+                vault_name: a.vault_name.clone().into(),
+                category_name: a.category_name.clone().into(),
+                size_label: format_bytes(a.size_bytes).into(),
+                duration_label: format_duration(a.duration_secs).into(),
+                format: a.format.clone().into(),
+            })
+            .collect();
+        ui.set_assets(ModelRc::new(VecModel::from(asset_items)));
+    }
+}
+
+fn tab_to_platform(tab: i32) -> MediaPlatform {
+    match tab {
+        1 => MediaPlatform::YouTube,
+        2 => MediaPlatform::X,
+        3 => MediaPlatform::Reddit,
+        4 => MediaPlatform::Instagram,
+        5 => MediaPlatform::TikTok,
+        _ => MediaPlatform::YouTube,
+    }
+}
+
+#[cfg(target_os = "android")]
+fn platform_to_tab(p: MediaPlatform) -> i32 {
+    match p {
+        MediaPlatform::YouTube => 1,
+        MediaPlatform::X => 2,
+        MediaPlatform::Reddit => 3,
+        MediaPlatform::Instagram => 4,
+        MediaPlatform::TikTok => 5,
+        _ => 1,
+    }
+}
+
+/// Runs the MemeVault Slint mobile UI backed by SQLite and the platform bridge.
+pub fn run(
+    window: MemeVaultWindow,
+    db_path: PathBuf,
+    bridge: Rc<dyn PlatformBridge>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let backend = MobileBackend::boot(db_path).map_err(std::io::Error::other)?;
+    let snapshot = backend.load_snapshot().unwrap_or_default();
+    let prefs = backend.load_prefs().unwrap_or_default();
+
+    bridge.configure(window.as_weak());
+    window.set_build_display(crate::BUILD_DISPLAY.into());
+    window.set_dark_mode(prefs.theme != "light");
+    window.set_server_url(prefs.server_url.into());
+
+    if !auth::enabled() {
+        window.set_logged_in(true);
+        window.set_current_user("alex".into());
+    }
+
+    let state = Rc::new(RefCell::new(UiController {
+        backend,
+        snapshot,
+        selected_vault_id: 0,
+        selected_category_id: 0,
+        search: String::new(),
+        edit_source: None,
+        split_source: None,
+    }));
+    state.borrow().sync_window(&window);
+
+    // Register global JNI event hooks via Slint callbacks or shared Rc
+    #[cfg(target_os = "android")]
+    crate::android::register_controller(Rc::clone(&state));
+
+    // Login
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_login_submit(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let user = ui.get_login_username().to_string();
+            let pass = ui.get_login_password().to_string();
+            let users = st.borrow().backend.list_users().unwrap_or_default();
+            if let Some(session) = auth::authenticate_with_users(&user, &pass, &users) {
+                ui.set_logged_in(true);
+                ui.set_current_user(session.username.into());
+                ui.set_login_error("".into());
+                ui.set_login_password("".into());
+                st.borrow().sync_window(&ui);
+            } else {
+                ui.set_login_error("Usuário ou senha incorretos. (Padrão: alex / alex123)".into());
+            }
+        });
+    }
+
+    // Logout
+    {
+        let weak = window.as_weak();
+        window.on_logout(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_logged_in(false);
+                ui.set_current_user("".into());
+                ui.set_login_password("".into());
+            }
+        });
+    }
+
+    // Theme toggle
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_toggle_theme(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let next = !ui.get_dark_mode();
+            ui.set_dark_mode(next);
+            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
+            prefs.theme = if next { "dark".into() } else { "light".into() };
+            let _ = st.borrow().backend.save_prefs(&prefs);
+        });
+    }
+
+    // Tabs
+    {
+        let weak = window.as_weak();
+        window.on_select_tab(move |tab| {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_active_tab(tab);
+                ui.set_status_message("".into());
+            }
+        });
+    }
+
+    // Vault selection & search
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_select_vault(move |vid| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().selected_vault_id = i64::from(vid);
+            st.borrow().sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_select_category(move |cid| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().selected_category_id = i64::from(cid);
+            st.borrow().sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_search_changed(move |q| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().search = q.to_string();
+            st.borrow().sync_window(&ui);
+        });
+    }
+
+    // Create & Delete Vault
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_create_vault(move |name| {
+            let Some(ui) = weak.upgrade() else { return };
+            let res = st.borrow().backend.create_vault(name.as_str());
+            match res {
+                Ok(()) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(format!("Pasta '{name}' criada!").into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_delete_vault(move |vid| {
+            let Some(ui) = weak.upgrade() else { return };
+            let res = st.borrow().backend.delete_vault(i64::from(vid));
+            match res {
+                Ok(()) => {
+                    let mut ctrl = st.borrow_mut();
+                    if ctrl.selected_vault_id == i64::from(vid) {
+                        ctrl.selected_vault_id = 0;
+                    }
+                    ctrl.reload();
+                    ctrl.sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("Pasta removida.".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+
+    // Import video from gallery
+    {
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_import_local_video(move |purpose| {
+            if let Err(err) = br.pick_video(purpose.as_str())
+                && let Some(ui) = weak.upgrade()
+            {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
+    // Play asset (Native Android VideoView fullscreen!)
+    {
+        let st = Rc::clone(&state);
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_play_asset(move |aid| {
+            let asset = st
+                .borrow()
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| a.id == i64::from(aid))
+                .cloned();
+            if let Some(a) = asset
+                && let Err(err) = br.play_video(&a.file_path, &a.title)
+                && let Some(ui) = weak.upgrade()
+            {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
+    // Move asset to next vault
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_move_asset_next(move |aid| {
+            let Some(ui) = weak.upgrade() else { return };
+            let (target_opt, target_name) = {
+                let ctrl = st.borrow();
+                let asset = ctrl.snapshot.assets.iter().find(|a| a.id == i64::from(aid));
+                let Some(a) = asset else { return };
+                if ctrl.snapshot.vaults.len() < 2 {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message("Crie outra pasta (Vault) para mover vídeos.".into());
+                    return;
+                }
+                let pos = ctrl
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .position(|v| v.id == a.vault_id)
+                    .unwrap_or(0);
+                let next = &ctrl.snapshot.vaults[(pos + 1) % ctrl.snapshot.vaults.len()];
+                (Some(next.id), next.name.clone())
+            };
+            if let Some(tid) = target_opt {
+                match st.borrow().backend.move_asset(i64::from(aid), tid) {
+                    Ok(()) => {
+                        st.borrow_mut().reload();
+                        st.borrow().sync_window(&ui);
+                        ui.set_status_is_error(false);
+                        ui.set_status_message(format!("Movido para '{target_name}'.").into());
+                    }
+                    Err(err) => {
+                        ui.set_status_is_error(true);
+                        ui.set_status_message(err.into());
+                    }
+                }
+            }
+        });
+    }
+
+    // Cycle asset category
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_cycle_asset_category(move |aid| {
+            let Some(ui) = weak.upgrade() else { return };
+            let (title, next_cat) = {
+                let ctrl = st.borrow();
+                let Some(a) = ctrl.snapshot.assets.iter().find(|a| a.id == i64::from(aid)) else {
+                    return;
+                };
+                if ctrl.snapshot.categories.is_empty() {
+                    return;
+                }
+                let idx = a
+                    .category_id
+                    .and_then(|cid| ctrl.snapshot.categories.iter().position(|c| c.id == cid))
+                    .map_or(0, |p| (p + 1) % ctrl.snapshot.categories.len());
+                (a.title.clone(), ctrl.snapshot.categories[idx].clone())
+            };
+            if st
+                .borrow()
+                .backend
+                .update_asset(i64::from(aid), &title, Some(next_cat.id))
+                .is_ok()
+            {
+                st.borrow_mut().reload();
+                st.borrow().sync_window(&ui);
+                ui.set_status_is_error(false);
+                ui.set_status_message(format!("Categoria: {}", next_cat.name).into());
+            }
+        });
+    }
+
+    // Delete asset
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_delete_asset(move |aid| {
+            let Some(ui) = weak.upgrade() else { return };
+            if st.borrow().backend.delete_asset(i64::from(aid)).is_ok() {
+                st.borrow_mut().reload();
+                st.borrow().sync_window(&ui);
+                ui.set_status_is_error(false);
+                ui.set_status_message("Vídeo excluído.".into());
+            }
+        });
+    }
+
+    // Start Download (delegates to PC MemeVault LAN server)
+    {
+        let st = Rc::clone(&state);
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_start_download(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let platform = tab_to_platform(ui.get_active_tab());
+            let url = ui.get_download_url().to_string();
+            if let Err(err) = platform.validate_url(&url) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+                return;
+            }
+            let server_url = ui.get_server_url().to_string();
+            if server_url.trim().is_empty() {
+                ui.set_status_is_error(true);
+                ui.set_status_message(
+                    "Configure o endereço do servidor PC LAN (Menu → Servidor PC LAN) para baixar via yt-dlp."
+                        .into(),
+                );
+                return;
+            }
+            let Some((vault_id, folder_path)) = st.borrow().active_target_vault() else {
+                ui.set_status_is_error(true);
+                ui.set_status_message("Crie uma pasta (Vault) antes de baixar.".into());
+                return;
+            };
+            let format = if ui.get_download_is_mp3() {
+                DownloadFormat::Mp3
+            } else {
+                DownloadFormat::Mp4
+            };
+            let payload = serde_json::json!({
+                "platform": platform.as_str(),
+                "url": url,
+                "custom_name": ui.get_download_name().to_string(),
+                "format": format.extension(),
+                "vault_id": vault_id,
+                "category_id": st.borrow().active_target_category(),
+            })
+            .to_string();
+
+            ui.set_status_is_error(false);
+            ui.set_status_message("Baixando pelo servidor PC LAN...".into());
+            if let Err(err) = br.remote_download(&server_url, &payload, &folder_path) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
+    // Start Edit Video (Native Android MediaMuxer trim!)
+    {
+        let st = Rc::clone(&state);
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_start_edit(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let (input_path, duration, output_dir) = {
+                let ctrl = st.borrow();
+                let Some(src) = &ctrl.edit_source else {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message("Escolha um vídeo da galeria primeiro.".into());
+                    return;
+                };
+                let Some((_, dir)) = ctrl.active_target_vault() else {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message("Crie uma pasta (Vault) primeiro.".into());
+                    return;
+                };
+                (src.path.clone(), src.duration_secs, dir)
+            };
+
+            let start = match parse_timestamp(&ui.get_edit_start()) {
+                Ok(v) => v,
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                    return;
+                }
+            };
+            let end = match parse_timestamp(&ui.get_edit_end()) {
+                Ok(v) => v,
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                    return;
+                }
+            };
+            let trim = match TrimRange::try_new(start, end, duration) {
+                Ok(t) => t,
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                    return;
+                }
+            };
+            let stem = sanitize_filename(&ui.get_edit_output_name(), "video_editado");
+            let out_path = Path::new(&output_dir).join(format!("{stem}.mp4"));
+            ui.set_status_is_error(false);
+            ui.set_status_message("Cortando vídeo nativamente no Android...".into());
+            if let Err(err) = br.trim_video(
+                &input_path,
+                &out_path.to_string_lossy(),
+                trim.start_secs,
+                trim.end_secs,
+            ) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
+    // Start 60-Second Auto Split (Native Android MediaMuxer!)
+    {
+        let st = Rc::clone(&state);
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_start_split60(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let (input_path, duration, output_dir) = {
+                let ctrl = st.borrow();
+                let Some(src) = &ctrl.split_source else {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(
+                        "Escolha um vídeo (> 1 min e <= 10 min) primeiro.".into(),
+                    );
+                    return;
+                };
+                let Some((_, dir)) = ctrl.active_target_vault() else {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message("Crie uma pasta (Vault) primeiro.".into());
+                    return;
+                };
+                (src.path.clone(), src.duration_secs, dir)
+            };
+            if let Err(err) = plan_60s_splits(duration) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+                return;
+            }
+            let base = sanitize_filename(&ui.get_split_base_name(), "reels");
+            ui.set_status_is_error(false);
+            ui.set_status_message("Gerando blocos automáticos de 60 segundos...".into());
+            if let Err(err) = br.split_video_60(&input_path, &output_dir, &base, duration) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
+    // Save PC LAN server URL
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_save_server_url(move |url| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
+            prefs.server_url = url.trim().to_string();
+            let _ = st.borrow().backend.save_prefs(&prefs);
+            ui.set_status_is_error(false);
+            ui.set_status_message("Endereço do servidor PC salvo!".into());
+        });
+    }
+
+    // Back key
+    {
+        let weak = window.as_weak();
+        window.on_back(move || {
+            if let Some(ui) = weak.upgrade() {
+                if ui.get_menu_open() {
+                    ui.set_menu_open(false);
+                } else if ui.get_active_tab() != 0 {
+                    ui.set_active_tab(0);
+                } else {
+                    let _ = ui.hide();
+                }
+            }
+        });
+    }
+
+    bridge.check_pending_share();
+    window.run()?;
+    Ok(())
+}
+
+/// Called by Android JNI when user selects a local video from the phone's gallery.
+#[cfg(target_os = "android")]
+pub(crate) fn handle_video_picked(
+    ctrl_rc: &Rc<RefCell<UiController>>,
+    ui: &MemeVaultWindow,
+    purpose: &str,
+    path: String,
+    name: String,
+    duration_secs: f64,
+    width: u32,
+    height: u32,
+    size_bytes: u64,
+) {
+    if duration_secs > 0.0
+        && let Err(err) = validate_duration(duration_secs)
+    {
+        ui.set_status_is_error(true);
+        ui.set_status_message(err.into());
+        return;
+    }
+
+    match purpose {
+        "edit" => {
+            let stem = Path::new(&name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("video")
+                .to_string();
+            ui.set_edit_source_label(
+                format!(
+                    "{name} ({} · {}×{} · {})",
+                    format_duration(duration_secs),
+                    width,
+                    height,
+                    format_bytes(size_bytes)
+                )
+                .into(),
+            );
+            ui.set_edit_end(format_duration(duration_secs).into());
+            ui.set_edit_output_name(format!("{stem}_edit").into());
+            ctrl_rc.borrow_mut().edit_source = Some(PickedVideo {
+                path,
+                duration_secs,
+            });
+        }
+        "split60" => {
+            let stem = Path::new(&name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("reels")
+                .to_string();
+            ui.set_split_source_label(
+                format!(
+                    "{name} ({} · {})",
+                    format_duration(duration_secs),
+                    format_bytes(size_bytes)
+                )
+                .into(),
+            );
+            ui.set_split_base_name(stem.into());
+            match plan_60s_splits(duration_secs) {
+                Ok(parts) => {
+                    ui.set_split_plan_summary(
+                        format!(
+                            "Serão gerados {} vídeos de até 60s automaticamente!",
+                            parts.len()
+                        )
+                        .into(),
+                    );
+                }
+                Err(err) => {
+                    ui.set_split_plan_summary(err.into());
+                }
+            }
+            ctrl_rc.borrow_mut().split_source = Some(PickedVideo {
+                path,
+                duration_secs,
+            });
+        }
+        _ => {
+            // Import directly into active Vault
+            let (vault_id, folder_path, category_id) = {
+                let ctrl = ctrl_rc.borrow();
+                let Some((vid, dir)) = ctrl.active_target_vault() else {
+                    return;
+                };
+                (vid, dir, ctrl.active_target_category())
+            };
+            let stem = sanitize_filename(&name, "video");
+            let dest = Path::new(&folder_path).join(format!("{stem}.mp4"));
+            let _ = std::fs::create_dir_all(&folder_path);
+            let final_path = if std::fs::copy(&path, &dest).is_ok() {
+                let _ = std::fs::remove_file(&path);
+                dest
+            } else {
+                PathBuf::from(&path)
+            };
+            let rec = NewAssetRecord {
+                vault_id,
+                category_id,
+                title: stem.clone(),
+                file_name: format!("{stem}.mp4"),
+                file_path: final_path.to_string_lossy().to_string(),
+                format: "mp4".into(),
+                platform: MediaPlatform::Local.as_str().into(),
+                source_url: String::new(),
+                duration_secs,
+                width,
+                height,
+                size_bytes,
+                thumbnail_path: String::new(),
+            };
+            let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+            ctrl_rc.borrow_mut().reload();
+            ctrl_rc.borrow().sync_window(ui);
+            ui.set_status_is_error(false);
+            ui.set_status_message(format!("Vídeo '{name}' importado para o Vault!").into());
+        }
+    }
+}
+
+/// Called by Android JNI when trim, split60, or remote LAN download completes.
+#[cfg(target_os = "android")]
+pub(crate) fn handle_media_job_finished(
+    ctrl_rc: &Rc<RefCell<UiController>>,
+    ui: &MemeVaultWindow,
+    kind: &str,
+    json_payload: &str,
+) {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_payload) else {
+        return;
+    };
+    let (vault_id, category_id) = {
+        let ctrl = ctrl_rc.borrow();
+        let Some((vid, _)) = ctrl.active_target_vault() else {
+            return;
+        };
+        (vid, ctrl.active_target_category())
+    };
+
+    match kind {
+        "edit" => {
+            let file_path = val["file_path"].as_str().unwrap_or("").to_string();
+            let file_name = val["file_name"]
+                .as_str()
+                .unwrap_or("editado.mp4")
+                .to_string();
+            let duration_secs = val["duration_secs"].as_f64().unwrap_or(0.0);
+            let size_bytes = val["size_bytes"].as_u64().unwrap_or(0);
+            let rec = NewAssetRecord {
+                vault_id,
+                category_id,
+                title: file_name.trim_end_matches(".mp4").to_string(),
+                file_name,
+                file_path,
+                format: "mp4".into(),
+                platform: MediaPlatform::Edited.as_str().into(),
+                source_url: String::new(),
+                duration_secs,
+                width: 0,
+                height: 0,
+                size_bytes,
+                thumbnail_path: String::new(),
+            };
+            let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+            ctrl_rc.borrow_mut().reload();
+            ctrl_rc.borrow().sync_window(ui);
+            ui.set_status_is_error(false);
+            ui.set_status_message("Corte salvo no Vault! Toque em Assistir na aba Vault.".into());
+        }
+        "split60" => {
+            let clips = val["clips"].as_array().cloned().unwrap_or_default();
+            let count = clips.len();
+            for clip in clips {
+                let rec = NewAssetRecord {
+                    vault_id,
+                    category_id,
+                    title: clip["title"].as_str().unwrap_or("parte").to_string(),
+                    file_name: clip["file_name"]
+                        .as_str()
+                        .unwrap_or("parte.mp4")
+                        .to_string(),
+                    file_path: clip["file_path"].as_str().unwrap_or("").to_string(),
+                    format: "mp4".into(),
+                    platform: MediaPlatform::Split60.as_str().into(),
+                    source_url: String::new(),
+                    duration_secs: clip["duration_secs"].as_f64().unwrap_or(0.0),
+                    width: 0,
+                    height: 0,
+                    size_bytes: clip["size_bytes"].as_u64().unwrap_or(0),
+                    thumbnail_path: String::new(),
+                };
+                let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+            }
+            ctrl_rc.borrow_mut().reload();
+            ctrl_rc.borrow().sync_window(ui);
+            ui.set_status_is_error(false);
+            ui.set_status_message(format!("{count} partes de 60s salvas no Vault!").into());
+        }
+        "download" => {
+            let rec = NewAssetRecord {
+                vault_id,
+                category_id,
+                title: val["title"].as_str().unwrap_or("download").to_string(),
+                file_name: val["file_name"].as_str().unwrap_or("meme.mp4").to_string(),
+                file_path: val["local_file_path"].as_str().unwrap_or("").to_string(),
+                format: val["format"].as_str().unwrap_or("mp4").to_string(),
+                platform: val["platform"].as_str().unwrap_or("youtube").to_string(),
+                source_url: val["source_url"].as_str().unwrap_or("").to_string(),
+                duration_secs: val["duration_secs"].as_f64().unwrap_or(0.0),
+                width: val["width"]
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(0),
+                height: val["height"]
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(0),
+                size_bytes: val["local_size_bytes"].as_u64().unwrap_or(0),
+                thumbnail_path: String::new(),
+            };
+            let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+            ctrl_rc.borrow_mut().reload();
+            ctrl_rc.borrow().sync_window(ui);
+            ui.set_download_url("".into());
+            ui.set_download_name("".into());
+            ui.set_status_is_error(false);
+            ui.set_status_message("Download salvo no Vault do celular!".into());
+        }
+        _ => {}
+    }
+}
+
+/// Called by Android JNI when a URL is shared into MemeVault via Android Share sheet.
+#[cfg(target_os = "android")]
+pub(crate) fn handle_shared_link(ui: &MemeVaultWindow, url: &str) {
+    if let Some(platform) = MediaPlatform::detect_from_url(url) {
+        ui.set_active_tab(platform_to_tab(platform));
+        ui.set_download_url(url.into());
+        ui.set_status_is_error(false);
+        ui.set_status_message(
+            format!(
+                "Link do {} recebido! Toque em Baixar.",
+                platform.display_name()
+            )
+            .into(),
+        );
+    }
+}

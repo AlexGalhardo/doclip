@@ -1,0 +1,27 @@
+use laravel::http::middleware::LimitUploads;
+use laravel::prelude::*;
+
+use crate::http::handlers::api;
+
+pub fn routes(route: &mut Router) {
+    route.prefix("/v1").group(|v1| {
+        v1.get("/state", api::state);
+        v1.post("/tools/install-ytdlp", api::install_ytdlp);
+
+        v1.post("/vaults", api::create_vault);
+        v1.put("/vaults/{id}", api::update_vault);
+        v1.delete("/vaults/{id}", api::delete_vault);
+
+        v1.post("/assets/{id}/move", api::move_asset);
+        v1.put("/assets/{id}", api::update_asset);
+        v1.delete("/assets/{id}", api::delete_asset);
+
+        v1.post("/downloads", api::download_media);
+        v1.post("/edit-video", api::edit_video_from_vault);
+        v1.post("/edit-video/upload", api::edit_video_upload)
+            .middleware(LimitUploads::megabytes(500));
+        v1.post("/split-60s", api::split60_from_vault);
+        v1.post("/split-60s/upload", api::split60_upload)
+            .middleware(LimitUploads::megabytes(500));
+    });
+}

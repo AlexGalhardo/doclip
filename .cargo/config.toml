@@ -1,0 +1,4 @@
+# Uses LLVM's rust-lld bundled in the Rust toolchain (`<sysroot>/lib/rustlib/x86_64-pc-windows-msvc/bin`)
+# for 3-5x faster Windows linking with lower RAM usage, without invalidating Cargo rlib caches.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
