@@ -6,8 +6,8 @@ use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
 
 use crate::domain::{
-    AppPrefs, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, UserAccount,
-    VaultFolder, VaultSnapshot, validate_duration,
+    AppPrefs, Category, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange,
+    UserAccount, VaultFolder, VaultSnapshot, validate_duration,
 };
 use crate::media::{
     self, DownloadRequest, EditRequest, MediaProbe, MediaTools, RemoteProbe, Split60Request,
@@ -172,6 +172,13 @@ impl DesktopBackend {
     where
         F: FnMut(f32),
     {
+        let clean_name = self
+            .rt
+            .block_on(
+                self.app
+                    .scope(async || store::assert_unique_asset_name(custom_name, None).await),
+            )
+            .map_err(|err| err.to_string())?;
         let snap = self.load_snapshot()?;
         let vault = snap
             .vaults
@@ -182,7 +189,7 @@ impl DesktopBackend {
         let req = DownloadRequest {
             platform,
             url: url.to_string(),
-            custom_name: custom_name.to_string(),
+            custom_name: clean_name,
             format,
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir: self.thumb_dir.clone(),
@@ -246,7 +253,19 @@ impl DesktopBackend {
     #[must_use]
     pub fn discover_tools(&self) -> MediaTools {
         let prefs = self.load_prefs().unwrap_or_default();
-        media::discover_tools(&prefs.yt_dlp_path, &prefs.ffmpeg_path, &prefs.ffprobe_path)
+        media::discover_tools_with_cookies(
+            &prefs.yt_dlp_path,
+            &prefs.ffmpeg_path,
+            &prefs.ffprobe_path,
+            &prefs.yt_dlp_cookies_browser,
+            &prefs.yt_dlp_cookies_file,
+        )
+    }
+
+    pub fn create_category(&self, name: &str) -> Result<Category, String> {
+        self.rt
+            .block_on(self.app.scope(async || store::create_category(name).await))
+            .map_err(|err| err.to_string())
     }
 
     pub fn create_vault(
@@ -417,6 +436,7 @@ impl DesktopBackend {
     }
 
     /// Extracts `.mp3` audio from an existing Vault video asset into `<vault>/audio/` and registers it.
+    /// Blocks extracting the same audio twice and enforces global name uniqueness.
     pub fn extract_asset_audio_mp3(&self, asset_id: i64) -> Result<MediaAsset, String> {
         let snap = self.load_snapshot()?;
         let asset = snap
@@ -424,6 +444,16 @@ impl DesktopBackend {
             .into_iter()
             .find(|a| a.id == asset_id)
             .ok_or_else(|| "Vídeo não encontrado.".to_string())?;
+        if asset.format.eq_ignore_ascii_case("mp3") {
+            return Err("Este asset já é um arquivo de áudio (.mp3).".into());
+        }
+        let clean_audio_stem = self
+            .rt
+            .block_on(
+                self.app
+                    .scope(async || store::assert_audio_not_extracted_yet(&asset).await),
+            )
+            .map_err(|err| err.to_string())?;
         let vault = snap
             .vaults
             .into_iter()
@@ -434,17 +464,17 @@ impl DesktopBackend {
             &tools,
             Path::new(&asset.file_path),
             Path::new(&vault.folder_path),
-            &asset.title,
+            &clean_audio_stem,
         )?;
         let record = NewAssetRecord {
             vault_id: vault.id,
             category_id: asset.category_id,
-            title: format!("{} (MP3)", processed.title),
+            title: processed.title,
             file_name: processed.file_name,
             file_path: processed.file_path.to_string_lossy().to_string(),
             format: "mp3".into(),
             platform: asset.platform,
-            source_url: asset.source_url,
+            source_url: format!("extracted:{asset_id}"),
             duration_secs: processed.duration_secs,
             width: 0,
             height: 0,
@@ -470,6 +500,13 @@ impl DesktopBackend {
         vault_id: i64,
         category_id: Option<i64>,
     ) -> Result<MediaAsset, String> {
+        let clean_name = self
+            .rt
+            .block_on(
+                self.app
+                    .scope(async || store::assert_unique_asset_name(custom_name, None).await),
+            )
+            .map_err(|err| err.to_string())?;
         let snap = self.load_snapshot()?;
         let vault = snap
             .vaults
@@ -480,7 +517,7 @@ impl DesktopBackend {
         let req = DownloadRequest {
             platform,
             url: url.to_string(),
-            custom_name: custom_name.to_string(),
+            custom_name: clean_name,
             format,
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir: self.thumb_dir.clone(),
@@ -520,6 +557,22 @@ impl DesktopBackend {
         trim: Option<TrimRange>,
         crop: Option<CropRect>,
     ) -> Result<MediaAsset, String> {
+        let candidate_name = if output_name.trim().is_empty() {
+            let orig = input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("editado");
+            format!("{orig}_edit")
+        } else {
+            output_name
+        };
+        let clean_name = self
+            .rt
+            .block_on(
+                self.app
+                    .scope(async || store::assert_unique_asset_name(&candidate_name, None).await),
+            )
+            .map_err(|err| err.to_string())?;
         let snap = self.load_snapshot()?;
         let vault = snap
             .vaults
@@ -529,7 +582,7 @@ impl DesktopBackend {
         let tools = self.discover_tools();
         let req = EditRequest {
             input_path,
-            output_name,
+            output_name: clean_name,
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir: self.thumb_dir.clone(),
             trim,

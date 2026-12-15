@@ -1,33 +1,34 @@
 # Tarefas
 
-1. Use toast no canto superior direito para mostrar ações sucess/error/warning e remova os alertas fixos na UI;
-2. A pasta padrão onde serão salvos todos os assets e videos é dentro da pasta exports/ apenas -> ajeite para remover a pasta antiga;
-3. No download do video, coloque opção para escolher qual pasta vault será salvo aquele video;
-4. O nome das pastas deve seguir o padrão -> snake_case e lowercase apenas, sem espaços e caracteres especiais;
-	- aproveite e já crie as pastas padrões dentro do exports/:
-		- games
-		- risadas
-		- dançando
-		- comemoracao
-		- filmes
-		- outros
-		- nao_acredito
-	- para cada pasta acima, crie as 2 subpastas também: video/ e audio/
-	- quando eu salvar um video, coloque opção no preview do video para salvar apenas o audio .mp3 daquele video e salvar direto na pasta audio/ também;
-5. Nos videos individuais, no histórico etc da tela Vault etc -> sempre mostrar data que foi criado aquele video;
-6. Nos videos individuais, criar botão de edição para eu conseguir mudar nome do video/asset e poder mudar de pasta;
-7. Colocar botão para eu poder copiar o caminho completo daquela pasta no sistema windows;
-8. Player preview de video -> não consigo clicar na timeline rodando para escolher o ponto exato do video igual o youtube, ajeite isso também se possível;
-9. No edit Video -> Mude o nome para 'Editar Video' e também -> no crop video, deve ser manual e visual o crop do video, eu mecho com o mouse direto no preview do video, sem inserir as dimensões com inputs;
-10. Na sidebar, mude de '60 Seconds' para '60 Segundos'
-11. Na sidebar, mude de 'Vault' para 'Inicio'
-12. Nas configurações, coloque uma opção de i8n para poder traduzir a aplicação para inglês e espanhol também -> deixe inglês como default, e traduza toda a interface para as 2 linguas adicionais também, além do português.
-13. No login, remova a cor do card do formulario, deixando tudo flat com o background, igual o projeto patrimonio/
-14. Remova o subtexto 'Hub de vídeos curtos...' do login também
-15. Mude o texto do botão de 'Entrar no MemeVault' para 'Entrar' apenas
-16. Na sidebar footer, deixe no mesmo padrão do patrimonio/, menos a informação do build; coloque um <hr/> no sidebar footer e coloque o link de configurações lá também;
-17. O lugar padrão do sqlite deve ficar em algum lugar dentro da pasta do projeto, para ficar fácil encontrar ele, ajeite isso; talvez dentro da pasta shared, para o sqlite ser compartilhado nas 3 frentes: desktop, web e mobile
-18. Na versão light theme -> foque em deixar todas as letras com cor preta, para ficar fácil a leitura
+1. Crie essas novas pastas em exports/ ->  musicas, memes, tech, animais, engraçado;
+2. Quando o deletar itens nessa sessão estiver desativado nas configurações -> não mostrar os botões de excluir (hidden) na interface do usuário;
+3. Colocar botão para minimizar/maximizar sidebar;
+4. Na tela de inicio, faça os ajustes:
+	a. Coloque o botão 'Criar Pasta' na primeira linha, ali na extrema direita da row 'Inicio'
+		- Do lado direito do botão 'Criar Pasta' coloque um novo botão chamado 'Criar Categoria' 
+		- Deixe criar no máximo 20 categorias
+		- Apenas letras e numeros
+		- Sem caracteres especiais e sem nome de categoria igual
+		- Padrão tudo uppercase para salvar categoria e durante a digitação;
+	b. Remova o texto 'Pastas do vault...' e seu subtexto 'exports/...'
+	c. Coloque o filtro de pesquisa no topo da section, debaixo da primeira row do inicio, no conteudo principal da página
+	d. Separe em 3 colunas, com mesma width, os dados:
+		- Primeira coluna: Os cards de cada pasta;
+		- Segunda coluna: Os assets individuais;
+		- Terceira coluna: o preview executavel do asset (video/audio)
+	- Para melhorar a UX do usuário
+	- Mantenha mesmo padrao nos cards das 3 colunas: width, spacing, padding, margin, etc
+5. O title e o file name on disk, devem sempre ser o mesmo, para facilitar identificação dos assets;
+6. As categorias devem ser sempre interligadas com os nomes das pastas, exemplo:
+	- Pasta nao_acredito foi criada -> Nova categoria criada automaticamente "Não Acredito"
+	- Pasta já existente games -> Criar categoria padrão "Games"
+7. Bloqueie a ação de salvar o mesmo audio 2x em audio .mp3 e também salvar 2 assets com nomes iguais, mesmo que estejam em pastas diferentes ou categorias diferentes;
+	- No minimo 4 characteres e no máximo 128 para nome dos videos
 
-
-
+8. Retire ali dos select de pasta destino o tamanho total da pasta em bytes nas paginas de download, isso deve ficar na tela de inicio apenas;
+9. No Formato -> deixe apenas .mp4 e .mp3 para selecionar sem o videos/ e audio/
+10. Resolva esse problema de login do reddit -> C:\dev\vault\erro_reddit_download.png
+11. Use esse novo icone oficial para o projeto -> C:\dev\vault\icon.png -> tanto na sidebar, no favicon do site e dos apps desktop e mobile
+12. Transforme esse projeto em padrão open source, seguindo esse modelo de README.md -> https://github.com/AlexGalhardo/vukem-tools/blob/main/LICENSE.md
+	- Também crie os 4 arquivos open source adicional -> LICENSE.md, SECURITY.md, CONTRIBUTING.md e CODE_OF_CONDUCT.md
+	- Deixe o README.md, todos as skills, rules, workflows, docs/ etc em ingles;

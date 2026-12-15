@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
@@ -24,8 +25,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    AuthSession, MediaAsset, MediaPlatform, TrimRange, VaultFolder, VaultSnapshot, format_bytes,
-    format_duration, normalize_zoom_pct, parse_timestamp,
+    AuthSession, MAX_CATEGORIES, MediaAsset, MediaPlatform, TrimRange, VaultFolder, VaultSnapshot,
+    format_bytes, format_duration, normalize_zoom_pct, parse_timestamp, validate_asset_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::{self, MediaTools};
@@ -64,6 +65,7 @@ pub struct MemeVaultApp {
     pub auth_enabled: bool,
     pub dark: bool,
     pub lang: Lang,
+    pub side_min: bool,
     pub zoom_pct: u16,
     pub fullscreen: bool,
     pub auto_upgrade: bool,
@@ -82,6 +84,7 @@ pub struct MemeVaultApp {
     pub active_modal: Option<ActiveModal>,
     pub modal_inputs: ModalInputs,
 
+    _cat_input_sub: Subscription,
     _video_pump_task: Option<Task<()>>,
     _download_poll_task: Option<Task<()>>,
 }
@@ -101,6 +104,7 @@ impl MemeVaultApp {
         let prefs = backend.load_prefs().unwrap_or_default();
         let dark = prefs.theme != "light";
         let lang = Lang::from_code(&prefs.lang);
+        let side_min = prefs.side_min;
         let zoom_pct = normalize_zoom_pct(prefs.zoom_pct);
         let fullscreen = prefs.fullscreen;
         let auto_upgrade = prefs.auto_upgrade;
@@ -121,6 +125,50 @@ impl MemeVaultApp {
         let split_ui = Split60UiState::new(window, cx);
         let modal_inputs = ModalInputs::new(window, cx);
 
+        // Live UPPERCASE + alphanumeric-only enforcement while typing category name
+        let cat_input_sub = cx.subscribe_in(
+            &modal_inputs.category_name_input,
+            window,
+            |this, input, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let cur = input.read(cx).value().to_string();
+                    let filtered: String =
+                        cur.chars()
+                            .filter_map(|ch| {
+                                if ch.is_ascii_alphanumeric() || ch == ' ' {
+                                    Some(ch.to_ascii_uppercase())
+                                } else {
+                                    match ch {
+                                        'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã'
+                                        | 'Ä' => Some('A'),
+                                        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => {
+                                            Some('E')
+                                        }
+                                        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => {
+                                            Some('I')
+                                        }
+                                        'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ'
+                                        | 'Ö' => Some('O'),
+                                        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => {
+                                            Some('U')
+                                        }
+                                        'ç' | 'Ç' => Some('C'),
+                                        'ñ' | 'Ñ' => Some('N'),
+                                        _ => None,
+                                    }
+                                }
+                            })
+                            .take(48)
+                            .collect();
+                    if filtered != cur {
+                        input.update(cx, |state, cx| state.set_value(filtered, window, cx));
+                    }
+                    let _ = this;
+                    cx.notify();
+                }
+            },
+        );
+
         Self {
             backend,
             snapshot,
@@ -129,6 +177,7 @@ impl MemeVaultApp {
             auth_enabled,
             dark,
             lang,
+            side_min,
             zoom_pct,
             fullscreen,
             auto_upgrade,
@@ -144,6 +193,7 @@ impl MemeVaultApp {
             split_ui,
             active_modal: None,
             modal_inputs,
+            _cat_input_sub: cat_input_sub,
             _video_pump_task: None,
             _download_poll_task: None,
         }
@@ -164,6 +214,7 @@ impl MemeVaultApp {
             "light".into()
         };
         prefs.lang = self.lang.code().to_string();
+        prefs.side_min = self.side_min;
         prefs.zoom_pct = normalize_zoom_pct(self.zoom_pct);
         prefs.fullscreen = self.fullscreen;
         prefs.auto_upgrade = self.auto_upgrade;
@@ -205,6 +256,71 @@ impl MemeVaultApp {
         self.lang = lang;
         self.persist_prefs();
         self.toast_success(format!("Language: {}", lang.label()), window, cx);
+    }
+
+    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.side_min = !self.side_min;
+        self.persist_prefs();
+        cx.notify();
+    }
+
+    pub fn open_create_category_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.snapshot.categories.len() >= MAX_CATEGORIES {
+            self.toast_warning(
+                format!("Category limit reached ({MAX_CATEGORIES} maximum)."),
+                window,
+                cx,
+            );
+            return;
+        }
+        self.modal_inputs
+            .category_name_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        self.active_modal = Some(ActiveModal::CategoryForm);
+        cx.notify();
+    }
+
+    pub fn pick_cookies_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = rfd::FileDialog::new()
+            .add_filter("Cookies (.txt)", &["txt"])
+            .set_title("Select Netscape cookies.txt for yt-dlp (Reddit / social auth)")
+            .pick_file();
+        if let Some(path) = picked {
+            let path_str = path.display().to_string();
+            let mut prefs = self.backend.load_prefs().unwrap_or_default();
+            prefs.yt_dlp_cookies_file = path_str.clone();
+            prefs.yt_dlp_cookies_browser.clear();
+            let _ = self.backend.save_prefs(&prefs);
+            self.tools = self.backend.discover_tools();
+            self.toast_success(format!("Cookies file configured: {path_str}"), window, cx);
+        }
+    }
+
+    pub fn set_cookies_browser(
+        &mut self,
+        browser: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut prefs = self.backend.load_prefs().unwrap_or_default();
+        prefs.yt_dlp_cookies_browser = browser.to_string();
+        prefs.yt_dlp_cookies_file.clear();
+        let _ = self.backend.save_prefs(&prefs);
+        self.tools = self.backend.discover_tools();
+        self.toast_success(
+            format!("Browser cookies enabled for yt-dlp: {browser}"),
+            window,
+            cx,
+        );
+    }
+
+    pub fn clear_cookies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut prefs = self.backend.load_prefs().unwrap_or_default();
+        prefs.yt_dlp_cookies_browser.clear();
+        prefs.yt_dlp_cookies_file.clear();
+        let _ = self.backend.save_prefs(&prefs);
+        self.tools = self.backend.discover_tools();
+        self.toast_success("Cookies cleared.", window, cx);
     }
 
     pub fn toggle_session_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -343,10 +459,7 @@ impl MemeVaultApp {
             .unwrap_or(&asset.title)
             .to_string();
         self.modal_inputs
-            .asset_title_input
-            .update(cx, |s, cx| s.set_value(asset.title, window, cx));
-        self.modal_inputs
-            .asset_filename_input
+            .asset_name_input
             .update(cx, |s, cx| s.set_value(stem, window, cx));
         self.active_modal = Some(ActiveModal::AssetEdit {
             asset_id: asset.id,
@@ -583,8 +696,8 @@ impl MemeVaultApp {
             self.toast_error(err, window, cx);
             return;
         }
-        if custom_name.trim().is_empty() {
-            self.toast_warning("File name is required.", window, cx);
+        if let Err(err) = validate_asset_name(&custom_name) {
+            self.toast_warning(err, window, cx);
             return;
         }
 
@@ -1029,6 +1142,7 @@ impl Render for MemeVaultApp {
         let border = theme.border;
         let dark = self.dark;
         let lang = self.lang;
+        let side_min = self.side_min;
         let active_page = self.active_page;
         let cfg_active = active_page == PageId::Configuracoes;
 
@@ -1040,34 +1154,60 @@ impl Render for MemeVaultApp {
                     .size_full()
                     .bg(theme.background)
                     .text_color(theme.foreground)
-                    // Sidebar (top 8 main links + Patrimonio-style footer with <hr/>, Settings, Theme, User/Logout — NO Build info)
+                    // Collapsible Sidebar (Task 3 + official icon + Patrimonio-style footer without Build info)
                     .child(
                         v_flex()
-                            .w(px(236.))
+                            .w(if side_min { px(68.) } else { px(236.) })
                             .h_full()
                             .flex_shrink_0()
                             .border_r_1()
                             .border_color(border)
                             .bg(theme.secondary)
-                            .p_3()
+                            .p_2p5()
                             .justify_between()
                             .child(
                                 v_flex()
-                                    .gap_4()
+                                    .gap_3()
                                     .child(
                                         h_flex()
                                             .items_center()
-                                            .gap_2p5()
-                                            .px_2()
+                                            .when(!side_min, |el| el.justify_between())
+                                            .when(side_min, |el| {
+                                                el.justify_center().flex_col().gap_2()
+                                            })
+                                            .px_1()
                                             .py_1()
                                             .child(
-                                                img(LOGO_ASSET_PATH)
-                                                    .size(px(36.))
-                                                    .rounded_lg()
-                                                    .object_fit(ObjectFit::Contain),
+                                                h_flex()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(
+                                                        img(LOGO_ASSET_PATH)
+                                                            .size(px(32.))
+                                                            .rounded_lg()
+                                                            .object_fit(ObjectFit::Contain),
+                                                    )
+                                                    .when(!side_min, |el| {
+                                                        el.child(
+                                                            div()
+                                                                .text_base()
+                                                                .font_bold()
+                                                                .child("MemeVault"),
+                                                        )
+                                                    }),
                                             )
                                             .child(
-                                                div().text_base().font_bold().child("MemeVault"),
+                                                Button::new("btn-toggle-sidebar")
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .icon(if side_min {
+                                                        IconName::ChevronRight
+                                                    } else {
+                                                        IconName::ChevronLeft
+                                                    })
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.toggle_sidebar(cx);
+                                                    })),
                                             ),
                                     )
                                     .child(v_flex().gap_1().children(
@@ -1077,8 +1217,9 @@ impl Render for MemeVaultApp {
                                             h_flex()
                                                 .id(format!("nav-{p:?}"))
                                                 .items_center()
+                                                .when(side_min, |el| el.justify_center())
                                                 .gap_2p5()
-                                                .px_3()
+                                                .px_2p5()
                                                 .py_2()
                                                 .rounded_lg()
                                                 .cursor_pointer()
@@ -1104,16 +1245,18 @@ impl Render for MemeVaultApp {
                                                     cx.notify();
                                                 }))
                                                 .child(Icon::new(icon.clone()))
-                                                .child(
-                                                    div()
-                                                        .text_sm()
-                                                        .font_medium()
-                                                        .child(p.label_for(lang)),
-                                                )
+                                                .when(!side_min, |el| {
+                                                    el.child(
+                                                        div()
+                                                            .text_sm()
+                                                            .font_medium()
+                                                            .child(p.label_for(lang)),
+                                                    )
+                                                })
                                         }),
                                     )),
                             )
-                            // Task 16: Patrimonio-style sidebar footer with <hr/>, Settings, Theme, User+Logout (NO Build badge!)
+                            // Patrimonio-style sidebar footer with <hr/>, Settings, Theme, User+Logout (NO Build badge!)
                             .child(
                                 v_flex()
                                     .pt_3()
@@ -1124,8 +1267,9 @@ impl Render for MemeVaultApp {
                                         h_flex()
                                             .id("nav-footer-settings")
                                             .items_center()
+                                            .when(side_min, |el| el.justify_center())
                                             .gap_2p5()
-                                            .px_3()
+                                            .px_2p5()
                                             .py_2()
                                             .rounded_lg()
                                             .cursor_pointer()
@@ -1151,19 +1295,22 @@ impl Render for MemeVaultApp {
                                                 cx.notify();
                                             }))
                                             .child(Icon::new(IconName::Settings))
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .font_medium()
-                                                    .child(tr(lang, "nav.settings")),
-                                            ),
+                                            .when(!side_min, |el| {
+                                                el.child(
+                                                    div()
+                                                        .text_sm()
+                                                        .font_medium()
+                                                        .child(tr(lang, "nav.settings")),
+                                                )
+                                            }),
                                     )
                                     .child(
                                         h_flex()
                                             .id("footer-theme-toggle")
                                             .items_center()
+                                            .when(side_min, |el| el.justify_center())
                                             .gap_2p5()
-                                            .px_3()
+                                            .px_2p5()
                                             .py_2()
                                             .rounded_lg()
                                             .cursor_pointer()
@@ -1176,69 +1323,93 @@ impl Render for MemeVaultApp {
                                             } else {
                                                 IconName::Moon
                                             }))
-                                            .child(div().text_sm().font_medium().child(if dark {
-                                                tr(lang, "theme.light")
-                                            } else {
-                                                tr(lang, "theme.dark")
-                                            })),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .mt_1()
-                                            .px_2p5()
-                                            .py_1p5()
-                                            .rounded_md()
-                                            .bg(theme.background)
-                                            .border_1()
-                                            .border_color(border)
-                                            .items_center()
-                                            .justify_between()
-                                            .gap_2()
-                                            .child(
-                                                h_flex()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .min_w_0()
-                                                    .flex_1()
-                                                    .child(
-                                                        Icon::new(IconName::CircleUser)
-                                                            .small()
-                                                            .text_color(indigo()),
-                                                    )
-                                                    .child(
-                                                        v_flex()
-                                                            .min_w_0()
-                                                            .child(
-                                                                div()
-                                                                    .text_xs()
-                                                                    .text_color(muted)
-                                                                    .child(tr(lang, "auth.user")),
-                                                            )
-                                                            .child(
-                                                                div()
-                                                                    .text_xs()
-                                                                    .font_semibold()
-                                                                    .truncate()
-                                                                    .child(format!(
-                                                                        "@{}",
-                                                                        self.session.username
-                                                                    )),
-                                                            ),
-                                                    ),
-                                            )
-                                            .when(self.auth_enabled, |row| {
-                                                row.child(
-                                                    Button::new("side-logout")
-                                                        .outline()
-                                                        .xsmall()
-                                                        .icon(IconName::ArrowLeft)
-                                                        .label(tr(lang, "auth.logout"))
-                                                        .on_click(cx.listener(|_, _, _, cx| {
-                                                            cx.emit(LogoutRequested);
-                                                        })),
-                                                )
+                                            .when(!side_min, |el| {
+                                                el.child(div().text_sm().font_medium().child(
+                                                    if dark {
+                                                        tr(lang, "theme.light")
+                                                    } else {
+                                                        tr(lang, "theme.dark")
+                                                    },
+                                                ))
                                             }),
-                                    ),
+                                    )
+                                    .when(!side_min, |footer| {
+                                        footer.child(
+                                            h_flex()
+                                                .mt_1()
+                                                .px_2p5()
+                                                .py_1p5()
+                                                .rounded_md()
+                                                .bg(theme.background)
+                                                .border_1()
+                                                .border_color(border)
+                                                .items_center()
+                                                .justify_between()
+                                                .gap_2()
+                                                .child(
+                                                    h_flex()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .min_w_0()
+                                                        .flex_1()
+                                                        .child(
+                                                            Icon::new(IconName::CircleUser)
+                                                                .small()
+                                                                .text_color(indigo()),
+                                                        )
+                                                        .child(
+                                                            v_flex()
+                                                                .min_w_0()
+                                                                .child(
+                                                                    div()
+                                                                        .text_xs()
+                                                                        .text_color(muted)
+                                                                        .child(tr(
+                                                                            lang,
+                                                                            "auth.user",
+                                                                        )),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .text_xs()
+                                                                        .font_semibold()
+                                                                        .truncate()
+                                                                        .child(format!(
+                                                                            "@{}",
+                                                                            self.session.username
+                                                                        )),
+                                                                ),
+                                                        ),
+                                                )
+                                                .when(self.auth_enabled, |row| {
+                                                    row.child(
+                                                        Button::new("side-logout")
+                                                            .outline()
+                                                            .xsmall()
+                                                            .icon(IconName::ArrowLeft)
+                                                            .label(tr(lang, "auth.logout"))
+                                                            .on_click(cx.listener(
+                                                                |_, _, _, cx| {
+                                                                    cx.emit(LogoutRequested);
+                                                                },
+                                                            )),
+                                                    )
+                                                }),
+                                        )
+                                    })
+                                    .when(side_min && self.auth_enabled, |footer| {
+                                        footer.child(
+                                            h_flex().justify_center().pt_1().child(
+                                                Button::new("side-logout-min")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::ArrowLeft)
+                                                    .on_click(cx.listener(|_, _, _, cx| {
+                                                        cx.emit(LogoutRequested);
+                                                    })),
+                                            ),
+                                        )
+                                    }),
                             ),
                     )
                     // Main workspace area (NO fixed status/error banners — floating top-right Toasts only!)
@@ -1274,28 +1445,61 @@ impl Render for MemeVaultApp {
                                         h_flex()
                                             .gap_2()
                                             .items_center()
-                                            .child(
-                                                div()
-                                                    .px_3()
-                                                    .py_1()
-                                                    .rounded_full()
-                                                    .border_1()
-                                                    .border_color(border)
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(format!("Zoom: {}%", self.zoom_pct)),
-                                            )
-                                            .child(
-                                                div()
-                                                    .px_3()
-                                                    .py_1()
-                                                    .rounded_full()
-                                                    .border_1()
-                                                    .border_color(border)
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(tr(lang, "header.limit")),
-                                            ),
+                                            // Task 4a: On Home header row far right -> 'Create Folder' + 'Create Category'
+                                            .when(active_page == PageId::Vault, |hdr| {
+                                                hdr.child(
+                                                    Button::new("hdr-btn-create-folder")
+                                                        .primary()
+                                                        .small()
+                                                        .icon(IconName::Plus)
+                                                        .label(tr(lang, "btn.create_folder"))
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.open_create_vault_modal(
+                                                                    window, cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                )
+                                                .child(
+                                                    Button::new("hdr-btn-create-category")
+                                                        .outline()
+                                                        .small()
+                                                        .icon(IconName::Plus)
+                                                        .label(tr(lang, "btn.create_category"))
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.open_create_category_modal(
+                                                                    window, cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                )
+                                            })
+                                            .when(active_page != PageId::Vault, |hdr| {
+                                                hdr.child(
+                                                    div()
+                                                        .px_3()
+                                                        .py_1()
+                                                        .rounded_full()
+                                                        .border_1()
+                                                        .border_color(border)
+                                                        .text_xs()
+                                                        .text_color(muted)
+                                                        .child(format!("Zoom: {}%", self.zoom_pct)),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .px_3()
+                                                        .py_1()
+                                                        .rounded_full()
+                                                        .border_1()
+                                                        .border_color(border)
+                                                        .text_xs()
+                                                        .text_color(muted)
+                                                        .child(tr(lang, "header.limit")),
+                                                )
+                                            }),
                                     ),
                             )
                             .child(

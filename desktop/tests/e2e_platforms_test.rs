@@ -164,7 +164,7 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
     assert!(edited.file_path.contains("video"));
     assert!(Path::new(&edited.file_path).is_file());
 
-    // 7. Extract MP4 -> MP3 audio directly into exports/risadas/audio/
+    // 7. Extract MP4 -> MP3 audio directly into exports/risadas/audio/ (and block 2nd extraction!)
     let extracted_mp3 = backend
         .extract_asset_audio_mp3(edited.id)
         .expect("extract mp3 from edited video");
@@ -173,6 +173,10 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
     assert!(extracted_mp3.size_bytes > 0);
     assert!(extracted_mp3.file_path.contains("audio"));
     assert!(Path::new(&extracted_mp3.file_path).is_file());
+    assert!(
+        backend.extract_asset_audio_mp3(edited.id).is_err(),
+        "duplicate audio extraction must be blocked"
+    );
     if tools.ffprobe.is_some() {
         let mp3_probe = media::probe_local_media(&tools, Path::new(&extracted_mp3.file_path))
             .expect("probe mp3");
@@ -197,12 +201,12 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
         assert!(part.duration_secs <= 61.5);
     }
 
-    // 9. Rename title + physical filename AND move to another vault (risadas -> comemoracao)
+    // 9. Rename unified name (title == filename on disk) AND move to another vault (risadas -> comemoracao)
     let old_edited_path = edited.file_path.clone();
     backend
         .edit_asset_full(
             edited.id,
-            "Meme Renomeado E2E",
+            "meme_renomeado_e2e",
             Some("meme_renomeado_e2e"),
             first_cat,
             Some(comemoracao_id),
@@ -218,7 +222,7 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
         .iter()
         .find(|a| a.id == edited.id)
         .expect("moved asset");
-    assert_eq!(moved.title, "Meme Renomeado E2E");
+    assert_eq!(moved.title, "meme_renomeado_e2e");
     assert_eq!(moved.file_name, "meme_renomeado_e2e.mp4");
     assert_eq!(moved.vault_id, comemoracao_id);
     assert!(moved.file_path.contains("comemoracao"));
@@ -453,7 +457,7 @@ fn e2e_live_downloads_all_five_platforms_and_mp4_to_mp3() {
     backend
         .edit_asset_full(
             tiktok_asset.id,
-            "TikTok E2E Renomeado",
+            "tiktok_e2e_renomeado",
             Some("tiktok_e2e_renomeado"),
             first_cat,
             Some(nao_acredito_id),
@@ -465,7 +469,7 @@ fn e2e_live_downloads_all_five_platforms_and_mp4_to_mp3() {
         .iter()
         .find(|a| a.id == tiktok_asset.id)
         .expect("moved tiktok asset");
-    assert_eq!(moved_tt.title, "TikTok E2E Renomeado");
+    assert_eq!(moved_tt.title, "tiktok_e2e_renomeado");
     assert_eq!(moved_tt.file_name, "tiktok_e2e_renomeado.mp4");
     assert_eq!(moved_tt.vault_id, nao_acredito_id);
     assert!(moved_tt.file_path.contains("nao_acredito"));

@@ -7,6 +7,7 @@ pub fn routes(route: &mut Router) {
     route.get("/assets/app.css", pages::asset_css);
     route.get("/logo.svg", pages::logo_svg);
     route.get("/logo.png", pages::logo_png);
+    route.get("/favicon.ico", pages::logo_png);
     route.get("/media/{id}", pages::stream_media);
     route.get("/thumb/{id}", pages::stream_thumb);
 

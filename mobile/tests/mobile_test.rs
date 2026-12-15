@@ -28,6 +28,13 @@ fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
     backend.create_vault("Reels Celular").expect("create vault");
     let snap2 = backend.load_snapshot().expect("snapshot after create");
     assert!(snap2.vaults.iter().any(|v| v.name == "reels_celular"));
+    assert!(snap2.categories.iter().any(|c| c.name == "REELS CELULAR"));
+
+    let created_cat = backend
+        .create_category("cortes top 2026")
+        .expect("create category");
+    assert_eq!(created_cat, "CORTES TOP 2026");
+    assert!(backend.create_category("bad@cat!").is_err());
 
     assert!(validate_duration(600.0).is_ok());
     assert!(validate_duration(601.0).is_err());

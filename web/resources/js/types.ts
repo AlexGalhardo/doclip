@@ -55,9 +55,15 @@ export interface AppPrefs {
     yt_dlp_path: string;
     ffmpeg_path: string;
     ffprobe_path: string;
+    yt_dlp_cookies_browser?: string;
+    yt_dlp_cookies_file?: string;
     default_vault_root: string;
     server_url: string;
 }
+
+export const MAX_CATEGORIES = 20;
+export const MIN_ASSET_NAME_LEN = 4;
+export const MAX_ASSET_NAME_LEN = 128;
 
 export interface RemotePreviewInfo {
     title: string;
@@ -146,11 +152,22 @@ export function subscribeSessionDelete(fn: (enabled: boolean) => void): () => vo
 export function sanitizeFilename(raw: string, fallback = "meme"): string {
     const cleaned = raw
         .trim()
+        .replace(/\.(mp4|mp3)$/i, "")
         .replace(/[^a-zA-Z0-9_\-\s.]/g, "_")
         .replace(/\s+/g, "_")
         .replace(/_+/g, "_")
         .replace(/^[._]+|[._]+$/g, "");
-    return cleaned.slice(0, 80) || fallback;
+    return cleaned.slice(0, MAX_ASSET_NAME_LEN) || fallback;
+}
+
+export function sanitizeCategoryInput(raw: string): string {
+    return raw
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9 ]+/g, "")
+        .replace(/\s{2,}/g, " ")
+        .slice(0, 48);
 }
 
 export function sanitizeVaultFolderName(raw: string): string {

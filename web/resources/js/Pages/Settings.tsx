@@ -401,6 +401,62 @@ export default function Settings({
                             </span>
                         )}
                     </div>
+
+                    {/* Reddit / Social Auth Cookies */}
+                    <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                        <div className="text-sm font-semibold text-white">
+                            {t(lang, "reddit.auth_title")}
+                        </div>
+                        <p className="text-xs text-slate-400">{t(lang, "reddit.auth_hint")}</p>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {["", "firefox", "chrome", "edge", "brave"].map((b) => (
+                                <button
+                                    key={b || "none"}
+                                    type="button"
+                                    onClick={() =>
+                                        savePrefs(
+                                            { yt_dlp_cookies_browser: b, yt_dlp_cookies_file: "" },
+                                            b ? `Cookies browser: ${b}` : "Cookies browser cleared."
+                                        )
+                                    }
+                                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                                        (prefs.yt_dlp_cookies_browser ?? "") === b &&
+                                        !(prefs.yt_dlp_cookies_file ?? "")
+                                            ? "bg-indigo-600 text-white"
+                                            : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                                    }`}
+                                >
+                                    {b || "none"}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="flex items-center gap-2 pt-1">
+                            <input
+                                type="text"
+                                value={prefs.yt_dlp_cookies_file ?? ""}
+                                onChange={(e) =>
+                                    setPrefs({ ...prefs, yt_dlp_cookies_file: e.target.value })
+                                }
+                                placeholder="C:\path\to\cookies.txt"
+                                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                            />
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    savePrefs(
+                                        {
+                                            yt_dlp_cookies_file: prefs.yt_dlp_cookies_file ?? "",
+                                            yt_dlp_cookies_browser: "",
+                                        },
+                                        "Cookies file path saved."
+                                    )
+                                }
+                                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                            >
+                                {t(lang, "btn.save")}
+                            </button>
+                        </div>
+                    </div>
                 </section>
             </div>
         </AppLayout>

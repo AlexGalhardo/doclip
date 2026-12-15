@@ -61,22 +61,25 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
                 );
             }
 
-            // 3. Vault CRUD (snake_case enforcement) & Move asset between folders
+            // 3. Vault CRUD (snake_case + auto-linked category) & Move asset between folders
             let v1 = store::create_vault("Memes Zap", None, "Grupo", &vault_root).await?;
             assert_eq!(v1.name, "memes_zap");
             let v2 = store::create_vault("Edicao YT", None, "Cortes", &vault_root).await?;
             assert_eq!(v2.name, "edicao_yt");
+            let snap_linked = store::load_snapshot().await?;
+            assert!(snap_linked.categories.iter().any(|c| c.name == "MEMES ZAP"));
+            assert!(snap_linked.categories.iter().any(|c| c.name == "EDICAO YT"));
 
             let fake_mp4 = std::path::Path::new(&v1.folder_path)
                 .join("video")
-                .join("risada.mp4");
+                .join("risada_epica.mp4");
             std::fs::write(&fake_mp4, vec![0u8; 4096]).expect("write fake mp4");
 
             let asset_id = store::create_asset(&NewAssetRecord {
                 vault_id: v1.id,
                 category_id: Some(snap.categories[0].id),
-                title: "Risada Epica".into(),
-                file_name: "risada.mp4".into(),
+                title: "risada_epica".into(),
+                file_name: "risada_epica.mp4".into(),
                 file_path: fake_mp4.to_string_lossy().to_string(),
                 format: "mp4".into(),
                 platform: MediaPlatform::YouTube.as_str().into(),
@@ -88,6 +91,25 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
                 thumbnail_path: String::new(),
             })
             .await?;
+
+            // Global duplicate asset name across different vaults/categories must be blocked
+            let dup_res = store::create_asset(&NewAssetRecord {
+                vault_id: v2.id,
+                category_id: Some(snap.categories[1].id),
+                title: "risada_epica".into(),
+                file_name: "risada_epica.mp4".into(),
+                file_path: fake_mp4.to_string_lossy().to_string(),
+                format: "mp4".into(),
+                platform: MediaPlatform::YouTube.as_str().into(),
+                source_url: String::new(),
+                duration_secs: 15.0,
+                width: 1080,
+                height: 1920,
+                size_bytes: 4096,
+                thumbnail_path: String::new(),
+            })
+            .await;
+            assert!(dup_res.is_err(), "duplicate asset name must be rejected");
 
             store::move_asset(asset_id, v2.id).await?;
             let moved = store::find_asset(asset_id)
@@ -124,10 +146,40 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     let state_resp = application.get("/api/v1/state").await;
     state_resp.assert_ok();
     let state_json: serde_json::Value = state_resp.json();
-    assert_eq!(state_json["categories"].as_array().map(Vec::len), Some(6));
+    assert!(
+        state_json["categories"]
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or(0)
+            >= 12
+    );
 
-    let svg_resp = application.get("/logo.svg").await;
-    svg_resp.assert_ok();
+    let png_resp = application.get("/logo.png").await;
+    png_resp.assert_ok();
+
+    let fav_resp = application.get("/favicon.ico").await;
+    fav_resp.assert_ok();
+
+    // Category API: UPPERCASE alphanumeric, rejects special chars and duplicates
+    let cat_ok = application
+        .post("/api/v1/categories")
+        .json(json!({ "name": "novos memes 2026" }))
+        .await;
+    cat_ok.assert_created();
+    let cat_json: serde_json::Value = cat_ok.json();
+    assert_eq!(cat_json["category"]["name"], "NOVOS MEMES 2026");
+
+    let cat_bad = application
+        .post("/api/v1/categories")
+        .json(json!({ "name": "invalido@2026!" }))
+        .await;
+    cat_bad.assert_unprocessable();
+
+    let cat_dup = application
+        .post("/api/v1/categories")
+        .json(json!({ "name": "NOVOS MEMES 2026" }))
+        .await;
+    cat_dup.assert_unprocessable();
 
     // 5. Rejects invalid platform URL via API
     let bad_dl = application

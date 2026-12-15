@@ -4,6 +4,24 @@ Todas as alterações relevantes do **MemeVault** são documentadas neste arquiv
 
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto segue [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [1.3.0] - 2026-12-15
+
+### Added
+
+- **default-vaults:** Added 5 new pre-seeded `snake_case` Vault folders in `exports/` (`musicas`, `memes`, `tech`, `animais`, `engracado`), bringing the total to **12 default vaults**, each with `video/` and `audio/` subfolders.
+- **home-3-columns-and-categories:** Redesigned the **Home** screen with **`Create Folder`** and **`Create Category`** buttons on the far right of the top header row, search & filters right at the top of the main content area, removed the `"Vault Folders / exports/..."` heading/subtext, and split the workspace into **3 equal-width columns** (`Folders` | `Assets` | `Playable Preview`) with uniform card styling.
+- **linked-uppercase-categories:** Categories are now automatically linked 1:1 with Vault folder names (`games` -> `GAMES`, `nao_acredito` -> `NAO ACREDITO`, etc.), stored and typed strictly in **UPPERCASE alphanumeric** (letters, numbers, spaces only — zero special characters, case-insensitive unique, maximum **20** categories) with `POST /api/v1/categories` parity across Desktop, Web, and Mobile.
+- **collapsible-sidebar:** Added a **Minimize / Maximize sidebar** toggle button on Desktop and Web (persisted in SQLite `app_prefs.side_min`).
+- **reddit-cookies-auth:** Resolved the Reddit `Account authentication is required` error by adding first-class `yt-dlp` cookies support (`--cookies <cookies.txt>` and `--cookies-from-browser firefox|chrome|edge|brave`) directly on the Reddit Download page and in Settings (plus auto-detection of `shared/cookies.txt` and `%LOCALAPPDATA%\MemeVault\cookies.txt`) with clear actionable guidance.
+- **official-icon:** Converted and deployed the new official project icon across all targets (`assets/logo.png`, `desktop/assets/logo.png`, `desktop/build/windows/icon.ico`, `mobile/assets/logo.png`, `mobile/android/res/drawable/memevault.png`, `web/public/logo.png`, `/favicon.ico`, sidebars, and login screens).
+- **open-source-docs:** Standardized the repository as an MIT open-source project modeled on `vukem-tools`, adding `LICENSE.md`, `SECURITY.md`, `CONTRIBUTING.md`, and `CODE_OF_CONDUCT.md`, and translating `README.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `docs/`, `.agents/rules/`, `.agents/skills/`, and `.agents/workflows/` into English.
+
+### Changed
+
+- **session-delete-visibility:** When *"Allow deleting items in this session?"* is disabled in Settings, all **Delete** buttons are now completely **hidden** from the UI across Desktop, Web, and Mobile.
+- **unified-asset-naming-and-uniqueness:** Enforced unified asset naming (`title == disk file_stem`, `4` to `128` characters), global duplicate name blocking across all folders and categories, and blocking duplicate `.mp3` audio extraction from the same video.
+- **cleaner-download-forms:** Removed total folder byte sizes from destination Vault selectors on Download pages (shown on Home only) and simplified format buttons to **`.mp4`** and **`.mp3`** (without `video/` and `audio/` labels).
+
 ## [1.2.0] - 2026-12-15
 
 ### Added

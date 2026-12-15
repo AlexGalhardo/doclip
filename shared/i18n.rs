@@ -161,6 +161,76 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "btn.create_folder") => "Criar Pasta",
         (Lang::Es, "btn.create_folder") => "Crear Carpeta",
 
+        (Lang::En, "btn.create_category") => "Create Category",
+        (Lang::Pt, "btn.create_category") => "Criar Categoria",
+        (Lang::Es, "btn.create_category") => "Crear Categoría",
+
+        (Lang::En, "sidebar.collapse") => "Collapse sidebar",
+        (Lang::Pt, "sidebar.collapse") => "Minimizar menu",
+        (Lang::Es, "sidebar.collapse") => "Minimizar menú",
+
+        (Lang::En, "sidebar.expand") => "Expand sidebar",
+        (Lang::Pt, "sidebar.expand") => "Expandir menu",
+        (Lang::Es, "sidebar.expand") => "Expandir menú",
+
+        (Lang::En, "vault.col_folders") => "Folders",
+        (Lang::Pt, "vault.col_folders") => "Pastas",
+        (Lang::Es, "vault.col_folders") => "Carpetas",
+
+        (Lang::En, "vault.col_assets") => "Assets",
+        (Lang::Pt, "vault.col_assets") => "Assets",
+        (Lang::Es, "vault.col_assets") => "Archivos",
+
+        (Lang::En, "vault.col_preview") => "Preview",
+        (Lang::Pt, "vault.col_preview") => "Preview",
+        (Lang::Es, "vault.col_preview") => "Vista Previa",
+
+        (Lang::En, "vault.select_preview") => {
+            "Select a video or audio asset to play its preview here."
+        }
+        (Lang::Pt, "vault.select_preview") => {
+            "Selecione um vídeo ou áudio na coluna do meio para reproduzir aqui."
+        }
+        (Lang::Es, "vault.select_preview") => {
+            "Selecciona un video o audio en la columna central para reproducirlo aquí."
+        }
+
+        (Lang::En, "cat.modal_title") => "Create Category",
+        (Lang::Pt, "cat.modal_title") => "Criar Categoria",
+        (Lang::Es, "cat.modal_title") => "Crear Categoría",
+
+        (Lang::En, "cat.hint") => {
+            "UPPERCASE letters and numbers only, no special characters, max 20 categories."
+        }
+        (Lang::Pt, "cat.hint") => {
+            "Apenas letras e números em MAIÚSCULO, sem caracteres especiais (máx. 20 categorias)."
+        }
+        (Lang::Es, "cat.hint") => {
+            "Solo letras y números en MAYÚSCULAS, sin caracteres especiales (máx. 20 categorías)."
+        }
+
+        (Lang::En, "reddit.auth_title") => "Reddit / Platform Cookies (optional)",
+        (Lang::Pt, "reddit.auth_title") => "Autenticação Reddit / Cookies (opcional)",
+        (Lang::Es, "reddit.auth_title") => "Cookies de Reddit / Plataformas (opcional)",
+
+        (Lang::En, "reddit.auth_hint") => {
+            "Reddit requires cookies for reddit.com post URLs. Pick a Netscape cookies.txt or browser (or paste a v.redd.it link)."
+        }
+        (Lang::Pt, "reddit.auth_hint") => {
+            "O Reddit exige cookies para links reddit.com/r/... Escolha um arquivo cookies.txt ou navegador (ou use link direto v.redd.it)."
+        }
+        (Lang::Es, "reddit.auth_hint") => {
+            "Reddit requiere cookies para enlaces reddit.com/r/... Selecciona cookies.txt o navegador (o usa enlace v.redd.it)."
+        }
+
+        (Lang::En, "reddit.pick_cookies") => "Select cookies.txt",
+        (Lang::Pt, "reddit.pick_cookies") => "Escolher cookies.txt",
+        (Lang::Es, "reddit.pick_cookies") => "Elegir cookies.txt",
+
+        (Lang::En, "reddit.clear_cookies") => "Clear",
+        (Lang::Pt, "reddit.clear_cookies") => "Limpar",
+        (Lang::Es, "reddit.clear_cookies") => "Limpiar",
+
         (Lang::En, "btn.scan") => "Scan",
         (Lang::Pt, "btn.scan") => "Escanear",
         (Lang::Es, "btn.scan") => "Escanear",

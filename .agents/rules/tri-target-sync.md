@@ -1,13 +1,12 @@
 ---
-description: Garante sincronizacao obrigatoria entre desktop/, web/ e mobile/ em todas as entregas do MemeVault.
+description: Tri-target parity rules across desktop/, web/, and mobile/.
 ---
 
-# Regra: Sincronizacao Tri-Alvo (`desktop/`, `web/`, `mobile/`)
+# Rule: Tri-Target Parity (`desktop/`, `web/`, `mobile/`)
 
-1. Toda funcionalidade, tela, filtro, categoria ou migracao SQLite deve ser entregue nos tres alvos:
-    - `desktop/` (Rust + GPUI Kit + Laravel Rust + SQLite)
-    - `web/` (Laravel Rust + React + Inertia.js + Tailwind CSS v4 + SQLite)
-    - `mobile/` (Rust + Slint + Slint Kit + Laravel Rust + SQLite)
-2. Regras puras de dominio e autenticacao vivem em `shared/` (`shared/auth.rs`, `shared/domain.rs`).
-3. Migracoes SQLite em `desktop/database/migrations/` sao a fonte canonica e devem ser mantidas byte a byte identicas em `web/database/migrations/` e `mobile/database/migrations/`.
-4. Nunca rode `cargo build` ou `cargo test` de multiplos alvos simultaneamente no Windows (8 GB RAM); execute sempre sequencialmente com `-j 1`.
+1. **Shared core first:** Implement domain logic, validation, auth, i18n, SQLite queries, and media pipelines once inside `shared/` and consume them from `desktop/`, `web/`, and `mobile/`.
+2. **Synced migrations & branding:**
+    - `desktop/database/migrations/*`, `web/database/migrations/*`, and `mobile/database/migrations/*` must stay byte-for-byte identical.
+    - `desktop/assets/logo.png`, `mobile/assets/logo.png`, `mobile/android/res/drawable/memevault.png`, and `web/public/logo.png` must stay synchronized with `assets/logo.png`.
+3. **Feature parity:** Any new page, filter, category/vault rule, setting, or modal must be reflected consistently across Desktop (GPUI Kit), Web (React + Inertia + Tailwind CSS v4), and Mobile (Slint Kit).
+4. **Synchronized releases:** Always compile and publish all 3 targets together using `build-all-release.bat --publish` so every artifact carries the same `MEMEVAULT_BUILD_STAMP`.

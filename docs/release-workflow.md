@@ -1,25 +1,32 @@
-# Fluxo de Release Sincronizado e GitHub Releases
+# Release Workflow
 
-Todos os 3 alvos (`web/`, `desktop/`, `mobile/`) compartilham o mesmo carimbo **`MEMEVAULT_BUILD_STAMP`** no formato `DD-MM-AAAA_HH-MM`.
+MemeVault distributes compiled binaries (`.exe` and `.apk`) exclusively through **GitHub Releases** — never committed to Git. All three targets are compiled locally and tagged with the exact same `MEMEVAULT_BUILD_STAMP` (`dd-MM-yyyy_HH-mm`).
 
-## Artefatos da Release
-
-- `desktop/memevault-desktop_<STAMP>.exe` (Windows 10 nativo — GPUI Kit + SQLite)
-- `web/memevault-web_<STAMP>.exe` (Servidor Web Windows — Laravel Rust + React + Inertia + Tailwind v4)
-- `mobile/memevault-mobile_<STAMP>.apk` (Android APK — Slint Kit + SQLite + `VideoView` + `MediaMuxer`)
-
-## Comandos
+## Build & Publish Command
 
 ```powershell
-# Build local sincronizado (Web + Desktop + Mobile)
+# Build all 3 targets locally (Web + Desktop + Mobile APK)
 cmd /c "C:\dev\vault\build-all-release.bat"
 
-# Build sincronizado + publicação automática no GitHub Releases
+# Build all 3 targets and publish directly to GitHub Releases
 cmd /c "C:\dev\vault\build-all-release.bat --publish"
 ```
 
-## Versionamento e Changelog
+Environment variables supported by `build-all-release.bat`:
 
-- Segue **SemVer** (`v1.0.0`, `v1.1.0`, ...) e **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`).
-- Notas de release seguem **Keep a Changelog** (`CHANGELOG.md`).
-- `STATUS.md` é sempre sobrescrito do zero com data e hora no fuso `America/Sao_Paulo`.
+- `MEMEVAULT_RELEASE_TAG`: GitHub tag (e.g., `v1.3.0`)
+- `MEMEVAULT_BUILD_STAMP`: Optional override stamp (`dd-MM-yyyy_HH-mm`)
+- `MEMEVAULT_RELEASE_TITLE`: Defaults automatically to `"Build DD-MM-YYYY HH:mm"`
+- `MEMEVAULT_RELEASE_NOTES_FILE`: Optional Markdown file for release notes
+
+## Performance Tips on Windows (8 GB RAM)
+
+- Keep `RUSTC_WRAPPER=sccache` enabled.
+- Add `<rustc-sysroot>\lib\rustlib\x86_64-pc-windows-msvc\bin` (`rust-lld.exe`) to `PATH`.
+- Never run `cargo` across targets in parallel; always build sequentially with `-j 1`.
+
+## Produced Artifacts
+
+- `desktop/memevault-desktop_<stamp>.exe` — Windows 10 GPUI Desktop app (embedded official `.ico` + version metadata)
+- `web/memevault-web_<stamp>.exe` — Self-contained Laravel Rust + React Web server
+- `mobile/memevault-mobile_<stamp>.apk` — Signed Android APK (Slint Kit + native `VideoView`/`MediaMuxer`)

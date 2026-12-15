@@ -1,17 +1,21 @@
 ---
-description: Fluxo obrigatorio de sessao de trabalho Rust ativando rust-best-practices e rust-review desde o inicio.
+description: Standard Rust development, review, and verification workflow for MemeVault.
 ---
 
-# Workflow: Sessao de Trabalho Rust (MemeVault)
+# Workflow: Rust Session (`MemeVault`)
 
-1. **Inicio obrigatorio:**
-    - Carregue `.agents/skills/rust-best-practices/SKILL.md` e `.agents/skills/rust-review/SKILL.md`.
-    - Consulte `AGENTS.md` e `.agents/rules/`.
-2. **Implementacao (`rust-best-practices`):**
-    - Mantenha regras de negocio puras em `shared/`.
-    - Evite `unwrap()` fora de testes, evite `bool` ambiguos em APIs publicas e propague erros com contexto claro em portugues.
-    - Sincronize migracoes SQLite entre `desktop/`, `web/` e `mobile/`.
-3. **Verificacao sequencial (`rust-review`):**
-    - Rode `cargo fmt --check`, `cargo clippy -- -D warnings` e `cargo test -j 1` sequencialmente em `desktop/`, `web/` e `mobile/`.
-    - Rode `bun run build` em `web/` para validar React + TypeScript + Tailwind v4.
-    - Revise o diff seguindo `rust-review` antes de commitar ou publicar release.
+1. **Activate skills:** Read `.agents/skills/rust-best-practices/SKILL.md` and `.agents/skills/rust-review/SKILL.md` at the beginning of the session.
+2. **Implement in `shared/` first:** Put pure domain logic, validation, auth, i18n, SQLite persistence, and media commands in `shared/` before wiring UI in `desktop/`, `web/`, and `mobile/`.
+3. **Build Web assets first (when Web UI changed):**
+   ```powershell
+   cmd /c "set PATH=%USERPROFILE%\.bun\bin;%PATH% && cd /d C:\dev\vault\web && bun run build"
+   ```
+4. **Verify all 3 Rust targets SEQUENTIALLY with `-j 1` and 0 warnings:**
+   - `web/`: `cargo fmt && cargo clippy -j 1 --all-targets -- -D warnings && cargo test -j 1`
+   - `desktop/`: `cargo fmt && cargo clippy -j 1 --all-targets -- -D warnings && cargo test -j 1`
+   - `mobile/`: `cargo fmt && cargo clippy -j 1 --all-targets -- -D warnings && cargo test -j 1`
+5. **Run E2E suite before releases:**
+   ```powershell
+   cmd /c "C:\dev\vault\run-e2e-real.bat"
+   ```
+6. **Review & deliver:** Audit diffs against `rust-review`, update `CHANGELOG.md` and `STATUS.md`, verify `git status` contains zero binaries/media/databases, commit with Conventional Commits, and publish via `build-all-release.bat --publish`.

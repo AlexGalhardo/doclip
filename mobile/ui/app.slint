@@ -89,6 +89,7 @@ export component MemeVaultWindow inherits Window {
     in-out property <[AssetItemData]> assets;
     in-out property <string> search-query: "";
     in-out property <string> new-vault-name: "";
+    in-out property <string> new-category-name: "";
     in-out property <int> selected-vault-id: 0;
     in-out property <int> selected-category-id: 0;
 
@@ -125,6 +126,7 @@ export component MemeVaultWindow inherits Window {
     callback select-vault(int);
     callback select-category(int);
     callback create-vault(string);
+    callback create-category(string);
     callback request-delete-vault(int);
     callback confirm-delete-vault(int);
     callback import-local-video(string);
@@ -389,22 +391,49 @@ export component MemeVaultWindow inherits Window {
                     if root.active-tab == 0: VerticalLayout {
                         spacing: 12px;
 
+                        // Task 4a: Create Folder & Create Category controls
                         HorizontalLayout {
                             spacing: 8px;
                             KitTextField {
                                 theme: root.theme;
-                                placeholder: "snake_case vault name...";
+                                placeholder: "snake_case folder name...";
                                 text <=> root.new-vault-name;
                             }
                             KitButton {
                                 theme: root.theme;
                                 intent: ButtonIntent.primary;
-                                text: "Create";
+                                text: "Create Folder";
                                 activated => {
                                     root.create-vault(root.new-vault-name);
                                     root.new-vault-name = "";
                                 }
                             }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            KitTextField {
+                                theme: root.theme;
+                                placeholder: "CATEGORY (UPPERCASE)...";
+                                text <=> root.new-category-name;
+                            }
+                            KitButton {
+                                theme: root.theme;
+                                intent: ButtonIntent.secondary;
+                                text: "Create Category";
+                                activated => {
+                                    root.create-category(root.new-category-name);
+                                    root.new-category-name = "";
+                                }
+                            }
+                        }
+
+                        // Task 4c: Search filter right at top of Home
+                        KitTextField {
+                            theme: root.theme;
+                            placeholder: "Search videos, folders, dates...";
+                            text <=> root.search-query;
+                            edited(val) => { root.search-changed(val); }
                         }
 
                         KitButton {
@@ -413,13 +442,6 @@ export component MemeVaultWindow inherits Window {
                             control-width: ControlWidth.fill;
                             text: "Import Video from Gallery";
                             activated => { root.import-local-video("vault"); }
-                        }
-
-                        Text {
-                            text: "Vaults (exports/)";
-                            font-size: 14px;
-                            font-weight: 700;
-                            color: root.fg-text;
                         }
 
                         for v in root.vaults: Rectangle {
@@ -454,9 +476,10 @@ export component MemeVaultWindow inherits Window {
                                     }
                                 }
 
-                                if v.id > 0: Rectangle {
+                                // Task 2: Hide delete button when session-delete-enabled is false
+                                if v.id > 0 && root.session-delete-enabled: Rectangle {
                                     border-radius: 16px;
-                                    background: root.session-delete-enabled ? #dc2626 : #7f1d1d;
+                                    background: #dc2626;
                                     height: 32px;
                                     min-width: 72px;
 
@@ -492,13 +515,6 @@ export component MemeVaultWindow inherits Window {
                             control-width: ControlWidth.fill;
                             text: c.name;
                             activated => { root.select-category(c.id); }
-                        }
-
-                        KitTextField {
-                            theme: root.theme;
-                            placeholder: "Search videos, folders, dates...";
-                            text <=> root.search-query;
-                            edited(val) => { root.search-changed(val); }
                         }
 
                         Text {
@@ -565,9 +581,10 @@ export component MemeVaultWindow inherits Window {
                                         text: "Category";
                                         activated => { root.cycle-asset-category(a.id); }
                                     }
-                                    Rectangle {
+                                    // Task 2: Hide delete button completely when session-delete-enabled is false
+                                    if root.session-delete-enabled: Rectangle {
                                         border-radius: 18px;
-                                        background: root.session-delete-enabled ? #dc2626 : #7f1d1d;
+                                        background: #dc2626;
                                         height: 36px;
                                         horizontal-stretch: 1;
 
@@ -618,7 +635,7 @@ export component MemeVaultWindow inherits Window {
                                 theme: root.theme;
                                 intent: !root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
                                 control-width: ControlWidth.fill;
-                                text: ".mp4 (video/)";
+                                text: ".mp4";
                                 activated => {
                                     root.download-is-mp3 = false;
                                     root.download-inputs-changed();
@@ -628,7 +645,7 @@ export component MemeVaultWindow inherits Window {
                                 theme: root.theme;
                                 intent: root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
                                 control-width: ControlWidth.fill;
-                                text: ".mp3 (audio/)";
+                                text: ".mp3";
                                 activated => {
                                     root.download-is-mp3 = true;
                                     root.download-inputs-changed();
@@ -649,7 +666,7 @@ export component MemeVaultWindow inherits Window {
                                 theme: root.theme;
                                 intent: v.selected ? ButtonIntent.primary : ButtonIntent.secondary;
                                 control-width: ControlWidth.fill;
-                                text: v.name + " (" + v.size-label + ")";
+                                text: v.name;
                                 activated => {
                                     root.select-vault(v.id);
                                     root.download-inputs-changed();
@@ -1107,12 +1124,7 @@ export component MemeVaultWindow inherits Window {
                             }
                             KitTextField {
                                 theme: root.theme;
-                                label: "Title *";
-                                text <=> root.edit-asset-title;
-                            }
-                            KitTextField {
-                                theme: root.theme;
-                                label: "File Name on Disk";
+                                label: "Asset Name * (4–128 chars, title = file name)";
                                 text <=> root.edit-asset-stem;
                             }
                             HorizontalLayout {
@@ -1130,7 +1142,7 @@ export component MemeVaultWindow inherits Window {
                                     control-width: ControlWidth.fill;
                                     text: "Save";
                                     activated => {
-                                        root.save-edit-asset(root.modal-target-id, root.edit-asset-title, root.edit-asset-stem);
+                                        root.save-edit-asset(root.modal-target-id, root.edit-asset-stem, root.edit-asset-stem);
                                         root.modal-kind = "";
                                     }
                                 }

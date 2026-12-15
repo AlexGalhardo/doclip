@@ -1,76 +1,78 @@
-# AGENTS.md — Guia Canônico para Agentes de IA
+# AGENTS.md — Canonical Guide for AI Agents
 
-Este documento define a arquitetura, as convenções obrigatórias e os procedimentos de manutenção do monorepo **MemeVault**.
+This document defines the architecture, mandatory conventions, and maintenance procedures of the **MemeVault** monorepo.
 
-Leia também as regras em `.agents/rules/`, siga o workflow em `.agents/workflows/rust-session.md` e **inicie obrigatoriamente as skills `rust-best-practices` e `rust-review`** (`.agents/skills/rust-best-practices/SKILL.md` e `.agents/skills/rust-review/SKILL.md`) em toda sessão de trabalho, além das demais skills em `.agents/skills/` conforme a tarefa.
+Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflows/rust-session.md`, and **always activate the `rust-best-practices` and `rust-review` skills** (`.agents/skills/rust-best-practices/SKILL.md` and `.agents/skills/rust-review/SKILL.md`) in every working session, along with the other skills in `.agents/skills/` as relevant to the task.
 
 ---
 
-## 1. Mapa do Monorepo
+## 1. Monorepo Map
 
-| Diretório | Papel | Stack |
+| Directory | Role | Stack |
 | :--- | :--- | :--- |
-| `shared/` | Domínio compartilhado, autenticação PBKDF2 (`alex`/`alex123`), validação de mídia, planejamento de cortes 60s e regras puras | Rust (`ring`, `serde`) |
-| `desktop/` | Aplicativo nativo Windows 10 principal (Vault, downloads yt-dlp/youtube-dl, edição FFmpeg, 60s, player inline + servidor web LAN embutido) | Rust, GPUI Kit, Laravel Rust, SQLite |
-| `web/` | Aplicativo Web full-stack com Inertia.js, React e Tailwind CSS v4 (streaming HTTP Range, upload, edição, downloads, 60s) | Rust (`laravel-rust` + Inertia), React, TypeScript, Tailwind CSS v4, Vite, Bun |
-| `mobile/` | Aplicativo Android nativo (Vault local + player nativo Android `VideoView` + trim/corte 60s nativo + ponte opcional para servidor PC LAN) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
-| `docs/` | Documentação técnica detalhada (arquitetura, banco, domínio, mídia, release, testes) | Markdown |
-| `.agents/` | Regras (`rules/`), skills (`skills/`) e workflows (`workflows/`) | Markdown com frontmatter YAML |
-| `.githooks/` | Validações automáticas de `pre-commit` e `pre-push` | POSIX `sh` |
+| `shared/` | Shared domain logic, PBKDF2 authentication (`alex`/`alex123`), i18n (`en`/`pt`/`es`), SQLite store, media validation, 60s split planning, and `yt-dlp`/FFmpeg pipeline | Rust (`ring`, `serde`, `chrono`) |
+| `desktop/` | Native Windows 10 desktop app (3-column Home, `yt-dlp` downloads with cookie support, visual mouse-drag crop, 60s split, inline live video player + local auto-upgrade) | Rust, GPUI Kit, Laravel Rust, SQLite |
+| `web/` | Full-stack web app with Inertia.js, React, and Tailwind CSS v4 (HTTP Range streaming, uploads, visual crop, downloads, 60s split, REST API) | Rust (`laravel-rust` + Inertia), React, TypeScript, Tailwind CSS v4, Vite, Bun |
+| `mobile/` | Native Android app (local SQLite Vault + native Android `VideoView` + native `MediaMuxer` trim/60s split + optional LAN bridge) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
+| `docs/` | Detailed technical documentation (architecture, database, domain, media tools, release, testing) | Markdown |
+| `.agents/` | Rules (`rules/`), skills (`skills/`), and workflows (`workflows/`) | Markdown with YAML frontmatter |
+| `.githooks/` | Automated `pre-commit` and `pre-push` validations | POSIX `sh` |
 
 ---
 
-## 2. Regras Invioláveis
+## 2. Inviolable Rules
 
-1. **Paridade nos 3 alvos (`desktop/`, `web/`, `mobile/`):** todas as 8 seções principais da sidebar (`Vault`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 seconds`), login (`alex`/`alex123`), 6 categorias iniciais, espaço em disco por vault e por vídeo, limite máximo de 10 minutos e preview completo de vídeo devem funcionar nos 3 alvos.
-2. **Fonte única da verdade:**
-    - Regras puras de domínio e autenticação vivem em `shared/` (`shared/auth.rs`, `shared/domain.rs`).
-    - Migrações SQLite em `desktop/database/migrations/` devem permanecer byte a byte idênticas em `mobile/database/migrations/` e `web/database/migrations/`.
-    - O hook `.githooks/pre-commit` bloqueia commits se migrações ou `assets/logo.png` divergirem.
-3. **Formatação:** respeite `.editorconfig` (**1 tab = 4 espaços**, UTF-8, LF em código/docs, CRLF em `.bat`).
-4. **Zero warnings e testes sequenciais no Windows (8 GB RAM):** execute `cargo test` e `cargo clippy` **sequencialmente** (`desktop/` -> `web/` -> `mobile/`, nunca em paralelo) e use **`-j 1`** para evitar múltiplos processos `link.exe` simultâneos.
-5. **Binários e mídias fora do Git:** nunca commite `.exe`, `.apk`, `.sqlite*`, `.mp4`, `.mp3`, `.env` ou `.keystore`. Use `build-all-release.bat --publish` para publicar no **GitHub Releases** com o mesmo `MEMEVAULT_BUILD_STAMP`.
-6. **Conventional Commits + SemVer + Keep a Changelog:** toda entrega atualiza `CHANGELOG.md` e `STATUS.md` (sobrescrito limpo do zero com data/hora de Brasília `America/Sao_Paulo`).
-7. **Regras de domínio críticas do MemeVault:**
-    - Usuário default no seed inicial: **`alex`** / senha **`alex123`** (PBKDF2-HMAC-SHA256).
-    - Categorias iniciais obrigatórias: **Risadas**, **Danças**, **Não Acredito**, **Games**, **Filmes**, **Chorando**.
-    - Limite máximo rigoroso de **10 minutos (`600` segundos)** para downloads, importações, edições e cortes de 60 segundos.
-    - Espaço em disco (bytes formatados) exibido em cada pasta (vault) e em cada vídeo/áudio individual.
-    - Preview de vídeo completo disponível nos assets do Vault, downloads, Edit Video e 60 seconds.
-8. **Qualidade Rust obrigatória (`BeautifulRust`):** ative `.agents/skills/rust-best-practices/SKILL.md` e `.agents/skills/rust-review/SKILL.md` em toda sessão Rust.
+1. **Tri-target parity (`desktop/`, `web/`, `mobile/`):** All 8 main sidebar sections (`Home`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 Seconds`), Settings, login (`alex`/`alex123`), collapsible sidebar, session-guarded delete buttons (hidden when disabled), disk usage per vault and per asset, 10-minute ceiling, and full video preview must work across all 3 targets.
+2. **Single source of truth:**
+    - Pure domain rules, authentication, i18n, SQLite store, and media pipeline live in `shared/` (`shared/auth.rs`, `shared/domain.rs`, `shared/i18n.rs`, `shared/store.rs`, `shared/media.rs`).
+    - SQLite migrations in `desktop/database/migrations/` must remain byte-for-byte identical in `mobile/database/migrations/` and `web/database/migrations/`.
+    - `desktop/assets/logo.png` and `mobile/assets/logo.png` must remain byte-for-byte identical.
+    - The `.githooks/pre-commit` hook blocks commits if migrations or `assets/logo.png` diverge.
+3. **Formatting:** Respect `.editorconfig` (**4 spaces**, UTF-8, LF in source/docs, CRLF in `.bat`).
+4. **Zero warnings & sequential builds on Windows (8 GB RAM):** Run `cargo test` and `cargo clippy` **sequentially** (`web/` -> `desktop/` -> `mobile/`, never in parallel) and use **`-j 1`** to avoid spawning multiple concurrent `link.exe` / linker processes.
+5. **No binaries or media in Git:** Never commit `.exe`, `.apk`, `.sqlite*`, `.mp4`, `.mp3`, `.env`, or `.keystore`. Publish builds via `build-all-release.bat --publish` to **GitHub Releases** sharing the exact same `MEMEVAULT_BUILD_STAMP`.
+6. **Conventional Commits + SemVer + Keep a Changelog:** Every release updates `CHANGELOG.md` and overwrites `STATUS.md` cleanly with a Brasília timestamp (`America/Sao_Paulo`).
+7. **Critical MemeVault domain rules:**
+    - Default seeded user: **`alex`** / **`alex123`** (PBKDF2-HMAC-SHA256).
+    - Default SQLite path: **`shared/memevault.sqlite`**.
+    - All Vault folders live strictly under **`exports/`** in lowercase ASCII `snake_case` with `video/` and `audio/` subfolders. Pre-seeded 12 defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
+    - Categories are linked 1:1 with Vault folder names, stored strictly in **UPPERCASE alphanumeric** (letters, digits, spaces only — no special characters, no duplicates, max **20** categories).
+    - Every asset's `title` and disk `file_stem` are ALWAYS identical (`4` to `128` characters), globally unique across all folders and categories; duplicate `.mp3` audio extraction from the same video is blocked.
+    - Strict **10-minute (`600` seconds)** maximum duration ceiling for downloads, imports, edits, and 60-second splits.
+    - Full i18n in Settings: **English (default)**, **Português**, and **Español**.
+8. **Mandatory Rust quality (`BeautifulRust`):** Activate `.agents/skills/rust-best-practices/SKILL.md` and `.agents/skills/rust-review/SKILL.md` in every Rust session.
 
 ---
 
-## 3. Comandos Rápidos (Windows PowerShell)
+## 3. Quick Commands (Windows PowerShell)
 
 ```powershell
-# Garantir hooks ativos
+# Ensure Git hooks are active
 git config core.hooksPath .githooks
 
-# Build frontend Web (React + Inertia + Tailwind v4)
+# Build Web frontend (React + Inertia + Tailwind CSS v4)
 cmd /c "set PATH=%USERPROFILE%\.bun\bin;%PATH% && cd /d C:\dev\vault\web && bun install && bun run build"
 
-# Testes Desktop (sequencial, -j 1)
-cmd /c "set PATH=%USERPROFILE%\.cargo\bin;%PATH% && if exist %LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat call %LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat && cd /d C:\dev\vault\desktop && cargo test -j 1"
+# Sequential tests (-j 1)
+cmd /c "cd /d C:\dev\vault\web && cargo test -j 1"
+cmd /c "cd /d C:\dev\vault\desktop && cargo test -j 1"
+cmd /c "cd /d C:\dev\vault\mobile && cargo test -j 1"
 
-# Testes Web (sequencial, -j 1)
-cmd /c "set PATH=%USERPROFILE%\.cargo\bin;%PATH% && if exist %LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat call %LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat && cd /d C:\dev\vault\web && cargo test -j 1"
+# Full E2E suite (offline FFmpeg + live 5-platform real links)
+cmd /c "C:\dev\vault\run-e2e-real.bat"
 
-# Testes Mobile (sequencial, -j 1)
-cmd /c "set PATH=%USERPROFILE%\.cargo\bin;%PATH% && if exist %LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat call %LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat && cd /d C:\dev\vault\mobile && cargo test -j 1"
-
-# Release sincronizado (Web + Desktop + Mobile)
+# Synchronized release (Web + Desktop + Mobile APK)
 cmd /c "C:\dev\vault\build-all-release.bat"
 
-# Release sincronizado + publicação automática no GitHub Releases
+# Synchronized release + publish to GitHub Releases
 cmd /c "C:\dev\vault\build-all-release.bat --publish"
 ```
 
 ---
 
-## 4. Referências
+## 4. References
 
-- Regras: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-memevault.md`, `.agents/rules/code-style-and-git.md`
+- Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-memevault.md`, `.agents/rules/code-style-and-git.md`
 - Workflow: `.agents/workflows/rust-session.md`
 - Skills: `.agents/skills/rust-best-practices/SKILL.md`, `.agents/skills/rust-review/SKILL.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/media-pipeline/SKILL.md`, `.agents/skills/sync-release/SKILL.md`
-- Documentação: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-memevault.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`
+- Documentation: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-memevault.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`

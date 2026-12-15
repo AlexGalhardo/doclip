@@ -1,12 +1,15 @@
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::sanitize_vault_folder_name;
+use crate::domain::{
+    MAX_CATEGORIES, sanitize_category_name, sanitize_vault_folder_name,
+    vault_folder_to_category_name,
+};
 use crate::i18n::tr;
 use crate::store::VaultDeleteMode;
 use crate::ui::MemeVaultApp;
@@ -18,6 +21,7 @@ pub enum ActiveModal {
     VaultForm {
         editing_vault_id: Option<i64>,
     },
+    CategoryForm,
     AssetEdit {
         asset_id: i64,
         selected_category_id: Option<i64>,
@@ -37,18 +41,19 @@ pub enum ActiveModal {
 }
 
 pub struct ModalInputs {
-    pub asset_title_input: Entity<InputState>,
-    pub asset_filename_input: Entity<InputState>,
+    pub asset_name_input: Entity<InputState>,
+    pub category_name_input: Entity<InputState>,
 }
 
 impl ModalInputs {
     pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
-        let asset_title_input = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
-        let asset_filename_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("File name (no extension)"));
+        let asset_name_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Unified asset name (4–128 chars)"));
+        let category_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("E.G. MEMES 2026"));
         Self {
-            asset_title_input,
-            asset_filename_input,
+            asset_name_input,
+            category_name_input,
         }
     }
 }
@@ -86,6 +91,7 @@ pub fn render_active_modal(
                     .display()
                     .to_string();
 
+                let linked_cat = vault_folder_to_category_name(&preview_slug);
                 v_flex()
                     .w(px(540.))
                     .p_6()
@@ -134,7 +140,9 @@ pub fn render_active_modal(
                                     .text_xs()
                                     .font_semibold()
                                     .text_color(indigo())
-                                    .child(format!("exports/{preview_slug} (video/ + audio/)")),
+                                    .child(format!(
+                                        "exports/{preview_slug} (video/ + audio/) · Category: {linked_cat}"
+                                    )),
                             )
                             .child(div().text_xs().text_color(muted).child(preview_path)),
                     )
@@ -202,6 +210,97 @@ pub fn render_active_modal(
                     )
                     .into_any_element()
             }
+            ActiveModal::CategoryForm => {
+                let raw = app
+                    .modal_inputs
+                    .category_name_input
+                    .read(cx)
+                    .value()
+                    .to_string();
+                let cat_count = snap.categories.len();
+                let preview = match sanitize_category_name(&raw) {
+                    Ok((upper, _)) => format!("Will save as: {upper}"),
+                    Err(e) if !raw.trim().is_empty() => e,
+                    Err(_) => tr(lang, "cat.hint").to_string(),
+                };
+                v_flex()
+                    .w(px(500.))
+                    .p_6()
+                    .gap_4()
+                    .rounded_2xl()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .shadow_lg()
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .items_center()
+                            .child(div().text_lg().font_bold().child(format!(
+                                "{} ({cat_count}/{MAX_CATEGORIES})",
+                                tr(lang, "cat.modal_title")
+                            )))
+                            .child(
+                                Button::new("modal-close-cat")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Close)
+                                    .label(tr(lang, "btn.close"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(labeled_field(
+                        "Category name * (UPPERCASE, letters & numbers only)",
+                        Input::new(&app.modal_inputs.category_name_input),
+                        muted,
+                    ))
+                    .child(div().text_xs().text_color(indigo()).child(preview))
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .pt_2()
+                            .child(
+                                Button::new("modal-cancel-cat")
+                                    .outline()
+                                    .label(tr(lang, "btn.cancel"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("modal-save-cat")
+                                    .primary()
+                                    .disabled(cat_count >= MAX_CATEGORIES)
+                                    .label(tr(lang, "btn.create_category"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let raw_val = this
+                                            .modal_inputs
+                                            .category_name_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
+                                        match this.backend.create_category(&raw_val) {
+                                            Ok(cat) => {
+                                                this.active_modal = None;
+                                                this.reload_snapshot();
+                                                this.toast_success(
+                                                    format!("Category '{}' created.", cat.name),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                            Err(err) => this.toast_error(err, window, cx),
+                                        }
+                                    })),
+                            ),
+                    )
+                    .into_any_element()
+            }
             ActiveModal::AssetEdit {
                 asset_id,
                 selected_category_id,
@@ -242,13 +341,8 @@ pub fn render_active_modal(
                             ),
                     )
                     .child(labeled_field(
-                        "Title *",
-                        Input::new(&app.modal_inputs.asset_title_input),
-                        muted,
-                    ))
-                    .child(labeled_field(
-                        "File name on disk (without extension)",
-                        Input::new(&app.modal_inputs.asset_filename_input),
+                        "Asset Name * (4–128 chars — same title & file name on disk)",
+                        Input::new(&app.modal_inputs.asset_name_input),
                         muted,
                     ))
                     .child(labeled_field(
@@ -315,15 +409,9 @@ pub fn render_active_modal(
                                     .primary()
                                     .label(tr(lang, "btn.save"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        let title = this
+                                        let unified_name = this
                                             .modal_inputs
-                                            .asset_title_input
-                                            .read(cx)
-                                            .value()
-                                            .to_string();
-                                        let fname = this
-                                            .modal_inputs
-                                            .asset_filename_input
+                                            .asset_name_input
                                             .read(cx)
                                             .value()
                                             .to_string();
@@ -337,8 +425,8 @@ pub fn render_active_modal(
                                         };
                                         match this.backend.edit_asset_full(
                                             aid,
-                                            &title,
-                                            Some(fname.as_str()),
+                                            &unified_name,
+                                            Some(unified_name.as_str()),
                                             cat_id,
                                             vault_id,
                                         ) {

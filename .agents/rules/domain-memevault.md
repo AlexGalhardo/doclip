@@ -1,13 +1,21 @@
 ---
-description: Regras de dominio obrigatorias do MemeVault (login, categorias, limite de 10 minutos, espaco em disco, cortes 60s e previews).
+description: Core product and domain invariants for MemeVault.
 ---
 
-# Regra: Dominio MemeVault
+# Rule: MemeVault Domain Invariants
 
-1. **Autenticacao:** usuario inicial semeado no SQLite: `alex` / `alex123` (PBKDF2-HMAC-SHA256).
-2. **Categorias iniciais obrigatorias (6):** `Risadas`, `Danças`, `Não Acredito`, `Games`, `Filmes`, `Chorando`.
-3. **Navegacao principal (8 itens na sidebar):** `Vault`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 seconds`.
-4. **Limite maximo de duracao:** rejeitar videos maiores de **10 minutos (`600` segundos)** em downloads, importacoes, edicoes e cortes de 60 segundos.
-5. **Cortes de 60 segundos:** dividir automaticamente em blocos consecutivos de ate 60 segundos (ex.: 2m25s = 3 videos de 60s, 60s e 25s) com 1 clique.
-6. **Espaco em disco:** calcular e exibir o tamanho ocupado em disco de cada pasta (vault) e de cada video/audio individual.
-7. **Preview completo de video:** oferecer preview para assistir o video completo no Vault, nos Downloads, no Edit Video e no 60 seconds.
+1. **Default Authentication:** Seeded admin user `alex` / `alex123` (PBKDF2-HMAC-SHA256 via `ring`).
+2. **Shared SQLite Database:** Default database path is `<project>/shared/memevault.sqlite`, shared by Desktop, Web, and local Mobile previews.
+3. **Vault Folders (`exports/`):**
+    - All vaults live strictly under `exports/` with lowercase ASCII `snake_case` names and `video/` + `audio/` subfolders.
+    - 12 pre-seeded defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
+4. **Linked Categories:**
+    - Strictly UPPERCASE alphanumeric (`A-Z`, `0-9`, spaces only; no special characters; case-insensitive unique; maximum **20** categories).
+    - Every created or renamed Vault folder automatically ensures its linked UPPERCASE category exists (e.g., `nao_acredito` -> `NAO ACREDITO`, `games` -> `GAMES`).
+5. **Unified Asset Naming & Uniqueness:**
+    - `title` and disk `file_stem` are ALWAYS identical (`4` to `128` characters).
+    - Duplicate asset names are blocked globally across ALL folders and ALL categories.
+    - Extracting `.mp3` audio from the same video twice is blocked.
+6. **10-Minute Ceiling:** Strict maximum duration of **10 minutes (`600` seconds)** across downloads, uploads, edits, and 60-second splits.
+7. **Session Delete Protection:** Deletion is disabled by default on startup; all Delete buttons stay completely hidden from the UI until explicitly enabled in Settings.
+8. **i18n:** English (default), Português, and Español selectable in Settings.

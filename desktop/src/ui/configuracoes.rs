@@ -629,6 +629,81 @@ pub fn render_configuracoes_page(
                                 })
                                 .child(if has_ffmpeg { "OK" } else { "Missing" }),
                         ),
+                )
+                // Reddit / Social Authentication Cookies (yt-dlp --cookies / --cookies-from-browser)
+                .child(
+                    v_flex()
+                        .pt_3()
+                        .border_t_1()
+                        .border_color(border)
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .child(tr(lang, "reddit.auth_title")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(tr(lang, "reddit.auth_hint")),
+                        )
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Button::new("cfg-pick-cookies")
+                                        .outline()
+                                        .small()
+                                        .icon(IconName::FolderOpen)
+                                        .label(tr(lang, "reddit.pick_cookies"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.pick_cookies_file(window, cx);
+                                        })),
+                                )
+                                .children(["firefox", "chrome", "edge", "brave"].into_iter().map(
+                                    |b| {
+                                        let active = app
+                                            .tools
+                                            .cookies_browser
+                                            .as_deref()
+                                            .is_some_and(|cur| cur == b);
+                                        let btn = Button::new(format!("cfg-cookies-browser-{b}"))
+                                            .small()
+                                            .label(b)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.set_cookies_browser(b, window, cx);
+                                            }));
+                                        if active { btn.primary() } else { btn.outline() }
+                                    },
+                                ))
+                                .when(
+                                    app.tools.cookies_file.is_some()
+                                        || app.tools.cookies_browser.is_some(),
+                                    |row| {
+                                        row.child(
+                                            Button::new("cfg-clear-cookies")
+                                                .ghost()
+                                                .small()
+                                                .label(tr(lang, "reddit.clear_cookies"))
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.clear_cookies(window, cx);
+                                                })),
+                                        )
+                                    },
+                                ),
+                        )
+                        .when_some(app.tools.cookies_file.clone(), |el, path| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(emerald_text(dark))
+                                    .child(format!("Active cookies.txt: {}", path.display())),
+                            )
+                        }),
                 ),
         )
 }

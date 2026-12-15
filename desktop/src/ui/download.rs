@@ -165,7 +165,7 @@ pub fn render_download_page(
                                                     app.download_ui.format != DownloadFormat::Mp4,
                                                     |b| b.outline(),
                                                 )
-                                                .label(".mp4 (video/)")
+                                                .label(".mp4")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.download_ui.format = DownloadFormat::Mp4;
                                                     cx.notify();
@@ -181,7 +181,7 @@ pub fn render_download_page(
                                                     app.download_ui.format != DownloadFormat::Mp3,
                                                     |b| b.outline(),
                                                 )
-                                                .label(".mp3 (audio/)")
+                                                .label(".mp3")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.download_ui.format = DownloadFormat::Mp3;
                                                     cx.notify();
@@ -202,11 +202,7 @@ pub fn render_download_page(
                                         .small()
                                         .when(active, ButtonVariants::primary)
                                         .when(!active, |b| b.outline())
-                                        .label(format!(
-                                            "{} ({})",
-                                            v.name,
-                                            format_bytes(v.size_bytes)
-                                        ))
+                                        .label(v.name.clone())
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.download_ui.target_vault_id = Some(vid);
                                             cx.notify();
@@ -283,6 +279,100 @@ pub fn render_download_page(
                                 })),
                             muted,
                         ))
+                        .when(platform == MediaPlatform::Reddit, |card| {
+                            let active_file = app
+                                .tools
+                                .cookies_file
+                                .as_ref()
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_default();
+                            let active_browser =
+                                app.tools.cookies_browser.clone().unwrap_or_default();
+                            card.child(
+                                v_flex()
+                                    .p_3()
+                                    .gap_2()
+                                    .rounded_lg()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.background)
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_bold()
+                                            .child(tr(lang, "reddit.auth_title")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(tr(lang, "reddit.auth_hint")),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                Button::new("reddit-pick-cookies")
+                                                    .outline()
+                                                    .small()
+                                                    .icon(IconName::FolderOpen)
+                                                    .label(tr(lang, "reddit.pick_cookies"))
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.pick_cookies_file(window, cx);
+                                                        },
+                                                    )),
+                                            )
+                                            .children(
+                                                ["firefox", "chrome", "edge", "brave"]
+                                                    .into_iter()
+                                                    .map(|b| {
+                                                        let active = active_browser == b;
+                                                        Button::new(format!("reddit-browser-{b}"))
+                                                            .small()
+                                                            .when(active, ButtonVariants::primary)
+                                                            .when(!active, |btn| btn.outline())
+                                                            .label(b)
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    this.set_cookies_browser(
+                                                                        b, window, cx,
+                                                                    );
+                                                                },
+                                                            ))
+                                                    }),
+                                            )
+                                            .when(
+                                                !active_file.is_empty()
+                                                    || !active_browser.is_empty(),
+                                                |row| {
+                                                    row.child(
+                                                        Button::new("reddit-clear-cookies")
+                                                            .ghost()
+                                                            .small()
+                                                            .label(tr(lang, "reddit.clear_cookies"))
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.clear_cookies(window, cx);
+                                                                },
+                                                            )),
+                                                    )
+                                                },
+                                            ),
+                                    )
+                                    .when(!active_file.is_empty(), |box_el| {
+                                        box_el.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(emerald_text(dark))
+                                                .truncate()
+                                                .child(format!("cookies.txt: {active_file}")),
+                                        )
+                                    }),
+                            )
+                        })
                         // 2-Stage Loading Bar
                         .when(busy, |el| {
                             let (step1_done, pct, label_text) = match &stage {

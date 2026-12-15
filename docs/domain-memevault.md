@@ -1,19 +1,30 @@
-# Domínio e Requisitos do MemeVault
+# Domain Rules (`MemeVault`)
 
-## Propósito
-Centralizar downloads, organização em pastas, visualização completa e edição rápida de vídeos curtos e memes para criação de conteúdo (Reels, Shorts, Stories, TikTok, WhatsApp e Telegram).
+All core business invariants live in `shared/domain.rs` and `shared/store.rs` and are enforced identically across Desktop, Web, and Mobile.
 
-## Navegação Principal (8 Links da Sidebar)
-1. **Vault:** gerenciamento de pastas (criar, editar, excluir, escanear), mover assets entre pastas, trocar categoria, ver espaço ocupado em disco por vault e por vídeo individual, e preview completo do vídeo.
-2. **YouTube:** download de YouTube / YouTube Shorts (`.mp4` ou `.mp3`), nome customizado, pasta, categoria e preview.
-3. **X.com:** download de vídeos do X/Twitter (`.mp4` ou `.mp3`), nome customizado, pasta, categoria e preview.
-4. **Reddit:** download de vídeos do Reddit (`.mp4` ou `.mp3`), nome customizado, pasta, categoria e preview.
-5. **Instagram:** download de Instagram Reels (`.mp4` ou `.mp3`), nome customizado, pasta, categoria e preview.
-6. **TikTok:** download de vídeos curtos do TikTok (`.mp4` ou `.mp3`), nome customizado, pasta, categoria e preview.
-7. **Edit Video:** selecionar vídeo do Vault ou fazer upload local, cortar tempo (`start`..`end`) e fazer crop de dimensões (`x`, `y`, `width`, `height`) com preview completo.
-8. **60 seconds:** selecionar vídeo do Vault ou fazer upload (> 60s e <= 600s) e gerar automaticamente blocos de 60 segundos com 1 clique (ex.: 2m25s → 60s + 60s + 25s).
+## 1. Vault Folders (`exports/`)
+- All media is stored strictly inside `exports/<vault_name>/{video,audio}/`.
+- Vault folder names are normalized to strict lowercase ASCII `snake_case` (no spaces or special characters).
+- 12 default vaults are seeded automatically:
+  `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
 
-## Restrições de Domínio
-- **Duração máxima:** `600` segundos (10 minutos). Vídeos maiores são recusados antes do download, importação ou processamento.
-- **Autenticação inicial:** `alex` / `alex123`.
-- **Categorias iniciais:** `Risadas`, `Danças`, `Não Acredito`, `Games`, `Filmes`, `Chorando`.
+## 2. Linked Categories (Max 20)
+- Categories accept **only ASCII letters, digits, and single spaces**, saved and typed in **UPPERCASE** with zero special characters and case-insensitive uniqueness.
+- Maximum **20** categories total (`MAX_CATEGORIES = 20`).
+- Every Vault folder automatically creates/links its matching UPPERCASE category (e.g., creating `nao_acredito` ensures category `NAO ACREDITO`; `games` ensures `GAMES`).
+
+## 3. Unified Asset Naming & Duplicate Prevention
+- Every asset's `title` and physical filename stem on disk are always identical.
+- Length must be between **4 and 128 characters** (`MIN_ASSET_NAME_LEN = 4`, `MAX_ASSET_NAME_LEN = 128`).
+- **Global duplicate blocking:** Saving two assets with the same name is blocked across ALL vaults and ALL categories.
+- **Duplicate audio blocking:** Extracting `.mp3` audio from the same video asset twice is blocked.
+
+## 4. 10-Minute Maximum Duration
+- Every download, local upload/import, edit, and 60-second split enforces `duration_secs <= 600.0` (10 minutes).
+
+## 5. Session Delete Protection
+- At startup of every session, item deletion is **disabled** (`session_delete_enabled = false`) and all Delete buttons remain completely hidden from the UI.
+- Users must explicitly enable *"Allow deleting items in this session?"* in Settings to reveal Delete buttons, and every delete still requires modal confirmation.
+
+## 6. Internationalization (i18n)
+- Supported languages: **English (Default)**, **Português**, and **Español**, persisted in SQLite (`app_prefs.lang`).

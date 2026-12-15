@@ -1,30 +1,49 @@
-# Esquema do Banco de Dados (SQLite)
+# Database Schema
 
-Todas as plataformas compartilham exatamente a mesma migração SQLite via `laravel-rust` (`2026_12_15_000001_create_memevault_tables.rs`), com `PRAGMA journal_mode = WAL` e `PRAGMA foreign_keys = ON`.
+MemeVault uses **SQLite** in WAL mode (`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`) managed through `laravel-rust` migrations.
 
-## Tabelas
+## Default Location
+
+- `<workspace>/shared/memevault.sqlite` (shared across Desktop, Web, and local Mobile previews).
+- Standalone executables placed outside the repository resolve `memevault.sqlite` beside the executable.
+- Can be overridden via `DATABASE_URL` or `MEMEVAULT_DB_PATH`.
+
+## Migration Synchronization
+
+Migrations in `desktop/database/migrations/`, `web/database/migrations/`, and `mobile/database/migrations/` **must remain byte-for-byte identical**. The `.githooks/pre-commit` hook blocks commits if any target diverges.
+
+## Tables
 
 ### `users`
-Armazena contas locais com hash PBKDF2-HMAC-SHA256 (100.000 iterações, salt aleatório de 16 bytes, digest de 32 bytes).
-- **Seed inicial obrigatório:** `username = "alex"`, senha `"alex123"`.
+Stores local user accounts authenticated via PBKDF2-HMAC-SHA256 (`ring`).
+- Seeded default admin: `alex` / `alex123`.
 
 ### `categories`
-Classificação individual de cada asset.
-- **Seed inicial obrigatório (6 categorias):**
-    1. `Risadas` (`risadas`)
-    2. `Danças` (`dancas`)
-    3. `Não Acredito` (`nao-acredito`)
-    4. `Games` (`games`)
-    5. `Filmes` (`filmes`)
-    6. `Chorando` (`chorando`)
+Stores asset classification categories.
+- Strictly **UPPERCASE alphanumeric** (`A-Z`, `0-9`, single spaces; no special characters).
+- Case-insensitive unique (`name` and `slug`).
+- Maximum **20** categories enforced in `shared/store.rs`.
+- Automatically linked 1:1 with every Vault folder name (`games` -> `GAMES`, `nao_acredito` -> `NAO ACREDITO`, etc.).
 
 ### `vaults`
-Pastas gerenciadas pelo usuário (`id`, `name`, `folder_path`, `description`, `created_at`, `updated_at`).
-- Cada vault aponta para um diretório real no sistema de arquivos.
-- O espaço ocupado em disco (`size_bytes`) é calculado dinamicamente somando os arquivos do vault.
+Stores managed Vault folders located strictly under `exports/<snake_case>/`.
+- 12 pre-seeded default vaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
+- Each folder contains `video/` and `audio/` subfolders.
 
 ### `assets`
-Vídeos `.mp4` e áudios `.mp3` salvos nos vaults (`id`, `vault_id`, `category_id`, `title`, `file_name`, `file_path`, `format`, `platform`, `source_url`, `duration_secs`, `width`, `height`, `size_bytes`, `thumbnail_path`, `created_at`, `updated_at`).
+Stores every `.mp4` video and `.mp3` audio clip.
+- `title` and disk filename stem (`file_name` without extension) are always identical (`4..=128` chars).
+- Global uniqueness across all vaults and categories enforced before insert and rename.
+- Tracks `vault_id`, `category_id`, `file_path`, `format`, `platform`, `source_url` (`extracted:<video_id>` for extracted MP3s), `duration_secs`, `width`, `height`, `size_bytes`, `thumbnail_path`, `created_at`, and `updated_at`.
 
 ### `app_prefs`
-Preferências persistidas chave-valor (`theme`, `side_min`, `yt_dlp_path`, `ffmpeg_path`, `ffprobe_path`, `default_vault_root`, `server_url`).
+Key-value store for user preferences:
+- `theme` (`dark` | `light`)
+- `lang` (`en` | `pt` | `es`)
+- `side_min` (`0` | `1`, collapsible sidebar state)
+- `zoom_pct` (`80` | `100` | `120`)
+- `fullscreen` (`0` | `1`)
+- `auto_upgrade` (`0` | `1`)
+- `yt_dlp_path`, `ffmpeg_path`, `ffprobe_path`
+- `yt_dlp_cookies_browser`, `yt_dlp_cookies_file`
+- `default_vault_root`, `server_url`

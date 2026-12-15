@@ -71,7 +71,13 @@ fn resolve_db_path() -> PathBuf {
 
 async fn resolve_tools() -> media::MediaTools {
     let prefs = store::load_prefs().await.unwrap_or_default();
-    media::discover_tools(&prefs.yt_dlp_path, &prefs.ffmpeg_path, &prefs.ffprobe_path)
+    media::discover_tools_with_cookies(
+        &prefs.yt_dlp_path,
+        &prefs.ffmpeg_path,
+        &prefs.ffprobe_path,
+        &prefs.yt_dlp_cookies_browser,
+        &prefs.yt_dlp_cookies_file,
+    )
 }
 
 /// Returns the complete Vault snapshot plus tool availability for web and mobile LAN clients.
@@ -109,14 +115,20 @@ pub struct UpdatePrefsPayload {
     #[serde(default)]
     pub lang: Option<String>,
     #[serde(default)]
+    pub side_min: Option<bool>,
+    #[serde(default)]
     pub zoom_pct: Option<u16>,
     #[serde(default)]
     pub fullscreen: Option<bool>,
     #[serde(default)]
     pub auto_upgrade: Option<bool>,
+    #[serde(default)]
+    pub yt_dlp_cookies_browser: Option<String>,
+    #[serde(default)]
+    pub yt_dlp_cookies_file: Option<String>,
 }
 
-/// Persists UI preferences (theme, lang, zoom, fullscreen, auto_upgrade).
+/// Persists UI preferences (theme, lang, side_min, zoom, fullscreen, auto_upgrade, cookies).
 pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Response {
     let mut prefs = store::load_prefs().await.unwrap_or_default();
     if let Some(theme) = payload.theme {
@@ -129,6 +141,9 @@ pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Re
     if let Some(lang) = payload.lang {
         prefs.lang = crate::i18n::Lang::from_code(&lang).code().to_string();
     }
+    if let Some(side_min) = payload.side_min {
+        prefs.side_min = side_min;
+    }
     if let Some(zoom) = payload.zoom_pct {
         prefs.zoom_pct = normalize_zoom_pct(zoom);
     }
@@ -138,9 +153,30 @@ pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Re
     if let Some(au) = payload.auto_upgrade {
         prefs.auto_upgrade = au;
     }
+    if let Some(browser) = payload.yt_dlp_cookies_browser {
+        prefs.yt_dlp_cookies_browser = browser.trim().to_ascii_lowercase();
+    }
+    if let Some(file) = payload.yt_dlp_cookies_file {
+        prefs.yt_dlp_cookies_file = file.trim().to_string();
+    }
     match store::save_prefs(&prefs).await {
         Ok(()) => Json(json!({ "ok": true, "prefs": prefs })).into_response(),
         Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CategoryPayload {
+    pub name: String,
+}
+
+/// Creates a new UPPERCASE alphanumeric category (max 20 total, no special chars, no duplicates).
+pub async fn create_category(AxumJson(payload): AxumJson<CategoryPayload>) -> Response {
+    match store::create_category(&payload.name).await {
+        Ok(category) => Json(json!({ "category": category }))
+            .into_response()
+            .with_status(StatusCode::CREATED),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
     }
 }
 
@@ -275,9 +311,20 @@ pub async fn delete_asset(Params(id): Params<i64>) -> Response {
 }
 
 /// Extracts `.mp3` audio from an existing video asset directly into `<vault>/audio/`.
+/// Blocks extracting the same audio twice and enforces global name uniqueness.
 pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
     let Ok(Some(asset)) = store::find_asset(id).await else {
         return json_err(StatusCode::NOT_FOUND, "Vídeo não encontrado.");
+    };
+    if asset.format.eq_ignore_ascii_case("mp3") {
+        return json_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Este asset já é um arquivo de áudio (.mp3).",
+        );
+    }
+    let clean_audio_stem = match store::assert_audio_not_extracted_yet(&asset).await {
+        Ok(s) => s,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
     };
     let Ok(Some(vault)) = store::find_vault(asset.vault_id).await else {
         return json_err(StatusCode::NOT_FOUND, "Pasta (Vault) não encontrada.");
@@ -285,10 +332,9 @@ pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
     let tools = resolve_tools().await;
     let video_path = PathBuf::from(&asset.file_path);
     let vault_dir = PathBuf::from(&vault.folder_path);
-    let stem = asset.title.clone();
 
     let processed = match tokio::task::spawn_blocking(move || {
-        media::extract_audio_mp3(&tools, &video_path, &vault_dir, &stem)
+        media::extract_audio_mp3(&tools, &video_path, &vault_dir, &clean_audio_stem)
     })
     .await
     {
@@ -300,12 +346,12 @@ pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
     let record = NewAssetRecord {
         vault_id: vault.id,
         category_id: asset.category_id,
-        title: format!("{} (MP3)", processed.title),
+        title: processed.title,
         file_name: processed.file_name,
         file_path: processed.file_path.to_string_lossy().to_string(),
         format: "mp3".into(),
         platform: asset.platform,
-        source_url: asset.source_url,
+        source_url: format!("extracted:{id}"),
         duration_secs: processed.duration_secs,
         width: 0,
         height: 0,
@@ -346,12 +392,10 @@ pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Res
         Ok(p) => p,
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
     };
-    if payload.custom_name.trim().is_empty() {
-        return json_err(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Informe o nome do arquivo (campo obrigatório).",
-        );
-    }
+    let clean_name = match store::assert_unique_asset_name(&payload.custom_name, None).await {
+        Ok(name) => name,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    };
     let format = match payload.format.parse::<DownloadFormat>() {
         Ok(f) => f,
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
@@ -369,7 +413,7 @@ pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Res
     let req = DownloadRequest {
         platform,
         url: payload.url.clone(),
-        custom_name: payload.custom_name.clone(),
+        custom_name: clean_name,
         format,
         output_dir: PathBuf::from(&vault.folder_path),
         thumb_dir,
@@ -453,12 +497,10 @@ pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) ->
     if let Err(err) = platform.validate_url(&payload.url) {
         return json_err(StatusCode::UNPROCESSABLE_ENTITY, err);
     }
-    if payload.custom_name.trim().is_empty() {
-        return json_err(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Informe o nome do arquivo (campo obrigatório).",
-        );
-    }
+    let clean_name = match store::assert_unique_asset_name(&payload.custom_name, None).await {
+        Ok(name) => name,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    };
     let format = match payload.format.parse::<DownloadFormat>() {
         Ok(f) => f,
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
@@ -493,7 +535,7 @@ pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) ->
         let req = DownloadRequest {
             platform,
             url: payload.url.clone(),
-            custom_name: payload.custom_name.clone(),
+            custom_name: clean_name,
             format,
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir,

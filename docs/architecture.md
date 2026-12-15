@@ -1,26 +1,35 @@
-# Arquitetura do MemeVault
+# Architecture
 
-O **MemeVault** é um monorepo Rust tri-alvo centrado em **Laravel Rust + SQLite**, projetado para organizar, baixar, pré-visualizar e editar vídeos curtos e memes localmente com paridade funcional entre **Desktop Windows**, **Web** e **Mobile Android**.
+MemeVault is a **Rust tri-target monorepo** designed around a shared domain and persistence core (`shared/`) consumed by three first-class frontends that operate on the same local SQLite database (`shared/memevault.sqlite`) and folder structure (`exports/` and `uploads/`).
 
-```mermaid
-flowchart LR
-    Shared["shared/ (Domínio, Auth PBKDF2, Validação 10min, Split 60s)"]
-    Desktop["desktop/ (GPUI Kit + Laravel Rust + SQLite + Player Inline)"]
-    Web["web/ (Laravel Rust + React + Inertia + Tailwind v4 + HTTP Range)"]
-    Mobile["mobile/ (Slint Kit + Laravel Rust + SQLite + Android VideoView & MediaMuxer)"]
-    Tools["yt-dlp / youtube-dl + FFmpeg / FFprobe"]
+## Directory Layout
 
-    Shared --> Desktop
-    Shared --> Web
-    Shared --> Mobile
-    Desktop --> Tools
-    Web --> Tools
-    Mobile -. "Ponte LAN opcional" .-> Web
+```text
+vault/
+├── assets/               # Canonical official icon (`logo.png`)
+├── exports/              # All managed Vault folders (<snake_case>/{video,audio})
+├── uploads/              # Archived raw local video uploads
+├── shared/               # Shared Rust modules (auth, domain, i18n, store, media) + default memevault.sqlite
+├── desktop/              # Native Windows 10 app (GPUI Kit + Laravel Rust + live FFmpeg video player)
+├── web/                  # Self-hosted Web app (Laravel Rust + Inertia.js + React + Tailwind CSS v4)
+├── mobile/               # Native Android APK (Slint Kit + Laravel Rust + VideoView + MediaMuxer)
+├── docs/                 # Technical documentation (English)
+├── .agents/              # Rules, skills, and workflows for AI agents
+└── .githooks/            # Pre-commit / pre-push quality & sync guards
 ```
 
-## Responsabilidade de cada módulo
+## Shared Core (`shared/`)
 
-- **`shared/`**: tipos de domínio (`Category`, `VaultFolder`, `MediaAsset`, `MediaPlatform`, `DownloadFormat`, `TrimRange`, `CropRect`, `SplitSegment`), autenticação PBKDF2 (`alex`/`alex123`), cálculo de segmentos de 60 segundos, formatação de tamanho em disco e validação de URLs por plataforma.
-- **`desktop/`**: executável nativo Windows (`gpui-kit` + `laravel-rust` + SQLite). Inclui player de frames inline via FFmpeg, abertura em player completo/navegador, gerenciador de pastas reais do PC, download automático de `yt-dlp.exe` e servidor HTTP LAN opcional para o app Android.
-- **`web/`**: servidor `laravel-rust` com Inertia.js, React, TypeScript e Tailwind CSS v4 (compilado com Vite + Bun). Oferece streaming HTTP `206 Partial Content` (`/media/{id}`) para preview completo de vídeos e áudios em HTML5 `<video>`/`<audio>`, upload de arquivos, editor visual com caixa de crop e corte em 60 segundos.
-- **`mobile/`**: APK Android nativo (`slint` + `slint-kit` + `laravel-rust` + SQLite + `cargo apk2`). Inclui `MemeVaultActivity.java` com `VideoView` nativo em modal fullscreen para assistir vídeos completos com áudio, seletor de vídeos da galeria (`ACTION_OPEN_DOCUMENT`), trim e corte de 60 segundos nativos via `MediaExtractor`/`MediaMuxer`, recebimento de links via Compartilhar (`ACTION_SEND`) e ponte LAN opcional para o servidor PC.
+Each target includes `shared/` modules via `#[path = "../../shared/..."]` inside its crate root (`src/lib.rs`):
+
+- `shared/auth.rs`: PBKDF2-HMAC-SHA256 (`ring`) hashing and verification (`alex` / `alex123` initial seed).
+- `shared/domain.rs`: Pure domain types (`MediaPlatform`, `DownloadFormat`, `VaultFolder`, `Category`, `MediaAsset`, `AppPrefs`, `TrimRange`, `CropRect`, `SplitSegment`), `snake_case` Vault normalization, UPPERCASE alphanumeric category validation (max 20), 4–128 char unified asset naming, and the 10-minute (`600s`) duration ceiling.
+- `shared/i18n.rs`: Tri-lingual UI dictionary (`en` default, `pt`, `es`).
+- `shared/store.rs`: SQLite persistence via `laravel-rust`, auto-seeding 12 default vaults + 12 linked UPPERCASE categories, automatic Vault-to-Category linking, global asset name uniqueness, duplicate MP3 extraction blocking, and workspace-relative `exports/` / `uploads/` resolution.
+- `shared/media.rs`: External tool discovery (`yt-dlp`, `ffmpeg`, `ffprobe`, plus `cookies.txt` / `--cookies-from-browser`), two-stage downloads with progress callbacks, FFmpeg trim & visual crop, MP4-to-MP3 extraction, and 60-second Reels splitting.
+
+## Targets
+
+1. **Desktop (`desktop/`):** Native GPUI Kit desktop application featuring a collapsible sidebar, 3-column Home workspace (Folders | Assets | Live Playable Preview), clickable YouTube-style timeline scrubber, visual mouse-drag crop, floating top-right Toast notifications, and local auto-upgrade (`services/updater.rs`).
+2. **Web (`web/`):** Full-stack `laravel-rust` + Inertia.js server embedding the compiled React + Tailwind CSS v4 bundle (`include_bytes!`), serving `/media/{id}` with HTTP Range `206` support and a complete `/api/v1/*` JSON REST API.
+3. **Mobile (`mobile/`):** Native Android APK built with Slint Kit and `cargo apk2`, using an in-process SQLite backend, native Android `VideoView` playback (with playback speed up to 2x), native `MediaMuxer` trim/60s split, and an optional LAN bridge to the PC server for `yt-dlp` downloads.

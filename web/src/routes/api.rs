@@ -13,6 +13,7 @@ pub fn routes(route: &mut Router) {
         v1.post("/vaults", api::create_vault);
         v1.put("/vaults/{id}", api::update_vault);
         v1.delete("/vaults/{id}", api::delete_vault);
+        v1.post("/categories", api::create_category);
 
         v1.post("/assets/{id}/move", api::move_asset);
         v1.post("/assets/{id}/extract-mp3", api::extract_asset_mp3);

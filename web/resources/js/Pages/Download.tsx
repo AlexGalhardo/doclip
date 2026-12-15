@@ -59,6 +59,31 @@ export default function Download({
     const [stage, setStage] = useState<DownloadStage>({ kind: "idle" });
     const [remotePreview, setRemotePreview] = useState<RemotePreviewInfo | null>(null);
     const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(recent_assets[0] ?? null);
+    const [cookiesFile, setCookiesFile] = useState<string>(shared.prefs?.yt_dlp_cookies_file ?? "");
+    const [cookiesBrowser, setCookiesBrowser] = useState<string>(
+        shared.prefs?.yt_dlp_cookies_browser ?? ""
+    );
+
+    const saveCookiesPrefs = async (browser: string, file: string) => {
+        setCookiesBrowser(browser);
+        setCookiesFile(file);
+        try {
+            const resp = await fetch("/api/v1/prefs", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    yt_dlp_cookies_browser: browser,
+                    yt_dlp_cookies_file: file,
+                }),
+            });
+            if (resp.ok) {
+                pushToast("success", "Cookies settings saved.");
+                router.reload({ only: ["prefs"] });
+            }
+        } catch {
+            pushToast("error", "Failed to save cookies settings.");
+        }
+    };
 
     const selectedVault = useMemo(
         () => vaults.find((v) => v.id === vaultId) ?? vaults[0] ?? null,
@@ -91,8 +116,8 @@ export default function Download({
             pushToast("warning", "Video link is required.");
             return;
         }
-        if (!customName.trim()) {
-            pushToast("warning", "File name is required.");
+        if (!customName.trim() || customName.trim().length < 4 || customName.trim().length > 128) {
+            pushToast("warning", "File name must be between 4 and 128 characters.");
             return;
         }
 
@@ -243,7 +268,7 @@ export default function Download({
                                                 : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
                                         }`}
                                     >
-                                        .mp4 (video/)
+                                        .mp4
                                     </button>
                                     <button
                                         type="button"
@@ -254,7 +279,7 @@ export default function Download({
                                                 : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
                                         }`}
                                     >
-                                        .mp3 (audio/)
+                                        .mp3
                                     </button>
                                 </div>
                             </div>
@@ -272,7 +297,7 @@ export default function Download({
                                 >
                                     {vaults.map((v) => (
                                         <option key={v.id} value={v.id}>
-                                            {v.name} ({formatBytes(v.size_bytes)})
+                                            {v.name}
                                         </option>
                                     ))}
                                 </select>
@@ -295,6 +320,50 @@ export default function Download({
                                 </select>
                             </div>
                         </div>
+
+                        {/* Reddit / Platform Cookies bar (Task 10) */}
+                        {platform === "reddit" && (
+                            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+                                <div className="text-xs font-semibold text-white">
+                                    {t(lang, "reddit.auth_title")}
+                                </div>
+                                <p className="text-[11px] text-slate-400">
+                                    {t(lang, "reddit.auth_hint")}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {["", "firefox", "chrome", "edge", "brave"].map((b) => (
+                                        <button
+                                            key={b || "none"}
+                                            type="button"
+                                            onClick={() => saveCookiesPrefs(b, "")}
+                                            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                                                cookiesBrowser === b && !cookiesFile
+                                                    ? "bg-indigo-600 text-white"
+                                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                                            }`}
+                                        >
+                                            {b || "none"}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        type="text"
+                                        value={cookiesFile}
+                                        onChange={(e) => setCookiesFile(e.target.value)}
+                                        placeholder="C:\path\to\cookies.txt"
+                                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => saveCookiesPrefs("", cookiesFile)}
+                                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                                    >
+                                        Save
+                                    </button>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Explicit destination path + Copy Path */}
                         <div className="rounded-xl border border-indigo-500/40 bg-slate-950/90 p-3">

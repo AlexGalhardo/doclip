@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     CropRect, DownloadFormat, MediaPlatform, SplitSegment, TrimRange, plan_60s_splits,
-    sanitize_filename, validate_duration,
+    sanitize_filename, validate_asset_name, validate_duration,
 };
 
 #[cfg(windows)]
@@ -15,12 +15,14 @@ use std::os::windows::process::CommandExt as _;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Resolved external media binary paths (`yt-dlp`/`youtube-dl`, `ffmpeg`, `ffprobe`).
+/// Resolved external media binary paths (`yt-dlp`/`youtube-dl`, `ffmpeg`, `ffprobe`) and auth cookies.
 #[derive(Debug, Clone, Default)]
 pub struct MediaTools {
     pub yt_dlp: Option<PathBuf>,
     pub ffmpeg: Option<PathBuf>,
     pub ffprobe: Option<PathBuf>,
+    pub cookies_browser: Option<String>,
+    pub cookies_file: Option<PathBuf>,
 }
 
 /// Metadata extracted from a local media file via `ffprobe`.
@@ -113,6 +115,18 @@ pub fn managed_bin_dir() -> PathBuf {
 /// Resolves `yt-dlp`/`youtube-dl`, `ffmpeg`, and `ffprobe` from prefs, PATH, and standard Windows locations.
 #[must_use]
 pub fn discover_tools(pref_yt_dlp: &str, pref_ffmpeg: &str, pref_ffprobe: &str) -> MediaTools {
+    discover_tools_with_cookies(pref_yt_dlp, pref_ffmpeg, pref_ffprobe, "", "")
+}
+
+/// Resolves media binaries plus optional `yt-dlp` authentication cookies (`cookies.txt` or browser name).
+#[must_use]
+pub fn discover_tools_with_cookies(
+    pref_yt_dlp: &str,
+    pref_ffmpeg: &str,
+    pref_ffprobe: &str,
+    pref_cookies_browser: &str,
+    pref_cookies_file: &str,
+) -> MediaTools {
     let yt_dlp = resolve_binary(
         pref_yt_dlp,
         &["yt-dlp.exe", "yt-dlp", "youtube-dl.exe", "youtube-dl"],
@@ -125,11 +139,88 @@ pub fn discover_tools(pref_yt_dlp: &str, pref_ffmpeg: &str, pref_ffprobe: &str) 
         &extra_ffmpeg_dirs(),
     );
 
+    let cookies_file = resolve_cookies_file(pref_cookies_file);
+    let cookies_browser = {
+        let trimmed = pref_cookies_browser.trim().to_ascii_lowercase();
+        if trimmed.is_empty() || trimmed == "none" {
+            None
+        } else {
+            Some(trimmed)
+        }
+    };
+
     MediaTools {
         yt_dlp,
         ffmpeg,
         ffprobe,
+        cookies_browser,
+        cookies_file,
     }
+}
+
+fn resolve_cookies_file(preferred: &str) -> Option<PathBuf> {
+    let trimmed = preferred.trim();
+    if !trimmed.is_empty() {
+        let p = PathBuf::from(trimmed);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(env_path) = std::env::var("MEMEVAULT_COOKIES_FILE") {
+        let p = PathBuf::from(env_path.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let managed = managed_bin_dir()
+        .parent()
+        .map(|p| p.join("cookies.txt"))
+        .unwrap_or_else(|| PathBuf::from("cookies.txt"));
+    if managed.is_file() {
+        return Some(managed);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for rel in ["shared/cookies.txt", "cookies.txt", "../shared/cookies.txt"] {
+            let candidate = cwd.join(rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn apply_ytdlp_auth_args(cmd: &mut Command, tools: &MediaTools) {
+    if let Some(file) = tools.cookies_file.as_deref().filter(|p| p.is_file()) {
+        cmd.arg("--cookies").arg(file);
+    } else if let Some(browser) = tools.cookies_browser.as_deref().filter(|b| !b.is_empty()) {
+        cmd.arg("--cookies-from-browser").arg(browser);
+    }
+}
+
+fn format_ytdlp_error(stderr: &str, url: &str) -> String {
+    let lower = stderr.to_ascii_lowercase();
+    if lower.contains("account authentication is required")
+        || lower.contains("login required")
+        || (lower.contains("reddit") && lower.contains("cookies"))
+    {
+        if url.to_ascii_lowercase().contains("reddit.com")
+            || url.to_ascii_lowercase().contains("redd.it")
+        {
+            return "Reddit requires authentication cookies for post URLs. Select a cookies.txt file or browser in Settings / Reddit Auth (or paste a direct v.redd.it link)."
+                .to_string();
+        }
+        return "This platform requires authentication cookies. Select a cookies.txt file or browser in Settings."
+            .to_string();
+    }
+    if lower.contains("failed to decrypt with dpapi")
+        || lower.contains("could not copy chrome cookie database")
+    {
+        return "Browser cookie DB is locked by Chrome/Edge on Windows. Export a Netscape cookies.txt file (e.g. 'Get cookies.txt LOCALLY') and select it in Settings / Reddit Auth."
+            .to_string();
+    }
+    let snippet = stderr.lines().last().unwrap_or("Erro desconhecido").trim();
+    format!("Não foi possível consultar o vídeo: {snippet}")
 }
 
 fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
@@ -389,15 +480,16 @@ pub fn probe_remote_url_with_thumb(
             .to_string()
     })?;
 
-    let output = new_hidden_command(yt_dlp)
+    let mut cmd = new_hidden_command(yt_dlp);
+    apply_ytdlp_auth_args(&mut cmd, tools);
+    let output = cmd
         .args(["--dump-json", "--no-playlist", "--no-warnings", url])
         .output()
         .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let snippet = stderr.lines().last().unwrap_or("Erro desconhecido").trim();
-        return Err(format!("Não foi possível consultar o vídeo: {snippet}"));
+        return Err(format_ytdlp_error(&stderr, url));
     }
 
     let first_line = String::from_utf8_lossy(&output.stdout)
@@ -584,10 +676,7 @@ where
     F: FnMut(f32),
 {
     let url = req.platform.validate_url(&req.url)?;
-    let chosen_title = req.custom_name.trim().to_string();
-    if chosen_title.is_empty() {
-        return Err("Informe o nome do arquivo antes de baixar.".into());
-    }
+    let chosen_stem = validate_asset_name(&req.custom_name)?;
 
     let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
         "yt-dlp / youtube-dl não encontrado. Instale via botão 'Instalar yt-dlp' nas Configurações."
@@ -606,15 +695,17 @@ where
         None => probe_remote_url_with_thumb(tools, &url, Some(&req.thumb_dir))?,
     };
 
-    let dest_path = unique_output_path(&target_dir, &chosen_title, ext);
-    let stem = dest_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("meme")
-        .to_string();
+    let dest_path = target_dir.join(format!("{chosen_stem}.{ext}"));
+    if dest_path.exists() {
+        return Err(format!(
+            "File '{chosen_stem}.{ext}' already exists. Choose a unique name."
+        ));
+    }
+    let stem = chosen_stem.clone();
     let template = target_dir.join(format!("{stem}.%(ext)s"));
 
     let mut cmd = new_hidden_command(yt_dlp);
+    apply_ytdlp_auth_args(&mut cmd, tools);
     cmd.args([
         "--no-playlist",
         "--no-warnings",
@@ -667,11 +758,7 @@ where
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let snippet = stderr.lines().last().unwrap_or("Falha no download").trim();
-        return Err(format!(
-            "Erro ao baixar de {}: {snippet}",
-            req.platform.display_name()
-        ));
+        return Err(format_ytdlp_error(&stderr, &url));
     }
 
     on_progress(100.0);
@@ -716,7 +803,7 @@ where
     };
 
     Ok(ProcessedMedia {
-        title: chosen_title,
+        title: stem,
         file_name,
         file_path: final_path,
         format: req.format,
@@ -808,11 +895,16 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("editado");
-        format!("{orig}_edit")
+        validate_asset_name(&format!("{orig}_edit"))?
     } else {
-        req.output_name.trim().to_string()
+        validate_asset_name(&req.output_name)?
     };
-    let dest_path = unique_output_path(&target_dir, &stem_base, "mp4");
+    let dest_path = target_dir.join(format!("{stem_base}.mp4"));
+    if dest_path.exists() {
+        return Err(format!(
+            "File '{stem_base}.mp4' already exists. Choose a unique name."
+        ));
+    }
 
     let video_args = select_video_encoder_args(ffmpeg);
     let mut cmd = new_hidden_command(ffmpeg);
@@ -864,7 +956,7 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         .to_string();
 
     Ok(ProcessedMedia {
-        title: stem_base,
+        title: stem,
         file_name,
         file_path: dest_path,
         format: DownloadFormat::Mp4,
@@ -899,13 +991,14 @@ pub fn split_video_60s(
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
 
     let base_stem = if req.base_name.trim().is_empty() {
-        req.input_path
+        let orig = req
+            .input_path
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("reels")
-            .to_string()
+            .unwrap_or("reels");
+        validate_asset_name(orig)?
     } else {
-        req.base_name.trim().to_string()
+        validate_asset_name(&req.base_name)?
     };
 
     let video_args = select_video_encoder_args(ffmpeg);
@@ -957,7 +1050,7 @@ pub fn split_video_60s(
             .to_string();
 
         outputs.push(ProcessedMedia {
-            title: part_title,
+            title: stem,
             file_name,
             file_path: dest_path,
             format: DownloadFormat::Mp4,
@@ -998,15 +1091,20 @@ pub fn extract_audio_mp3(
         .map_err(|err| format!("Erro ao criar subpasta audio/: {err}"))?;
 
     let title = if output_stem.trim().is_empty() {
-        video_path
+        let orig = video_path
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("audio")
-            .to_string()
+            .unwrap_or("audio");
+        validate_asset_name(&format!("{orig}_audio"))?
     } else {
-        output_stem.trim().to_string()
+        validate_asset_name(output_stem)?
     };
-    let dest_path = unique_output_path(&audio_dir, &title, "mp3");
+    let dest_path = audio_dir.join(format!("{title}.mp3"));
+    if dest_path.exists() {
+        return Err(format!(
+            "Audio '{title}.mp3' already exists. Duplicate extraction is blocked."
+        ));
+    }
 
     let output = new_hidden_command(ffmpeg)
         .args(["-y", "-i"])

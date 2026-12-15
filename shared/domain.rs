@@ -10,15 +10,14 @@ pub const MAX_DURATION_SECS: f64 = 600.0;
 /// Duration of each automatic Instagram Reels clip in seconds (1 minute).
 pub const SPLIT_CHUNK_SECS: f64 = 60.0;
 
-/// Initial asset categories seeded into every MemeVault database.
-pub const DEFAULT_CATEGORIES: &[(&str, &str, &str)] = &[
-    ("Risadas", "risadas", "#f59e0b"),
-    ("Danças", "dancas", "#ec4899"),
-    ("Não Acredito", "nao-acredito", "#8b5cf6"),
-    ("Games", "games", "#10b981"),
-    ("Filmes", "filmes", "#3b82f6"),
-    ("Chorando", "chorando", "#06b6d4"),
-];
+/// Maximum number of categories allowed in MemeVault.
+pub const MAX_CATEGORIES: usize = 20;
+
+/// Minimum length (in characters) for any video/audio asset name.
+pub const MIN_ASSET_NAME_LEN: usize = 4;
+
+/// Maximum length (in characters) for any video/audio asset name.
+pub const MAX_ASSET_NAME_LEN: usize = 128;
 
 /// Default snake_case Vault folders seeded inside `exports/` (each with `video/` and `audio/`).
 pub const DEFAULT_VAULTS: &[(&str, &str)] = &[
@@ -29,7 +28,146 @@ pub const DEFAULT_VAULTS: &[(&str, &str)] = &[
     ("filmes", "Movie and series clips"),
     ("outros", "Other videos and audio"),
     ("nao_acredito", "Disbelief and shock reactions"),
+    ("musicas", "Music clips and audio tracks"),
+    ("memes", "Classic and viral memes"),
+    ("tech", "Tech, coding, and gadgets"),
+    ("animais", "Funny pets and animals"),
+    ("engracado", "Comedy and funny moments"),
 ];
+
+/// Initial asset categories linked 1:1 with `DEFAULT_VAULTS` (strictly UPPERCASE alphanumeric).
+pub const DEFAULT_CATEGORIES: &[(&str, &str, &str)] = &[
+    ("GAMES", "games", "#10b981"),
+    ("RISADAS", "risadas", "#f59e0b"),
+    ("DANCANDO", "dancando", "#ec4899"),
+    ("COMEMORACAO", "comemoracao", "#14b8a6"),
+    ("FILMES", "filmes", "#3b82f6"),
+    ("OUTROS", "outros", "#64748b"),
+    ("NAO ACREDITO", "nao-acredito", "#8b5cf6"),
+    ("MUSICAS", "musicas", "#f43f5e"),
+    ("MEMES", "memes", "#f97316"),
+    ("TECH", "tech", "#06b6d4"),
+    ("ANIMAIS", "animais", "#84cc16"),
+    ("ENGRACADO", "engracado", "#eab308"),
+];
+
+/// Palette used when auto-assigning colors to user-created categories.
+pub const CATEGORY_COLOR_PALETTE: &[&str] = &[
+    "#10b981", "#f59e0b", "#ec4899", "#14b8a6", "#3b82f6", "#8b5cf6", "#f43f5e", "#f97316",
+    "#06b6d4", "#84cc16", "#eab308", "#6366f1", "#a855f7", "#0ea5e9", "#22c55e", "#ef4444",
+];
+
+fn fold_diacritic_ascii(ch: char) -> Option<char> {
+    match ch {
+        'a'..='z' | 'A'..='Z' | '0'..='9' => Some(ch),
+        'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => Some('A'),
+        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => Some('E'),
+        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => Some('I'),
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => Some('O'),
+        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => Some('U'),
+        'ç' | 'Ç' => Some('C'),
+        'ñ' | 'Ñ' => Some('N'),
+        _ => None,
+    }
+}
+
+/// Validates and normalizes a category name to strictly UPPERCASE ASCII letters, digits, and single spaces.
+/// Rejects any special characters (punctuation, symbols, underscores, etc.).
+///
+/// # Errors
+/// Returns an error if the input is empty or contains forbidden special characters.
+pub fn sanitize_category_name(raw: &str) -> Result<(String, String), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Category name cannot be empty.".into());
+    }
+    let mut upper = String::with_capacity(trimmed.len());
+    let mut prev_space = true;
+    for ch in trimmed.chars() {
+        if ch.is_whitespace() {
+            if !prev_space {
+                upper.push(' ');
+                prev_space = true;
+            }
+            continue;
+        }
+        let Some(ascii) = fold_diacritic_ascii(ch) else {
+            return Err(
+                "Category name allows only letters and numbers (no special characters).".into(),
+            );
+        };
+        upper.push(ascii.to_ascii_uppercase());
+        prev_space = false;
+    }
+    let final_upper = upper.trim().to_string();
+    if final_upper.is_empty() {
+        return Err("Category name cannot be empty.".into());
+    }
+    if final_upper.chars().count() > 48 {
+        return Err("Category name must be at most 48 characters.".into());
+    }
+    let slug = final_upper.to_ascii_lowercase().replace(' ', "-");
+    Ok((final_upper, slug))
+}
+
+/// Converts a `snake_case` Vault folder name (e.g. `nao_acredito`, `games`) into its linked UPPERCASE category name.
+#[must_use]
+pub fn vault_folder_to_category_name(folder_name: &str) -> String {
+    let spaced = folder_name.replace('_', " ");
+    sanitize_category_name(&spaced)
+        .map(|(upper, _)| upper)
+        .unwrap_or_else(|_| "OUTROS".to_string())
+}
+
+/// Validates and normalizes a video/audio asset name (enforcing 4..=128 chars and unified title == disk stem).
+///
+/// # Errors
+/// Returns an error when the cleaned name has fewer than 4 or more than 128 characters.
+pub fn validate_asset_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!(
+            "Asset name is required ({MIN_ASSET_NAME_LEN} to {MAX_ASSET_NAME_LEN} characters)."
+        ));
+    }
+    let without_ext = trimmed
+        .strip_suffix(".mp4")
+        .or_else(|| trimmed.strip_suffix(".MP4"))
+        .or_else(|| trimmed.strip_suffix(".mp3"))
+        .or_else(|| trimmed.strip_suffix(".MP3"))
+        .unwrap_or(trimmed);
+
+    let mut clean = String::with_capacity(without_ext.len());
+    let mut prev_sep = false;
+    for ch in without_ext.chars() {
+        let forbidden = matches!(
+            ch,
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '\0'..='\x1f'
+        );
+        if forbidden || ch.is_whitespace() {
+            if !prev_sep && !clean.is_empty() {
+                clean.push('_');
+                prev_sep = true;
+            }
+        } else {
+            clean.push(ch);
+            prev_sep = false;
+        }
+    }
+    let final_name = clean.trim_matches(['_', '.', ' ']).to_string();
+    let len = final_name.chars().count();
+    if len < MIN_ASSET_NAME_LEN {
+        return Err(format!(
+            "Asset name must have at least {MIN_ASSET_NAME_LEN} characters (got {len})."
+        ));
+    }
+    if len > MAX_ASSET_NAME_LEN {
+        return Err(format!(
+            "Asset name must have at most {MAX_ASSET_NAME_LEN} characters (got {len})."
+        ));
+    }
+    Ok(final_name)
+}
 
 /// Normalizes a Vault folder name to strict `snake_case` lowercase ASCII (no spaces or special chars).
 ///
@@ -428,6 +566,10 @@ pub struct AppPrefs {
     pub yt_dlp_path: String,
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
+    #[serde(default)]
+    pub yt_dlp_cookies_browser: String,
+    #[serde(default)]
+    pub yt_dlp_cookies_file: String,
     pub default_vault_root: String,
     pub server_url: String,
 }
@@ -444,6 +586,8 @@ impl Default for AppPrefs {
             yt_dlp_path: String::new(),
             ffmpeg_path: String::new(),
             ffprobe_path: String::new(),
+            yt_dlp_cookies_browser: String::new(),
+            yt_dlp_cookies_file: String::new(),
             default_vault_root: String::new(),
             server_url: String::new(),
         }
@@ -761,7 +905,7 @@ pub fn sanitize_filename(raw: &str, fallback: &str) -> String {
             clean.push(ch);
             prev_sep = false;
         }
-        if clean.chars().count() >= 80 {
+        if clean.chars().count() >= MAX_ASSET_NAME_LEN {
             break;
         }
     }
@@ -929,5 +1073,28 @@ mod tests {
             vault_media_subdir(Path::new("exports/games"), "mp3"),
             Path::new("exports/games/audio")
         );
+
+        // Category normalization (UPPERCASE, letters + numbers only, no special chars)
+        assert_eq!(
+            sanitize_category_name("nao acredito 2").unwrap(),
+            ("NAO ACREDITO 2".to_string(), "nao-acredito-2".to_string())
+        );
+        assert_eq!(sanitize_category_name("Engraçado").unwrap().0, "ENGRACADO");
+        assert!(sanitize_category_name("memes@2026!").is_err());
+        assert_eq!(
+            vault_folder_to_category_name("nao_acredito"),
+            "NAO ACREDITO"
+        );
+        assert_eq!(vault_folder_to_category_name("games"), "GAMES");
+        assert_eq!(DEFAULT_VAULTS.len(), 12);
+        assert_eq!(DEFAULT_CATEGORIES.len(), 12);
+
+        // Asset name 4..=128 char validation
+        assert!(validate_asset_name("abc").is_err());
+        assert_eq!(validate_asset_name("meme_top.mp4").unwrap(), "meme_top");
+        let long_name = "a".repeat(129);
+        assert!(validate_asset_name(&long_name).is_err());
+        let max_ok = "a".repeat(128);
+        assert_eq!(validate_asset_name(&max_ok).unwrap().len(), 128);
     }
 }

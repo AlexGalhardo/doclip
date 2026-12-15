@@ -1,26 +1,36 @@
-# Ferramentas de Mídia (`yt-dlp` / `youtube-dl` e `ffmpeg` / `ffprobe`)
+# Media Tools (`yt-dlp`, FFmpeg, and Platform Cookies)
 
-## Detecção Automática no Windows 10
+MemeVault delegates remote video downloading to **`yt-dlp`** (or `youtube-dl`) and local video/audio processing to **`ffmpeg`** / **`ffprobe`**.
 
-O MemeVault resolve automaticamente os executáveis na seguinte ordem de prioridade:
+## Tool Discovery
 
-1. Caminho configurado manualmente em **Preferências** (`app_prefs`).
-2. Variável de ambiente `PATH`.
-3. Mesma pasta do executável do MemeVault.
-4. Pastas conhecidas locais:
-    - `%LOCALAPPDATA%\MemeVault\bin\` (`yt-dlp.exe`, `youtube-dl.exe`, `ffmpeg.exe`, `ffprobe.exe`)
-    - `%LOCALAPPDATA%\Programs\Stuarty-FFmpeg\bin\` (`ffmpeg.exe`, `ffprobe.exe`)
-    - `%LOCALAPPDATA%\Programs\Python\*\Scripts\` (`yt-dlp.exe`, `youtube-dl.exe`)
+`shared/media.rs::discover_tools_with_cookies` searches in priority order:
+1. Custom paths saved in SQLite `app_prefs` (`yt_dlp_path`, `ffmpeg_path`, `ffprobe_path`)
+2. System `PATH`
+3. Managed directory `%LOCALAPPDATA%\MemeVault\bin` (populated by the one-click *"Install yt-dlp"* button in Settings)
+4. Standard Windows locations (`Stuarty-FFmpeg`, WinGet Links, Python `Scripts`, executable directory)
 
-## Instalação em 1 Clique do `yt-dlp.exe`
+## Two-Stage Downloads
 
-Tanto no Desktop quanto na Web, caso `yt-dlp`/`youtube-dl` não seja encontrado, há um botão **"Baixar yt-dlp automaticamente"** que baixa o binário oficial `yt-dlp.exe` para `%LOCALAPPDATA%\MemeVault\bin\yt-dlp.exe`.
+1. **Stage 1 (Probe):** Runs `yt-dlp --dump-json --no-playlist --no-warnings <url>`, validates the 10-minute ceiling, and downloads the preview thumbnail.
+2. **Stage 2 (Download):** Runs `yt-dlp` with `--progress-template download:MEMEVAULT_PCT:%(progress._percent_str)s`, streaming live 0..100% progress into the UI and writing `.mp4` into `exports/<vault>/video/` or `.mp3` into `exports/<vault>/audio/`.
 
-## Pipeline de Processamento
+## Reddit & Login-Gated Platform Authentication
 
-- **Probe pré-download:** `yt-dlp --dump-json --no-playlist <url>` verifica `duration <= 600.0` segundos antes de baixar.
-- **Download `.mp4`:** `-f "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b" --merge-output-format mp4 --ffmpeg-location <dir>`
-- **Download `.mp3`:** `-x --audio-format mp3 --audio-quality 0 --ffmpeg-location <dir>`
-- **Trim + Crop:** `ffmpeg -y -ss <start> -to <end> -i <input> [-vf crop=w:h:x:y] -c:v libx264 -preset veryfast -crf 22 -c:a aac -movflags +faststart <output>`
-- **60 seconds:** divide `[0..60]`, `[60..120]`, ..., `[n*60..duration]` com os mesmos codecs compatíveis com Instagram Reels.
-- **Android nativo:** `MemeVaultActivity.java` executa reprodução via `VideoView` + `MediaController`, e trim/cortes de 60 segundos nativos via `MediaExtractor` + `MediaMuxer` (API 26+), além de poder delegar downloads e crops ao servidor Desktop/Web na rede local.
+Reddit requires authenticated cookies for standard `reddit.com/r/.../comments/...` post URLs (while direct `v.redd.it/.../HLSPlaylist.m3u8` URLs download anonymously).
+
+MemeVault supports two official `yt-dlp` authentication modes configurable directly on the **Reddit Download** screen or in **Settings**:
+
+1. **Netscape `cookies.txt` file (`--cookies <file>` — recommended on Windows):**
+   - Export cookies from your browser using a standard extension (e.g., *Get cookies.txt LOCALLY*).
+   - Select the file via **Select cookies.txt** in Desktop/Settings, enter its path in Web Settings, or drop it at `shared/cookies.txt` / `%LOCALAPPDATA%\MemeVault\cookies.txt` for automatic detection.
+2. **Browser cookies (`--cookies-from-browser <browser>`):**
+   - Supported browsers: `firefox`, `chrome`, `edge`, `brave`.
+   - Note: On Windows, Chrome/Edge lock their live SQLite cookie database with DPAPI while open; Firefox or an exported `cookies.txt` file works reliably at all times.
+
+## Video Editing, Audio Extraction & 60s Split
+
+- **Edit Video:** Applies optional `-ss`/`-to` trim and FFmpeg `crop=w:h:x:y` (with even H.264-compatible dimensions derived from the visual mouse-drag crop box).
+- **MP4 → MP3 Extraction:** Runs `ffmpeg -vn -c:a libmp3lame -q:a 2` into `exports/<vault>/audio/<stem>_audio.mp3`, blocking duplicate extractions.
+- **60 Seconds Split:** Splits videos `> 60s` and `<= 600s` into sequential 60-second `.mp4` parts (`<base>_parte01.mp4`, `<base>_parte02.mp4`, ...).
+- **Encoder Selection:** Automatically probes `ffmpeg -encoders` and selects `libx264`, `libopenh264`, `h264_mf`, or `mpeg4`.

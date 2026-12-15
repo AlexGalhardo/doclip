@@ -19,7 +19,13 @@ pub struct ToolsStatusDto {
 /// Resolves current external media binary status from saved preferences and system PATH.
 pub async fn current_tools_status() -> ToolsStatusDto {
     let prefs = store::load_prefs().await.unwrap_or_default();
-    let tools = media::discover_tools(&prefs.yt_dlp_path, &prefs.ffmpeg_path, &prefs.ffprobe_path);
+    let tools = media::discover_tools_with_cookies(
+        &prefs.yt_dlp_path,
+        &prefs.ffmpeg_path,
+        &prefs.ffprobe_path,
+        &prefs.yt_dlp_cookies_browser,
+        &prefs.yt_dlp_cookies_file,
+    );
     ToolsStatusDto {
         yt_dlp: tools.yt_dlp.map(|p| p.display().to_string()),
         ffmpeg: tools.ffmpeg.map(|p| p.display().to_string()),
@@ -37,12 +43,13 @@ impl inertia::Middleware for HandleInertiaRequests {
         let body = page.body();
         Ok(Html::raw(format!(
             r#"<!DOCTYPE html>
-<html lang="pt-BR" class="dark">
+<html lang="en" class="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MemeVault</title>
-    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="apple-touch-icon" href="/logo.png" />
     <link rel="stylesheet" href="/assets/app.css" />
     {head}
 </head>

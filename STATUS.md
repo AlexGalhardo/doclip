@@ -1,29 +1,33 @@
 # STATUS — MemeVault
 
-**Atualizado em:** 15/12/2026 14:15 BRT (`America/Sao_Paulo`)
-**Versão:** `v1.2.0`
+**Updated at:** 15/12/2026 15:52 BRT (`America/Sao_Paulo`)
+**Version:** `v1.3.0`
 **Branch:** `main`
 
-## Resumo da Entrega (`v1.2.0`)
+## Release Summary (`v1.3.0`)
 
-Todas as 18 tarefas do `TODO.md` + a suíte E2E completa com links reais das 5 plataformas foram implementadas com paridade nos 3 alvos (`desktop/`, `web/` e `mobile/`):
+All 12 tasks from `TODO.md` have been implemented with full tri-target parity (`desktop/`, `web/`, and `mobile/`):
 
-- **Notificações Toast flutuantes** no canto superior direito (zero banners inline fixos).
-- **Vaults exclusivamente em `exports/`** com 7 pastas padrão `snake_case` (`games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`), subpastas `video/` e `audio/`, criação/renomeação estrita em `snake_case`, botão **Save Audio (.mp3)** no preview e seletor de Vault nas telas de download.
-- **Timeline clicável** no player de vídeo + **crop visual por arraste com o mouse** diretamente sobre o preview (sem inputs numéricos de X/Y/W/H).
-- **i18n completo** em Configurações: **English (Default)**, **Português** e **Español**, com sidebar atualizada (`Home`/`Início`, `Edit Video`/`Editar Vídeo`, `60 Seconds`/`60 Segundos`).
-- **Login flat** sem card e sem subtexto (`Sign In` / `Entrar`), **rodapé da sidebar** no padrão `patrimonio/` (sem info de Build), **data de criação** nos vídeos, **Copiar Caminho**, **Renomear + Mover** entre vaults, **texto preto puro** no tema claro e SQLite unificado em `shared/memevault.sqlite`.
+- **12 default `snake_case` Vault folders in `exports/`:** added `musicas`, `memes`, `tech`, `animais`, and `engracado` alongside the existing 7 (`video/` + `audio/`).
+- **Hidden Delete buttons when session guard is OFF:** all Delete buttons stay completely hidden from the UI until explicitly enabled in Settings.
+- **Collapsible sidebar:** minimize/maximize toggle button on Desktop and Web (persisted in `app_prefs.side_min`).
+- **Home 3-column redesign & linked UPPERCASE categories:** `Create Folder` + `Create Category` on the far right of the Home header row, search bar at the top, `"Vault Folders / exports/..."` removed, 3 equal-width columns (`Folders` | `Assets` | `Playable Preview`), categories linked 1:1 with Vault folder names (UPPERCASE alphanumeric only, no special chars, no duplicates, max 20).
+- **Unified asset naming & global uniqueness:** `title == disk file_stem` (4–128 chars), global duplicate name blocking across all vaults/categories, and duplicate `.mp3` audio extraction blocking.
+- **Cleaner Download forms:** Vault selectors show folder name only (no byte sizes) and format selector shows `.mp4` / `.mp3` only.
+- **Reddit authentication support:** `yt-dlp` cookies file (`--cookies`) and browser (`--cookies-from-browser`) controls right on the Reddit Download screen and Settings, plus automatic `cookies.txt` discovery.
+- **Official icon everywhere:** converted `icon.png` into genuine RGBA PNG + Windows `.ico` across Desktop, Web (`/logo.png`, `/favicon.ico`), and Android APK.
+- **Open-source standardization (English):** `README.md`, `LICENSE.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `docs/*`, `.agents/rules/*`, `.agents/skills/*`, and `.agents/workflows/*`.
 
-## Qualidade e Testes Validados
+## Quality & Tests Verified
 
-| Alvo / Suíte | Verificação | Resultado |
+| Target / Suite | Verification | Result |
 | :--- | :--- | :--- |
-| `web/` (frontend) | `bun run build` (React + Inertia + Tailwind v4) | OK (`app.css` 37.55 kB, `app.js` 560.49 kB) |
-| `web/` (Rust) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 9 testes) |
-| `desktop/` (Rust) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 14 testes + 1 E2E local) |
-| `mobile/` (Rust + Slint) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 8 testes) |
-| **E2E Real (5 plataformas)** | `desktop/tests/e2e_platforms_test.rs` (`--ignored --nocapture`) | OK (45.76s): YouTube (533 KB), X.com (8.56 MB), Reddit (2.37 MB), Instagram (1.02 MB), TikTok (1.54 MB), Direct MP3 (331 KB), MP4→MP3 (163 KB), Trim+Crop (235 KB), Rename+Move |
+| `web/` (frontend) | `bun run build` (React + Inertia + Tailwind v4) | OK (`app.css` 38.01 kB, `app.js` 568.05 kB, 3.74s) |
+| `web/` (Rust) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 9 tests, 44s) |
+| `desktop/` (Rust) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 15 tests + offline E2E) |
+| **E2E Real (5 platforms)** | `desktop/tests/e2e_platforms_test.rs` (`--ignored --nocapture`) | OK (40.27s): YouTube, X.com, Reddit, Instagram, TikTok, Direct MP3, MP4→MP3 + duplicate block, Trim+Crop, Rename+Move |
+| `mobile/` (Rust + Slint) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 8 tests, 2m01s) |
 
-## Próximo Passo Imediato
+## Next Step
 
-- Compilar e publicar a release sincronizada `v1.2.0` (`Build DD-MM-YYYY HH:mm`) no GitHub Releases via `build-all-release.bat --publish`.
+- Build and publish synchronized release `v1.3.0` (`Build DD-MM-YYYY HH:mm`) on GitHub Releases via `build-all-release.bat --publish`.

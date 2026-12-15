@@ -6,9 +6,10 @@ use laravel::db;
 
 use crate::auth::{self, DEFAULT_PASSWORD, DEFAULT_USERNAME};
 use crate::domain::{
-    AppPrefs, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaAsset, UserAccount, VaultFolder,
-    VaultSnapshot, compute_directory_size, ensure_vault_subfolders, sanitize_filename,
-    sanitize_vault_folder_name, vault_media_subdir,
+    AppPrefs, CATEGORY_COLOR_PALETTE, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS, MAX_CATEGORIES,
+    MediaAsset, UserAccount, VaultFolder, VaultSnapshot, compute_directory_size,
+    ensure_vault_subfolders, sanitize_category_name, sanitize_vault_folder_name,
+    validate_asset_name, vault_folder_to_category_name, vault_media_subdir,
 };
 
 /// Input payload for registering a new media asset in SQLite.
@@ -209,15 +210,58 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         .await?;
     }
 
-    // 2. Seed initial 6 categories
+    // 2. Migrate any legacy mixed-case categories to UPPERCASE ASCII and seed linked default categories
+    let legacy_cat_renames = [
+        ("Risadas", "RISADAS", "risadas"),
+        ("Danças", "DANCANDO", "dancando"),
+        ("Não Acredito", "NAO ACREDITO", "nao-acredito"),
+        ("Games", "GAMES", "games"),
+        ("Filmes", "FILMES", "filmes"),
+    ];
+    for (old_name, new_name, new_slug) in legacy_cat_renames {
+        let already = db::query!("SELECT id FROM categories WHERE UPPER(name) = {new_name}")
+            .select()
+            .await?;
+        if already.is_empty() {
+            let _ = db::query!(
+                "UPDATE categories SET name = {new_name}, slug = {new_slug} WHERE name = {old_name}"
+            )
+            .update()
+            .await;
+        }
+    }
+    // Remove unused legacy "Chorando" category only if zero assets reference it
+    let chorando_rows = db::query!(
+        "SELECT c.id, (SELECT COUNT(*) FROM assets a WHERE a.category_id = c.id) AS cnt
+           FROM categories c
+          WHERE c.name = 'Chorando'"
+    )
+    .select()
+    .await?;
+    for row in chorando_rows {
+        let cid: i64 = row.try_get("id")?;
+        let cnt: i64 = row.try_get("cnt")?;
+        if cnt == 0 {
+            let _ = db::query!("DELETE FROM categories WHERE id = {cid}")
+                .delete()
+                .await;
+        }
+    }
+
     for (idx, &(name, slug, color)) in DEFAULT_CATEGORIES.iter().enumerate() {
         let sort_order = i64::try_from(idx + 1).unwrap_or(0);
-        db::query!(
-            "INSERT OR IGNORE INTO categories (name, slug, color, sort_order)
-             VALUES ({name}, {slug}, {color}, {sort_order})"
-        )
-        .insert()
-        .await?;
+        let exists =
+            db::query!("SELECT id FROM categories WHERE UPPER(name) = {name} OR slug = {slug}")
+                .select()
+                .await?;
+        if exists.is_empty() {
+            db::query!(
+                "INSERT OR IGNORE INTO categories (name, slug, color, sort_order)
+                 VALUES ({name}, {slug}, {color}, {sort_order})"
+            )
+            .insert()
+            .await?;
+        }
     }
 
     // 3. Remove legacy empty starter vaults outside `exports/` and ensure all 7 default snake_case
@@ -274,7 +318,152 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         }
     }
 
+    // 4. Guarantee every existing Vault folder has its linked UPPERCASE category
+    let all_vault_rows = db::query!("SELECT name FROM vaults").select().await?;
+    for vrow in all_vault_rows {
+        let vname: String = vrow.try_get("name")?;
+        let _ = ensure_category_for_vault(&vname).await;
+    }
+
     Ok(())
+}
+
+/// Creates a new UPPERCASE alphanumeric category (max 20 total, no special chars, no duplicates).
+pub async fn create_category(raw_name: &str) -> laravel::Result<Category> {
+    let (upper_name, slug) = sanitize_category_name(raw_name).map_err(laravel::Error::msg)?;
+
+    let existing =
+        db::query!("SELECT id FROM categories WHERE UPPER(name) = {upper_name} OR slug = {slug}")
+            .select()
+            .await?;
+    if !existing.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "Category '{upper_name}' already exists."
+        )));
+    }
+
+    let count_i64 = db::query!("SELECT COUNT(*) FROM categories")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+    let count = usize::try_from(count_i64).unwrap_or(0);
+    if count >= MAX_CATEGORIES {
+        return Err(laravel::Error::msg(format!(
+            "Category limit reached ({MAX_CATEGORIES} maximum)."
+        )));
+    }
+
+    let color = CATEGORY_COLOR_PALETTE[count % CATEGORY_COLOR_PALETTE.len()].to_string();
+    let sort_order = count_i64 + 1;
+
+    let id = db::query!(
+        "INSERT INTO categories (name, slug, color, sort_order)
+         VALUES ({upper_name}, {slug}, {color}, {sort_order})
+         RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("Failed to insert category into SQLite."))?;
+
+    Ok(Category {
+        id,
+        name: upper_name,
+        slug,
+        color,
+        sort_order,
+    })
+}
+
+/// Ensures the linked UPPERCASE category for a Vault folder exists (no-op if already present or at cap).
+pub async fn ensure_category_for_vault(vault_name: &str) -> laravel::Result<Option<Category>> {
+    let cat_name = vault_folder_to_category_name(vault_name);
+    let rows = db::query!(
+        "SELECT id, name, slug, color, sort_order FROM categories WHERE UPPER(name) = {cat_name}"
+    )
+    .select()
+    .await?;
+    if let Some(row) = rows.into_iter().next() {
+        return Ok(Some(Category {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            slug: row.try_get("slug")?,
+            color: row.try_get("color")?,
+            sort_order: row.try_get("sort_order")?,
+        }));
+    }
+    match create_category(&cat_name).await {
+        Ok(cat) => Ok(Some(cat)),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Validates an asset name (4..=128 chars) and ensures no other asset anywhere uses the same name.
+pub async fn assert_unique_asset_name(
+    raw_name: &str,
+    exclude_asset_id: Option<i64>,
+) -> laravel::Result<String> {
+    let clean = validate_asset_name(raw_name).map_err(laravel::Error::msg)?;
+    let lower_stem = clean.to_ascii_lowercase();
+    let lower_mp4 = format!("{lower_stem}.mp4");
+    let lower_mp3 = format!("{lower_stem}.mp3");
+    let exclude_id = exclude_asset_id.unwrap_or(-1);
+
+    let dup = db::query!(
+        "SELECT id, title FROM assets
+          WHERE id != {exclude_id}
+            AND (LOWER(title) = {lower_stem}
+                 OR LOWER(file_name) = {lower_mp4}
+                 OR LOWER(file_name) = {lower_mp3})
+          LIMIT 1"
+    )
+    .select()
+    .await?;
+
+    if !dup.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "An asset named '{clean}' already exists. Duplicate names are blocked across all folders and categories."
+        )));
+    }
+    Ok(clean)
+}
+
+/// Blocks extracting `.mp3` audio twice from the same video asset and returns its unique audio stem.
+pub async fn assert_audio_not_extracted_yet(source_asset: &MediaAsset) -> laravel::Result<String> {
+    let base_stem = Path::new(&source_asset.file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&source_asset.title);
+
+    // Check if an audio track was already extracted from this exact video asset ID
+    let marker = format!("extracted:{}", source_asset.id);
+    let already_by_marker =
+        db::query!("SELECT id FROM assets WHERE format = 'mp3' AND source_url = {marker} LIMIT 1")
+            .select()
+            .await?;
+    if !already_by_marker.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "Audio (.mp3) for '{}' has already been saved.",
+            source_asset.title
+        )));
+    }
+
+    // Build deterministic stem `<base>_audio` capped to MAX_ASSET_NAME_LEN
+    let mut candidate = format!("{base_stem}_audio");
+    if candidate.chars().count() > crate::domain::MAX_ASSET_NAME_LEN {
+        let keep = crate::domain::MAX_ASSET_NAME_LEN.saturating_sub(6);
+        let prefix: String = base_stem.chars().take(keep).collect();
+        candidate = format!("{prefix}_audio");
+    }
+    let clean_audio_stem = assert_unique_asset_name(&candidate, None)
+        .await
+        .map_err(|_| {
+            laravel::Error::msg(format!(
+                "Audio (.mp3) '{candidate}' already exists. Duplicate audio extraction is blocked."
+            ))
+        })?;
+
+    Ok(clean_audio_stem)
 }
 
 /// Lists all registered user accounts.
@@ -471,6 +660,9 @@ pub async fn create_vault(
 
     let size_bytes = compute_directory_size(&target_path);
 
+    // Automatically link/create matching UPPERCASE category for the new Vault folder
+    let _ = ensure_category_for_vault(&clean_name).await;
+
     Ok(VaultFolder {
         id,
         name: clean_name,
@@ -561,6 +753,9 @@ pub async fn update_vault(
         }
     }
 
+    // Ensure linked UPPERCASE category exists for the updated Vault folder name
+    let _ = ensure_category_for_vault(&clean_name).await;
+
     Ok(())
 }
 
@@ -599,8 +794,22 @@ pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Resu
     Ok(())
 }
 
-/// Inserts a new media asset record into SQLite.
+/// Inserts a new media asset record into SQLite, enforcing unified title == disk stem,
+/// 4..=128 char name length, and global uniqueness across all vaults and categories.
 pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
+    let stem_source = Path::new(&rec.file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&rec.title);
+    let clean_stem = assert_unique_asset_name(stem_source, None).await?;
+    let ext = Path::new(&rec.file_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&rec.format);
+    let unified_file_name = format!("{clean_stem}.{ext}");
+
     let now = now_timestamp();
     let width_i = i64::from(rec.width);
     let height_i = i64::from(rec.height);
@@ -613,7 +822,7 @@ pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
             created_at, updated_at
          )
          VALUES (
-            {rec.vault_id}, {rec.category_id}, {rec.title}, {rec.file_name}, {rec.file_path},
+            {rec.vault_id}, {rec.category_id}, {clean_stem}, {unified_file_name}, {rec.file_path},
             {rec.format}, {rec.platform}, {rec.source_url}, {rec.duration_secs},
             {width_i}, {height_i}, {size_i}, {rec.thumbnail_path}, {now}, {now}
          )
@@ -707,28 +916,17 @@ fn move_file_between_dirs(src: &Path, dest_dir: &Path, file_name: &str) -> Resul
     Ok(candidate)
 }
 
-/// Updates an asset's title, optional category, and optionally renames its file on disk.
+/// Updates an asset's unified name (`title == file_stem`), optional category, and renames disk file if changed.
 pub async fn update_asset(
     asset_id: i64,
     title: &str,
     category_id: Option<i64>,
 ) -> laravel::Result<()> {
-    let clean_title = title.trim();
-    if clean_title.is_empty() {
-        return Err(laravel::Error::msg("Informe um título para o asset."));
-    }
-    let now = now_timestamp();
-    db::query!(
-        "UPDATE assets
-            SET title = {clean_title}, category_id = {category_id}, updated_at = {now}
-          WHERE id = {asset_id}"
-    )
-    .update()
-    .await?;
-    Ok(())
+    edit_asset_full(asset_id, title, Some(title), category_id, None).await
 }
 
-/// Renames an asset's title and physical file on disk, optionally updating category and moving vault.
+/// Renames an asset's unified name (`title == physical filename stem` on disk, 4..=128 chars, globally unique),
+/// optionally updating its category and moving it to another Vault folder.
 pub async fn edit_asset_full(
     asset_id: i64,
     new_title: &str,
@@ -736,10 +934,11 @@ pub async fn edit_asset_full(
     category_id: Option<i64>,
     target_vault_id: Option<i64>,
 ) -> laravel::Result<()> {
-    let clean_title = new_title.trim();
-    if clean_title.is_empty() {
-        return Err(laravel::Error::msg("Informe um nome/título para o asset."));
-    }
+    let chosen_raw = new_file_stem
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| new_title.trim());
+    let clean_stem = assert_unique_asset_name(chosen_raw, Some(asset_id)).await?;
 
     if let Some(dest_vid) = target_vault_id {
         move_asset(asset_id, dest_vid).await?;
@@ -755,46 +954,36 @@ pub async fn edit_asset_full(
     let mut file_path: String = row.try_get("file_path")?;
     let format: String = row.try_get("format")?;
 
-    if let Some(stem_raw) = new_file_stem.map(str::trim).filter(|s| !s.is_empty()) {
-        let ext = Path::new(&file_name)
-            .extension()
-            .and_then(|s| s.to_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&format);
-        let clean_stem = sanitize_filename(stem_raw, "meme");
-        let desired_name = format!("{clean_stem}.{ext}");
-        if desired_name != file_name {
-            let src = Path::new(&file_path);
-            if let Some(parent) = src.parent() {
-                let mut dst = parent.join(&desired_name);
-                if dst.exists() && dst != src {
-                    for n in 2..=9999 {
-                        let alt = parent.join(format!("{clean_stem}_{n}.{ext}"));
-                        if !alt.exists() {
-                            dst = alt;
-                            break;
-                        }
-                    }
-                }
-                if src.is_file() && src != dst {
-                    std::fs::rename(src, &dst).map_err(|err| {
-                        laravel::Error::msg(format!("Erro ao renomear arquivo no disco: {err}"))
-                    })?;
-                }
-                file_name = dst
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&desired_name)
-                    .to_string();
-                file_path = dst.to_string_lossy().to_string();
+    let ext = Path::new(&file_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&format);
+    let desired_name = format!("{clean_stem}.{ext}");
+
+    if desired_name != file_name {
+        let src = Path::new(&file_path);
+        if let Some(parent) = src.parent() {
+            let dst = parent.join(&desired_name);
+            if dst.exists() && dst != src {
+                return Err(laravel::Error::msg(format!(
+                    "File '{desired_name}' already exists on disk."
+                )));
             }
+            if src.is_file() && src != dst {
+                std::fs::rename(src, &dst).map_err(|err| {
+                    laravel::Error::msg(format!("Erro ao renomear arquivo no disco: {err}"))
+                })?;
+            }
+            file_name = desired_name;
+            file_path = dst.to_string_lossy().to_string();
         }
     }
 
     let now = now_timestamp();
     db::query!(
         "UPDATE assets
-            SET title = {clean_title}, file_name = {file_name}, file_path = {file_path},
+            SET title = {clean_stem}, file_name = {file_name}, file_path = {file_path},
                 category_id = {category_id}, updated_at = {now}
           WHERE id = {asset_id}"
     )
@@ -863,6 +1052,8 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
             "yt_dlp_path" => prefs.yt_dlp_path = v,
             "ffmpeg_path" => prefs.ffmpeg_path = v,
             "ffprobe_path" => prefs.ffprobe_path = v,
+            "yt_dlp_cookies_browser" => prefs.yt_dlp_cookies_browser = v,
+            "yt_dlp_cookies_file" => prefs.yt_dlp_cookies_file = v,
             "default_vault_root" => prefs.default_vault_root = v,
             "server_url" => prefs.server_url = v,
             _ => {}
@@ -884,6 +1075,11 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
         ("yt_dlp_path", prefs.yt_dlp_path.as_str()),
         ("ffmpeg_path", prefs.ffmpeg_path.as_str()),
         ("ffprobe_path", prefs.ffprobe_path.as_str()),
+        (
+            "yt_dlp_cookies_browser",
+            prefs.yt_dlp_cookies_browser.as_str(),
+        ),
+        ("yt_dlp_cookies_file", prefs.yt_dlp_cookies_file.as_str()),
         ("default_vault_root", prefs.default_vault_root.as_str()),
         ("server_url", prefs.server_url.as_str()),
     ];

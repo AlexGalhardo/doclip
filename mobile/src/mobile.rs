@@ -13,7 +13,7 @@ use crate::domain::validate_duration;
 use crate::domain::{
     AppPrefs, DownloadFormat, MediaPlatform, TrimRange, VaultSnapshot, format_bytes,
     format_duration, normalize_zoom_pct, parse_timestamp, plan_60s_splits, sanitize_filename,
-    vault_media_subdir,
+    validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
@@ -156,6 +156,15 @@ impl MobileBackend {
             .block_on(
                 self.app
                     .scope(async || store::create_vault(name, None, "", &root).await.map(|_| ())),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn create_category(&self, name: &str) -> Result<String, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::create_category(name).await.map(|c| c.name)),
             )
             .map_err(|err| err.to_string())
     }
@@ -623,6 +632,25 @@ pub fn run(
     {
         let st = Rc::clone(&state);
         let weak = window.as_weak();
+        window.on_create_category(move |name| {
+            let Some(ui) = weak.upgrade() else { return };
+            match st.borrow().backend.create_category(name.as_str()) {
+                Ok(upper) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(format!("Category '{upper}' created!").into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
         window.on_request_delete_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             if !ui.get_session_delete_enabled() {
@@ -910,9 +938,9 @@ pub fn run(
                 ui.set_status_message(err.into());
                 return;
             }
-            if custom_name.trim().is_empty() {
+            if let Err(err) = validate_asset_name(&custom_name) {
                 ui.set_status_is_error(true);
-                ui.set_status_message("Informe o nome do arquivo (campo obrigatório).".into());
+                ui.set_status_message(err.into());
                 return;
             }
             let server_url = ui.get_server_url().to_string();

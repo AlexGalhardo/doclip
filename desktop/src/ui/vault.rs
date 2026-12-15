@@ -44,6 +44,11 @@ impl VaultUiState {
     }
 }
 
+/// Home page:
+/// - Search & category filter bar right at the top (below the Home header row)
+/// - 3 equal-width columns with uniform card styling:
+///   1) Vault folders  |  2) Individual assets  |  3) Live playable preview
+/// - Delete buttons are completely hidden when `session_delete_enabled == false`.
 pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
@@ -89,250 +94,11 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
 
     v_flex()
         .w_full()
-        .gap_5()
-        // Vault folders header + Create Folder
-        .child(
-            h_flex()
-                .justify_between()
-                .items_center()
-                .child(
-                    v_flex()
-                        .child(div().text_base().font_bold().child(format!(
-                            "{} ({}) · {}",
-                            tr(lang, "vault.folders_title"),
-                            snap.vaults.len(),
-                            format_bytes(snap.total_size_bytes)
-                        )))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child("exports/<snake_case>/{video, audio}"),
-                        ),
-                )
-                .child(
-                    Button::new("btn-new-vault")
-                        .primary()
-                        .icon(IconName::Plus)
-                        .label(tr(lang, "btn.create_folder"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_create_vault_modal(window, cx);
-                        })),
-                ),
-        )
-        // Vault folder cards (with Copy Path, Scan, Edit, and Red Round Delete!)
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_3()
-                .child(
-                    v_flex()
-                        .id("vault-card-all")
-                        .w(px(210.))
-                        .p_3()
-                        .gap_1()
-                        .rounded_xl()
-                        .border_1()
-                        .border_color(if app.vault_ui.selected_vault_id.is_none() {
-                            indigo()
-                        } else {
-                            theme.border
-                        })
-                        .bg(if app.vault_ui.selected_vault_id.is_none() {
-                            indigo_soft(dark)
-                        } else {
-                            theme.secondary
-                        })
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.vault_ui.selected_vault_id = None;
-                            cx.notify();
-                        }))
-                        .child(div().text_sm().font_bold().child(tr(lang, "vault.all_folders")))
-                        .child(div().text_xs().text_color(muted).child(format!(
-                            "{} items · {}",
-                            snap.assets.len(),
-                            format_bytes(snap.total_size_bytes)
-                        ))),
-                )
-                .children(snap.vaults.iter().map(|vault| {
-                    let vid = vault.id;
-                    let is_selected = app.vault_ui.selected_vault_id == Some(vid);
-                    let v_edit = vault.clone();
-                    let v_del = vault.clone();
-                    let full_win_path = std::path::absolute(Path::new(&vault.folder_path))
-                        .unwrap_or_else(|_| Path::new(&vault.folder_path).to_path_buf())
-                        .display()
-                        .to_string();
-                    let copy_path = full_win_path.clone();
-
-                    v_flex()
-                        .id(format!("vault-card-{vid}"))
-                        .w(px(330.))
-                        .p_3()
-                        .gap_2()
-                        .rounded_xl()
-                        .border_1()
-                        .border_color(if is_selected { indigo() } else { theme.border })
-                        .bg(if is_selected {
-                            indigo_soft(dark)
-                        } else {
-                            theme.secondary
-                        })
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.vault_ui.selected_vault_id = Some(vid);
-                            cx.notify();
-                        }))
-                        .child(
-                            h_flex()
-                                .justify_between()
-                                .items_center()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_bold()
-                                        .truncate()
-                                        .child(vault.name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(indigo())
-                                        .child(format_bytes(vault.size_bytes)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate()
-                                .child(full_win_path),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(format!("{} items", vault.asset_count)),
-                                )
-                                .child(
-                                    Button::new(format!("copy-vault-{vid}"))
-                                        .outline()
-                                        .small()
-                                        .icon(IconName::Copy)
-                                        .label(tr(lang, "btn.copy_path"))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                copy_path.clone(),
-                                            ));
-                                            this.toast_success(
-                                                format!("Path copied: {copy_path}"),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                                .child(
-                                    Button::new(format!("scan-vault-{vid}"))
-                                        .outline()
-                                        .small()
-                                        .icon(IconName::RefreshCw)
-                                        .label(tr(lang, "btn.scan"))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            let cat =
-                                                this.snapshot.categories.first().map(|c| c.id);
-                                            match this.backend.scan_vault_folder(vid, cat) {
-                                                Ok(count) => {
-                                                    this.reload_snapshot();
-                                                    this.toast_success(
-                                                        format!(
-                                                            "Scanned folder: {count} new file(s) imported."
-                                                        ),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }
-                                                Err(err) => this.toast_error(err, window, cx),
-                                            }
-                                        })),
-                                )
-                                .child(
-                                    Button::new(format!("edit-vault-{vid}"))
-                                        .outline()
-                                        .small()
-                                        .icon(IconName::Settings2)
-                                        .label(tr(lang, "btn.edit"))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.open_edit_vault_modal(
-                                                v_edit.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                                .child(
-                                    h_flex()
-                                        .id(format!("del-vault-{vid}"))
-                                        .items_center()
-                                        .gap_1()
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_full()
-                                        .bg(if can_delete {
-                                            red_danger()
-                                        } else {
-                                            red_danger().opacity(0.35)
-                                        })
-                                        .hover(|s| {
-                                            s.bg(if can_delete {
-                                                red_danger_hover()
-                                            } else {
-                                                red_danger().opacity(0.45)
-                                            })
-                                        })
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(gpui_kit::white())
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            if !this.session_delete_enabled {
-                                                this.toast_warning(
-                                                    "Deletion is disabled in this session. Enable it in Settings.",
-                                                    window,
-                                                    cx,
-                                                );
-                                                return;
-                                            }
-                                            this.active_modal =
-                                                Some(ActiveModal::ConfirmDeleteVault {
-                                                    vault_id: v_del.id,
-                                                    name: v_del.name.clone(),
-                                                    folder_path: v_del.folder_path.clone(),
-                                                    also_delete_disk: false,
-                                                });
-                                            cx.notify();
-                                        }))
-                                        .child(
-                                            Icon::new(IconName::Delete)
-                                                .small()
-                                                .text_color(gpui_kit::white()),
-                                        )
-                                        .child(tr(lang, "btn.delete")),
-                                ),
-                        )
-                })),
-        )
-        // Filters bar: Search + Categories + Format
+        .gap_4()
+        // Task 4c: Search & category filter bar at the top of the main content section
         .child(
             v_flex()
-                .gap_2()
+                .gap_2p5()
                 .p_3()
                 .rounded_xl()
                 .border_1()
@@ -413,25 +179,283 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                         })),
                 ),
         )
-        // Main split: Assets list (with creation date!) + Full Live Video Player
+        // Task 4d: 3 EQUAL-WIDTH COLUMNS (Folders | Assets | Playable Preview)
         .child(
             h_flex()
                 .w_full()
                 .items_start()
-                .gap_5()
+                .gap_4()
+                // Column 1: Vault Folder Cards
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_3()
+                        .child(
+                            h_flex()
+                                .justify_between()
+                                .items_center()
+                                .px_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_bold()
+                                        .text_color(muted)
+                                        .child(format!(
+                                            "{} ({})",
+                                            tr(lang, "vault.col_folders"),
+                                            snap.vaults.len()
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(indigo())
+                                        .child(format_bytes(snap.total_size_bytes)),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .id("vault-card-all")
+                                .w_full()
+                                .p_3()
+                                .gap_1()
+                                .rounded_xl()
+                                .border_1()
+                                .border_color(if app.vault_ui.selected_vault_id.is_none() {
+                                    indigo()
+                                } else {
+                                    theme.border
+                                })
+                                .bg(if app.vault_ui.selected_vault_id.is_none() {
+                                    indigo_soft(dark)
+                                } else {
+                                    theme.secondary
+                                })
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.vault_ui.selected_vault_id = None;
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_bold()
+                                        .child(tr(lang, "vault.all_folders")),
+                                )
+                                .child(div().text_xs().text_color(muted).child(format!(
+                                    "{} items · {}",
+                                    snap.assets.len(),
+                                    format_bytes(snap.total_size_bytes)
+                                ))),
+                        )
+                        .children(snap.vaults.iter().map(|vault| {
+                            let vid = vault.id;
+                            let is_selected = app.vault_ui.selected_vault_id == Some(vid);
+                            let v_edit = vault.clone();
+                            let v_del = vault.clone();
+                            let full_win_path = std::path::absolute(Path::new(&vault.folder_path))
+                                .unwrap_or_else(|_| Path::new(&vault.folder_path).to_path_buf())
+                                .display()
+                                .to_string();
+                            let copy_path = full_win_path.clone();
+
+                            v_flex()
+                                .id(format!("vault-card-{vid}"))
+                                .w_full()
+                                .p_3()
+                                .gap_2()
+                                .rounded_xl()
+                                .border_1()
+                                .border_color(if is_selected { indigo() } else { theme.border })
+                                .bg(if is_selected {
+                                    indigo_soft(dark)
+                                } else {
+                                    theme.secondary
+                                })
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.vault_ui.selected_vault_id = Some(vid);
+                                    cx.notify();
+                                }))
+                                .child(
+                                    h_flex()
+                                        .justify_between()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_bold()
+                                                .truncate()
+                                                .child(vault.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(indigo())
+                                                .child(format_bytes(vault.size_bytes)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .truncate()
+                                        .child(format!(
+                                            "{} items · {full_win_path}",
+                                            vault.asset_count
+                                        )),
+                                )
+                                .child(
+                                    h_flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            Button::new(format!("copy-vault-{vid}"))
+                                                .outline()
+                                                .small()
+                                                .icon(IconName::Copy)
+                                                .label(tr(lang, "btn.copy_path"))
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                copy_path.clone(),
+                                                            ),
+                                                        );
+                                                        this.toast_success(
+                                                            format!("Path copied: {copy_path}"),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                        )
+                                        .child(
+                                            Button::new(format!("scan-vault-{vid}"))
+                                                .outline()
+                                                .small()
+                                                .icon(IconName::RefreshCw)
+                                                .label(tr(lang, "btn.scan"))
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        let cat = this
+                                                            .snapshot
+                                                            .categories
+                                                            .first()
+                                                            .map(|c| c.id);
+                                                        match this
+                                                            .backend
+                                                            .scan_vault_folder(vid, cat)
+                                                        {
+                                                            Ok(count) => {
+                                                                this.reload_snapshot();
+                                                                this.toast_success(
+                                                                    format!(
+                                                                        "Scanned folder: {count} new file(s) imported."
+                                                                    ),
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                            }
+                                                            Err(err) => {
+                                                                this.toast_error(err, window, cx);
+                                                            }
+                                                        }
+                                                    },
+                                                )),
+                                        )
+                                        .child(
+                                            Button::new(format!("edit-vault-{vid}"))
+                                                .outline()
+                                                .small()
+                                                .icon(IconName::Settings2)
+                                                .label(tr(lang, "btn.edit"))
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.open_edit_vault_modal(
+                                                            v_edit.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                        )
+                                        // Task 2: Hide Delete button completely when session_delete_enabled is false
+                                        .when(can_delete, |row| {
+                                            row.child(
+                                                h_flex()
+                                                    .id(format!("del-vault-{vid}"))
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .px_2p5()
+                                                    .py_1()
+                                                    .rounded_full()
+                                                    .bg(red_danger())
+                                                    .hover(|s| s.bg(red_danger_hover()))
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .text_color(gpui_kit::white())
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            this.active_modal = Some(
+                                                                ActiveModal::ConfirmDeleteVault {
+                                                                    vault_id: v_del.id,
+                                                                    name: v_del.name.clone(),
+                                                                    folder_path: v_del
+                                                                        .folder_path
+                                                                        .clone(),
+                                                                    also_delete_disk: false,
+                                                                },
+                                                            );
+                                                            cx.notify();
+                                                        },
+                                                    ))
+                                                    .child(
+                                                        Icon::new(IconName::Delete)
+                                                            .small()
+                                                            .text_color(gpui_kit::white()),
+                                                    )
+                                                    .child(tr(lang, "btn.delete")),
+                                            )
+                                        }),
+                                )
+                        })),
+                )
+                // Column 2: Individual Asset Cards
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_3()
+                        .child(
+                            h_flex().justify_between().items_center().px_1().child(
+                                div()
+                                    .text_xs()
+                                    .font_bold()
+                                    .text_color(muted)
+                                    .child(format!(
+                                        "{} ({})",
+                                        tr(lang, "vault.col_assets"),
+                                        filtered_assets.len()
+                                    )),
+                            ),
+                        )
                         .when(filtered_assets.is_empty(), |el| {
                             el.child(
                                 div()
-                                    .p_6()
+                                    .w_full()
+                                    .p_4()
                                     .rounded_xl()
                                     .border_1()
                                     .border_color(theme.border)
-                                    .text_sm()
+                                    .bg(theme.secondary)
+                                    .text_xs()
                                     .text_color(muted)
                                     .child(tr(lang, "vault.empty")),
                             )
@@ -443,20 +467,21 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                             let asset_title = asset.title.clone();
                             let asset_file = asset.file_name.clone();
                             let copy_asset_path = asset.file_path.clone();
+                            let is_active = app.preview.asset.as_ref().is_some_and(|p| p.id == aid);
 
                             v_flex()
+                                .id(format!("asset-card-{aid}"))
+                                .w_full()
                                 .p_3()
-                                .gap_2p5()
+                                .gap_2()
                                 .rounded_xl()
                                 .border_1()
-                                .border_color(
-                                    if app.preview.asset.as_ref().is_some_and(|p| p.id == aid) {
-                                        indigo()
-                                    } else {
-                                        theme.border
-                                    },
-                                )
-                                .bg(theme.secondary)
+                                .border_color(if is_active { indigo() } else { theme.border })
+                                .bg(if is_active {
+                                    indigo_soft(dark)
+                                } else {
+                                    theme.secondary
+                                })
                                 .child(
                                     h_flex()
                                         .justify_between()
@@ -480,11 +505,20 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                                                         .text_color(muted)
                                                         .truncate()
                                                         .child(format!(
-                                                            "{} · {} · {} · {} · {}: {}",
+                                                            "{} · {} · {} · {}",
                                                             asset.vault_name,
                                                             asset.file_name,
                                                             format_duration(asset.duration_secs),
                                                             format_bytes(asset.size_bytes),
+                                                        )),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(muted)
+                                                        .truncate()
+                                                        .child(format!(
+                                                            "{}: {}",
                                                             tr(lang, "vault.created_at"),
                                                             asset.created_at
                                                         )),
@@ -492,6 +526,7 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                                         )
                                         .child(
                                             div()
+                                                .flex_shrink_0()
                                                 .px_2()
                                                 .py_0p5()
                                                 .rounded_full()
@@ -502,25 +537,26 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                                                 .child(asset.category_name.clone()),
                                         ),
                                 )
-                                // Explicit labeled buttons + Copy Path + Red Round Delete
                                 .child(
                                     h_flex()
                                         .flex_wrap()
                                         .items_center()
-                                        .gap_2()
+                                        .gap_1p5()
                                         .child(
                                             Button::new(format!("play-asset-{aid}"))
                                                 .primary()
                                                 .small()
                                                 .icon(IconName::Play)
                                                 .label(tr(lang, "btn.watch"))
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    this.select_and_play_asset(
-                                                        asset_for_preview.clone(),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                })),
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.select_and_play_asset(
+                                                            asset_for_preview.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
                                         )
                                         .child(
                                             Button::new(format!("edit-asset-{aid}"))
@@ -528,13 +564,15 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                                                 .small()
                                                 .icon(IconName::Settings2)
                                                 .label(tr(lang, "btn.rename_edit"))
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    this.open_edit_asset_modal(
-                                                        asset_for_edit.clone(),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                })),
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.open_edit_asset_modal(
+                                                            asset_for_edit.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
                                         )
                                         .child(
                                             Button::new(format!("copy-asset-path-{aid}"))
@@ -542,72 +580,75 @@ pub fn render_vault_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> 
                                                 .small()
                                                 .icon(IconName::Copy)
                                                 .label(tr(lang, "btn.copy_path"))
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                                        copy_asset_path.clone(),
-                                                    ));
-                                                    this.toast_success(
-                                                        "File path copied to clipboard.",
-                                                        window,
-                                                        cx,
-                                                    );
-                                                })),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .id(format!("del-asset-{aid}"))
-                                                .items_center()
-                                                .gap_1()
-                                                .px_3()
-                                                .py_1()
-                                                .rounded_full()
-                                                .bg(if can_delete {
-                                                    red_danger()
-                                                } else {
-                                                    red_danger().opacity(0.35)
-                                                })
-                                                .hover(|s| {
-                                                    s.bg(if can_delete {
-                                                        red_danger_hover()
-                                                    } else {
-                                                        red_danger().opacity(0.45)
-                                                    })
-                                                })
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(gpui_kit::white())
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    if !this.session_delete_enabled {
-                                                        this.toast_warning(
-                                                            "Deletion is disabled in this session. Enable it in Settings.",
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                copy_asset_path.clone(),
+                                                            ),
+                                                        );
+                                                        this.toast_success(
+                                                            "File path copied to clipboard.",
                                                             window,
                                                             cx,
                                                         );
-                                                        return;
-                                                    }
-                                                    this.active_modal =
-                                                        Some(ActiveModal::ConfirmDeleteAsset {
-                                                            asset_id: aid,
-                                                            title: asset_title.clone(),
-                                                            file_name: asset_file.clone(),
-                                                        });
-                                                    cx.notify();
-                                                }))
-                                                .child(
-                                                    Icon::new(IconName::Delete)
-                                                        .small()
-                                                        .text_color(gpui_kit::white()),
-                                                )
-                                                .child(tr(lang, "btn.delete")),
-                                        ),
+                                                    },
+                                                )),
+                                        )
+                                        // Task 2: Hide Delete button completely when session_delete_enabled is false
+                                        .when(can_delete, |row| {
+                                            row.child(
+                                                h_flex()
+                                                    .id(format!("del-asset-{aid}"))
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .px_2p5()
+                                                    .py_1()
+                                                    .rounded_full()
+                                                    .bg(red_danger())
+                                                    .hover(|s| s.bg(red_danger_hover()))
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .text_color(gpui_kit::white())
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            this.active_modal = Some(
+                                                                ActiveModal::ConfirmDeleteAsset {
+                                                                    asset_id: aid,
+                                                                    title: asset_title.clone(),
+                                                                    file_name: asset_file.clone(),
+                                                                },
+                                                            );
+                                                            cx.notify();
+                                                        },
+                                                    ))
+                                                    .child(
+                                                        Icon::new(IconName::Delete)
+                                                            .small()
+                                                            .text_color(gpui_kit::white()),
+                                                    )
+                                                    .child(tr(lang, "btn.delete")),
+                                            )
+                                        }),
                                 )
                         })),
                 )
+                // Column 3: Playable Preview Column (equal width!)
                 .child(
                     v_flex()
-                        .w(px(450.))
-                        .flex_shrink_0()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_3()
+                        .child(
+                            h_flex().justify_between().items_center().px_1().child(
+                                div()
+                                    .text_xs()
+                                    .font_bold()
+                                    .text_color(muted)
+                                    .child(tr(lang, "vault.col_preview")),
+                            ),
+                        )
                         .child(render_preview_panel(app, cx)),
                 ),
         )

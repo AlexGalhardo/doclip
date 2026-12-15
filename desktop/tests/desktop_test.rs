@@ -124,6 +124,12 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
         assert!(audio.file_path.contains("audio"));
         assert!(std::path::Path::new(&audio.file_path).is_file());
 
+        // Extracting the same MP3 audio a 2nd time must be blocked
+        assert!(
+            backend.extract_asset_audio_mp3(asset.id).is_err(),
+            "extracting the same video audio twice must be blocked"
+        );
+
         // Move asset to another vault
         let target_vault = snap2
             .vaults
