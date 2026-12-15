@@ -1,22 +1,17 @@
-Atualizado em 15/12/2026 às 10:02 (horário de Brasília)
+Atualizado em 15/12/2026 às 10:37 (horário de Brasília)
 
 # STATUS — MemeVault
 
 ## Estado Atual
 
-- **Versão:** `v1.0.0` (primeira release inicial tri-alvo sincronizada).
-- **Repositório:** `https://github.com/AlexGalhardo/meme-vault` (branch `main`, hooks `.githooks/` ativos).
-- **Alvos prontos e validados com 0 warnings (`cargo fmt`, `cargo clippy -- -D warnings`, `cargo test -j 1`):**
-    - **`desktop/`** — Windows 10 nativo (Rust + GPUI Kit + Laravel Rust + SQLite + player de frames inline + abertura no player nativo com áudio + scripts locais `build-linux.sh` e `build-macos.sh`).
-    - **`web/`** — Full-stack (Laravel Rust + React 19 + Inertia.js + Tailwind CSS v4 + SQLite + HTTP Range 206 streaming + bundle embutido no executável).
-    - **`mobile/`** — Android APK nativo (Rust + Slint Kit + Laravel Rust + SQLite + `VideoView` nativo + `MediaMuxer` trim/60s + Share Intent + ponte LAN opcional para PC).
-- **Identidade visual:** ícone vetorial oficial `assets/logo.svg` sincronizado com PNG 256×256 e Windows `.ico`.
-- **Regras de domínio validadas:**
-    - Login inicial `alex` / `alex123` (PBKDF2-HMAC-SHA256) semeado no SQLite.
-    - 6 categorias iniciais (`Risadas`, `Danças`, `Não Acredito`, `Games`, `Filmes`, `Chorando`).
-    - 8 links principais na sidebar (`Vault`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 seconds`).
-    - Limite máximo de 10 minutos (`600s`), espaço em disco por vault e por vídeo individual, autodetecção de encoder FFmpeg (`libx264` / `libopenh264` / `h264_mf` / `mpeg4`) e preview completo de vídeo.
+- **Última Release Publicada:** **`v1.0.0`** (carimbo sincronizado `15-12-2026_10-03`) — [GitHub Releases](https://github.com/AlexGalhardo/meme-vault/releases/tag/v1.0.0).
+- **Artefatos Publicados na Release `v1.0.0`:**
+    - `memevault-desktop_15-12-2026_10-03.exe` — Windows 10 nativo (Rust + GPUI Kit + Laravel Rust + SQLite).
+    - `memevault-web_15-12-2026_10-03.exe` — Servidor Web full-stack autocontido (Laravel Rust + React 19 + Inertia.js + Tailwind CSS v4 + SQLite).
+    - `memevault-mobile_15-12-2026_10-03.apk` — Aplicativo Android `aarch64-linux-android` (Rust + Slint Kit + Laravel Rust + SQLite + `VideoView` nativo + `MediaMuxer` trim/60s + Share Intent + ponte LAN para PC).
+- **Build Linux / macOS:** scripts locais prontos em `desktop/build-linux.sh` e `desktop/build-macos.sh` com suporte cross-platform (`xdg-open`, `open`, `curl` yt-dlp, diretórios XDG/Library).
+- **Qualidade:** `cargo fmt`, `cargo clippy -- -D warnings` e `cargo test -j 1` verdes nos 3 alvos (incluindo teste end-to-end real com FFmpeg `libopenh264`), hooks `.githooks/` ativos e logo oficial vetorial `assets/logo.svg` sincronizado.
 
-## Pendências Imediatas
+## Próximos Passos
 
-- Compilar builds finais `--release` (`memevault-desktop`, `memevault-web`, `memevault-mobile.apk`) e publicar a release inicial `v1.0.0` no GitHub Releases.
+- Testar `memevault-desktop_15-12-2026_10-03.exe`, `memevault-web_15-12-2026_10-03.exe` no Windows 10 e `memevault-mobile_15-12-2026_10-03.apk` no celular Android (login inicial: **`alex`** / **`alex123`**).

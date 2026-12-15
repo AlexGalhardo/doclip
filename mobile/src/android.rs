@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use jni::objects::{JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
-use slint::{ComponentHandle as _, Weak, android::AndroidApp};
+use slint::{Weak, android::AndroidApp};
 
 use crate::MemeVaultWindow;
 use crate::mobile::{self, PlatformBridge};
