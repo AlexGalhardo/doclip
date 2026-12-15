@@ -1,0 +1,416 @@
+use serde::{Deserialize, Serialize};
+
+/// Supported UI languages (English is the default per product specification).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    #[default]
+    En,
+    Pt,
+    Es,
+}
+
+impl Lang {
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Pt => "pt",
+            Self::Es => "es",
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::En => "English (Default)",
+            Self::Pt => "Português",
+            Self::Es => "Español",
+        }
+    }
+
+    #[must_use]
+    pub fn from_code(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "pt" | "pt-br" | "pt_br" => Self::Pt,
+            "es" | "es-es" | "es-la" => Self::Es,
+            _ => Self::En,
+        }
+    }
+
+    #[must_use]
+    pub const fn all() -> &'static [Self] {
+        &[Self::En, Self::Pt, Self::Es]
+    }
+}
+
+/// Translates a UI key into English (default), Portuguese, or Spanish.
+#[must_use]
+pub fn tr(lang: Lang, key: &str) -> &'static str {
+    match (lang, key) {
+        // Navigation / Sidebar
+        (Lang::En, "nav.home") => "Home",
+        (Lang::Pt, "nav.home") => "Início",
+        (Lang::Es, "nav.home") => "Inicio",
+
+        (Lang::En, "nav.edit_video") => "Edit Video",
+        (Lang::Pt, "nav.edit_video") => "Editar Vídeo",
+        (Lang::Es, "nav.edit_video") => "Editar Video",
+
+        (Lang::En, "nav.split60") => "60 Seconds",
+        (Lang::Pt, "nav.split60") => "60 Segundos",
+        (Lang::Es, "nav.split60") => "60 Segundos",
+
+        (Lang::En, "nav.settings") => "Settings",
+        (Lang::Pt, "nav.settings") => "Configurações",
+        (Lang::Es, "nav.settings") => "Configuración",
+
+        // Subtitles
+        (Lang::En, "sub.home") => {
+            "Manage folders in exports/, rename or move media, and watch previews."
+        }
+        (Lang::Pt, "sub.home") => {
+            "Gerencie pastas em exports/, renomeie ou mova mídias e assista aos previews."
+        }
+        (Lang::Es, "sub.home") => {
+            "Gestiona carpetas en exports/, renombra o mueve archivos y reproduce vistas previas."
+        }
+
+        (Lang::En, "sub.download") => {
+            "Download short videos (.mp4 or .mp3, max 10 min) directly into your Vault."
+        }
+        (Lang::Pt, "sub.download") => {
+            "Baixe vídeos curtos (.mp4 ou .mp3, máx. 10 min) diretamente para sua pasta Vault."
+        }
+        (Lang::Es, "sub.download") => {
+            "Descarga videos cortos (.mp4 o .mp3, máx. 10 min) directamente en tu carpeta Vault."
+        }
+
+        (Lang::En, "sub.edit_video") => {
+            "Trim start/end timestamps and crop visually by dragging directly on the video preview."
+        }
+        (Lang::Pt, "sub.edit_video") => {
+            "Corte início/fim e ajuste o crop visualmente arrastando o mouse direto no preview."
+        }
+        (Lang::Es, "sub.edit_video") => {
+            "Recorta inicio/fin y ajusta el recorte visualmente arrastrando sobre la vista previa."
+        }
+
+        (Lang::En, "sub.split60") => {
+            "Automatic 60-second splitting for Instagram Reels (1 click, max 10 min)."
+        }
+        (Lang::Pt, "sub.split60") => {
+            "Corte automático em blocos de 60 segundos para Instagram Reels (1 clique, máx. 10 min)."
+        }
+        (Lang::Es, "sub.split60") => {
+            "Corte automático en bloques de 60 segundos para Instagram Reels (1 clic, máx. 10 min)."
+        }
+
+        (Lang::En, "sub.settings") => {
+            "Language, session delete guard, auto-update, zoom, fullscreen, default folders and tools."
+        }
+        (Lang::Pt, "sub.settings") => {
+            "Idioma, proteção de exclusão na sessão, auto-atualização, zoom, tela cheia, pastas padrão e ferramentas."
+        }
+        (Lang::Es, "sub.settings") => {
+            "Idioma, protección contra borrado, auto-actualización, zoom, pantalla completa y carpetas."
+        }
+
+        // Login
+        (Lang::En, "login.username") => "Username",
+        (Lang::Pt, "login.username") => "Usuário",
+        (Lang::Es, "login.username") => "Usuario",
+
+        (Lang::En, "login.password") => "Password",
+        (Lang::Pt, "login.password") => "Senha",
+        (Lang::Es, "login.password") => "Contraseña",
+
+        (Lang::En, "login.submit") => "Sign In",
+        (Lang::Pt, "login.submit") => "Entrar",
+        (Lang::Es, "login.submit") => "Entrar",
+
+        (Lang::En, "login.invalid") => "Invalid username or password. (Default: alex / alex123)",
+        (Lang::Pt, "login.invalid") => "Usuário ou senha incorretos. (Padrão: alex / alex123)",
+        (Lang::Es, "login.invalid") => {
+            "Usuario o contraseña incorrectos. (Predeterminado: alex / alex123)"
+        }
+
+        // Sidebar footer & header
+        (Lang::En, "theme.light") => "Light theme",
+        (Lang::Pt, "theme.light") => "Tema claro",
+        (Lang::Es, "theme.light") => "Tema claro",
+
+        (Lang::En, "theme.dark") => "Dark theme",
+        (Lang::Pt, "theme.dark") => "Tema escuro",
+        (Lang::Es, "theme.dark") => "Tema oscuro",
+
+        (Lang::En, "auth.user") => "User",
+        (Lang::Pt, "auth.user") => "Usuário",
+        (Lang::Es, "auth.user") => "Usuario",
+
+        (Lang::En, "auth.logout") => "Logout",
+        (Lang::Pt, "auth.logout") => "Sair",
+        (Lang::Es, "auth.logout") => "Salir",
+
+        (Lang::En, "header.limit") => "Max video length: 10 minutes",
+        (Lang::Pt, "header.limit") => "Limite por vídeo: 10 minutos",
+        (Lang::Es, "header.limit") => "Límite por video: 10 minutos",
+
+        // Common buttons & labels
+        (Lang::En, "btn.create_folder") => "Create Folder",
+        (Lang::Pt, "btn.create_folder") => "Criar Pasta",
+        (Lang::Es, "btn.create_folder") => "Crear Carpeta",
+
+        (Lang::En, "btn.scan") => "Scan",
+        (Lang::Pt, "btn.scan") => "Escanear",
+        (Lang::Es, "btn.scan") => "Escanear",
+
+        (Lang::En, "btn.edit") => "Edit",
+        (Lang::Pt, "btn.edit") => "Editar",
+        (Lang::Es, "btn.edit") => "Editar",
+
+        (Lang::En, "btn.rename_edit") => "Rename / Move",
+        (Lang::Pt, "btn.rename_edit") => "Editar / Mover",
+        (Lang::Es, "btn.rename_edit") => "Editar / Mover",
+
+        (Lang::En, "btn.watch") => "Watch",
+        (Lang::Pt, "btn.watch") => "Assistir",
+        (Lang::Es, "btn.watch") => "Ver",
+
+        (Lang::En, "btn.delete") => "Delete",
+        (Lang::Pt, "btn.delete") => "Excluir",
+        (Lang::Es, "btn.delete") => "Eliminar",
+
+        (Lang::En, "btn.copy_path") => "Copy Path",
+        (Lang::Pt, "btn.copy_path") => "Copiar Caminho",
+        (Lang::Es, "btn.copy_path") => "Copiar Ruta",
+
+        (Lang::En, "btn.open_folder") => "Open Folder",
+        (Lang::Pt, "btn.open_folder") => "Abrir Pasta",
+        (Lang::Es, "btn.open_folder") => "Abrir Carpeta",
+
+        (Lang::En, "btn.extract_mp3") => "Save Audio (.mp3)",
+        (Lang::Pt, "btn.extract_mp3") => "Salvar Áudio (.mp3)",
+        (Lang::Es, "btn.extract_mp3") => "Guardar Audio (.mp3)",
+
+        (Lang::En, "btn.external_player") => "External Player (Audio)",
+        (Lang::Pt, "btn.external_player") => "Player Externo (Áudio)",
+        (Lang::Es, "btn.external_player") => "Reproductor Externo",
+
+        (Lang::En, "btn.play") => "Play",
+        (Lang::Pt, "btn.play") => "Reproduzir",
+        (Lang::Es, "btn.play") => "Reproducir",
+
+        (Lang::En, "btn.pause") => "Pause",
+        (Lang::Pt, "btn.pause") => "Pausar",
+        (Lang::Es, "btn.pause") => "Pausar",
+
+        (Lang::En, "btn.cancel") => "Cancel",
+        (Lang::Pt, "btn.cancel") => "Cancelar",
+        (Lang::Es, "btn.cancel") => "Cancelar",
+
+        (Lang::En, "btn.close") => "Close",
+        (Lang::Pt, "btn.close") => "Fechar",
+        (Lang::Es, "btn.close") => "Cerrar",
+
+        (Lang::En, "btn.save") => "Save Changes",
+        (Lang::Pt, "btn.save") => "Salvar Alterações",
+        (Lang::Es, "btn.save") => "Guardar Cambios",
+
+        (Lang::En, "btn.confirm_delete") => "Confirm Delete",
+        (Lang::Pt, "btn.confirm_delete") => "Confirmar Exclusão",
+        (Lang::Es, "btn.confirm_delete") => "Confirmar Eliminación",
+
+        // Vault / Home
+        (Lang::En, "vault.all_folders") => "All Folders",
+        (Lang::Pt, "vault.all_folders") => "Todas as Pastas",
+        (Lang::Es, "vault.all_folders") => "Todas las Carpetas",
+
+        (Lang::En, "vault.all_categories") => "All Categories",
+        (Lang::Pt, "vault.all_categories") => "Todas Categorias",
+        (Lang::Es, "vault.all_categories") => "Todas Categorías",
+
+        (Lang::En, "vault.all_formats") => "All",
+        (Lang::Pt, "vault.all_formats") => "Todos",
+        (Lang::Es, "vault.all_formats") => "Todos",
+
+        (Lang::En, "vault.folders_title") => "Vault Folders (exports/)",
+        (Lang::Pt, "vault.folders_title") => "Pastas do Vault (exports/)",
+        (Lang::Es, "vault.folders_title") => "Carpetas Vault (exports/)",
+
+        (Lang::En, "vault.created_at") => "Created",
+        (Lang::Pt, "vault.created_at") => "Criado em",
+        (Lang::Es, "vault.created_at") => "Creado",
+
+        (Lang::En, "vault.empty") => {
+            "No media in this view yet. Download from YouTube, X.com, Reddit, Instagram, TikTok or scan a folder."
+        }
+        (Lang::Pt, "vault.empty") => {
+            "Nenhum asset nesta visualização. Baixe pelas abas YouTube, X.com, Reddit, Instagram, TikTok ou escaneie uma pasta."
+        }
+        (Lang::Es, "vault.empty") => {
+            "Aún no hay archivos aquí. Descarga desde YouTube, X.com, Reddit, Instagram, TikTok o escanea una carpeta."
+        }
+
+        // Download
+        (Lang::En, "dl.link_label") => "Video Link * (required)",
+        (Lang::Pt, "dl.link_label") => "Link do Vídeo * (obrigatório)",
+        (Lang::Es, "dl.link_label") => "Enlace del Video * (obligatorio)",
+
+        (Lang::En, "dl.name_label") => "File Name * (required, without extension)",
+        (Lang::Pt, "dl.name_label") => "Nome do Arquivo * (obrigatório, sem extensão)",
+        (Lang::Es, "dl.name_label") => "Nombre del Archivo * (obligatorio, sin extensión)",
+
+        (Lang::En, "dl.format_label") => "Format",
+        (Lang::Pt, "dl.format_label") => "Formato",
+        (Lang::Es, "dl.format_label") => "Formato",
+
+        (Lang::En, "dl.vault_label") => "Destination Vault Folder (exports/)",
+        (Lang::Pt, "dl.vault_label") => "Pasta Vault de Destino (exports/)",
+        (Lang::Es, "dl.vault_label") => "Carpeta Vault de Destino (exports/)",
+
+        (Lang::En, "dl.dest_label") => "Full path where the file will be saved:",
+        (Lang::Pt, "dl.dest_label") => "Caminho completo onde o arquivo será salvo:",
+        (Lang::Es, "dl.dest_label") => "Ruta completa donde se guardará el archivo:",
+
+        (Lang::En, "dl.category_label") => "Category",
+        (Lang::Pt, "dl.category_label") => "Categoria",
+        (Lang::Es, "dl.category_label") => "Categoría",
+
+        (Lang::En, "dl.recent") => "Recent downloads",
+        (Lang::Pt, "dl.recent") => "Últimos downloads",
+        (Lang::Es, "dl.recent") => "Descargas recientes",
+
+        // Settings
+        (Lang::En, "cfg.lang_title") => "Language (i18n)",
+        (Lang::Pt, "cfg.lang_title") => "Idioma (i18n)",
+        (Lang::Es, "cfg.lang_title") => "Idioma (i18n)",
+
+        (Lang::En, "cfg.lang_desc") => {
+            "Choose the application language (English default, Portuguese, or Spanish)."
+        }
+        (Lang::Pt, "cfg.lang_desc") => {
+            "Escolha o idioma da interface (Inglês padrão, Português ou Espanhol)."
+        }
+        (Lang::Es, "cfg.lang_desc") => {
+            "Elige el idioma de la interfaz (Inglés predeterminado, Portugués o Español)."
+        }
+
+        (Lang::En, "cfg.delete_title") => "Allow deleting items in this session?",
+        (Lang::Pt, "cfg.delete_title") => "Deletar itens nessa sessão?",
+        (Lang::Es, "cfg.delete_title") => "¿Permitir eliminar elementos en esta sesión?",
+
+        (Lang::En, "cfg.delete_desc") => {
+            "Disabled by default at startup to prevent accidental deletion of videos, audio, or vaults."
+        }
+        (Lang::Pt, "cfg.delete_desc") => {
+            "Desativado por padrão ao iniciar o programa para evitar exclusões acidentais de vídeos, áudios ou pastas."
+        }
+        (Lang::Es, "cfg.delete_desc") => {
+            "Desactivado por defecto al iniciar para evitar eliminaciones accidentales de videos o carpetas."
+        }
+
+        (Lang::En, "cfg.delete_on") => "Enabled · Deletion unlocked",
+        (Lang::Pt, "cfg.delete_on") => "Enabled · Exclusão liberada",
+        (Lang::Es, "cfg.delete_on") => "Activado · Eliminación libre",
+
+        (Lang::En, "cfg.delete_off") => "Disabled · Protected",
+        (Lang::Pt, "cfg.delete_off") => "Disabled · Protegido",
+        (Lang::Es, "cfg.delete_off") => "Desactivado · Protegido",
+
+        (Lang::En, "cfg.delete_btn_off") => "Disable deletion in this session",
+        (Lang::Pt, "cfg.delete_btn_off") => "Desativar exclusão nesta sessão",
+        (Lang::Es, "cfg.delete_btn_off") => "Desactivar eliminación en esta sesión",
+
+        (Lang::En, "cfg.delete_btn_on") => "Enable deletion in this session",
+        (Lang::Pt, "cfg.delete_btn_on") => "Ativar exclusão nesta sessão",
+        (Lang::Es, "cfg.delete_btn_on") => "Activar eliminación en esta sesión",
+
+        (Lang::En, "cfg.upgrade_title") => "Application Updates (Auto-upgrade)",
+        (Lang::Pt, "cfg.upgrade_title") => "Atualizações do aplicativo (Auto-upgrade)",
+        (Lang::Es, "cfg.upgrade_title") => "Actualizaciones de la aplicación (Auto-upgrade)",
+
+        (Lang::En, "cfg.upgrade_check") => "Check for updates",
+        (Lang::Pt, "cfg.upgrade_check") => "Verificar atualizações",
+        (Lang::Es, "cfg.upgrade_check") => "Buscar actualizaciones",
+
+        (Lang::En, "cfg.appearance") => "Appearance & Display",
+        (Lang::Pt, "cfg.appearance") => "Aparência e tela",
+        (Lang::Es, "cfg.appearance") => "Apariencia y pantalla",
+
+        (Lang::En, "cfg.fullscreen_on") => "Exit fullscreen",
+        (Lang::Pt, "cfg.fullscreen_on") => "Sair da tela cheia",
+        (Lang::Es, "cfg.fullscreen_on") => "Salir de pantalla completa",
+
+        (Lang::En, "cfg.fullscreen_off") => "Enter fullscreen",
+        (Lang::Pt, "cfg.fullscreen_off") => "Entrar em tela cheia",
+        (Lang::Es, "cfg.fullscreen_off") => "Pantalla completa",
+
+        (Lang::En, "cfg.zoom_title") => "Interface Zoom",
+        (Lang::Pt, "cfg.zoom_title") => "Zoom geral da interface",
+        (Lang::Es, "cfg.zoom_title") => "Zoom general de la interfaz",
+
+        (Lang::En, "cfg.paths_title") => "Default Folders & Shared SQLite",
+        (Lang::Pt, "cfg.paths_title") => "Pastas Padrão e SQLite Compartilhado",
+        (Lang::Es, "cfg.paths_title") => "Carpetas Predeterminadas y SQLite Compartido",
+
+        (Lang::En, "cfg.tools_title") => "Media Tools",
+        (Lang::Pt, "cfg.tools_title") => "Ferramentas de Mídia",
+        (Lang::Es, "cfg.tools_title") => "Herramientas Multimedia",
+
+        // Edit Video & Visual Crop
+        (Lang::En, "edit.visual_crop") => "Visual Crop (drag with mouse over preview)",
+        (Lang::Pt, "edit.visual_crop") => "Crop Visual (arraste o mouse direto no preview)",
+        (Lang::Es, "edit.visual_crop") => {
+            "Recorte Visual (arrastra el ratón sobre la vista previa)"
+        }
+
+        (Lang::En, "edit.clear_crop") => "Clear Crop",
+        (Lang::Pt, "edit.clear_crop") => "Limpar Crop",
+        (Lang::Es, "edit.clear_crop") => "Limpiar Recorte",
+
+        (Lang::En, "edit.apply") => "Apply Trim & Crop and Save",
+        (Lang::Pt, "edit.apply") => "Aplicar Corte & Crop e Salvar",
+        (Lang::Es, "edit.apply") => "Aplicar Corte y Recorte y Guardar",
+
+        (Lang::En, "split.run") => "Auto-Split into 60 Seconds (1 Click)",
+        (Lang::Pt, "split.run") => "Cortar Automaticamente em 60 Segundos (1 Botão)",
+        (Lang::Es, "split.run") => "Dividir Automáticamente en 60 Segundos (1 Clic)",
+
+        (Lang::En, "player.speed") => "Speed:",
+        (Lang::Pt, "player.speed") => "Velocidade:",
+        (Lang::Es, "player.speed") => "Velocidad:",
+
+        (Lang::En, "player.timeline_hint") => {
+            "Click anywhere on the timeline to jump to that point"
+        }
+        (Lang::Pt, "player.timeline_hint") => {
+            "Clique em qualquer ponto da barra para pular no vídeo"
+        }
+        (Lang::Es, "player.timeline_hint") => {
+            "Haz clic en la barra de tiempo para saltar al punto exacto"
+        }
+
+        _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_to_english_and_translates_all_three_languages() {
+        assert_eq!(Lang::default(), Lang::En);
+        assert_eq!(Lang::from_code(""), Lang::En);
+        assert_eq!(Lang::from_code("pt"), Lang::Pt);
+        assert_eq!(Lang::from_code("es"), Lang::Es);
+        assert_eq!(tr(Lang::En, "nav.home"), "Home");
+        assert_eq!(tr(Lang::Pt, "nav.home"), "Início");
+        assert_eq!(tr(Lang::Es, "nav.home"), "Inicio");
+        assert_eq!(tr(Lang::Pt, "nav.edit_video"), "Editar Vídeo");
+        assert_eq!(tr(Lang::Pt, "nav.split60"), "60 Segundos");
+        assert_eq!(tr(Lang::Pt, "login.submit"), "Entrar");
+        assert_eq!(tr(Lang::En, "login.submit"), "Sign In");
+    }
+}

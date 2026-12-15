@@ -107,6 +107,8 @@ pub struct UpdatePrefsPayload {
     #[serde(default)]
     pub theme: Option<String>,
     #[serde(default)]
+    pub lang: Option<String>,
+    #[serde(default)]
     pub zoom_pct: Option<u16>,
     #[serde(default)]
     pub fullscreen: Option<bool>,
@@ -114,7 +116,7 @@ pub struct UpdatePrefsPayload {
     pub auto_upgrade: Option<bool>,
 }
 
-/// Persists UI preferences (theme, zoom, fullscreen, auto_upgrade).
+/// Persists UI preferences (theme, lang, zoom, fullscreen, auto_upgrade).
 pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Response {
     let mut prefs = store::load_prefs().await.unwrap_or_default();
     if let Some(theme) = payload.theme {
@@ -123,6 +125,9 @@ pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Re
         } else {
             "dark".into()
         };
+    }
+    if let Some(lang) = payload.lang {
+        prefs.lang = crate::i18n::Lang::from_code(&lang).code().to_string();
     }
     if let Some(zoom) = payload.zoom_pct {
         prefs.zoom_pct = normalize_zoom_pct(zoom);
@@ -266,6 +271,56 @@ pub async fn delete_asset(Params(id): Params<i64>) -> Response {
     match store::delete_asset(id).await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+/// Extracts `.mp3` audio from an existing video asset directly into `<vault>/audio/`.
+pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
+    let Ok(Some(asset)) = store::find_asset(id).await else {
+        return json_err(StatusCode::NOT_FOUND, "Vídeo não encontrado.");
+    };
+    let Ok(Some(vault)) = store::find_vault(asset.vault_id).await else {
+        return json_err(StatusCode::NOT_FOUND, "Pasta (Vault) não encontrada.");
+    };
+    let tools = resolve_tools().await;
+    let video_path = PathBuf::from(&asset.file_path);
+    let vault_dir = PathBuf::from(&vault.folder_path);
+    let stem = asset.title.clone();
+
+    let processed = match tokio::task::spawn_blocking(move || {
+        media::extract_audio_mp3(&tools, &video_path, &vault_dir, &stem)
+    })
+    .await
+    {
+        Ok(Ok(res)) => res,
+        Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+
+    let record = NewAssetRecord {
+        vault_id: vault.id,
+        category_id: asset.category_id,
+        title: format!("{} (MP3)", processed.title),
+        file_name: processed.file_name,
+        file_path: processed.file_path.to_string_lossy().to_string(),
+        format: "mp3".into(),
+        platform: asset.platform,
+        source_url: asset.source_url,
+        duration_secs: processed.duration_secs,
+        width: 0,
+        height: 0,
+        size_bytes: processed.size_bytes,
+        thumbnail_path: String::new(),
+    };
+
+    match store::create_asset(&record).await {
+        Ok(new_id) => {
+            let created = store::find_asset(new_id).await.ok().flatten();
+            Json(json!({ "asset": created }))
+                .into_response()
+                .with_status(StatusCode::CREATED)
+        }
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
     }
 }
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { router, usePage } from "@inertiajs/react";
 import {
     Film,
     Music,
@@ -10,16 +11,21 @@ import {
     Pause,
     RotateCcw,
     Gauge,
+    Calendar,
+    Download,
 } from "lucide-react";
 import {
     MediaAsset,
     PLAYBACK_SPEEDS,
     RemotePreviewInfo,
+    SharedProps,
     formatBytes,
     formatDuration,
+    pushToast,
 } from "../types";
+import { normalizeLang, t } from "../i18n";
 
-interface CropOverlay {
+export interface CropOverlay {
     x: number;
     y: number;
     width: number;
@@ -36,6 +42,8 @@ interface MediaPreviewProps {
     localWidth?: number;
     localHeight?: number;
     cropOverlay?: CropOverlay | null;
+    interactiveCrop?: boolean;
+    onCropChange?: (crop: CropOverlay) => void;
     onTimeCapture?: (kind: "start" | "end", currentTime: number) => void;
     onMetadataLoaded?: (meta: { duration: number; width: number; height: number }) => void;
 }
@@ -50,19 +58,30 @@ export function MediaPreview({
     localWidth,
     localHeight,
     cropOverlay,
+    interactiveCrop = false,
+    onCropChange,
     onTimeCapture,
     onMetadataLoaded,
 }: MediaPreviewProps) {
+    const { props } = usePage<{ [key: string]: unknown }>();
+    const shared = props as unknown as SharedProps;
+    const lang = normalizeLang(shared.prefs?.lang);
+
     const videoRef = useRef<HTMLVideoElement | null>(null);
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
+
     const [playing, setPlaying] = useState(false);
     const [speed, setSpeed] = useState<number>(1);
     const [currentTime, setCurrentTime] = useState<number>(0);
+    const [mediaDuration, setMediaDuration] = useState<number>(0);
+    const [extractingMp3, setExtractingMp3] = useState(false);
 
     const src = localUrl || (asset ? `/media/${asset.id}` : null);
     const isAudio = asset ? asset.format.toLowerCase() === "mp3" : false;
-    const title = localName || asset?.title || "Preview do Vídeo";
+    const title = localName || asset?.title || "Video Preview";
     const sizeBytes = localSizeBytes ?? asset?.size_bytes ?? 0;
-    const duration = localDuration ?? asset?.duration_secs ?? 0;
+    const duration = mediaDuration || localDuration || asset?.duration_secs || 0;
     const width = localWidth ?? asset?.width ?? 0;
     const height = localHeight ?? asset?.height ?? 0;
 
@@ -72,7 +91,7 @@ export function MediaPreview({
         }
     }, [speed, src]);
 
-    // Stage 1 remote URL preview (shown while Stage 2 is downloading)
+    // Stage 1 remote URL preview
     if (remotePreview) {
         return (
             <div className="overflow-hidden rounded-2xl border border-indigo-500/70 bg-slate-950 shadow-xl">
@@ -82,14 +101,13 @@ export function MediaPreview({
                             {remotePreview.title}
                         </div>
                         <div className="text-xs text-slate-400">
-                            Preview da URL · {formatDuration(remotePreview.duration_secs)}
+                            Preview · {formatDuration(remotePreview.duration_secs)}
                             {remotePreview.width > 0 &&
                                 ` · ${remotePreview.width}×${remotePreview.height}`}
-                            {remotePreview.uploader && ` · ${remotePreview.uploader}`}
                         </div>
                     </div>
                     <span className="shrink-0 rounded-full bg-indigo-600 px-2.5 py-0.5 text-xs font-semibold text-white">
-                        Etapa 1 OK
+                        1/2 OK
                     </span>
                 </div>
                 <div className="flex min-h-[260px] items-center justify-center bg-black p-3">
@@ -101,7 +119,7 @@ export function MediaPreview({
                         />
                     ) : (
                         <div className="text-xs text-slate-300">
-                            Preview carregado — realizando download...
+                            Preview loaded — starting download...
                         </div>
                     )}
                 </div>
@@ -113,12 +131,10 @@ export function MediaPreview({
         return (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/50 p-10 text-center text-slate-400">
                 <Film className="mb-3 h-10 w-10 text-indigo-400/70" />
-                <p className="text-sm font-medium text-slate-300">
-                    Player de Vídeo Preview (até 2x)
-                </p>
+                <p className="text-sm font-medium text-slate-300">Video Preview Player (up to 2x)</p>
                 <p className="mt-1 text-xs text-slate-500">
-                    Clique em &quot;Assistir&quot; em qualquer vídeo para reproduzir com Play/Pause e
-                    velocidade de 0.5x até 2x.
+                    Select any video to watch with clickable timeline, Play/Pause, 0.5x–2x speed and
+                    MP3 audio extraction.
                 </p>
             </div>
         );
@@ -127,11 +143,8 @@ export function MediaPreview({
     const togglePlayPause = () => {
         const el = videoRef.current;
         if (!el) return;
-        if (el.paused) {
-            void el.play();
-        } else {
-            el.pause();
-        }
+        if (el.paused) void el.play();
+        else el.pause();
     };
 
     const seekBy = (delta: number) => {
@@ -142,16 +155,87 @@ export function MediaPreview({
 
     const seekToStart = () => {
         const el = videoRef.current;
-        if (!el) return;
-        el.currentTime = 0;
+        if (el) el.currentTime = 0;
+    };
+
+    const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
+        const el = videoRef.current;
+        const dur = el?.duration || duration;
+        if (!el || !dur || dur <= 0) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        el.currentTime = ratio * dur;
+        setCurrentTime(el.currentTime);
     };
 
     const applySpeed = (nextSpeed: number) => {
         setSpeed(nextSpeed);
-        if (videoRef.current) {
-            videoRef.current.playbackRate = nextSpeed;
+        if (videoRef.current) videoRef.current.playbackRate = nextSpeed;
+    };
+
+    const handleExtractMp3 = async () => {
+        if (!asset || extractingMp3) return;
+        setExtractingMp3(true);
+        try {
+            const resp = await fetch(`/api/v1/assets/${asset.id}/extract-mp3`, { method: "POST" });
+            const data = await resp.json();
+            if (!resp.ok) {
+                pushToast("error", data.error || "Failed to extract MP3 audio.");
+            } else {
+                pushToast("success", `MP3 saved to audio/: ${data.asset?.file_name || "audio.mp3"}`);
+                router.reload({ only: ["assets", "vaults", "total_size_bytes"] });
+            }
+        } catch {
+            pushToast("error", "Network error extracting MP3.");
+        } finally {
+            setExtractingMp3(false);
         }
     };
+
+    // Visual mouse-drag crop handlers (Task 9)
+    const handleCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!interactiveCrop || !onCropChange || !containerRef.current || width <= 0 || height <= 0)
+            return;
+        e.preventDefault();
+        const rect = containerRef.current.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        dragOriginRef.current = { x: nx, y: ny };
+        e.currentTarget.setPointerCapture(e.pointerId);
+    };
+
+    const handleCropPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (
+            !interactiveCrop ||
+            !onCropChange ||
+            !dragOriginRef.current ||
+            !containerRef.current ||
+            width <= 0 ||
+            height <= 0
+        ) {
+            return;
+        }
+        const rect = containerRef.current.getBoundingClientRect();
+        const cx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const cy = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        const ox = dragOriginRef.current.x;
+        const oy = dragOriginRef.current.y;
+        const x = Math.round(Math.min(ox, cx) * width);
+        const y = Math.round(Math.min(oy, cy) * height);
+        let w = Math.max(16, Math.round(Math.abs(cx - ox) * width));
+        let h = Math.max(16, Math.round(Math.abs(cy - oy) * height));
+        w = Math.min(width - x, w - (w % 2));
+        h = Math.min(height - y, h - (h % 2));
+        if (w >= 16 && h >= 16) {
+            onCropChange({ x, y, width: w, height: h });
+        }
+    };
+
+    const handleCropPointerUp = () => {
+        dragOriginRef.current = null;
+    };
+
+    const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
 
     const showOverlay =
         !isAudio &&
@@ -188,12 +272,10 @@ export function MediaPreview({
                             {asset.vault_name}
                         </span>
                     )}
-                    {asset && (
-                        <span
-                            className="rounded-full px-2.5 py-0.5 font-medium text-white"
-                            style={{ backgroundColor: asset.category_color || "#6366f1" }}
-                        >
-                            {asset.category_name}
+                    {asset?.created_at && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5">
+                            <Calendar className="h-3 w-3" />
+                            {asset.created_at}
                         </span>
                     )}
                     <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5">
@@ -222,11 +304,19 @@ export function MediaPreview({
                         <audio controls preload="metadata" src={src} className="w-full max-w-lg" />
                     </div>
                 ) : (
-                    <div className="relative inline-block max-h-[460px] max-w-full">
+                    <div
+                        ref={containerRef}
+                        onPointerDown={handleCropPointerDown}
+                        onPointerMove={handleCropPointerMove}
+                        onPointerUp={handleCropPointerUp}
+                        className={`relative inline-block max-h-[460px] max-w-full select-none ${
+                            interactiveCrop ? "cursor-crosshair" : ""
+                        }`}
+                    >
                         <video
                             ref={videoRef}
                             key={src}
-                            controls
+                            controls={!interactiveCrop}
                             preload="metadata"
                             playsInline
                             src={src}
@@ -237,6 +327,7 @@ export function MediaPreview({
                             onLoadedMetadata={(e) => {
                                 const el = e.currentTarget;
                                 el.playbackRate = speed;
+                                setMediaDuration(el.duration || 0);
                                 onMetadataLoaded?.({
                                     duration: el.duration || 0,
                                     width: el.videoWidth || 0,
@@ -246,7 +337,7 @@ export function MediaPreview({
                         />
                         {overlayStyle && (
                             <div
-                                className="pointer-events-none absolute border-2 border-amber-400 bg-amber-400/15 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+                                className="pointer-events-none absolute border-2 border-amber-400 bg-amber-400/20 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
                                 style={overlayStyle}
                             />
                         )}
@@ -254,9 +345,31 @@ export function MediaPreview({
                 )}
             </div>
 
-            {/* YouTube-style explicit controls: Play/Pause, Seek, and Speed 0.5x..2x */}
+            {/* Clickable Timeline + Play/Pause + Speed 0.5x..2x + Save Audio (.mp3) */}
             {!isAudio && (
                 <div className="space-y-2.5 border-t border-slate-800 bg-slate-900/80 px-4 py-3">
+                    {/* Task 8: Clickable YouTube-style timeline scrubber */}
+                    <div className="space-y-1">
+                        <div
+                            onClick={handleTimelineClick}
+                            title="Click anywhere to jump"
+                            className="group relative h-3 w-full cursor-pointer overflow-hidden rounded-full bg-slate-800"
+                        >
+                            <div
+                                className="h-full rounded-full bg-indigo-500 transition-all duration-75"
+                                style={{ width: `${progressPct}%` }}
+                            />
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-slate-400">
+                            <span>
+                                {formatDuration(currentTime)} / {formatDuration(duration)}
+                            </span>
+                            <span>
+                                {t(lang, "player.speed")} {speed}x
+                            </span>
+                        </div>
+                    </div>
+
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                             <button
@@ -266,11 +379,11 @@ export function MediaPreview({
                             >
                                 {playing ? (
                                     <>
-                                        <Pause className="h-3.5 w-3.5" /> Pausar
+                                        <Pause className="h-3.5 w-3.5" /> {t(lang, "btn.pause")}
                                     </>
                                 ) : (
                                     <>
-                                        <Play className="h-3.5 w-3.5" /> Reproduzir
+                                        <Play className="h-3.5 w-3.5" /> {t(lang, "btn.play")}
                                     </>
                                 )}
                             </button>
@@ -296,15 +409,24 @@ export function MediaPreview({
                                 +5s
                             </button>
                         </div>
-                        <span className="text-xs text-slate-400">
-                            {formatDuration(currentTime)} / {formatDuration(duration)}
-                        </span>
+
+                        {asset && (
+                            <button
+                                type="button"
+                                disabled={extractingMp3}
+                                onClick={handleExtractMp3}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-500/60 bg-fuchsia-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-fuchsia-500 disabled:opacity-50"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                                {extractingMp3 ? "Saving .mp3..." : t(lang, "btn.extract_mp3")}
+                            </button>
+                        )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 text-xs text-slate-400">
                             <Gauge className="h-3.5 w-3.5 text-indigo-400" />
-                            Velocidade:
+                            {t(lang, "player.speed")}
                         </span>
                         {PLAYBACK_SPEEDS.map((spd) => {
                             const active = Math.abs(speed - spd) < 0.01;
@@ -329,9 +451,7 @@ export function MediaPreview({
 
             {onTimeCapture && !isAudio && (
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/70 px-4 py-2">
-                    <span className="text-xs text-slate-400">
-                        Use o player acima para pausar no ponto exato e marcar o corte:
-                    </span>
+                    <span className="text-xs text-slate-400">Mark exact trim timestamps:</span>
                     <div className="flex items-center gap-2">
                         <button
                             type="button"
@@ -340,7 +460,7 @@ export function MediaPreview({
                             }
                             className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
                         >
-                            Marcar Início (atual)
+                            Mark Start
                         </button>
                         <button
                             type="button"
@@ -349,7 +469,7 @@ export function MediaPreview({
                             }
                             className="rounded-lg bg-fuchsia-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-fuchsia-500"
                         >
-                            Marcar Fim (atual)
+                            Mark End
                         </button>
                     </div>
                 </div>

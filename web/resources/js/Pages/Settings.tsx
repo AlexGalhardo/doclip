@@ -12,15 +12,18 @@ import {
     CheckCircle2,
     AlertTriangle,
     Download,
+    Languages,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import {
     AppPrefs,
     SharedProps,
     getSessionDeleteEnabled,
+    pushToast,
     setSessionDeleteEnabled,
     subscribeSessionDelete,
 } from "../types";
+import { LANG_OPTIONS, normalizeLang, t } from "../i18n";
 
 interface SettingsPageProps {
     exports_dir: string;
@@ -43,8 +46,9 @@ export default function Settings({
     const [isFullscreen, setIsFullscreen] = useState<boolean>(
         typeof document !== "undefined" ? Boolean(document.fullscreenElement) : false
     );
-    const [notice, setNotice] = useState<string | null>(null);
     const [installingYtDlp, setInstallingYtDlp] = useState(false);
+
+    const lang = normalizeLang(prefs.lang);
 
     useEffect(() => subscribeSessionDelete(setSessionDelete), []);
 
@@ -58,22 +62,24 @@ export default function Settings({
                 body: JSON.stringify(patch),
             });
             if (resp.ok) {
-                if (message) setNotice(message);
+                if (message) pushToast("success", message);
                 router.reload({ only: ["prefs"] });
+            } else {
+                pushToast("error", "Failed to save preferences.");
             }
         } catch {
-            setNotice("Erro ao salvar preferências.");
+            pushToast("error", "Network error saving preferences.");
         }
     };
 
     const toggleSessionDelete = () => {
         const next = !sessionDelete;
         setSessionDeleteEnabled(next);
-        setNotice(
-            next
-                ? "Exclusão de itens ATIVADA apenas para esta sessão."
-                : "Exclusão de itens DESATIVADA nesta sessão (protegido)."
-        );
+        if (next) {
+            pushToast("warning", "Deletion ENABLED for this session only.");
+        } else {
+            pushToast("success", "Deletion DISABLED for this session (protected).");
+        }
     };
 
     const toggleFullscreen = async () => {
@@ -81,23 +87,23 @@ export default function Settings({
             if (!document.fullscreenElement) {
                 await document.documentElement.requestFullscreen();
                 setIsFullscreen(true);
-                await savePrefs({ fullscreen: true }, "Tela cheia ativada.");
+                await savePrefs({ fullscreen: true }, "Fullscreen enabled.");
             } else {
                 await document.exitFullscreen();
                 setIsFullscreen(false);
-                await savePrefs({ fullscreen: false }, "Tela cheia desativada.");
+                await savePrefs({ fullscreen: false }, "Fullscreen disabled.");
             }
         } catch {
-            setNotice("O navegador bloqueou a troca de tela cheia.");
+            pushToast("warning", "Browser blocked fullscreen toggle.");
         }
     };
 
     const copyText = async (label: string, text: string) => {
         try {
             await navigator.clipboard.writeText(text);
-            setNotice(`${label} copiado para a área de transferência.`);
+            pushToast("success", `${label} copied.`);
         } catch {
-            setNotice("Não foi possível copiar automaticamente.");
+            pushToast("warning", "Clipboard unavailable.");
         }
     };
 
@@ -107,9 +113,9 @@ export default function Settings({
             const resp = await fetch("/api/v1/tools/install-ytdlp", { method: "POST" });
             const data = await resp.json();
             if (!resp.ok) {
-                setNotice(data.error || "Erro ao baixar yt-dlp.");
+                pushToast("error", data.error || "Failed to download yt-dlp.");
             } else {
-                setNotice(`yt-dlp instalado em ${data.path}`);
+                pushToast("success", `yt-dlp installed at ${data.path}`);
                 router.reload();
             }
         } finally {
@@ -120,17 +126,46 @@ export default function Settings({
     return (
         <AppLayout
             active="settings"
-            title="Configurações"
-            subtitle="Segurança contra exclusão acidental, auto-atualização, zoom, tela cheia, pastas padrão (exports/ e uploads/) e ferramentas de mídia."
+            title={t(lang, "nav.settings")}
+            subtitle={t(lang, "sub.settings")}
         >
             <div className="max-w-4xl space-y-5">
-                {notice && (
-                    <div className="rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-3 text-sm text-indigo-200">
-                        {notice}
+                {/* 0. Language (i18n): English (Default), Português, Español */}
+                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-2">
+                            <Languages className="h-5 w-5 text-indigo-400" />
+                            <div>
+                                <h2 className="text-base font-bold text-white">
+                                    {t(lang, "cfg.lang_title")}
+                                </h2>
+                                <p className="text-xs text-slate-400">
+                                    English (default), Português, Español
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {LANG_OPTIONS.map((opt) => (
+                                <button
+                                    key={opt.code}
+                                    type="button"
+                                    onClick={() =>
+                                        savePrefs({ lang: opt.code }, `Language: ${opt.label}`)
+                                    }
+                                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                                        lang === opt.code
+                                            ? "bg-indigo-600 text-white"
+                                            : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                                    }`}
+                                >
+                                    {opt.label}
+                                </button>
+                            ))}
+                        </div>
                     </div>
-                )}
+                </section>
 
-                {/* 1. Deletar itens nessa sessão? (disabled default — padrão Patrimonio) */}
+                {/* 1. Session Delete Guard */}
                 <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="flex-1">
@@ -141,13 +176,11 @@ export default function Settings({
                                     <ShieldCheck className="h-5 w-5 text-emerald-400" />
                                 )}
                                 <h2 className="text-base font-bold text-white">
-                                    Deletar itens nessa sessão?
+                                    {t(lang, "cfg.delete_title")}
                                 </h2>
                             </div>
                             <p className="mt-1 text-xs text-slate-400">
-                                Desativado por padrão ao iniciar o programa para evitar exclusões
-                                acidentais de vídeos, áudios ou pastas (vaults). Ative somente quando
-                                precisar excluir itens.
+                                Disabled by default at startup to prevent accidental deletion.
                             </p>
                         </div>
                         <span
@@ -157,9 +190,7 @@ export default function Settings({
                                     : "bg-emerald-500/20 text-emerald-300"
                             }`}
                         >
-                            {sessionDelete
-                                ? "Enabled · Exclusão liberada"
-                                : "Disabled · Protegido"}
+                            {sessionDelete ? "Enabled" : "Disabled · Protected"}
                         </span>
                     </div>
                     <div className="mt-4">
@@ -172,26 +203,23 @@ export default function Settings({
                                     : "border border-rose-500/50 bg-rose-600/20 text-rose-200 hover:bg-rose-600/30"
                             }`}
                         >
-                            {sessionDelete
-                                ? "Desativar exclusão nesta sessão"
-                                : "Ativar exclusão nesta sessão"}
+                            {sessionDelete ? "Disable in this session" : "Enable in this session"}
                         </button>
                     </div>
                 </section>
 
-                {/* 2. Auto-atualização (padrão Patrimonio) */}
+                {/* 2. Auto-upgrade */}
                 <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="flex-1">
                             <div className="flex items-center gap-2">
                                 <RefreshCw className="h-5 w-5 text-indigo-400" />
                                 <h2 className="text-base font-bold text-white">
-                                    Atualizações do aplicativo (Auto-upgrade)
+                                    {t(lang, "cfg.upgrade_title")}
                                 </h2>
                             </div>
                             <p className="mt-1 text-xs text-slate-400">
-                                Controla a verificação automática de novas builds locais no launcher
-                                Desktop e limpeza de binários obsoletos.
+                                Build {shared.build_display} ({shared.build_tag})
                             </p>
                         </div>
                         <span
@@ -201,49 +229,36 @@ export default function Settings({
                                     : "bg-slate-800 text-slate-400"
                             }`}
                         >
-                            {prefs.auto_upgrade
-                                ? "Auto-upgrade: Ativado"
-                                : "Auto-upgrade: Desativado"}
+                            {prefs.auto_upgrade ? "Auto-upgrade: ON" : "Auto-upgrade: OFF"}
                         </span>
                     </div>
-                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <div className="mt-4">
                         <button
                             type="button"
                             onClick={() =>
                                 savePrefs(
                                     { auto_upgrade: !prefs.auto_upgrade },
                                     !prefs.auto_upgrade
-                                        ? "Auto-upgrade local ativado."
-                                        : "Auto-upgrade automático desativado."
+                                        ? "Auto-upgrade enabled."
+                                        : "Auto-upgrade disabled."
                                 )
                             }
                             className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800"
                         >
-                            {prefs.auto_upgrade
-                                ? "Desativar auto-upgrade"
-                                : "Ativar auto-upgrade"}
+                            {prefs.auto_upgrade ? "Disable auto-upgrade" : "Enable auto-upgrade"}
                         </button>
-                    </div>
-                    <div className="mt-4 space-y-1 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
-                        <div>
-                            Build atual: <strong className="text-slate-200">{shared.build_tag}</strong> (
-                            {shared.build_display})
-                        </div>
-                        <div>
-                            GitHub Releases (AlexGalhardo/meme-vault): Desativado (repositório
-                            privado — upgrade apenas local no Desktop)
-                        </div>
                     </div>
                 </section>
 
-                {/* 3. Aparência, Tela Cheia e Zoom Geral */}
+                {/* 3. Appearance, Fullscreen & Zoom */}
                 <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
-                            <h2 className="text-base font-bold text-white">Aparência e tela</h2>
+                            <h2 className="text-base font-bold text-white">
+                                {t(lang, "cfg.appearance")}
+                            </h2>
                             <p className="text-xs text-slate-400">
-                                Usuário: @{shared.auth?.username ?? "alex"} · Build{" "}
-                                {shared.build_display}
+                                @{shared.auth?.username ?? "alex"} · Build {shared.build_display}
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -252,18 +267,18 @@ export default function Settings({
                                 onClick={() =>
                                     savePrefs(
                                         { theme: prefs.theme === "light" ? "dark" : "light" },
-                                        "Tema atualizado."
+                                        "Theme updated."
                                     )
                                 }
                                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
                             >
                                 {prefs.theme === "light" ? (
                                     <>
-                                        <Moon className="h-3.5 w-3.5" /> Usar tema escuro
+                                        <Moon className="h-3.5 w-3.5" /> {t(lang, "theme.dark")}
                                     </>
                                 ) : (
                                     <>
-                                        <Sun className="h-3.5 w-3.5" /> Usar tema claro
+                                        <Sun className="h-3.5 w-3.5" /> {t(lang, "theme.light")}
                                     </>
                                 )}
                             </button>
@@ -277,34 +292,24 @@ export default function Settings({
                                 }`}
                             >
                                 <Maximize className="h-3.5 w-3.5" />
-                                {isFullscreen ? "Sair da tela cheia" : "Entrar em tela cheia"}
+                                {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
                             </button>
                         </div>
                     </div>
 
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-                        <div>
-                            <div className="text-sm font-semibold text-white">
-                                Zoom geral da interface
-                            </div>
-                            <div className="text-xs text-slate-400">
-                                Ajuste a escala geral em -20%, padrão (100%) ou +20%.
-                            </div>
-                        </div>
+                        <div className="text-sm font-semibold text-white">Zoom</div>
                         <div className="flex flex-wrap items-center gap-2">
                             {[
                                 { pct: 80, label: "-20% (80%)" },
-                                { pct: 100, label: "Padrão (100%)" },
+                                { pct: 100, label: "100%" },
                                 { pct: 120, label: "+20% (120%)" },
                             ].map((opt) => (
                                 <button
                                     key={opt.pct}
                                     type="button"
                                     onClick={() =>
-                                        savePrefs(
-                                            { zoom_pct: opt.pct },
-                                            `Zoom ajustado para ${opt.pct}%.`
-                                        )
+                                        savePrefs({ zoom_pct: opt.pct }, `Zoom: ${opt.pct}%`)
                                     }
                                     className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                                         prefs.zoom_pct === opt.pct
@@ -319,19 +324,19 @@ export default function Settings({
                     </div>
                 </section>
 
-                {/* 4. Pastas padrão (exports/ e uploads/) e SQLite */}
+                {/* 4. Default folders (exports/, uploads/, shared/memevault.sqlite) */}
                 <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex items-center gap-2">
                         <FolderOpen className="h-5 w-5 text-indigo-400" />
                         <h2 className="text-base font-bold text-white">
-                            Pastas Padrão e Banco SQLite
+                            {t(lang, "cfg.paths_title")}
                         </h2>
                     </div>
 
                     {[
-                        { label: "Pasta de Vídeos dos Vaults (exports/)", value: exports_dir },
-                        { label: "Pasta de Uploads de Arquivos (uploads/)", value: uploads_dir },
-                        { label: "Banco SQLite Local", value: db_path },
+                        { label: "Vault Videos & Audio (exports/)", value: exports_dir },
+                        { label: "Uploads (uploads/)", value: uploads_dir },
+                        { label: "Shared SQLite (shared/memevault.sqlite)", value: db_path },
                     ].map((row) => (
                         <div key={row.label} className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
@@ -341,7 +346,7 @@ export default function Settings({
                                     onClick={() => copyText(row.label, row.value)}
                                     className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-300 hover:bg-slate-800"
                                 >
-                                    <Copy className="h-3 w-3" /> Copiar
+                                    <Copy className="h-3 w-3" /> {t(lang, "btn.copy_path")}
                                 </button>
                             </div>
                             <div className="truncate rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-400">
@@ -351,21 +356,21 @@ export default function Settings({
                     ))}
                 </section>
 
-                {/* 5. Ferramentas de mídia */}
+                {/* 5. Media tools */}
                 <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <h2 className="text-base font-bold text-white">Ferramentas de Mídia</h2>
+                    <h2 className="text-base font-bold text-white">{t(lang, "cfg.tools_title")}</h2>
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
                         <div>
                             <div className="text-sm font-semibold text-white">
                                 yt-dlp / youtube-dl
                             </div>
                             <div className="text-xs text-slate-400">
-                                {shared.tools?.yt_dlp || "Não encontrado no PC"}
+                                {shared.tools?.yt_dlp || "Not found"}
                             </div>
                         </div>
                         {shared.tools?.yt_dlp ? (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                                <CheckCircle2 className="h-4 w-4" /> OK · Instalado
+                                <CheckCircle2 className="h-4 w-4" /> OK
                             </span>
                         ) : (
                             <button
@@ -375,7 +380,7 @@ export default function Settings({
                                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                             >
                                 <Download className="h-3.5 w-3.5" />
-                                {installingYtDlp ? "Baixando..." : "Instalar yt-dlp"}
+                                {installingYtDlp ? "Downloading..." : "Install yt-dlp"}
                             </button>
                         )}
                     </div>
@@ -383,16 +388,16 @@ export default function Settings({
                         <div>
                             <div className="text-sm font-semibold text-white">FFmpeg / FFprobe</div>
                             <div className="text-xs text-slate-400">
-                                {shared.tools?.ffmpeg || "Não encontrado no PC"}
+                                {shared.tools?.ffmpeg || "Not found"}
                             </div>
                         </div>
                         {shared.tools?.ffmpeg ? (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                                <CheckCircle2 className="h-4 w-4" /> OK · Instalado
+                                <CheckCircle2 className="h-4 w-4" /> OK
                             </span>
                         ) : (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400">
-                                <AlertTriangle className="h-4 w-4" /> Ausente
+                                <AlertTriangle className="h-4 w-4" /> Missing
                             </span>
                         )}
                     </div>

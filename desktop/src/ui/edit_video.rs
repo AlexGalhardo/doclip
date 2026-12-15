@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
@@ -8,10 +10,36 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{format_bytes, format_duration};
+use crate::domain::{CropRect, format_bytes, format_duration};
+use crate::i18n::tr;
 use crate::ui::MemeVaultApp;
-use crate::ui::common::labeled_field;
+use crate::ui::common::{amber_text, indigo, labeled_field};
 use crate::ui::preview::render_preview_panel;
+
+/// Normalized visual crop box (`0.0..=1.0` relative to displayed preview box) dragged with mouse.
+#[derive(Debug, Clone, Copy)]
+pub struct VisualCropBox {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl VisualCropBox {
+    #[must_use]
+    pub fn to_crop_rect(self, src_w: u32, src_h: u32) -> Option<CropRect> {
+        if src_w < 16 || src_h < 16 || self.w < 0.04 || self.h < 0.04 {
+            return None;
+        }
+        let x = ((self.x.clamp(0.0, 0.98) * src_w as f32).round() as u32).min(src_w - 16);
+        let y = ((self.y.clamp(0.0, 0.98) * src_h as f32).round() as u32).min(src_h - 16);
+        let mut w = (self.w.clamp(0.04, 1.0) * src_w as f32).round() as u32;
+        let mut h = (self.h.clamp(0.04, 1.0) * src_h as f32).round() as u32;
+        w = w.min(src_w.saturating_sub(x)).max(16);
+        h = h.min(src_h.saturating_sub(y)).max(16);
+        CropRect::try_new(x, y, w, h, Some(src_w), Some(src_h)).ok()
+    }
+}
 
 pub struct EditVideoUiState {
     pub selected_asset_id: Option<i64>,
@@ -21,14 +49,13 @@ pub struct EditVideoUiState {
     pub local_height: u32,
     pub start_input: Entity<InputState>,
     pub end_input: Entity<InputState>,
-    pub enable_crop: bool,
-    pub crop_x_input: Entity<InputState>,
-    pub crop_y_input: Entity<InputState>,
-    pub crop_w_input: Entity<InputState>,
-    pub crop_h_input: Entity<InputState>,
     pub output_name_input: Entity<InputState>,
     pub target_vault_id: Option<i64>,
     pub target_category_id: Option<i64>,
+    /// Visual mouse-drag crop selection (Task 9: no numeric dimension inputs!).
+    pub crop_box: Option<VisualCropBox>,
+    pub dragging_origin: Option<(f32, f32)>,
+    pub crop_canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub busy: bool,
 }
 
@@ -39,29 +66,9 @@ impl EditVideoUiState {
             s.set_value("00:00", window, cx);
             s
         });
-        let end_input = cx.new(|cx| InputState::new(window, cx).placeholder("Ex.: 00:30"));
-        let crop_x_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("0");
-            s.set_value("0", window, cx);
-            s
-        });
-        let crop_y_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("0");
-            s.set_value("0", window, cx);
-            s
-        });
-        let crop_w_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("720");
-            s.set_value("720", window, cx);
-            s
-        });
-        let crop_h_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("1280");
-            s.set_value("1280", window, cx);
-            s
-        });
+        let end_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:30"));
         let output_name_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Nome do vídeo editado"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("edited_video"));
 
         Self {
             selected_asset_id: None,
@@ -71,14 +78,12 @@ impl EditVideoUiState {
             local_height: 0,
             start_input,
             end_input,
-            enable_crop: false,
-            crop_x_input,
-            crop_y_input,
-            crop_w_input,
-            crop_h_input,
             output_name_input,
             target_vault_id: None,
             target_category_id: None,
+            crop_box: None,
+            dragging_origin: None,
+            crop_canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             busy: false,
         }
     }
@@ -90,7 +95,10 @@ pub fn render_edit_video_page(
 ) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
+    let dark = app.dark;
+    let lang = app.lang;
     let snap = &app.snapshot;
+
     let mp4_assets: Vec<_> = snap
         .assets
         .iter()
@@ -108,7 +116,7 @@ pub fn render_edit_video_page(
 
     let source_label = if let Some(local) = &app.edit_ui.local_file {
         format!(
-            "Arquivo local: {} ({}, {}×{})",
+            "Local: {} ({}, {}×{})",
             local
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -121,7 +129,8 @@ pub fn render_edit_video_page(
         && let Some(a) = mp4_assets.iter().find(|x| x.id == aid)
     {
         format!(
-            "Do Vault: {} ({}, {}×{}, {})",
+            "Vault ({}): {} ({}, {}×{}, {})",
+            a.vault_name,
             a.title,
             format_duration(a.duration_secs),
             a.width,
@@ -129,8 +138,34 @@ pub fn render_edit_video_page(
             format_bytes(a.size_bytes)
         )
     } else {
-        "Nenhum vídeo selecionado ainda (escolha do Vault ou faça upload abaixo).".into()
+        "Select a Vault video or upload a local file below.".into()
     };
+
+    // Visual crop preview dimensions respecting source aspect ratio
+    let (canvas_w, canvas_h) = if app.edit_ui.local_width > 0 && app.edit_ui.local_height > 0 {
+        let max_w = 500.0_f32;
+        let max_h = 280.0_f32;
+        let ratio = (app.edit_ui.local_width as f32) / (app.edit_ui.local_height as f32);
+        let mut w = max_w;
+        let mut h = w / ratio;
+        if h > max_h {
+            h = max_h;
+            w = h * ratio;
+        }
+        (w.max(120.0), h.max(120.0))
+    } else {
+        (480.0, 270.0)
+    };
+
+    let crop_box = app.edit_ui.crop_box;
+    let resolved_crop =
+        crop_box.and_then(|b| b.to_crop_rect(app.edit_ui.local_width, app.edit_ui.local_height));
+    let preview_live = app.preview.live_frame.clone();
+    let preview_static = app.preview.frame_image.clone();
+
+    let bounds_paint = Rc::clone(&app.edit_ui.crop_canvas_bounds);
+    let bounds_down = Rc::clone(&app.edit_ui.crop_canvas_bounds);
+    let bounds_move = Rc::clone(&app.edit_ui.crop_canvas_bounds);
 
     h_flex()
         .w_full()
@@ -153,13 +188,13 @@ pub fn render_edit_video_page(
                                 div()
                                     .text_base()
                                     .font_bold()
-                                    .child("Origem do Vídeo (máx. 10 min)"),
+                                    .child(tr(lang, "nav.edit_video")),
                             )
                             .child(
                                 Button::new("edit-pick-file")
                                     .outline()
                                     .icon(IconName::FolderOpen)
-                                    .label("Upload / Escolher Arquivo")
+                                    .label("Upload / Pick Video")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.pick_edit_local_video(window, cx);
                                     })),
@@ -192,13 +227,13 @@ pub fn render_edit_video_page(
                             }),
                         ))
                     })
-                    // Trim inputs
+                    // Trim timestamps
                     .child(
                         h_flex()
                             .gap_3()
                             .child(
                                 labeled_field(
-                                    "Início do Corte (X — MM:SS ou seg)",
+                                    "Start (MM:SS or sec)",
                                     Input::new(&app.edit_ui.start_input),
                                     muted,
                                 )
@@ -206,132 +241,222 @@ pub fn render_edit_video_page(
                             )
                             .child(
                                 labeled_field(
-                                    "Fim do Corte (Y — MM:SS ou seg)",
+                                    "End (MM:SS or sec)",
                                     Input::new(&app.edit_ui.end_input),
                                     muted,
                                 )
                                 .flex_1(),
                             ),
                     )
-                    // Crop toggle + presets + inputs
+                    // Task 9: Visual Mouse-Drag Crop Area (NO numeric X/Y/W/H inputs!)
                     .child(
                         v_flex()
-                            .gap_2()
+                            .gap_2p5()
                             .p_3()
                             .rounded_lg()
                             .border_1()
                             .border_color(theme.border)
+                            .bg(theme.background)
                             .child(
                                 h_flex()
                                     .justify_between()
                                     .items_center()
+                                    .flex_wrap()
+                                    .gap_2()
                                     .child(
-                                        Button::new("edit-toggle-crop")
-                                            .small()
-                                            .when(app.edit_ui.enable_crop, ButtonVariants::primary)
-                                            .when(!app.edit_ui.enable_crop, |b| b.outline())
-                                            .label(if app.edit_ui.enable_crop {
-                                                "Crop Ativado (X, Y, L, A)"
-                                            } else {
-                                                "Ativar Crop de Dimensões"
-                                            })
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.edit_ui.enable_crop =
-                                                    !this.edit_ui.enable_crop;
-                                                cx.notify();
-                                            })),
+                                        div()
+                                            .text_xs()
+                                            .font_bold()
+                                            .child(tr(lang, "edit.visual_crop")),
                                     )
                                     .child(
                                         h_flex()
                                             .gap_1()
                                             .child(
                                                 Button::new("crop-9-16")
-                                                    .ghost()
+                                                    .outline()
                                                     .small()
                                                     .label("9:16 Reels")
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.apply_edit_crop_preset(
-                                                                9, 16, window, cx,
-                                                            );
-                                                        },
-                                                    )),
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.apply_edit_crop_preset(
+                                                            9, 16, window, cx,
+                                                        );
+                                                    })),
                                             )
                                             .child(
                                                 Button::new("crop-1-1")
-                                                    .ghost()
+                                                    .outline()
                                                     .small()
                                                     .label("1:1")
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.apply_edit_crop_preset(
-                                                                1, 1, window, cx,
-                                                            );
-                                                        },
-                                                    )),
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.apply_edit_crop_preset(
+                                                            1, 1, window, cx,
+                                                        );
+                                                    })),
                                             )
                                             .child(
                                                 Button::new("crop-16-9")
-                                                    .ghost()
+                                                    .outline()
                                                     .small()
                                                     .label("16:9")
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.apply_edit_crop_preset(
-                                                                16, 9, window, cx,
-                                                            );
-                                                        },
-                                                    )),
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.apply_edit_crop_preset(
+                                                            16, 9, window, cx,
+                                                        );
+                                                    })),
+                                            )
+                                            .child(
+                                                Button::new("crop-clear")
+                                                    .ghost()
+                                                    .small()
+                                                    .label(tr(lang, "edit.clear_crop"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.edit_ui.crop_box = None;
+                                                        this.edit_ui.dragging_origin = None;
+                                                        cx.notify();
+                                                    })),
                                             ),
                                     ),
                             )
-                            .when(app.edit_ui.enable_crop, |el| {
-                                el.child(
-                                    h_flex()
-                                        .gap_2()
-                                        .child(
-                                            labeled_field(
-                                                "X (px)",
-                                                Input::new(&app.edit_ui.crop_x_input),
-                                                muted,
-                                            )
-                                            .flex_1(),
+                            // Interactive drag-to-crop surface over the actual video frame!
+                            .child(
+                                div().w_full().flex().justify_center().child(
+                                    div()
+                                        .id("visual-crop-surface")
+                                        .relative()
+                                        .w(px(canvas_w))
+                                        .h(px(canvas_h))
+                                        .bg(gpui_kit::black())
+                                        .rounded_lg()
+                                        .overflow_hidden()
+                                        .border_1()
+                                        .border_color(indigo().opacity(0.6))
+                                        .cursor_crosshair()
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                                let b = bounds_down.get();
+                                                let bw = f32::from(b.size.width);
+                                                let bh = f32::from(b.size.height);
+                                                if bw > 1.0 && bh > 1.0 {
+                                                    let nx = (f32::from(ev.position.x - b.left()) / bw)
+                                                        .clamp(0.0, 1.0);
+                                                    let ny = (f32::from(ev.position.y - b.top()) / bh)
+                                                        .clamp(0.0, 1.0);
+                                                    this.edit_ui.dragging_origin = Some((nx, ny));
+                                                    this.edit_ui.crop_box = Some(VisualCropBox {
+                                                        x: nx,
+                                                        y: ny,
+                                                        w: 0.02,
+                                                        h: 0.02,
+                                                    });
+                                                    cx.notify();
+                                                }
+                                            }),
                                         )
-                                        .child(
-                                            labeled_field(
-                                                "Y (px)",
-                                                Input::new(&app.edit_ui.crop_y_input),
-                                                muted,
-                                            )
-                                            .flex_1(),
+                                        .on_mouse_move(cx.listener(
+                                            move |this, ev: &MouseMoveEvent, _, cx| {
+                                                let Some((ox, oy)) = this.edit_ui.dragging_origin
+                                                else {
+                                                    return;
+                                                };
+                                                if !ev.dragging() {
+                                                    this.edit_ui.dragging_origin = None;
+                                                    return;
+                                                }
+                                                let b = bounds_move.get();
+                                                let bw = f32::from(b.size.width);
+                                                let bh = f32::from(b.size.height);
+                                                if bw > 1.0 && bh > 1.0 {
+                                                    let cx_n = (f32::from(ev.position.x - b.left()) / bw)
+                                                        .clamp(0.0, 1.0);
+                                                    let cy_n = (f32::from(ev.position.y - b.top()) / bh)
+                                                        .clamp(0.0, 1.0);
+                                                    let x = ox.min(cx_n);
+                                                    let y = oy.min(cy_n);
+                                                    let w = (cx_n - ox).abs().max(0.04);
+                                                    let h = (cy_n - oy).abs().max(0.04);
+                                                    this.edit_ui.crop_box =
+                                                        Some(VisualCropBox { x, y, w, h });
+                                                    cx.notify();
+                                                }
+                                            },
+                                        ))
+                                        .on_mouse_up(
+                                            MouseButton::Left,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.edit_ui.dragging_origin = None;
+                                                cx.notify();
+                                            }),
                                         )
+                                        // Bounds recorder
                                         .child(
-                                            labeled_field(
-                                                "Largura",
-                                                Input::new(&app.edit_ui.crop_w_input),
-                                                muted,
+                                            canvas(
+                                                move |bounds, _, _| {
+                                                    bounds_paint.set(bounds);
+                                                },
+                                                |_, _, _, _| {},
                                             )
-                                            .flex_1(),
+                                            .absolute()
+                                            .inset_0(),
                                         )
-                                        .child(
-                                            labeled_field(
-                                                "Altura",
-                                                Input::new(&app.edit_ui.crop_h_input),
-                                                muted,
+                                        // Video frame image
+                                        .child(if let Some(live) = preview_live {
+                                            img(live)
+                                                .size_full()
+                                                .object_fit(ObjectFit::Fill)
+                                                .into_any_element()
+                                        } else if let Some(stat) = preview_static {
+                                            img(stat)
+                                                .size_full()
+                                                .object_fit(ObjectFit::Fill)
+                                                .into_any_element()
+                                        } else {
+                                            div()
+                                                .size_full()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .text_xs()
+                                                .text_color(gpui_kit::white())
+                                                .child("Select a video above, then click & drag here to crop")
+                                                .into_any_element()
+                                        })
+                                        // Visual crop selection rectangle overlay
+                                        .when_some(crop_box, |el, cb| {
+                                            el.child(
+                                                div()
+                                                    .absolute()
+                                                    .left(px(cb.x * canvas_w))
+                                                    .top(px(cb.y * canvas_h))
+                                                    .w(px((cb.w * canvas_w).max(8.0)))
+                                                    .h(px((cb.h * canvas_h).max(8.0)))
+                                                    .border_2()
+                                                    .border_color(amber_text(dark))
+                                                    .bg(hsla(42.0 / 360.0, 0.95, 0.55, 0.22)),
                                             )
-                                            .flex_1(),
-                                        ),
-                                )
-                            }),
+                                        }),
+                                ),
+                            )
+                            .child(div().text_xs().text_color(muted).child(
+                                if let Some(rect) = resolved_crop {
+                                    format!(
+                                        "Selected crop: {}×{} px at ({}, {}) — drag again on preview to adjust",
+                                        rect.width, rect.height, rect.x, rect.y
+                                    )
+                                } else {
+                                    "No crop active. Click and drag directly on the video preview above (or pick a preset).".into()
+                                },
+                            )),
                     )
-                    // Destination
+                    // Output name & destination vault
                     .child(labeled_field(
-                        "Nome do vídeo editado",
+                        "Output file name",
                         Input::new(&app.edit_ui.output_name_input),
                         muted,
                     ))
                     .child(labeled_field(
-                        "Salvar na Pasta (Vault)",
+                        tr(lang, "dl.vault_label"),
                         h_flex()
                             .flex_wrap()
                             .gap_1p5()
@@ -351,7 +476,7 @@ pub fn render_edit_video_page(
                         muted,
                     ))
                     .child(labeled_field(
-                        "Categoria",
+                        tr(lang, "dl.category_label"),
                         h_flex()
                             .flex_wrap()
                             .gap_1p5()
@@ -376,12 +501,12 @@ pub fn render_edit_video_page(
                             .w_full()
                             .icon(IconName::Settings2)
                             .label(if app.edit_ui.busy {
-                                "Processando corte/crop com FFmpeg..."
+                                "Processing FFmpeg trim & crop..."
                             } else {
-                                "Aplicar Corte & Crop e Salvar no Vault"
+                                tr(lang, "edit.apply")
                             })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_edit_video(cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.start_edit_video(window, cx);
                             })),
                     ),
             ),

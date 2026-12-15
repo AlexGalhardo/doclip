@@ -5,6 +5,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::i18n::{Lang, tr};
 use crate::services::backend::reveal_in_explorer;
 use crate::services::updater::{
     self, GITHUB_RELEASE_UPGRADE_ENABLED, GITHUB_REPO, UpdateCheckResult,
@@ -20,6 +21,7 @@ pub fn render_configuracoes_page(
 ) -> impl IntoElement {
     let theme = cx.theme();
     let dark = app.dark;
+    let lang = app.lang;
     let card_bg = theme.secondary;
     let subtle_bg = theme.background;
     let border = theme.border;
@@ -31,7 +33,7 @@ pub fn render_configuracoes_page(
     let local_dir_label = update_dirs
         .first()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "pasta do executável".to_string());
+        .unwrap_or_else(|| "executable folder".to_string());
     let update_check = app.update_check.clone();
     let update_error = app.update_error.clone();
 
@@ -57,7 +59,55 @@ pub fn render_configuracoes_page(
         .w_full()
         .max_w(px(920.))
         .gap_5()
-        // 1. Proteção contra exclusão nesta sessão (padrão Patrimonio: disabled default)
+        // 0. Language (i18n): English (default), Português, Español
+        .child(
+            v_flex()
+                .p_5()
+                .rounded_xl()
+                .bg(card_bg)
+                .border_1()
+                .border_color(border)
+                .gap_3()
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_base()
+                                        .font_semibold()
+                                        .child(tr(lang, "cfg.lang_title")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "cfg.lang_desc")),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .children(Lang::all().iter().copied().map(|opt| {
+                                    let active = app.lang == opt;
+                                    let btn = Button::new(format!("cfg-lang-{}", opt.code()))
+                                        .small()
+                                        .label(opt.label())
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.set_language(opt, window, cx);
+                                        }));
+                                    if active { btn.primary() } else { btn.outline() }
+                                })),
+                        ),
+                ),
+        )
+        // 1. Session Delete Guard (disabled by default — Patrimonio pattern)
         .child(
             v_flex()
                 .p_5()
@@ -98,14 +148,14 @@ pub fn render_configuracoes_page(
                                             div()
                                                 .text_base()
                                                 .font_semibold()
-                                                .child("Deletar itens nessa sessão?"),
+                                                .child(tr(lang, "cfg.delete_title")),
                                         ),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(muted)
-                                        .child("Desativado por padrão ao iniciar o programa para evitar exclusões acidentais de vídeos, áudios ou pastas (vaults). Ative somente quando precisar excluir itens."),
+                                        .child(tr(lang, "cfg.delete_desc")),
                                 ),
                         )
                         .child(
@@ -127,9 +177,9 @@ pub fn render_configuracoes_page(
                                     emerald_text(dark)
                                 })
                                 .child(if session_delete_enabled {
-                                    "Enabled · Exclusão liberada"
+                                    tr(lang, "cfg.delete_on")
                                 } else {
-                                    "Disabled · Protegido"
+                                    tr(lang, "cfg.delete_off")
                                 }),
                         ),
                 )
@@ -143,17 +193,17 @@ pub fn render_configuracoes_page(
                                 IconName::CircleCheck
                             })
                             .label(if session_delete_enabled {
-                                "Desativar exclusão nesta sessão"
+                                tr(lang, "cfg.delete_btn_off")
                             } else {
-                                "Ativar exclusão nesta sessão"
+                                tr(lang, "cfg.delete_btn_on")
                             })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_session_delete(cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_session_delete(window, cx);
                             })),
                     ),
                 ),
         )
-        // 2. Atualizações do aplicativo (Auto-upgrade — padrão Patrimonio)
+        // 2. Auto-upgrade (Patrimonio pattern)
         .child(
             v_flex()
                 .p_5()
@@ -186,14 +236,17 @@ pub fn render_configuracoes_page(
                                             div()
                                                 .text_base()
                                                 .font_semibold()
-                                                .child("Atualizações do aplicativo (Auto-upgrade)"),
+                                                .child(tr(lang, "cfg.upgrade_title")),
                                         ),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(muted)
-                                        .child("Verifica automaticamente novas builds locais na pasta do launcher ao iniciar o sistema e remove executáveis/APKs obsoletos."),
+                                        .child(format!(
+                                            "Build {} · Monitored folder: {local_dir_label}",
+                                            crate::BUILD_DISPLAY
+                                        )),
                                 ),
                         )
                         .child(
@@ -211,9 +264,9 @@ pub fn render_configuracoes_page(
                                 .font_semibold()
                                 .text_color(if auto_upgrade { indigo() } else { muted })
                                 .child(if auto_upgrade {
-                                    "Auto-upgrade: Ativado"
+                                    "Auto-upgrade: ON"
                                 } else {
-                                    "Auto-upgrade: Desativado"
+                                    "Auto-upgrade: OFF"
                                 }),
                         ),
                 )
@@ -230,49 +283,41 @@ pub fn render_configuracoes_page(
                                     IconName::CircleX
                                 })
                                 .label(if auto_upgrade {
-                                    "Desativar auto-upgrade"
+                                    "Disable auto-upgrade"
                                 } else {
-                                    "Ativar auto-upgrade"
+                                    "Enable auto-upgrade"
                                 })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_auto_upgrade(cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_auto_upgrade(window, cx);
                                 })),
                         )
                         .child(
                             Button::new("cfg-check-updates")
                                 .primary()
                                 .icon(IconName::RefreshCw)
-                                .label("Verificar atualizações")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.check_for_updates(cx);
+                                .label(tr(lang, "cfg.upgrade_check"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.check_for_updates(window, cx);
                                 })),
                         ),
                 )
                 .child(
-                    v_flex()
+                    div()
                         .px_3()
                         .py_2()
                         .rounded_md()
                         .bg(subtle_bg)
                         .border_1()
                         .border_color(border)
-                        .gap_1()
-                        .child(
-                            div().text_xs().text_color(muted).child(format!(
-                                "Verificação local: Ativa · Pasta monitorada: {local_dir_label}"
-                            )),
-                        )
-                        .child(
-                            div().text_xs().text_color(muted).child(
-                                if GITHUB_RELEASE_UPGRADE_ENABLED {
-                                    format!("GitHub Releases ({GITHUB_REPO}): Ativado")
-                                } else {
-                                    format!(
-                                        "GitHub Releases ({GITHUB_REPO}): Desativado (repositório privado — upgrade apenas local)"
-                                    )
-                                },
-                            ),
-                        ),
+                        .text_xs()
+                        .text_color(muted)
+                        .child(if GITHUB_RELEASE_UPGRADE_ENABLED {
+                            format!("GitHub Releases ({GITHUB_REPO}): Enabled")
+                        } else {
+                            format!(
+                                "GitHub Releases ({GITHUB_REPO}): Disabled (private repo — local launcher upgrade active)"
+                            )
+                        }),
                 )
                 .when_some(update_error, |card, err| {
                     card.child(div().text_xs().text_color(danger).child(err))
@@ -299,7 +344,7 @@ pub fn render_configuracoes_page(
                                                 .font_semibold()
                                                 .text_color(indigo())
                                                 .child(format!(
-                                                    "Nova versão local disponível: Build {}",
+                                                    "New local build available: Build {}",
                                                     update.build_display
                                                 )),
                                         )
@@ -315,9 +360,13 @@ pub fn render_configuracoes_page(
                                         .primary()
                                         .small()
                                         .icon(IconName::ArrowUp)
-                                        .label("Atualizar e reiniciar agora")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.apply_local_update(update_for_btn.clone(), cx);
+                                        .label("Update & Restart")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.apply_local_update(
+                                                update_for_btn.clone(),
+                                                window,
+                                                cx,
+                                            );
                                         })),
                                 ),
                         )
@@ -330,12 +379,12 @@ pub fn render_configuracoes_page(
                             .text_xs()
                             .text_color(emerald_text(dark))
                             .child(format!(
-                                "Sistema atualizado (Build {current_display}). Nenhuma build mais recente encontrada em {scanned_dir}."
+                                "Up to date (Build {current_display}). No newer build in {scanned_dir}."
                             )),
                     ),
                 }),
         )
-        // 2. Aparência, Tela Cheia e Zoom Geral (padrão Patrimonio)
+        // 3. Appearance, Fullscreen & Zoom
         .child(
             v_flex()
                 .p_5()
@@ -353,13 +402,18 @@ pub fn render_configuracoes_page(
                         .child(
                             v_flex()
                                 .gap_0p5()
-                                .child(div().text_base().font_semibold().child("Aparência e tela"))
+                                .child(
+                                    div()
+                                        .text_base()
+                                        .font_semibold()
+                                        .child(tr(lang, "cfg.appearance")),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(muted)
                                         .child(format!(
-                                            "Usuário: @{} · Build {}",
+                                            "@{} · Build {}",
                                             app.session.username,
                                             crate::BUILD_DISPLAY
                                         )),
@@ -376,9 +430,9 @@ pub fn render_configuracoes_page(
                                         .small()
                                         .icon(if dark { IconName::Sun } else { IconName::Moon })
                                         .label(if dark {
-                                            "Usar tema claro"
+                                            tr(lang, "theme.light")
                                         } else {
-                                            "Usar tema escuro"
+                                            tr(lang, "theme.dark")
                                         })
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.toggle_theme(window, cx);
@@ -389,9 +443,9 @@ pub fn render_configuracoes_page(
                                         .small()
                                         .icon(IconName::Maximize)
                                         .label(if app.fullscreen {
-                                            "Sair da tela cheia"
+                                            tr(lang, "cfg.fullscreen_on")
                                         } else {
-                                            "Entrar em tela cheia"
+                                            tr(lang, "cfg.fullscreen_off")
                                         })
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.toggle_fullscreen(window, cx);
@@ -414,15 +468,10 @@ pub fn render_configuracoes_page(
                         .border_t_1()
                         .border_color(border)
                         .child(
-                            v_flex()
-                                .gap_0p5()
-                                .child(div().text_sm().font_medium().child("Zoom geral da interface"))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child("Ajuste a escala geral em -20%, padrão (100%) ou +20%."),
-                                ),
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .child(tr(lang, "cfg.zoom_title")),
                         )
                         .child(
                             h_flex()
@@ -432,7 +481,7 @@ pub fn render_configuracoes_page(
                                 .children(
                                     [
                                         (80_u16, "cfg-zoom-80", "-20% (80%)"),
-                                        (100_u16, "cfg-zoom-100", "Padrão (100%)"),
+                                        (100_u16, "cfg-zoom-100", "100%"),
                                         (120_u16, "cfg-zoom-120", "+20% (120%)"),
                                     ]
                                     .into_iter()
@@ -450,7 +499,7 @@ pub fn render_configuracoes_page(
                         ),
                 ),
         )
-        // 3. Pastas padrão (exports/ e uploads/) + SQLite
+        // 4. Default folders (exports/, uploads/) + Shared SQLite (shared/memevault.sqlite)
         .child(
             v_flex()
                 .p_5()
@@ -459,39 +508,47 @@ pub fn render_configuracoes_page(
                 .border_1()
                 .border_color(border)
                 .gap_3()
-                .child(div().text_base().font_semibold().child("Pastas Padrão e Banco SQLite"))
+                .child(
+                    div()
+                        .text_base()
+                        .font_semibold()
+                        .child(tr(lang, "cfg.paths_title")),
+                )
                 .child(render_path_row(
-                    "Pasta de Vídeos dos Vaults (exports/)",
+                    "Vault Videos & Audio (exports/)",
                     exports_display,
                     exports_path,
                     "cfg-open-exports",
                     subtle_bg,
                     border,
                     muted,
+                    lang,
                     cx,
                 ))
                 .child(render_path_row(
-                    "Pasta de Uploads de Arquivos (uploads/)",
+                    "Uploaded Files (uploads/)",
                     uploads_display,
                     uploads_path,
                     "cfg-open-uploads",
                     subtle_bg,
                     border,
                     muted,
+                    lang,
                     cx,
                 ))
                 .child(render_path_row(
-                    "Banco SQLite Local",
+                    "Shared SQLite Database (shared/memevault.sqlite)",
                     db_display,
                     db_path,
                     "cfg-open-db",
                     subtle_bg,
                     border,
                     muted,
+                    lang,
                     cx,
                 )),
         )
-        // 4. Ferramentas de mídia (yt-dlp / FFmpeg)
+        // 5. Media tools (yt-dlp / FFmpeg)
         .child(
             v_flex()
                 .p_5()
@@ -500,7 +557,12 @@ pub fn render_configuracoes_page(
                 .border_1()
                 .border_color(border)
                 .gap_3()
-                .child(div().text_base().font_semibold().child("Ferramentas de Mídia"))
+                .child(
+                    div()
+                        .text_base()
+                        .font_semibold()
+                        .child(tr(lang, "cfg.tools_title")),
+                )
                 .child(
                     h_flex()
                         .justify_between()
@@ -513,7 +575,7 @@ pub fn render_configuracoes_page(
                                         .yt_dlp
                                         .as_ref()
                                         .map(|p| p.display().to_string())
-                                        .unwrap_or_else(|| "Não encontrado no PC".into()),
+                                        .unwrap_or_else(|| "Not found".into()),
                                 )),
                         )
                         .child(if has_yt_dlp {
@@ -521,19 +583,19 @@ pub fn render_configuracoes_page(
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(emerald_text(dark))
-                                .child("OK · Instalado")
+                                .child("OK")
                                 .into_any_element()
                         } else {
                             Button::new("cfg-install-ytdlp")
                                 .primary()
                                 .small()
                                 .label(if app.installing_yt_dlp {
-                                    "Baixando yt-dlp..."
+                                    "Downloading..."
                                 } else {
-                                    "Instalar yt-dlp"
+                                    "Install yt-dlp"
                                 })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.install_yt_dlp(cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.install_yt_dlp(window, cx);
                                 }))
                                 .into_any_element()
                         }),
@@ -553,7 +615,7 @@ pub fn render_configuracoes_page(
                                         .ffmpeg
                                         .as_ref()
                                         .map(|p| p.display().to_string())
-                                        .unwrap_or_else(|| "Não encontrado no PC".into()),
+                                        .unwrap_or_else(|| "Not found".into()),
                                 )),
                         )
                         .child(
@@ -565,11 +627,7 @@ pub fn render_configuracoes_page(
                                 } else {
                                     amber_text(dark)
                                 })
-                                .child(if has_ffmpeg {
-                                    "OK · Instalado"
-                                } else {
-                                    "Ausente"
-                                }),
+                                .child(if has_ffmpeg { "OK" } else { "Missing" }),
                         ),
                 ),
         )
@@ -584,6 +642,7 @@ fn render_path_row(
     subtle_bg: Hsla,
     border: Hsla,
     muted: Hsla,
+    lang: Lang,
     cx: &mut Context<MemeVaultApp>,
 ) -> impl IntoElement {
     let copy_str = path_display.clone();
@@ -602,15 +661,12 @@ fn render_path_row(
                                 .outline()
                                 .small()
                                 .icon(IconName::Copy)
-                                .label("Copiar")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .label(tr(lang, "btn.copy_path"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         copy_str.clone(),
                                     ));
-                                    this.set_status(
-                                        "Caminho copiado para a área de transferência.",
-                                        cx,
-                                    );
+                                    this.toast_success("Path copied to clipboard.", window, cx);
                                 })),
                         )
                         .child(
@@ -618,10 +674,10 @@ fn render_path_row(
                                 .outline()
                                 .small()
                                 .icon(IconName::ExternalLink)
-                                .label("Abrir Pasta")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .label(tr(lang, "btn.open_folder"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     if let Err(err) = reveal_in_explorer(&path) {
-                                        this.set_error(err, cx);
+                                        this.toast_error(err, window, cx);
                                     }
                                 })),
                         ),

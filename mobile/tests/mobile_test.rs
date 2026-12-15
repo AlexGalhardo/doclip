@@ -1,5 +1,7 @@
 use app::auth;
-use app::domain::{DEFAULT_CATEGORIES, MediaPlatform, plan_60s_splits, validate_duration};
+use app::domain::{
+    DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
+};
 use app::mobile::MobileBackend;
 
 #[test]
@@ -16,11 +18,16 @@ fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
 
     let snap = backend.load_snapshot().expect("snapshot");
     assert_eq!(snap.categories.len(), DEFAULT_CATEGORIES.len());
-    assert!(!snap.vaults.is_empty());
+    for (expected_vault, _) in DEFAULT_VAULTS {
+        assert!(
+            snap.vaults.iter().any(|v| v.name == *expected_vault),
+            "missing default vault {expected_vault}"
+        );
+    }
 
     backend.create_vault("Reels Celular").expect("create vault");
     let snap2 = backend.load_snapshot().expect("snapshot after create");
-    assert!(snap2.vaults.iter().any(|v| v.name == "Reels Celular"));
+    assert!(snap2.vaults.iter().any(|v| v.name == "reels_celular"));
 
     assert!(validate_duration(600.0).is_ok());
     assert!(validate_duration(601.0).is_err());

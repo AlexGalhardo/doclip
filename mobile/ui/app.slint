@@ -24,6 +24,7 @@ export struct AssetItemData {
     category-name: string,
     size-label: string,
     duration-label: string,
+    created-at: string,
     format: string,
 }
 
@@ -34,6 +35,23 @@ export component MemeVaultWindow inherits Window {
 
     in-out property <bool> dark-mode: true;
     property <KitTheme> theme: root.dark-mode ? KitThemes.dark : KitThemes.light;
+    // Task 18: Pure crisp black text in Light theme
+    property <color> fg-text: root.dark-mode ? root.theme.text-primary : #000000;
+    property <color> fg-muted: root.dark-mode ? root.theme.text-secondary : #111111;
+
+    // Language (i18n: "en" default, "pt", "es")
+    in-out property <string> lang: "en";
+    in-out property <string> lbl-home: "Home";
+    in-out property <string> lbl-edit-video: "Edit Video";
+    in-out property <string> lbl-split60: "60 Seconds";
+    in-out property <string> lbl-settings: "Settings";
+    in-out property <string> lbl-login-btn: "Sign In";
+    in-out property <string> lbl-user: "Username";
+    in-out property <string> lbl-pass: "Password";
+    in-out property <string> lbl-logout: "Logout";
+    in-out property <string> lbl-watch: "Watch (2x)";
+    in-out property <string> lbl-rename: "Rename / Move";
+    in-out property <string> lbl-delete: "Delete";
 
     // Auth state
     in-out property <bool> logged-in: false;
@@ -41,17 +59,18 @@ export component MemeVaultWindow inherits Window {
     in-out property <string> login-username: "alex";
     in-out property <string> login-password: "";
     in-out property <string> login-error: "";
-    in-out property <string> build-display: "v1.1.0";
+    in-out property <string> build-display: "v1.2.0";
 
-    // Navigation (8 core + Configurações)
-    // 0: Vault, 1: YouTube, 2: X.com, 3: Reddit, 4: Instagram, 5: TikTok, 6: Edit Video, 7: 60 seconds, 8: Configurações
+    // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings
     in-out property <int> active-tab: 0;
     in-out property <bool> menu-open: false;
+    // Task 1: Top-right floating Toast notification
     in-out property <string> status-message: "";
     in-out property <bool> status-is-error: false;
+    in-out property <bool> status-is-warning: false;
     in-out property <string> total-size-label: "0 B";
 
-    // Settings (Patrimonio pattern: session-delete starts FALSE every launch!)
+    // Settings
     in-out property <bool> session-delete-enabled: false;
     in-out property <bool> auto-upgrade: true;
     in-out property <int> zoom-pct: 100;
@@ -73,33 +92,31 @@ export component MemeVaultWindow inherits Window {
     in-out property <int> selected-vault-id: 0;
     in-out property <int> selected-category-id: 0;
 
-    // Download form + 2-stage loading bar + explicit destination path
+    // Download form + target vault + 2-stage bar + destination path
     in-out property <string> download-url: "";
     in-out property <string> download-name: "";
     in-out property <bool> download-is-mp3: false;
     in-out property <string> download-dest-path: "";
-    in-out property <int> download-stage: 0; // 0 = idle, 1 = stage1 preview, 2 = stage2 progress
+    in-out property <int> download-stage: 0;
     in-out property <int> download-progress: 0;
     in-out property <string> download-progress-label: "";
 
-    // Edit Video form
-    in-out property <string> edit-source-label: "Nenhum vídeo selecionado";
+    // Edit Video form (visual crop presets — no manual numeric crop inputs!)
+    in-out property <string> edit-source-label: "No video selected";
     in-out property <string> edit-start: "00:00";
     in-out property <string> edit-end: "00:30";
-    in-out property <string> edit-crop-x: "0";
-    in-out property <string> edit-crop-y: "0";
-    in-out property <string> edit-crop-w: "720";
-    in-out property <string> edit-crop-h: "1280";
+    in-out property <string> edit-crop-preset: "none";
     in-out property <string> edit-output-name: "";
 
     // 60 seconds form
-    in-out property <string> split-source-label: "Envie um vídeo > 1 min (máx. 10 min)";
+    in-out property <string> split-source-label: "Pick a video > 1 min (max 10 min)";
     in-out property <string> split-plan-summary: "";
     in-out property <string> split-base-name: "";
 
     callback login-submit();
     callback logout();
     callback toggle-theme();
+    callback set-language(string);
     callback toggle-session-delete();
     callback toggle-auto-upgrade();
     callback set-zoom-pct(int);
@@ -127,7 +144,7 @@ export component MemeVaultWindow inherits Window {
 
     background: root.theme.canvas;
 
-    // LOGIN SCREEN
+    // Tasks 13, 14, 15: Flat login screen (no card box, no subtitle, concise Sign In / Entrar)
     if !root.logged-in: Rectangle {
         width: 100%;
         height: 100%;
@@ -135,13 +152,13 @@ export component MemeVaultWindow inherits Window {
 
         VerticalLayout {
             alignment: center;
-            padding: 24px;
+            padding: 28px;
             spacing: 16px;
 
             Image {
                 source: @image-url("../assets/logo.svg");
-                width: 72px;
-                height: 72px;
+                width: 76px;
+                height: 76px;
                 horizontal-alignment: center;
             }
 
@@ -149,31 +166,24 @@ export component MemeVaultWindow inherits Window {
                 text: "MemeVault";
                 font-size: 24px;
                 font-weight: 700;
-                color: root.theme.text-primary;
-                horizontal-alignment: center;
-            }
-
-            Text {
-                text: "Hub de vídeos curtos, Reels e memes";
-                font-size: 13px;
-                color: root.theme.text-secondary;
+                color: root.fg-text;
                 horizontal-alignment: center;
             }
 
             KitTextField {
                 theme: root.theme;
-                label: "Usuário";
+                label: root.lbl-user;
                 placeholder: "alex";
                 text <=> root.login-username;
             }
 
             KitTextField {
                 theme: root.theme;
-                label: "Senha";
-                placeholder: "Digite sua senha";
+                label: root.lbl-pass;
+                placeholder: "••••••••";
                 purpose: TextPurpose.password;
-                reveal-label: "Mostrar";
-                hide-label: "Ocultar";
+                reveal-label: "Show";
+                hide-label: "Hide";
                 text <=> root.login-password;
             }
 
@@ -189,15 +199,8 @@ export component MemeVaultWindow inherits Window {
                 theme: root.theme;
                 intent: ButtonIntent.primary;
                 control-width: ControlWidth.fill;
-                text: "Entrar no MemeVault";
+                text: root.lbl-login-btn;
                 activated => { root.login-submit(); }
-            }
-
-            Text {
-                text: "Build " + root.build-display;
-                font-size: 11px;
-                color: root.theme.text-secondary;
-                horizontal-alignment: center;
             }
         }
     }
@@ -231,29 +234,29 @@ export component MemeVaultWindow inherits Window {
                         KitButton {
                             theme: root.theme;
                             intent: ButtonIntent.secondary;
-                            text: root.menu-open ? "Fechar" : "Menu";
+                            text: root.menu-open ? "✕" : "Menu";
                             activated => { root.menu-open = !root.menu-open; }
                         }
 
                         VerticalLayout {
                             alignment: center;
                             Text {
-                                text: root.active-tab == 0 ? "Vault" :
+                                text: root.active-tab == 0 ? root.lbl-home :
                                       root.active-tab == 1 ? "YouTube" :
                                       root.active-tab == 2 ? "X.com" :
                                       root.active-tab == 3 ? "Reddit" :
                                       root.active-tab == 4 ? "Instagram" :
                                       root.active-tab == 5 ? "TikTok" :
-                                      root.active-tab == 6 ? "Edit Video" :
-                                      root.active-tab == 7 ? "60 seconds" : "Configurações";
+                                      root.active-tab == 6 ? root.lbl-edit-video :
+                                      root.active-tab == 7 ? root.lbl-split60 : root.lbl-settings;
                                 font-size: 16px;
                                 font-weight: 700;
-                                color: root.theme.text-primary;
+                                color: root.fg-text;
                             }
                             Text {
-                                text: "Espaço: " + root.total-size-label + " · Máx 10 min";
+                                text: root.total-size-label + " · Max 10 min";
                                 font-size: 11px;
-                                color: root.theme.text-secondary;
+                                color: root.fg-muted;
                             }
                         }
                     }
@@ -261,13 +264,13 @@ export component MemeVaultWindow inherits Window {
                     KitButton {
                         theme: root.theme;
                         intent: ButtonIntent.secondary;
-                        text: root.dark-mode ? "Claro" : "Escuro";
+                        text: root.dark-mode ? "Light" : "Dark";
                         activated => { root.toggle-theme(); }
                     }
                 }
             }
 
-            // Slide-down Navigation Drawer
+            // Navigation Drawer (8 main links + horizontal divider + Settings & Logout footer — Task 16)
             if root.menu-open: Rectangle {
                 background: root.theme.surface;
                 border-width: 1px;
@@ -283,7 +286,7 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: root.active-tab == 0 ? ButtonIntent.primary : ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "Vault";
+                            text: root.lbl-home;
                             activated => { root.select-tab(0); root.menu-open = false; }
                         }
                         KitButton {
@@ -334,47 +337,40 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: root.active-tab == 6 ? ButtonIntent.primary : ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "Edit Video";
+                            text: root.lbl-edit-video;
                             activated => { root.select-tab(6); root.menu-open = false; }
                         }
                         KitButton {
                             theme: root.theme;
                             intent: root.active-tab == 7 ? ButtonIntent.primary : ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "60 seconds";
+                            text: root.lbl-split60;
                             activated => { root.select-tab(7); root.menu-open = false; }
                         }
                     }
+
+                    // Horizontal divider (<hr/>) before Settings & Logout footer
+                    Rectangle {
+                        height: 1px;
+                        background: root.theme.border-subtle;
+                    }
+
                     HorizontalLayout {
                         spacing: 6px;
                         KitButton {
                             theme: root.theme;
                             intent: root.active-tab == 8 ? ButtonIntent.primary : ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "Configurações";
+                            text: root.lbl-settings;
                             activated => { root.select-tab(8); root.menu-open = false; }
                         }
                         KitButton {
                             theme: root.theme;
                             intent: ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "Sair (@" + root.current-user + ")";
+                            text: root.lbl-logout + " (@" + root.current-user + ")";
                             activated => { root.menu-open = false; root.logout(); }
                         }
-                    }
-                }
-            }
-
-            // Status banner
-            if root.status-message != "": Rectangle {
-                background: root.status-is-error ? #7f1d1d : #064e3b;
-                HorizontalLayout {
-                    padding: 10px;
-                    Text {
-                        text: root.status-message;
-                        color: #ffffff;
-                        font-size: 12px;
-                        wrap: word-wrap;
                     }
                 }
             }
@@ -389,7 +385,7 @@ export component MemeVaultWindow inherits Window {
                     padding: 14px;
                     spacing: 12px;
 
-                    // TAB 0: VAULT
+                    // TAB 0: HOME / VAULT
                     if root.active-tab == 0: VerticalLayout {
                         spacing: 12px;
 
@@ -397,13 +393,13 @@ export component MemeVaultWindow inherits Window {
                             spacing: 8px;
                             KitTextField {
                                 theme: root.theme;
-                                placeholder: "Nova pasta (Vault)...";
+                                placeholder: "snake_case vault name...";
                                 text <=> root.new-vault-name;
                             }
                             KitButton {
                                 theme: root.theme;
                                 intent: ButtonIntent.primary;
-                                text: "Criar Pasta";
+                                text: "Create";
                                 activated => {
                                     root.create-vault(root.new-vault-name);
                                     root.new-vault-name = "";
@@ -415,15 +411,15 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "Importar Vídeo da Galeria para o Vault";
+                            text: "Import Video from Gallery";
                             activated => { root.import-local-video("vault"); }
                         }
 
                         Text {
-                            text: "Pastas (Vaults)";
+                            text: "Vaults (exports/)";
                             font-size: 14px;
                             font-weight: 700;
-                            color: root.theme.text-primary;
+                            color: root.fg-text;
                         }
 
                         for v in root.vaults: Rectangle {
@@ -447,18 +443,17 @@ export component MemeVaultWindow inherits Window {
                                                 text: v.name + "  (" + v.size-label + ")";
                                                 font-size: 14px;
                                                 font-weight: 700;
-                                                color: root.theme.text-primary;
+                                                color: root.fg-text;
                                             }
                                             Text {
                                                 text: v.count-label;
                                                 font-size: 11px;
-                                                color: root.theme.text-secondary;
+                                                color: root.fg-muted;
                                             }
                                         }
                                     }
                                 }
 
-                                // Red round delete button for Vault
                                 if v.id > 0: Rectangle {
                                     border-radius: 16px;
                                     background: root.session-delete-enabled ? #dc2626 : #7f1d1d;
@@ -473,7 +468,7 @@ export component MemeVaultWindow inherits Window {
                                         padding-right: 12px;
                                         alignment: center;
                                         Text {
-                                            text: "Excluir";
+                                            text: root.lbl-delete;
                                             color: #ffffff;
                                             font-size: 12px;
                                             font-weight: 700;
@@ -485,10 +480,10 @@ export component MemeVaultWindow inherits Window {
                         }
 
                         Text {
-                            text: "Categorias";
+                            text: "Categories";
                             font-size: 14px;
                             font-weight: 700;
-                            color: root.theme.text-primary;
+                            color: root.fg-text;
                         }
 
                         for c in root.categories: KitButton {
@@ -501,23 +496,16 @@ export component MemeVaultWindow inherits Window {
 
                         KitTextField {
                             theme: root.theme;
-                            placeholder: "Buscar vídeo por nome ou categoria...";
+                            placeholder: "Search videos, folders, dates...";
                             text <=> root.search-query;
                             edited(val) => { root.search-changed(val); }
                         }
 
                         Text {
-                            text: "Vídeos e Áudios (" + root.assets.length + ")";
+                            text: "Media (" + root.assets.length + ")";
                             font-size: 14px;
                             font-weight: 700;
-                            color: root.theme.text-primary;
-                        }
-
-                        if root.assets.length == 0: Text {
-                            text: "Nenhum asset neste vault. Importe um vídeo da galeria ou baixe nas abas YouTube, X.com, Reddit, Instagram e TikTok.";
-                            font-size: 12px;
-                            color: root.theme.text-secondary;
-                            wrap: word-wrap;
+                            color: root.fg-text;
                         }
 
                         for a in root.assets: Rectangle {
@@ -534,14 +522,15 @@ export component MemeVaultWindow inherits Window {
                                     text: a.title;
                                     font-size: 14px;
                                     font-weight: 700;
-                                    color: root.theme.text-primary;
+                                    color: root.fg-text;
                                     wrap: word-wrap;
                                 }
 
+                                // Task 5: Always show creation date
                                 Text {
-                                    text: a.vault-name + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
+                                    text: a.vault-name + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label + " · " + a.created-at;
                                     font-size: 12px;
-                                    color: root.theme.text-secondary;
+                                    color: root.fg-muted;
                                     wrap: word-wrap;
                                 }
 
@@ -551,13 +540,13 @@ export component MemeVaultWindow inherits Window {
                                         theme: root.theme;
                                         intent: ButtonIntent.primary;
                                         control-width: ControlWidth.fill;
-                                        text: "Assistir (2x)";
+                                        text: root.lbl-watch;
                                         activated => { root.play-asset(a.id); }
                                     }
                                     KitButton {
                                         theme: root.theme;
                                         intent: ButtonIntent.secondary;
-                                        text: "Renomear";
+                                        text: root.lbl-rename;
                                         activated => { root.open-edit-asset(a.id); }
                                     }
                                 }
@@ -567,16 +556,15 @@ export component MemeVaultWindow inherits Window {
                                     KitButton {
                                         theme: root.theme;
                                         intent: ButtonIntent.secondary;
-                                        text: "Mover Pasta";
+                                        text: "Move Vault";
                                         activated => { root.move-asset-next(a.id); }
                                     }
                                     KitButton {
                                         theme: root.theme;
                                         intent: ButtonIntent.secondary;
-                                        text: "Categoria";
+                                        text: "Category";
                                         activated => { root.cycle-asset-category(a.id); }
                                     }
-                                    // Red round delete button for Asset
                                     Rectangle {
                                         border-radius: 18px;
                                         background: root.session-delete-enabled ? #dc2626 : #7f1d1d;
@@ -591,7 +579,7 @@ export component MemeVaultWindow inherits Window {
                                             padding-right: 12px;
                                             alignment: center;
                                             Text {
-                                                text: "Excluir";
+                                                text: root.lbl-delete;
                                                 color: #ffffff;
                                                 font-size: 12px;
                                                 font-weight: 700;
@@ -604,20 +592,13 @@ export component MemeVaultWindow inherits Window {
                         }
                     }
 
-                    // TABS 1..5: DOWNLOAD PLATFORMS
+                    // TABS 1..5: DOWNLOAD PLATFORMS (with explicit Vault selector!)
                     if root.active-tab >= 1 && root.active-tab <= 5: VerticalLayout {
                         spacing: 12px;
 
-                        Text {
-                            text: "Link e Nome do Arquivo são obrigatórios (máx. 10 min). Configure o servidor PC LAN em Configurações.";
-                            font-size: 12px;
-                            color: root.theme.text-secondary;
-                            wrap: word-wrap;
-                        }
-
                         KitTextField {
                             theme: root.theme;
-                            label: "Link do Vídeo * (obrigatório)";
+                            label: "Video Link * (required)";
                             placeholder: "https://...";
                             text <=> root.download-url;
                             edited(_) => { root.download-inputs-changed(); }
@@ -625,8 +606,8 @@ export component MemeVaultWindow inherits Window {
 
                         KitTextField {
                             theme: root.theme;
-                            label: "Nome do Arquivo * (obrigatório)";
-                            placeholder: "meu_meme";
+                            label: "File Name * (required)";
+                            placeholder: "funny_clip";
                             text <=> root.download-name;
                             edited(_) => { root.download-inputs-changed(); }
                         }
@@ -637,7 +618,7 @@ export component MemeVaultWindow inherits Window {
                                 theme: root.theme;
                                 intent: !root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
                                 control-width: ControlWidth.fill;
-                                text: ".mp4 (Vídeo)";
+                                text: ".mp4 (video/)";
                                 activated => {
                                     root.download-is-mp3 = false;
                                     root.download-inputs-changed();
@@ -647,7 +628,7 @@ export component MemeVaultWindow inherits Window {
                                 theme: root.theme;
                                 intent: root.download-is-mp3 ? ButtonIntent.primary : ButtonIntent.secondary;
                                 control-width: ControlWidth.fill;
-                                text: ".mp3 (Áudio)";
+                                text: ".mp3 (audio/)";
                                 activated => {
                                     root.download-is-mp3 = true;
                                     root.download-inputs-changed();
@@ -655,7 +636,27 @@ export component MemeVaultWindow inherits Window {
                             }
                         }
 
-                        // Explicit destination path
+                        // Task 3: Explicit Vault folder chooser on Download screen
+                        Text {
+                            text: "Destination Vault Folder (exports/)";
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: root.fg-text;
+                        }
+
+                        for v in root.vaults: Rectangle {
+                            if v.id > 0: KitButton {
+                                theme: root.theme;
+                                intent: v.selected ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: v.name + " (" + v.size-label + ")";
+                                activated => {
+                                    root.select-vault(v.id);
+                                    root.download-inputs-changed();
+                                }
+                            }
+                        }
+
                         Rectangle {
                             border-radius: 10px;
                             border-width: 1px;
@@ -665,7 +666,7 @@ export component MemeVaultWindow inherits Window {
                                 padding: 10px;
                                 spacing: 4px;
                                 Text {
-                                    text: "Caminho completo onde o vídeo será salvo:";
+                                    text: "Destination path:";
                                     font-size: 11px;
                                     font-weight: 700;
                                     color: #818cf8;
@@ -673,13 +674,12 @@ export component MemeVaultWindow inherits Window {
                                 Text {
                                     text: root.download-dest-path;
                                     font-size: 11px;
-                                    color: root.theme.text-primary;
+                                    color: root.fg-text;
                                     wrap: word-wrap;
                                 }
                             }
                         }
 
-                        // 2-Stage Loading Bar
                         if root.download-stage > 0: Rectangle {
                             border-radius: 10px;
                             border-width: 1px;
@@ -693,7 +693,7 @@ export component MemeVaultWindow inherits Window {
                                     text: root.download-progress-label;
                                     font-size: 12px;
                                     font-weight: 700;
-                                    color: root.theme.text-primary;
+                                    color: root.fg-text;
                                     wrap: word-wrap;
                                 }
                                 Rectangle {
@@ -717,14 +717,14 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: ButtonIntent.primary;
                             control-width: ControlWidth.fill;
-                            text: root.download-stage == 1 ? "Etapa 1/2: Buscando preview..." :
-                                  root.download-stage == 2 ? "Etapa 2/2: Baixando (" + root.download-progress + "%)..." :
-                                  "Baixar Vídeo para o Vault";
+                            text: root.download-stage == 1 ? "Stage 1/2: Fetching preview..." :
+                                  root.download-stage == 2 ? "Stage 2/2: Downloading (" + root.download-progress + "%)..." :
+                                  "Download to Vault";
                             activated => { root.start-download(); }
                         }
                     }
 
-                    // TAB 6: EDIT VIDEO
+                    // TAB 6: EDIT VIDEO (Visual preset crop — no manual numeric X/Y/W/H inputs!)
                     if root.active-tab == 6: VerticalLayout {
                         spacing: 12px;
 
@@ -732,7 +732,7 @@ export component MemeVaultWindow inherits Window {
                             text: root.edit-source-label;
                             font-size: 13px;
                             font-weight: 600;
-                            color: root.theme.text-primary;
+                            color: root.fg-text;
                             wrap: word-wrap;
                         }
 
@@ -740,7 +740,7 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "Escolher Vídeo da Galeria (máx. 10 min)";
+                            text: "Pick Video from Gallery (max 10 min)";
                             activated => { root.import-local-video("edit"); }
                         }
 
@@ -748,48 +748,52 @@ export component MemeVaultWindow inherits Window {
                             spacing: 8px;
                             KitTextField {
                                 theme: root.theme;
-                                label: "Início (X — MM:SS)";
+                                label: "Start (MM:SS)";
                                 text <=> root.edit-start;
                             }
                             KitTextField {
                                 theme: root.theme;
-                                label: "Fim (Y — MM:SS)";
+                                label: "End (MM:SS)";
                                 text <=> root.edit-end;
                             }
                         }
 
-                        HorizontalLayout {
-                            spacing: 8px;
-                            KitTextField {
-                                theme: root.theme;
-                                label: "Crop X";
-                                text <=> root.edit-crop-x;
-                            }
-                            KitTextField {
-                                theme: root.theme;
-                                label: "Crop Y";
-                                text <=> root.edit-crop-y;
-                            }
+                        Text {
+                            text: "Visual Crop Mode: " + root.edit-crop-preset;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: root.fg-text;
                         }
 
                         HorizontalLayout {
-                            spacing: 8px;
-                            KitTextField {
+                            spacing: 6px;
+                            KitButton {
                                 theme: root.theme;
-                                label: "Largura";
-                                text <=> root.edit-crop-w;
+                                intent: root.edit-crop-preset == "9:16" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: "9:16 Reels";
+                                activated => { root.edit-crop-preset = "9:16"; }
                             }
-                            KitTextField {
+                            KitButton {
                                 theme: root.theme;
-                                label: "Altura";
-                                text <=> root.edit-crop-h;
+                                intent: root.edit-crop-preset == "1:1" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: "1:1";
+                                activated => { root.edit-crop-preset = "1:1"; }
+                            }
+                            KitButton {
+                                theme: root.theme;
+                                intent: root.edit-crop-preset == "none" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                control-width: ControlWidth.fill;
+                                text: "Original";
+                                activated => { root.edit-crop-preset = "none"; }
                             }
                         }
 
                         KitTextField {
                             theme: root.theme;
-                            label: "Nome do vídeo editado";
-                            placeholder: "video_editado";
+                            label: "Output file name";
+                            placeholder: "video_edit";
                             text <=> root.edit-output-name;
                         }
 
@@ -797,7 +801,7 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: ButtonIntent.primary;
                             control-width: ControlWidth.fill;
-                            text: "Aplicar Corte e Salvar no Vault";
+                            text: "Apply Trim & Save to Vault";
                             activated => { root.start-edit(); }
                         }
                     }
@@ -807,17 +811,10 @@ export component MemeVaultWindow inherits Window {
                         spacing: 12px;
 
                         Text {
-                            text: "Corte automático em blocos de 60 segundos para Instagram Reels (funciona 100% offline no Android!).";
-                            font-size: 12px;
-                            color: root.theme.text-secondary;
-                            wrap: word-wrap;
-                        }
-
-                        Text {
                             text: root.split-source-label;
                             font-size: 13px;
                             font-weight: 600;
-                            color: root.theme.text-primary;
+                            color: root.fg-text;
                             wrap: word-wrap;
                         }
 
@@ -832,14 +829,14 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: ButtonIntent.secondary;
                             control-width: ControlWidth.fill;
-                            text: "Escolher Vídeo (> 1 min e <= 10 min)";
+                            text: "Pick Video (> 1 min and <= 10 min)";
                             activated => { root.import-local-video("split60"); }
                         }
 
                         KitTextField {
                             theme: root.theme;
-                            label: "Nome base dos vídeos";
-                            placeholder: "reels_corte";
+                            label: "Base file name";
+                            placeholder: "reels_clip";
                             text <=> root.split-base-name;
                         }
 
@@ -847,16 +844,16 @@ export component MemeVaultWindow inherits Window {
                             theme: root.theme;
                             intent: ButtonIntent.primary;
                             control-width: ControlWidth.fill;
-                            text: "Cortar Automaticamente em 60s (1 Clique)";
+                            text: "Auto-Split 60 Seconds (1 Click)";
                             activated => { root.start-split60(); }
                         }
                     }
 
-                    // TAB 8: CONFIGURAÇÕES (padrão Patrimonio)
+                    // TAB 8: SETTINGS (Language i18n, Session Delete Guard, Auto-upgrade, Zoom, Theme, LAN Server)
                     if root.active-tab == 8: VerticalLayout {
                         spacing: 14px;
 
-                        // 1. Deletar itens nessa sessão? (disabled default)
+                        // 0. Language (i18n)
                         Rectangle {
                             border-radius: 12px;
                             border-width: 1px;
@@ -866,26 +863,63 @@ export component MemeVaultWindow inherits Window {
                                 padding: 14px;
                                 spacing: 8px;
                                 Text {
-                                    text: "Deletar itens nessa sessão?";
+                                    text: "Language (i18n)";
                                     font-size: 15px;
                                     font-weight: 700;
-                                    color: root.theme.text-primary;
+                                    color: root.fg-text;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: root.lang == "en" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                        control-width: ControlWidth.fill;
+                                        text: "English";
+                                        activated => { root.set-language("en"); }
+                                    }
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: root.lang == "pt" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                        control-width: ControlWidth.fill;
+                                        text: "Português";
+                                        activated => { root.set-language("pt"); }
+                                    }
+                                    KitButton {
+                                        theme: root.theme;
+                                        intent: root.lang == "es" ? ButtonIntent.primary : ButtonIntent.secondary;
+                                        control-width: ControlWidth.fill;
+                                        text: "Español";
+                                        activated => { root.set-language("es"); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 1. Session Delete Guard
+                        Rectangle {
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: root.theme.border-subtle;
+                            background: root.theme.surface;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Allow deleting items in this session?";
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: root.fg-text;
                                 }
                                 Text {
-                                    text: root.session-delete-enabled
-                                        ? "Status: Enabled · Exclusão liberada apenas nesta sessão."
-                                        : "Status: Disabled · Protegido (desativado por padrão ao iniciar).";
+                                    text: root.session-delete-enabled ? "Enabled" : "Disabled · Protected (default)";
                                     font-size: 12px;
                                     color: root.session-delete-enabled ? #f43f5e : #34d399;
-                                    wrap: word-wrap;
                                 }
                                 KitButton {
                                     theme: root.theme;
                                     intent: ButtonIntent.secondary;
                                     control-width: ControlWidth.fill;
-                                    text: root.session-delete-enabled
-                                        ? "Desativar exclusão nesta sessão"
-                                        : "Ativar exclusão nesta sessão";
+                                    text: root.session-delete-enabled ? "Disable deletion" : "Enable deletion";
                                     activated => { root.toggle-session-delete(); }
                                 }
                             }
@@ -901,28 +935,27 @@ export component MemeVaultWindow inherits Window {
                                 padding: 14px;
                                 spacing: 8px;
                                 Text {
-                                    text: "Atualizações do aplicativo (Auto-upgrade)";
+                                    text: "Auto-upgrade";
                                     font-size: 15px;
                                     font-weight: 700;
-                                    color: root.theme.text-primary;
+                                    color: root.fg-text;
                                 }
                                 Text {
-                                    text: "Build atual: " + root.build-display + (root.auto-upgrade ? " · Auto-upgrade Ativado" : " · Auto-upgrade Desativado");
+                                    text: "Build " + root.build-display + (root.auto-upgrade ? " · ON" : " · OFF");
                                     font-size: 12px;
-                                    color: root.theme.text-secondary;
-                                    wrap: word-wrap;
+                                    color: root.fg-muted;
                                 }
                                 KitButton {
                                     theme: root.theme;
                                     intent: ButtonIntent.secondary;
                                     control-width: ControlWidth.fill;
-                                    text: root.auto-upgrade ? "Desativar auto-upgrade" : "Ativar auto-upgrade";
+                                    text: root.auto-upgrade ? "Disable auto-upgrade" : "Enable auto-upgrade";
                                     activated => { root.toggle-auto-upgrade(); }
                                 }
                             }
                         }
 
-                        // 3. Aparência e Zoom
+                        // 3. Appearance & Zoom
                         Rectangle {
                             border-radius: 12px;
                             border-width: 1px;
@@ -932,10 +965,10 @@ export component MemeVaultWindow inherits Window {
                                 padding: 14px;
                                 spacing: 8px;
                                 Text {
-                                    text: "Aparência e Zoom (" + root.zoom-pct + "%)";
+                                    text: "Zoom (" + root.zoom-pct + "%)";
                                     font-size: 15px;
                                     font-weight: 700;
-                                    color: root.theme.text-primary;
+                                    color: root.fg-text;
                                 }
                                 HorizontalLayout {
                                     spacing: 6px;
@@ -943,7 +976,7 @@ export component MemeVaultWindow inherits Window {
                                         theme: root.theme;
                                         intent: root.zoom-pct == 80 ? ButtonIntent.primary : ButtonIntent.secondary;
                                         control-width: ControlWidth.fill;
-                                        text: "-20% (80%)";
+                                        text: "80%";
                                         activated => { root.set-zoom-pct(80); }
                                     }
                                     KitButton {
@@ -957,7 +990,7 @@ export component MemeVaultWindow inherits Window {
                                         theme: root.theme;
                                         intent: root.zoom-pct == 120 ? ButtonIntent.primary : ButtonIntent.secondary;
                                         control-width: ControlWidth.fill;
-                                        text: "+20% (120%)";
+                                        text: "120%";
                                         activated => { root.set-zoom-pct(120); }
                                     }
                                 }
@@ -965,13 +998,13 @@ export component MemeVaultWindow inherits Window {
                                     theme: root.theme;
                                     intent: ButtonIntent.secondary;
                                     control-width: ControlWidth.fill;
-                                    text: root.dark-mode ? "Usar Tema Claro" : "Usar Tema Escuro";
+                                    text: root.dark-mode ? "Use Light Theme" : "Use Dark Theme";
                                     activated => { root.toggle-theme(); }
                                 }
                             }
                         }
 
-                        // 4. Servidor PC LAN
+                        // 4. PC LAN Server URL
                         Rectangle {
                             border-radius: 12px;
                             border-width: 1px;
@@ -981,14 +1014,14 @@ export component MemeVaultWindow inherits Window {
                                 padding: 14px;
                                 spacing: 8px;
                                 Text {
-                                    text: "Servidor PC LAN (yt-dlp / Downloads)";
+                                    text: "PC LAN Server (yt-dlp)";
                                     font-size: 15px;
                                     font-weight: 700;
-                                    color: root.theme.text-primary;
+                                    color: root.fg-text;
                                 }
                                 KitTextField {
                                     theme: root.theme;
-                                    label: "URL do Servidor PC (ex.: http://192.168.1.10:8080)";
+                                    label: "PC Server URL";
                                     placeholder: "http://192.168.1.10:8080";
                                     text <=> root.server-url;
                                 }
@@ -996,7 +1029,7 @@ export component MemeVaultWindow inherits Window {
                                     theme: root.theme;
                                     intent: ButtonIntent.primary;
                                     control-width: ControlWidth.fill;
-                                    text: "Salvar Endereço do Servidor";
+                                    text: "Save Server URL";
                                     activated => { root.save-server-url(root.server-url); }
                                 }
                             }
@@ -1006,7 +1039,43 @@ export component MemeVaultWindow inherits Window {
             }
         }
 
-        // MODAL OVERLAYS (Edit Asset, Confirm Delete Asset, Confirm Delete Vault)
+        // Task 1: Top-right floating Toast notification overlay
+        if root.status-message != "": Rectangle {
+            x: parent.width - min(parent.width - 24px, 310px) - 12px;
+            y: 12px;
+            width: min(parent.width - 24px, 310px);
+            border-radius: 12px;
+            background: root.status-is-error ? #dc2626 : (root.status-is-warning ? #d97706 : #059669);
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #00000066;
+
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 8px;
+                alignment: space-between;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.status-message;
+                    color: #ffffff;
+                    font-size: 12px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                TouchArea {
+                    width: 24px;
+                    clicked => { root.status-message = ""; }
+                    Text {
+                        text: "✕";
+                        color: #ffffff;
+                        font-size: 14px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // MODAL OVERLAYS
         if root.modal-kind != "": Rectangle {
             width: 100%;
             height: 100%;
@@ -1031,19 +1100,19 @@ export component MemeVaultWindow inherits Window {
                         if root.modal-kind == "edit-asset": VerticalLayout {
                             spacing: 10px;
                             Text {
-                                text: "Renomear / Editar Asset";
+                                text: root.lbl-rename;
                                 font-size: 16px;
                                 font-weight: 700;
-                                color: root.theme.text-primary;
+                                color: root.fg-text;
                             }
                             KitTextField {
                                 theme: root.theme;
-                                label: "Título do Vídeo/Áudio *";
+                                label: "Title *";
                                 text <=> root.edit-asset-title;
                             }
                             KitTextField {
                                 theme: root.theme;
-                                label: "Nome do Arquivo no Disco (sem extensão)";
+                                label: "File Name on Disk";
                                 text <=> root.edit-asset-stem;
                             }
                             HorizontalLayout {
@@ -1052,14 +1121,14 @@ export component MemeVaultWindow inherits Window {
                                     theme: root.theme;
                                     intent: ButtonIntent.secondary;
                                     control-width: ControlWidth.fill;
-                                    text: "Cancelar";
+                                    text: "Cancel";
                                     activated => { root.modal-kind = ""; }
                                 }
                                 KitButton {
                                     theme: root.theme;
                                     intent: ButtonIntent.primary;
                                     control-width: ControlWidth.fill;
-                                    text: "Salvar";
+                                    text: "Save";
                                     activated => {
                                         root.save-edit-asset(root.modal-target-id, root.edit-asset-title, root.edit-asset-stem);
                                         root.modal-kind = "";
@@ -1071,15 +1140,15 @@ export component MemeVaultWindow inherits Window {
                         if root.modal-kind == "confirm-delete-asset": VerticalLayout {
                             spacing: 10px;
                             Text {
-                                text: "Confirmar Exclusão do Asset";
+                                text: "Confirm Delete";
                                 font-size: 16px;
                                 font-weight: 700;
                                 color: #f43f5e;
                             }
                             Text {
-                                text: "Tem certeza que deseja excluir \"" + root.modal-target-label + "\" permanentemente?";
+                                text: "\"" + root.modal-target-label + "\"";
                                 font-size: 13px;
-                                color: root.theme.text-primary;
+                                color: root.fg-text;
                                 wrap: word-wrap;
                             }
                             HorizontalLayout {
@@ -1088,7 +1157,7 @@ export component MemeVaultWindow inherits Window {
                                     theme: root.theme;
                                     intent: ButtonIntent.secondary;
                                     control-width: ControlWidth.fill;
-                                    text: "Cancelar";
+                                    text: "Cancel";
                                     activated => { root.modal-kind = ""; }
                                 }
                                 Rectangle {
@@ -1105,7 +1174,7 @@ export component MemeVaultWindow inherits Window {
                                     HorizontalLayout {
                                         alignment: center;
                                         Text {
-                                            text: "Confirmar Exclusão";
+                                            text: "Confirm Delete";
                                             color: #ffffff;
                                             font-size: 13px;
                                             font-weight: 700;
@@ -1119,15 +1188,15 @@ export component MemeVaultWindow inherits Window {
                         if root.modal-kind == "confirm-delete-vault": VerticalLayout {
                             spacing: 10px;
                             Text {
-                                text: "Confirmar Exclusão da Pasta";
+                                text: "Confirm Delete Vault";
                                 font-size: 16px;
                                 font-weight: 700;
                                 color: #f43f5e;
                             }
                             Text {
-                                text: "Tem certeza que deseja excluir a pasta \"" + root.modal-target-label + "\" e seus arquivos?";
+                                text: "\"" + root.modal-target-label + "\"";
                                 font-size: 13px;
-                                color: root.theme.text-primary;
+                                color: root.fg-text;
                                 wrap: word-wrap;
                             }
                             HorizontalLayout {
@@ -1136,7 +1205,7 @@ export component MemeVaultWindow inherits Window {
                                     theme: root.theme;
                                     intent: ButtonIntent.secondary;
                                     control-width: ControlWidth.fill;
-                                    text: "Cancelar";
+                                    text: "Cancel";
                                     activated => { root.modal-kind = ""; }
                                 }
                                 Rectangle {
@@ -1153,7 +1222,7 @@ export component MemeVaultWindow inherits Window {
                                     HorizontalLayout {
                                         alignment: center;
                                         Text {
-                                            text: "Confirmar Exclusão";
+                                            text: "Confirm Delete";
                                             color: #ffffff;
                                             font-size: 13px;
                                             font-weight: 700;

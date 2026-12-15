@@ -1,9 +1,18 @@
 import React, { useMemo, useState } from "react";
-import { router } from "@inertiajs/react";
-import { Timer, Upload, Sparkles, Play, HardDrive, Clock } from "lucide-react";
+import { router, usePage } from "@inertiajs/react";
+import { Timer, Upload, Sparkles, Play, HardDrive, Clock, Calendar } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { MediaPreview } from "../components/MediaPreview";
-import { Category, MediaAsset, VaultFolder, formatBytes, formatDuration } from "../types";
+import {
+    Category,
+    MediaAsset,
+    SharedProps,
+    VaultFolder,
+    formatBytes,
+    formatDuration,
+    pushToast,
+} from "../types";
+import { normalizeLang, t } from "../i18n";
 
 interface Split60Props {
     vaults: VaultFolder[];
@@ -12,6 +21,10 @@ interface Split60Props {
 }
 
 export default function Split60({ vaults, assets, categories }: Split60Props) {
+    const { props } = usePage<{ [key: string]: unknown }>();
+    const shared = props as unknown as SharedProps;
+    const lang = normalizeLang(shared.prefs?.lang);
+
     const eligibleVaultVideos = useMemo(
         () => assets.filter((a) => a.format.toLowerCase() === "mp4"),
         [assets]
@@ -31,7 +44,6 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
     const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
 
     const [splitting, setSplitting] = useState(false);
-    const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [generatedClips, setGeneratedClips] = useState<MediaAsset[]>([]);
     const [activeClip, setActiveClip] = useState<MediaAsset | null>(null);
 
@@ -61,7 +73,6 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
         setUploadedFile(file);
         setGeneratedClips([]);
         setActiveClip(null);
-        setErrorMsg(null);
         if (file) {
             setLocalPreviewUrl(URL.createObjectURL(file));
             setBaseName(file.name.replace(/\.[^.]+$/, ""));
@@ -74,14 +85,13 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
     const handleSplit = async (e: React.FormEvent) => {
         e.preventDefault();
         setSplitting(true);
-        setErrorMsg(null);
         setGeneratedClips([]);
 
         try {
             let resp: Response;
             if (sourceMode === "upload") {
                 if (!uploadedFile) {
-                    setErrorMsg("Faça upload de um vídeo com mais de 1 minuto (máx. 10 min).");
+                    pushToast("warning", "Upload a video > 1 min (max 10 min) first.");
                     setSplitting(false);
                     return;
                 }
@@ -96,7 +106,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                 });
             } else {
                 if (!selectedAsset) {
-                    setErrorMsg("Selecione um vídeo do Vault.");
+                    pushToast("warning", "Select a Vault video first.");
                     setSplitting(false);
                     return;
                 }
@@ -114,15 +124,16 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
 
             const data = await resp.json();
             if (!resp.ok) {
-                setErrorMsg(data.error || "Erro ao gerar cortes de 60 segundos.");
+                pushToast("error", data.error || "60s split failed.");
             } else {
                 const clips: MediaAsset[] = data.assets || [];
                 setGeneratedClips(clips);
                 setActiveClip(clips[0] ?? null);
+                pushToast("success", `${clips.length} clips of 60s saved to Vault!`);
                 router.reload({ only: ["assets", "vaults", "total_size_bytes"] });
             }
         } catch {
-            setErrorMsg("Erro de rede ao dividir vídeo.");
+            pushToast("error", "Network error splitting video.");
         } finally {
             setSplitting(false);
         }
@@ -131,8 +142,8 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
     return (
         <AppLayout
             active="split60"
-            title="60 seconds — Corte Automático para Reels"
-            subtitle="Envie um vídeo entre 1 e 10 minutos e clique em 1 botão para cortar automaticamente em blocos de 60 segundos."
+            title={t(lang, "nav.split60")}
+            subtitle={t(lang, "sub.split60")}
         >
             <div className="grid gap-6 xl:grid-cols-12">
                 <form
@@ -150,7 +161,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                             }`}
                         >
                             <Upload className="h-4 w-4" />
-                            Upload de Vídeo
+                            Upload Video
                         </button>
                         <button
                             type="button"
@@ -161,14 +172,14 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                     : "border-slate-700 bg-slate-950 text-slate-300"
                             }`}
                         >
-                            Usar Vídeo do Vault
+                            From Vault
                         </button>
                     </div>
 
                     {sourceMode === "upload" ? (
                         <div>
                             <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-400">
-                                Vídeo (&gt; 1 min e &lt;= 10 min)
+                                Video (&gt; 1 min and &lt;= 10 min)
                             </label>
                             <input
                                 type="file"
@@ -180,7 +191,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                     ) : (
                         <div>
                             <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-400">
-                                Vídeo do Vault
+                                Vault Video
                             </label>
                             <select
                                 value={selectedAssetId}
@@ -191,35 +202,23 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
                             >
                                 {eligibleVaultVideos.length === 0 && (
-                                    <option value={0}>Nenhum vídeo .mp4 no Vault ainda</option>
+                                    <option value={0}>No videos yet</option>
                                 )}
                                 {eligibleVaultVideos.map((a) => (
                                     <option key={a.id} value={a.id}>
-                                        {a.title} ({formatDuration(a.duration_secs)} · {formatBytes(a.size_bytes)})
+                                        {a.title} ({formatDuration(a.duration_secs)} ·{" "}
+                                        {formatBytes(a.size_bytes)})
                                     </option>
                                 ))}
                             </select>
                         </div>
                     )}
 
-                    {/* Preview of planned chunks */}
-                    {activeDuration > 600 && (
-                        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-                            Este vídeo tem {formatDuration(activeDuration)} e ultrapassa o limite máximo
-                            de 10 minutos (10:00).
-                        </div>
-                    )}
-                    {activeDuration > 0 && activeDuration <= 60 && (
-                        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                            Este vídeo tem {formatDuration(activeDuration)} (até 1 minuto). Para cortar
-                            em blocos de 60 segundos, escolha um vídeo com mais de 1 minuto.
-                        </div>
-                    )}
                     {plannedParts.length > 0 && (
                         <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-4">
                             <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-indigo-300">
                                 <Sparkles className="h-4 w-4" />
-                                Serão gerados automaticamente {plannedParts.length} vídeos:
+                                Will generate {plannedParts.length} videos automatically:
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {plannedParts.map((part) => (
@@ -227,7 +226,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                         key={part.index}
                                         className="rounded-lg border border-indigo-500/40 bg-slate-950/80 px-2.5 py-1 text-xs text-slate-200"
                                     >
-                                        Parte {part.index}: {formatDuration(part.start)} →{" "}
+                                        Part {part.index}: {formatDuration(part.start)} →{" "}
                                         {formatDuration(part.end)} ({Math.round(part.dur)}s)
                                     </span>
                                 ))}
@@ -237,7 +236,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
 
                     <div className="grid gap-3 sm:grid-cols-3">
                         <div>
-                            <label className="mb-1 block text-xs text-slate-400">Nome base</label>
+                            <label className="mb-1 block text-xs text-slate-400">Base name</label>
                             <input
                                 type="text"
                                 value={baseName}
@@ -247,7 +246,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                             />
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs text-slate-400">Pasta (Vault)</label>
+                            <label className="mb-1 block text-xs text-slate-400">Vault</label>
                             <select
                                 value={targetVaultId}
                                 onChange={(e) => setTargetVaultId(Number(e.target.value))}
@@ -261,7 +260,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                             </select>
                         </div>
                         <div>
-                            <label className="mb-1 block text-xs text-slate-400">Categoria</label>
+                            <label className="mb-1 block text-xs text-slate-400">Category</label>
                             <select
                                 value={categoryId}
                                 onChange={(e) => setCategoryId(Number(e.target.value))}
@@ -276,27 +275,19 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                         </div>
                     </div>
 
-                    {errorMsg && (
-                        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-                            {errorMsg}
-                        </div>
-                    )}
-
                     <button
                         type="submit"
                         disabled={splitting || activeDuration > 600}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg transition hover:from-indigo-500 hover:to-fuchsia-500 disabled:opacity-50"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-indigo-500 disabled:opacity-50"
                     >
                         <Timer className="h-4 w-4" />
-                        {splitting
-                            ? "Cortando vídeo em blocos de 60 segundos..."
-                            : "Cortar Automaticamente em Partes de 60s (1 Clique)"}
+                        {splitting ? "Splitting into 60-second clips..." : t(lang, "split.run")}
                     </button>
 
                     {generatedClips.length > 0 && (
                         <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4">
                             <div className="text-xs font-semibold text-emerald-300">
-                                {generatedClips.length} partes salvas no Vault! Clique para assistir:
+                                {generatedClips.length} parts saved:
                             </div>
                             {generatedClips.map((clip) => (
                                 <button
@@ -317,6 +308,8 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                         {formatDuration(clip.duration_secs)}
                                         <HardDrive className="h-3 w-3" />
                                         {formatBytes(clip.size_bytes)}
+                                        <Calendar className="h-3 w-3" />
+                                        {clip.created_at}
                                         <Play className="h-3.5 w-3.5 text-indigo-400" />
                                     </span>
                                 </button>
@@ -325,7 +318,6 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                     )}
                 </form>
 
-                {/* Preview column */}
                 <div className="xl:col-span-6">
                     <div className="sticky top-24">
                         {activeClip ? (

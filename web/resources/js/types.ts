@@ -47,6 +47,7 @@ export interface ToolsStatus {
 
 export interface AppPrefs {
     theme: string;
+    lang: string;
     side_min: boolean;
     zoom_pct: number;
     fullscreen: boolean;
@@ -85,6 +86,43 @@ export interface SharedProps {
 
 export const PLAYBACK_SPEEDS = [0.5, 1, 1.25, 1.5, 2] as const;
 
+// Top-right floating Toast Notification bus (Task 1)
+export type ToastKind = "success" | "error" | "warning";
+export interface ToastItem {
+    id: number;
+    kind: ToastKind;
+    message: string;
+}
+
+let _nextToastId = 1;
+let _toasts: ToastItem[] = [];
+const _toastListeners = new Set<(items: ToastItem[]) => void>();
+
+function emitToasts() {
+    const snap = [..._toasts];
+    _toastListeners.forEach((fn) => fn(snap));
+}
+
+export function pushToast(kind: ToastKind, message: string): void {
+    const id = _nextToastId++;
+    _toasts = [..._toasts, { id, kind, message }];
+    emitToasts();
+    setTimeout(() => dismissToast(id), 4500);
+}
+
+export function dismissToast(id: number): void {
+    _toasts = _toasts.filter((t) => t.id !== id);
+    emitToasts();
+}
+
+export function subscribeToasts(fn: (items: ToastItem[]) => void): () => void {
+    _toastListeners.add(fn);
+    fn([..._toasts]);
+    return () => {
+        _toastListeners.delete(fn);
+    };
+}
+
 // Session-only deletion guard (always starts false on every new session / page reload).
 let _sessionDeleteEnabled = false;
 const _sessionDeleteListeners = new Set<(enabled: boolean) => void>();
@@ -113,6 +151,16 @@ export function sanitizeFilename(raw: string, fallback = "meme"): string {
         .replace(/_+/g, "_")
         .replace(/^[._]+|[._]+$/g, "");
     return cleaned.slice(0, 80) || fallback;
+}
+
+export function sanitizeVaultFolderName(raw: string): string {
+    return raw
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/_+/g, "_")
+        .replace(/^_+|_+$/g, "");
 }
 
 export function formatBytes(bytes: number): string {

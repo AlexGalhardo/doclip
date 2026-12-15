@@ -10,7 +10,9 @@ use gpui_kit::*;
 
 use crate::domain::{
     DownloadFormat, MediaPlatform, format_bytes, format_duration, sanitize_filename,
+    vault_media_subdir,
 };
+use crate::i18n::tr;
 use crate::ui::MemeVaultApp;
 use crate::ui::common::{emerald_text, indigo, labeled_field};
 use crate::ui::preview::render_preview_panel;
@@ -38,13 +40,8 @@ pub struct DownloadUiState {
 
 impl DownloadUiState {
     pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
-        let url_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Cole o link obrigatório do vídeo...")
-        });
-        let name_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Nome obrigatório do arquivo (ex.: risada_meme)")
-        });
+        let url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://..."));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. funny_clip"));
         Self {
             url_input,
             name_input,
@@ -69,6 +66,7 @@ pub fn render_download_page(
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let dark = app.dark;
+    let lang = app.lang;
     let snap = &app.snapshot;
     let selected_vault = app
         .download_ui
@@ -90,21 +88,22 @@ pub fn render_download_page(
 
     let raw_name = app.download_ui.name_input.read(cx).value().to_string();
     let preview_stem = if raw_name.trim().is_empty() {
-        "<nome_do_arquivo>".to_string()
+        "<file_name>".to_string()
     } else {
         sanitize_filename(&raw_name, "meme")
     };
     let ext = app.download_ui.format.extension();
     let full_dest_path = if let Some(v) = selected_vault_obj {
-        let abs_dir = std::path::absolute(Path::new(&v.folder_path))
-            .unwrap_or_else(|_| Path::new(&v.folder_path).to_path_buf());
+        let sub_dir = vault_media_subdir(Path::new(&v.folder_path), ext);
+        let abs_dir = std::path::absolute(&sub_dir).unwrap_or(sub_dir);
         abs_dir
             .join(format!("{preview_stem}.{ext}"))
             .display()
             .to_string()
     } else {
-        "Crie ou selecione uma pasta (Vault) primeiro.".into()
+        "Create a Vault folder first.".into()
     };
+    let copy_dest = full_dest_path.clone();
 
     let stage = app.download_ui.stage.clone();
     let busy = app.download_ui.is_busy();
@@ -130,11 +129,12 @@ pub fn render_download_page(
                             div()
                                 .text_base()
                                 .font_bold()
-                                .child(format!("Baixar vídeo do {}", platform.display_name())),
+                                .child(format!("Download · {}", platform.display_name())),
                         )
                         .child(labeled_field(
                             &format!(
-                                "Link do Vídeo * (obrigatório — {})",
+                                "{} ({})",
+                                tr(lang, "dl.link_label"),
                                 platform.url_placeholder()
                             ),
                             Input::new(&app.download_ui.url_input),
@@ -145,14 +145,14 @@ pub fn render_download_page(
                                 .gap_3()
                                 .child(
                                     labeled_field(
-                                        "Nome do Arquivo * (obrigatório, sem extensão)",
+                                        tr(lang, "dl.name_label"),
                                         Input::new(&app.download_ui.name_input),
                                         muted,
                                     )
                                     .flex_1(),
                                 )
                                 .child(labeled_field(
-                                    "Formato",
+                                    tr(lang, "dl.format_label"),
                                     h_flex()
                                         .gap_2()
                                         .child(
@@ -165,7 +165,7 @@ pub fn render_download_page(
                                                     app.download_ui.format != DownloadFormat::Mp4,
                                                     |b| b.outline(),
                                                 )
-                                                .label(".mp4 (Vídeo)")
+                                                .label(".mp4 (video/)")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.download_ui.format = DownloadFormat::Mp4;
                                                     cx.notify();
@@ -181,7 +181,7 @@ pub fn render_download_page(
                                                     app.download_ui.format != DownloadFormat::Mp3,
                                                     |b| b.outline(),
                                                 )
-                                                .label(".mp3 (Áudio)")
+                                                .label(".mp3 (audio/)")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.download_ui.format = DownloadFormat::Mp3;
                                                     cx.notify();
@@ -191,7 +191,7 @@ pub fn render_download_page(
                                 )),
                         )
                         .child(labeled_field(
-                            "Pasta de Destino (Vault)",
+                            tr(lang, "dl.vault_label"),
                             h_flex()
                                 .flex_wrap()
                                 .gap_1p5()
@@ -214,7 +214,7 @@ pub fn render_download_page(
                                 })),
                             muted,
                         ))
-                        // Explicit full destination path box
+                        // Explicit full destination path box + Copy Path button
                         .child(
                             v_flex()
                                 .p_3()
@@ -224,11 +224,37 @@ pub fn render_download_page(
                                 .border_color(indigo().opacity(0.5))
                                 .bg(theme.background)
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .font_bold()
-                                        .text_color(indigo())
-                                        .child("Caminho completo onde o vídeo será salvo:"),
+                                    h_flex()
+                                        .justify_between()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(indigo())
+                                                .child(tr(lang, "dl.dest_label")),
+                                        )
+                                        .child(
+                                            Button::new("dl-copy-dest")
+                                                .outline()
+                                                .small()
+                                                .icon(IconName::Copy)
+                                                .label(tr(lang, "btn.copy_path"))
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                copy_dest.clone(),
+                                                            ),
+                                                        );
+                                                        this.toast_success(
+                                                            "Destination path copied.",
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                        ),
                                 )
                                 .child(
                                     div()
@@ -238,7 +264,7 @@ pub fn render_download_page(
                                 ),
                         )
                         .child(labeled_field(
-                            "Categoria",
+                            tr(lang, "dl.category_label"),
                             h_flex()
                                 .flex_wrap()
                                 .gap_1p5()
@@ -263,13 +289,12 @@ pub fn render_download_page(
                                 DownloadStage::FetchingPreview => (
                                     false,
                                     18.0_f32,
-                                    "Etapa 1/2: Buscando vídeo na URL e carregando preview..."
-                                        .to_string(),
+                                    "Stage 1/2: Fetching URL metadata & preview...".to_string(),
                                 ),
                                 DownloadStage::Downloading { percent } => (
                                     true,
                                     *percent,
-                                    format!("Etapa 2/2: Baixando vídeo... {:.0}%", percent),
+                                    format!("Stage 2/2: Downloading... {:.0}%", percent),
                                 ),
                                 DownloadStage::Idle => (false, 0.0, String::new()),
                             };
@@ -294,9 +319,9 @@ pub fn render_download_page(
                                                         indigo()
                                                     })
                                                     .child(if step1_done {
-                                                        "✓ Etapa 1: Preview carregado"
+                                                        "✓ Stage 1: Preview ready"
                                                     } else {
-                                                        "⏳ Etapa 1: Lendo URL e preview..."
+                                                        "⏳ Stage 1: Reading URL..."
                                                     }),
                                             )
                                             .child(
@@ -308,9 +333,9 @@ pub fn render_download_page(
                                                         muted
                                                     })
                                                     .child(if step1_done {
-                                                        format!("⏳ Etapa 2: Download {:.0}%", pct)
+                                                        format!("⏳ Stage 2: {:.0}%", pct)
                                                     } else {
-                                                        "Etapa 2: Aguardando...".to_string()
+                                                        "Stage 2: Waiting...".to_string()
                                                     }),
                                             ),
                                     )
@@ -338,15 +363,15 @@ pub fn render_download_page(
                                 .icon(IconName::ArrowDown)
                                 .label(match &stage {
                                     DownloadStage::Idle => format!(
-                                        "Baixar de {} (.{}) — máx. 10 min",
+                                        "Download {} (.{}) — max 10 min",
                                         platform.display_name(),
                                         app.download_ui.format.extension()
                                     ),
                                     DownloadStage::FetchingPreview => {
-                                        "Etapa 1/2: Buscando vídeo e preview...".to_string()
+                                        "Stage 1/2: Fetching preview...".to_string()
                                     }
                                     DownloadStage::Downloading { percent } => {
-                                        format!("Etapa 2/2: Baixando... {:.0}%", percent)
+                                        format!("Stage 2/2: Downloading... {:.0}%", percent)
                                     }
                                 })
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -354,7 +379,7 @@ pub fn render_download_page(
                                 })),
                         ),
                 )
-                // Recent downloads for this platform
+                // Recent downloads for this platform (showing creation date!)
                 .child(
                     v_flex()
                         .p_4()
@@ -364,7 +389,8 @@ pub fn render_download_page(
                         .border_color(theme.border)
                         .bg(theme.secondary)
                         .child(div().text_sm().font_bold().child(format!(
-                            "Últimos downloads · {} ({})",
+                            "{} · {} ({})",
+                            tr(lang, "dl.recent"),
                             platform.display_name(),
                             recent.len()
                         )))
@@ -373,7 +399,7 @@ pub fn render_download_page(
                                 div()
                                     .text_xs()
                                     .text_color(muted)
-                                    .child("Nenhum download realizado nesta plataforma ainda."),
+                                    .child("No downloads from this platform yet."),
                             )
                         })
                         .children(recent.into_iter().map(|item| {
@@ -397,10 +423,11 @@ pub fn render_download_page(
                                                 .child(item.title.clone()),
                                         )
                                         .child(div().text_xs().text_color(muted).child(format!(
-                                            "{} · {} · {}",
+                                            "{} · {} · {} · {}",
                                             item.vault_name,
                                             format_duration(item.duration_secs),
-                                            format_bytes(item.size_bytes)
+                                            format_bytes(item.size_bytes),
+                                            item.created_at
                                         ))),
                                 )
                                 .child(
@@ -408,7 +435,7 @@ pub fn render_download_page(
                                         .outline()
                                         .small()
                                         .icon(IconName::Play)
-                                        .label("Assistir")
+                                        .label(tr(lang, "btn.watch"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.select_and_play_asset(
                                                 for_prev.clone(),

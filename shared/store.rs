@@ -6,8 +6,9 @@ use laravel::db;
 
 use crate::auth::{self, DEFAULT_PASSWORD, DEFAULT_USERNAME};
 use crate::domain::{
-    AppPrefs, Category, DEFAULT_CATEGORIES, MediaAsset, UserAccount, VaultFolder, VaultSnapshot,
-    compute_directory_size, sanitize_filename,
+    AppPrefs, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaAsset, UserAccount, VaultFolder,
+    VaultSnapshot, compute_directory_size, ensure_vault_subfolders, sanitize_filename,
+    sanitize_vault_folder_name, vault_media_subdir,
 };
 
 /// Input payload for registering a new media asset in SQLite.
@@ -45,7 +46,34 @@ pub fn sqlite_url_for_path(path: &Path) -> String {
     format!("sqlite:{normalized}?mode=rwc")
 }
 
-/// Resolves the default SQLite path in the OS application data directory (Windows/macOS/Linux).
+/// Locates the repository root holding `shared/` and/or `exports/` by walking up from `cwd` or `current_exe`.
+fn find_project_root() -> Option<PathBuf> {
+    let mut seeds = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        seeds.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        seeds.push(dir.to_path_buf());
+    }
+    for seed in seeds {
+        let mut cur: Option<&Path> = Some(seed.as_path());
+        for _ in 0..5 {
+            let Some(dir) = cur else { break };
+            if dir.join("shared").is_dir()
+                && (dir.join("exports").is_dir() || dir.join("desktop").is_dir())
+            {
+                return Some(dir.to_path_buf());
+            }
+            cur = dir.parent();
+        }
+    }
+    None
+}
+
+/// Resolves the default SQLite path inside `<project>/shared/memevault.sqlite` so desktop, web,
+/// and local mobile previews share a single easy-to-find database file.
 #[must_use]
 pub fn resolve_default_db_path() -> PathBuf {
     if let Ok(env_url) = std::env::var("DATABASE_URL") {
@@ -63,68 +91,45 @@ pub fn resolve_default_db_path() -> PathBuf {
         }
     }
 
-    if let Some(app_data) = std::env::var_os("APPDATA") {
-        let dir = PathBuf::from(app_data).join("MemeVault");
-        let _ = std::fs::create_dir_all(&dir);
-        return dir.join("memevault.sqlite");
+    if let Some(root) = find_project_root() {
+        let shared_dir = root.join("shared");
+        if std::fs::create_dir_all(&shared_dir).is_ok() {
+            return shared_dir.join("memevault.sqlite");
+        }
     }
 
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        let dir = PathBuf::from(home)
-            .join("Library")
-            .join("Application Support")
-            .join("MemeVault");
-        let _ = std::fs::create_dir_all(&dir);
-        return dir.join("memevault.sqlite");
-    }
-
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
-        let dir = PathBuf::from(xdg).join("memevault");
-        let _ = std::fs::create_dir_all(&dir);
-        return dir.join("memevault.sqlite");
-    }
-
-    if let Some(home) = std::env::var_os("HOME") {
-        let dir = PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("memevault");
-        let _ = std::fs::create_dir_all(&dir);
-        return dir.join("memevault.sqlite");
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        let shared_sibling = exe_dir.join("shared");
+        if shared_sibling.is_dir() {
+            return shared_sibling.join("memevault.sqlite");
+        }
+        return exe_dir.join("memevault.sqlite");
     }
 
     PathBuf::from("memevault.sqlite")
 }
 
 /// Locates the project root (or executable parent) that holds default `uploads/` and `exports/` dirs.
+/// When `db_path` is explicitly rooted (e.g., `<project>/shared/memevault.sqlite` or a test `TempDir`),
+/// resolves relative to `db_path` first so isolated databases never leak into the repository `exports/`.
 fn resolve_workspace_root(db_path: &Path) -> Option<PathBuf> {
-    if let Ok(cwd) = std::env::current_dir() {
-        if cwd.join("exports").is_dir() || cwd.join("uploads").is_dir() {
-            return Some(cwd);
-        }
-        if let Some(parent) = cwd.parent()
-            && (parent.join("exports").is_dir() || parent.join("uploads").is_dir())
-        {
-            return Some(parent.to_path_buf());
-        }
-    }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(exe_dir) = exe.parent()
+    if db_path.as_os_str() != ":memory:"
+        && let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty())
     {
-        if exe_dir.join("exports").is_dir() || exe_dir.join("uploads").is_dir() {
-            return Some(exe_dir.to_path_buf());
-        }
-        if let Some(parent) = exe_dir.parent()
-            && (parent.join("exports").is_dir() || parent.join("uploads").is_dir())
+        if parent
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("shared"))
+            && let Some(grand) = parent.parent()
+            && !grand.as_os_str().is_empty()
         {
-            return Some(parent.to_path_buf());
+            return Some(grand.to_path_buf());
         }
+        return Some(parent.to_path_buf());
     }
-    db_path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(Path::to_path_buf)
+    find_project_root()
 }
 
 /// Resolves the default root directory where Vault folders are saved (`exports/` by default).
@@ -215,24 +220,51 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         .await?;
     }
 
-    // 3. Seed starter Vault folders if none exist yet
-    let vault_count = db::query!("SELECT COUNT(*) FROM vaults")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
-    if vault_count == 0 {
-        let starter_vaults = [
-            ("Geral", "Pasta principal para memes e vídeos curtos"),
-            (
-                "Reels & Shorts",
-                "Clipes verticais prontos para Reels, Shorts e TikTok",
-            ),
-            ("Reações", "Cortes rápidos para WhatsApp, Telegram e edição"),
-        ];
-        for (name, desc) in starter_vaults {
-            let folder = default_vault_root.join(sanitize_filename(name, "vault"));
-            let _ = std::fs::create_dir_all(&folder);
-            let folder_str = folder.to_string_lossy().to_string();
+    // 3. Remove legacy empty starter vaults outside `exports/` and ensure all 7 default snake_case
+    //    Vault folders (`games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`)
+    //    exist inside `exports/` with both `video/` and `audio/` subfolders.
+    let legacy_names = ["Geral", "Reels & Shorts", "Reações"];
+    for legacy in legacy_names {
+        let rows = db::query!(
+            "SELECT v.id, v.folder_path,
+                    (SELECT COUNT(*) FROM assets a WHERE a.vault_id = v.id) AS cnt
+               FROM vaults v
+              WHERE v.name = {legacy}"
+        )
+        .select()
+        .await?;
+        for row in rows {
+            let vid: i64 = row.try_get("id")?;
+            let cnt: i64 = row.try_get("cnt")?;
+            let fpath: String = row.try_get("folder_path")?;
+            if cnt == 0 {
+                let _ = db::query!("DELETE FROM vaults WHERE id = {vid}")
+                    .delete()
+                    .await;
+                let p = Path::new(&fpath);
+                if p.is_dir() && std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_none()) {
+                    let _ = std::fs::remove_dir(p);
+                }
+            }
+        }
+    }
+
+    // Remove legacy empty `Videos/MemeVault` folder if it was created by v1.0.0
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        let old_dir = PathBuf::from(home).join("Videos").join("MemeVault");
+        if old_dir.is_dir() && compute_directory_size(&old_dir) == 0 {
+            let _ = std::fs::remove_dir_all(&old_dir);
+        }
+    }
+
+    for &(name, desc) in DEFAULT_VAULTS {
+        let folder = default_vault_root.join(name);
+        let _ = ensure_vault_subfolders(&folder);
+        let folder_str = folder.to_string_lossy().to_string();
+        let existing = db::query!("SELECT id FROM vaults WHERE name = {name}")
+            .select()
+            .await?;
+        if existing.is_empty() {
             db::query!(
                 "INSERT OR IGNORE INTO vaults (name, folder_path, description, created_at, updated_at)
                  VALUES ({name}, {folder_str}, {desc}, {now}, {now})"
@@ -411,24 +443,17 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     })
 }
 
-/// Creates a new Vault folder on disk and in SQLite.
+/// Creates a new snake_case lowercase Vault folder inside `exports/` with `video/` and `audio/`.
 pub async fn create_vault(
     name: &str,
-    folder_path: Option<&str>,
+    _folder_path: Option<&str>,
     description: &str,
     default_root: &Path,
 ) -> laravel::Result<VaultFolder> {
-    let clean_name = name.trim();
-    if clean_name.is_empty() {
-        return Err(laravel::Error::msg("Informe o nome da pasta (Vault)."));
-    }
+    let clean_name = sanitize_vault_folder_name(name).map_err(laravel::Error::msg)?;
+    let target_path = default_root.join(&clean_name);
 
-    let target_path = match folder_path.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(custom) => PathBuf::from(custom),
-        None => default_root.join(sanitize_filename(clean_name, "vault")),
-    };
-
-    std::fs::create_dir_all(&target_path)
+    ensure_vault_subfolders(&target_path)
         .map_err(|err| laravel::Error::msg(format!("Erro ao criar pasta no disco: {err}")))?;
 
     let folder_str = target_path.to_string_lossy().to_string();
@@ -448,7 +473,7 @@ pub async fn create_vault(
 
     Ok(VaultFolder {
         id,
-        name: clean_name.to_string(),
+        name: clean_name,
         folder_path: folder_str,
         description: desc,
         asset_count: 0,
@@ -458,17 +483,14 @@ pub async fn create_vault(
     })
 }
 
-/// Edits a Vault folder name, description, and optionally changes its disk path (moving files if needed).
+/// Edits a Vault folder name (enforcing strict `snake_case` lowercase under `exports/`) and description.
 pub async fn update_vault(
     vault_id: i64,
     new_name: &str,
-    new_folder_path: Option<&str>,
+    _new_folder_path: Option<&str>,
     new_description: &str,
 ) -> laravel::Result<()> {
-    let clean_name = new_name.trim();
-    if clean_name.is_empty() {
-        return Err(laravel::Error::msg("Informe o nome da pasta (Vault)."));
-    }
+    let clean_name = sanitize_vault_folder_name(new_name).map_err(laravel::Error::msg)?;
 
     let existing = db::query!("SELECT folder_path FROM vaults WHERE id = {vault_id}")
         .select()
@@ -477,28 +499,30 @@ pub async fn update_vault(
         return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
     };
     let old_path: String = row.try_get("folder_path")?;
-    let final_path = match new_folder_path.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(p) => p.to_string(),
-        None => old_path.clone(),
-    };
+    let parent = Path::new(&old_path)
+        .parent()
+        .unwrap_or_else(|| Path::new("exports"));
+    let final_path = parent.join(&clean_name).to_string_lossy().to_string();
 
     if final_path != old_path {
         let src = Path::new(&old_path);
         let dst = Path::new(&final_path);
         if src.is_dir() && !dst.exists() {
-            if let Some(parent) = dst.parent() {
-                let _ = std::fs::create_dir_all(parent);
+            if let Some(p) = dst.parent() {
+                let _ = std::fs::create_dir_all(p);
             }
             if std::fs::rename(src, dst).is_err() {
-                std::fs::create_dir_all(dst).map_err(|err| {
+                ensure_vault_subfolders(dst).map_err(|err| {
                     laravel::Error::msg(format!("Erro ao criar nova pasta no disco: {err}"))
                 })?;
             }
         } else {
-            std::fs::create_dir_all(dst).map_err(|err| {
+            ensure_vault_subfolders(dst).map_err(|err| {
                 laravel::Error::msg(format!("Erro ao preparar pasta no disco: {err}"))
             })?;
         }
+    } else {
+        let _ = ensure_vault_subfolders(Path::new(&final_path));
     }
 
     let now = now_timestamp();
@@ -512,15 +536,19 @@ pub async fn update_vault(
     .await?;
 
     if final_path != old_path {
-        let asset_rows =
-            db::query!("SELECT id, file_name, file_path FROM assets WHERE vault_id = {vault_id}")
-                .select()
-                .await?;
+        let asset_rows = db::query!(
+            "SELECT id, file_name, file_path, format FROM assets WHERE vault_id = {vault_id}"
+        )
+        .select()
+        .await?;
         for arow in asset_rows {
             let aid: i64 = arow.try_get("id")?;
             let fname: String = arow.try_get("file_name")?;
             let old_file: String = arow.try_get("file_path")?;
-            let new_file = Path::new(&final_path).join(&fname);
+            let fmt: String = arow.try_get("format")?;
+            let target_sub = vault_media_subdir(Path::new(&final_path), &fmt);
+            let _ = std::fs::create_dir_all(&target_sub);
+            let new_file = target_sub.join(&fname);
             if Path::new(&old_file).is_file() && !new_file.exists() {
                 let _ = std::fs::rename(&old_file, &new_file);
             }
@@ -598,12 +626,13 @@ pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
     Ok(id)
 }
 
-/// Moves an asset from its current Vault folder into another Vault folder on disk and in SQLite.
+/// Moves an asset from its current Vault folder into another Vault folder's `video/` or `audio/` dir.
 pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<()> {
-    let asset_rows =
-        db::query!("SELECT vault_id, file_name, file_path FROM assets WHERE id = {asset_id}")
-            .select()
-            .await?;
+    let asset_rows = db::query!(
+        "SELECT vault_id, file_name, file_path, format FROM assets WHERE id = {asset_id}"
+    )
+    .select()
+    .await?;
     let Some(arow) = asset_rows.into_iter().next() else {
         return Err(laravel::Error::msg("Asset não encontrado."));
     };
@@ -613,6 +642,7 @@ pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<
     }
     let file_name: String = arow.try_get("file_name")?;
     let src_path: String = arow.try_get("file_path")?;
+    let fmt: String = arow.try_get("format")?;
 
     let vault_rows = db::query!("SELECT folder_path FROM vaults WHERE id = {target_vault_id}")
         .select()
@@ -620,9 +650,10 @@ pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<
     let Some(vrow) = vault_rows.into_iter().next() else {
         return Err(laravel::Error::msg("Pasta de destino não encontrada."));
     };
-    let dest_dir: String = vrow.try_get("folder_path")?;
+    let dest_root: String = vrow.try_get("folder_path")?;
+    let dest_dir = vault_media_subdir(Path::new(&dest_root), &fmt);
 
-    let dest_path = move_file_between_dirs(Path::new(&src_path), Path::new(&dest_dir), &file_name)
+    let dest_path = move_file_between_dirs(Path::new(&src_path), &dest_dir, &file_name)
         .map_err(laravel::Error::msg)?;
     let new_file_name = dest_path
         .file_name()
@@ -820,6 +851,7 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
         let v: String = row.try_get("value")?;
         match k.as_str() {
             "theme" => prefs.theme = v,
+            "lang" => prefs.lang = crate::i18n::Lang::from_code(&v).code().to_string(),
             "side_min" => prefs.side_min = v == "1" || v == "true",
             "zoom_pct" => {
                 if let Ok(pct) = v.parse::<u16>() {
@@ -844,6 +876,7 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
     let zoom_str = crate::domain::normalize_zoom_pct(prefs.zoom_pct).to_string();
     let pairs = [
         ("theme", prefs.theme.as_str()),
+        ("lang", prefs.lang.as_str()),
         ("side_min", if prefs.side_min { "1" } else { "0" }),
         ("zoom_pct", zoom_str.as_str()),
         ("fullscreen", if prefs.fullscreen { "1" } else { "0" }),

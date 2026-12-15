@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { router } from "@inertiajs/react";
+import { router, usePage } from "@inertiajs/react";
 import {
     FolderPlus,
     Folder,
@@ -11,6 +11,8 @@ import {
     Clock,
     Film,
     Music,
+    Copy,
+    Calendar,
     X,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
@@ -18,12 +20,16 @@ import { MediaPreview } from "../components/MediaPreview";
 import {
     Category,
     MediaAsset,
+    SharedProps,
     VaultFolder,
     formatBytes,
     formatDuration,
     getSessionDeleteEnabled,
+    pushToast,
+    sanitizeVaultFolderName,
     subscribeSessionDelete,
 } from "../types";
+import { normalizeLang, t } from "../i18n";
 
 interface VaultPageProps {
     vaults: VaultFolder[];
@@ -32,6 +38,10 @@ interface VaultPageProps {
 }
 
 export default function Vault({ vaults, assets, categories }: VaultPageProps) {
+    const { props } = usePage<{ [key: string]: unknown }>();
+    const shared = props as unknown as SharedProps;
+    const lang = normalizeLang(shared.prefs?.lang);
+
     const [selectedVaultId, setSelectedVaultId] = useState<number | "all">("all");
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
     const [formatFilter, setFormatFilter] = useState<"all" | "mp4" | "mp3">("all");
@@ -40,28 +50,21 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const [sessionDeleteEnabled, setSessionDeleteEnabledState] = useState<boolean>(
         getSessionDeleteEnabled()
     );
-    const [bannerError, setBannerError] = useState<string | null>(null);
-    const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
 
-    // Folder creation/editing modal state
     const [folderModalOpen, setFolderModalOpen] = useState(false);
     const [editingVault, setEditingVault] = useState<VaultFolder | null>(null);
     const [vaultName, setVaultName] = useState("");
-    const [vaultPath, setVaultPath] = useState("");
     const [vaultDesc, setVaultDesc] = useState("");
 
-    // Asset rename/edit modal state
     const [editingAsset, setEditingAsset] = useState<MediaAsset | null>(null);
     const [assetTitle, setAssetTitle] = useState("");
     const [assetFileStem, setAssetFileStem] = useState("");
     const [assetVaultId, setAssetVaultId] = useState<number>(0);
     const [assetCategoryId, setAssetCategoryId] = useState<number | null>(null);
 
-    // Delete confirmation modals
     const [confirmDeleteAsset, setConfirmDeleteAsset] = useState<MediaAsset | null>(null);
     const [confirmDeleteVault, setConfirmDeleteVault] = useState<VaultFolder | null>(null);
     const [deleteVaultDisk, setDeleteVaultDisk] = useState(false);
-
     const [busy, setBusy] = useState(false);
 
     useEffect(() => subscribeSessionDelete(setSessionDeleteEnabledState), []);
@@ -76,17 +79,25 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             if (formatFilter !== "all" && asset.format.toLowerCase() !== formatFilter) return false;
             if (q) {
                 const hay =
-                    `${asset.title} ${asset.file_name} ${asset.vault_name} ${asset.category_name} ${asset.platform}`.toLowerCase();
+                    `${asset.title} ${asset.file_name} ${asset.vault_name} ${asset.category_name} ${asset.platform} ${asset.created_at}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
         });
     }, [assets, selectedVaultId, selectedCategoryId, formatFilter, search]);
 
+    const copyPath = async (path: string) => {
+        try {
+            await navigator.clipboard.writeText(path);
+            pushToast("success", `Path copied: ${path}`);
+        } catch {
+            pushToast("warning", "Clipboard unavailable in this browser context.");
+        }
+    };
+
     const openCreateFolder = () => {
         setEditingVault(null);
         setVaultName("");
-        setVaultPath("");
         setVaultDesc("");
         setFolderModalOpen(true);
     };
@@ -94,7 +105,6 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const openEditFolder = (vault: VaultFolder) => {
         setEditingVault(vault);
         setVaultName(vault.name);
-        setVaultPath(vault.folder_path);
         setVaultDesc(vault.description);
         setFolderModalOpen(true);
     };
@@ -111,7 +121,6 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const submitFolder = async (e: React.FormEvent) => {
         e.preventDefault();
         setBusy(true);
-        setBannerError(null);
         try {
             const url = editingVault ? `/api/v1/vaults/${editingVault.id}` : "/api/v1/vaults";
             const method = editingVault ? "PUT" : "POST";
@@ -120,16 +129,16 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     name: vaultName,
-                    folder_path: vaultPath,
+                    folder_path: "",
                     description: vaultDesc,
                 }),
             });
             const data = await resp.json();
             if (!resp.ok) {
-                setBannerError(data.error || "Erro ao salvar pasta.");
+                pushToast("error", data.error || "Failed to save folder.");
             } else {
                 setFolderModalOpen(false);
-                setBannerSuccess("Pasta salva com sucesso!");
+                pushToast("success", "Vault saved inside exports/ (video/ + audio/).");
                 router.reload();
             }
         } finally {
@@ -141,7 +150,6 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         e.preventDefault();
         if (!editingAsset) return;
         setBusy(true);
-        setBannerError(null);
         try {
             const resp = await fetch(`/api/v1/assets/${editingAsset.id}`, {
                 method: "PUT",
@@ -155,10 +163,10 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             });
             const data = await resp.json();
             if (!resp.ok) {
-                setBannerError(data.error || "Erro ao atualizar asset.");
+                pushToast("error", data.error || "Failed to update asset.");
             } else {
                 setEditingAsset(null);
-                setBannerSuccess("Asset renomeado / atualizado com sucesso!");
+                pushToast("success", "Asset renamed / moved cleanly.");
                 router.reload();
             }
         } finally {
@@ -168,12 +176,9 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
 
     const requestDeleteVault = (vault: VaultFolder) => {
         if (!sessionDeleteEnabled) {
-            setBannerError(
-                "Exclusão desativada nesta sessão. Ative em Configurações → 'Deletar itens nessa sessão?'."
-            );
+            pushToast("warning", "Deletion is disabled in this session. Enable it in Settings.");
             return;
         }
-        setBannerError(null);
         setDeleteVaultDisk(false);
         setConfirmDeleteVault(vault);
     };
@@ -188,11 +193,11 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             );
             if (!resp.ok) {
                 const data = await resp.json().catch(() => ({}));
-                setBannerError(data.error || "Erro ao excluir pasta.");
+                pushToast("error", data.error || "Failed to delete vault.");
             } else {
                 if (selectedVaultId === confirmDeleteVault.id) setSelectedVaultId("all");
                 setConfirmDeleteVault(null);
-                setBannerSuccess("Pasta excluída com sucesso.");
+                pushToast("success", "Vault deleted.");
                 router.reload();
             }
         } finally {
@@ -202,12 +207,9 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
 
     const requestDeleteAsset = (asset: MediaAsset) => {
         if (!sessionDeleteEnabled) {
-            setBannerError(
-                "Exclusão desativada nesta sessão. Ative em Configurações → 'Deletar itens nessa sessão?'."
-            );
+            pushToast("warning", "Deletion is disabled in this session. Enable it in Settings.");
             return;
         }
-        setBannerError(null);
         setConfirmDeleteAsset(asset);
     };
 
@@ -221,43 +223,30 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             if (resp.ok) {
                 if (previewAsset?.id === confirmDeleteAsset.id) setPreviewAsset(null);
                 setConfirmDeleteAsset(null);
-                setBannerSuccess("Asset excluído com sucesso.");
+                pushToast("success", "Asset deleted.");
                 router.reload();
             } else {
                 const data = await resp.json().catch(() => ({}));
-                setBannerError(data.error || "Erro ao excluir asset.");
+                pushToast("error", data.error || "Failed to delete asset.");
             }
         } finally {
             setBusy(false);
         }
     };
 
-    return (
-        <AppLayout
-            active="vault"
-            title="Vault — Pastas & Assets"
-            subtitle="Organize pastas locais em exports/, renomeie/mova vídeos via modal, classifique por categoria e assista com controle até 2x."
-        >
-            {bannerSuccess && (
-                <div className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-                    {bannerSuccess}
-                </div>
-            )}
-            {bannerError && (
-                <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-                    {bannerError}
-                </div>
-            )}
+    const snakePreview = sanitizeVaultFolderName(vaultName) || "<snake_case_name>";
 
+    return (
+        <AppLayout active="vault" title={t(lang, "nav.home")} subtitle={t(lang, "sub.home")}>
             {/* Vault folders section */}
             <section className="mb-8">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 className="text-base font-semibold text-white">
-                            Pastas do PC ({vaults.length})
+                            Vaults in exports/ ({vaults.length})
                         </h2>
                         <p className="text-xs text-slate-400">
-                            Clique em uma pasta para filtrar ou gerencie diretórios locais em exports/.
+                            snake_case lowercase · video/ &amp; audio/
                         </p>
                     </div>
                     <button
@@ -266,7 +255,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                         className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-indigo-500"
                     >
                         <FolderPlus className="h-4 w-4" />
-                        Criar Pasta (Vault)
+                        {t(lang, "btn.create_folder")}
                     </button>
                 </div>
 
@@ -283,17 +272,16 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                         <div className="flex items-center justify-between">
                             <span className="inline-flex items-center gap-2 font-semibold text-white">
                                 <Folder className="h-4 w-4 text-indigo-400" />
-                                Todas as Pastas
+                                {t(lang, "vault.all_folders")}
                             </span>
                             <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                                {assets.length} itens
+                                {assets.length} items
                             </span>
                         </div>
                         <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400">
                             <HardDrive className="h-3.5 w-3.5 text-indigo-400" />
                             <span>
-                                {formatBytes(vaults.reduce((acc, v) => acc + v.size_bytes, 0))}{" "}
-                                ocupados
+                                {formatBytes(vaults.reduce((acc, v) => acc + v.size_bytes, 0))}
                             </span>
                         </div>
                     </button>
@@ -323,24 +311,32 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                     </span>
                                 </div>
                                 <p
-                                    className="mt-1 truncate text-[11px] text-slate-500"
+                                    className="mt-1 truncate font-mono text-[11px] text-slate-500"
                                     title={vault.folder_path}
                                 >
                                     {vault.folder_path}
                                 </p>
                                 <div
-                                    className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
+                                    className="mt-3 flex flex-wrap items-center justify-between gap-1.5 text-xs text-slate-300"
                                     onClick={(e) => e.stopPropagation()}
                                 >
-                                    <span>{vault.asset_count} itens</span>
-                                    <div className="flex items-center gap-1.5">
+                                    <span>{vault.asset_count} items</span>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => copyPath(vault.folder_path)}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                                        >
+                                            <Copy className="h-3 w-3" />
+                                            {t(lang, "btn.copy_path")}
+                                        </button>
                                         <button
                                             type="button"
                                             onClick={() => openEditFolder(vault)}
-                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
                                         >
                                             <Pencil className="h-3 w-3" />
-                                            Editar
+                                            {t(lang, "btn.edit")}
                                         </button>
                                         <button
                                             type="button"
@@ -352,7 +348,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                             }`}
                                         >
                                             <Trash2 className="h-3 w-3" />
-                                            Excluir
+                                            {t(lang, "btn.delete")}
                                         </button>
                                     </div>
                                 </div>
@@ -365,7 +361,6 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             {/* Preview + Assets list */}
             <div className="grid gap-6 xl:grid-cols-12">
                 <div className="space-y-4 xl:col-span-7">
-                    {/* Filters */}
                     <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-3">
                         <div className="relative min-w-[200px] flex-1">
                             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -373,7 +368,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 type="text"
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Buscar por título, arquivo ou plataforma..."
+                                placeholder="Search title, file, folder, date..."
                                 className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pr-3 pl-9 text-sm text-white outline-none focus:border-indigo-500"
                             />
                         </div>
@@ -386,7 +381,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                             }
                             className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
                         >
-                            <option value="all">Todas categorias</option>
+                            <option value="all">{t(lang, "vault.all_categories")}</option>
                             {categories.map((cat) => (
                                 <option key={cat.id} value={cat.id}>
                                     {cat.name}
@@ -401,17 +396,14 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                             className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
                         >
                             <option value="all">MP4 + MP3</option>
-                            <option value="mp4">.mp4 (Vídeo)</option>
-                            <option value="mp3">.mp3 (Áudio)</option>
+                            <option value="mp4">.mp4</option>
+                            <option value="mp3">.mp3</option>
                         </select>
                     </div>
 
-                    {/* Assets */}
                     {filteredAssets.length === 0 ? (
                         <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center text-slate-400">
-                            Nenhum asset encontrado com os filtros atuais. Use as abas YouTube,
-                            X.com, Reddit, Instagram, TikTok, Edit Video ou 60 seconds para adicionar
-                            vídeos.
+                            No media items found.
                         </div>
                     ) : (
                         <div className="space-y-3">
@@ -469,10 +461,8 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                                         </span>
                                                     </div>
                                                     <div className="mt-0.5 truncate text-xs text-slate-400">
-                                                        {asset.vault_name} · {asset.file_name} ·{" "}
-                                                        <span className="uppercase text-indigo-300">
-                                                            .{asset.format}
-                                                        </span>
+                                                        {asset.vault_name} · {asset.file_name} · .
+                                                        {asset.format.toUpperCase()}
                                                     </div>
                                                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
                                                         <span className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-0.5">
@@ -483,17 +473,16 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                                             <Clock className="h-3 w-3" />
                                                             {formatDuration(asset.duration_secs)}
                                                         </span>
-                                                        {asset.width > 0 && (
-                                                            <span className="rounded-md bg-slate-800 px-2 py-0.5">
-                                                                {asset.width}×{asset.height}
-                                                            </span>
-                                                        )}
+                                                        <span className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-0.5">
+                                                            <Calendar className="h-3 w-3" />
+                                                            {t(lang, "vault.created_at")}:{" "}
+                                                            {asset.created_at}
+                                                        </span>
                                                     </div>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        {/* Explicit labeled buttons + Red Round Delete button */}
                                         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3">
                                             <button
                                                 type="button"
@@ -501,7 +490,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                                 className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                                             >
                                                 <Play className="h-3.5 w-3.5" />
-                                                Assistir
+                                                {t(lang, "btn.watch")}
                                             </button>
                                             <button
                                                 type="button"
@@ -509,7 +498,15 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
                                             >
                                                 <Pencil className="h-3.5 w-3.5" />
-                                                Renomear / Editar
+                                                {t(lang, "btn.rename_edit")}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => copyPath(asset.file_path)}
+                                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                                            >
+                                                <Copy className="h-3.5 w-3.5" />
+                                                {t(lang, "btn.copy_path")}
                                             </button>
                                             <button
                                                 type="button"
@@ -521,7 +518,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                                 }`}
                                             >
                                                 <Trash2 className="h-3.5 w-3.5" />
-                                                Excluir
+                                                {t(lang, "btn.delete")}
                                             </button>
                                         </div>
                                     </div>
@@ -531,7 +528,6 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                     )}
                 </div>
 
-                {/* Sticky full video preview */}
                 <div className="xl:col-span-5">
                     <div className="sticky top-24">
                         <MediaPreview asset={previewAsset} />
@@ -539,58 +535,48 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 </div>
             </div>
 
-            {/* Modal 1: Create / Edit Vault */}
+            {/* Modal 1: Create / Edit Vault (snake_case inside exports/) */}
             {folderModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
                     <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
                         <div className="mb-4 flex items-center justify-between">
                             <h3 className="text-lg font-bold text-white">
-                                {editingVault ? "Editar Pasta (Vault)" : "Criar Nova Pasta (Vault)"}
+                                {editingVault ? t(lang, "btn.edit") : t(lang, "btn.create_folder")}
                             </h3>
                             <button
                                 type="button"
                                 onClick={() => setFolderModalOpen(false)}
                                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800"
                             >
-                                <X className="h-4 w-4" /> Fechar
+                                <X className="h-4 w-4" /> {t(lang, "btn.close")}
                             </button>
                         </div>
 
                         <form onSubmit={submitFolder} className="space-y-4">
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-slate-300">
-                                    Nome da Pasta *
+                                    Folder Name * (snake_case lowercase, e.g. games, nao_acredito)
                                 </label>
                                 <input
                                     type="text"
                                     required
                                     value={vaultName}
                                     onChange={(e) => setVaultName(e.target.value)}
-                                    placeholder="Ex.: Memes WhatsApp, Cortes Reels..."
+                                    placeholder="memes_whatsapp"
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
                                 />
+                                <p className="mt-1 font-mono text-xs text-indigo-400">
+                                    exports/{snakePreview}/video &amp; exports/{snakePreview}/audio
+                                </p>
                             </div>
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-slate-300">
-                                    Caminho no PC (vazio cria automaticamente em exports/)
-                                </label>
-                                <input
-                                    type="text"
-                                    value={vaultPath}
-                                    onChange={(e) => setVaultPath(e.target.value)}
-                                    placeholder="C:\dev\vault\exports\MinhaPasta"
-                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
-                                />
-                            </div>
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold text-slate-300">
-                                    Descrição
+                                    Description
                                 </label>
                                 <input
                                     type="text"
                                     value={vaultDesc}
                                     onChange={(e) => setVaultDesc(e.target.value)}
-                                    placeholder="Para que serve esta pasta..."
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
                                 />
                             </div>
@@ -600,14 +586,14 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                     onClick={() => setFolderModalOpen(false)}
                                     className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
                                 >
-                                    Cancelar
+                                    {t(lang, "btn.cancel")}
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={busy}
                                     className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                                 >
-                                    {busy ? "Salvando..." : "Salvar Pasta"}
+                                    {busy ? "..." : t(lang, "btn.save")}
                                 </button>
                             </div>
                         </form>
@@ -615,27 +601,27 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 </div>
             )}
 
-            {/* Modal 2: Rename / Edit Asset */}
+            {/* Modal 2: Rename / Move Asset */}
             {editingAsset && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
                     <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
                         <div className="mb-4 flex items-center justify-between">
                             <h3 className="text-lg font-bold text-white">
-                                Renomear / Editar Asset
+                                {t(lang, "btn.rename_edit")}
                             </h3>
                             <button
                                 type="button"
                                 onClick={() => setEditingAsset(null)}
                                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800"
                             >
-                                <X className="h-4 w-4" /> Fechar
+                                <X className="h-4 w-4" /> {t(lang, "btn.close")}
                             </button>
                         </div>
 
                         <form onSubmit={submitEditAsset} className="space-y-4">
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-slate-300">
-                                    Título do Asset *
+                                    Title *
                                 </label>
                                 <input
                                     type="text"
@@ -647,7 +633,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                             </div>
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-slate-300">
-                                    Renomear Arquivo no Disco (sem extensão .{editingAsset.format})
+                                    File Name on Disk (without .{editingAsset.format})
                                 </label>
                                 <input
                                     type="text"
@@ -660,7 +646,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                             <div className="grid gap-3 sm:grid-cols-2">
                                 <div>
                                     <label className="mb-1 block text-xs font-semibold text-slate-300">
-                                        Pasta (Vault)
+                                        {t(lang, "dl.vault_label")}
                                     </label>
                                     <select
                                         value={assetVaultId}
@@ -676,7 +662,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 </div>
                                 <div>
                                     <label className="mb-1 block text-xs font-semibold text-slate-300">
-                                        Categoria
+                                        Category
                                     </label>
                                     <select
                                         value={assetCategoryId ?? ""}
@@ -687,7 +673,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                         }
                                         className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
                                     >
-                                        <option value="">Sem categoria</option>
+                                        <option value="">None</option>
                                         {categories.map((cat) => (
                                             <option key={cat.id} value={cat.id}>
                                                 {cat.name}
@@ -702,14 +688,14 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                     onClick={() => setEditingAsset(null)}
                                     className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
                                 >
-                                    Cancelar
+                                    {t(lang, "btn.cancel")}
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={busy}
                                     className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                                 >
-                                    {busy ? "Salvando..." : "Salvar Alterações"}
+                                    {busy ? "..." : t(lang, "btn.save")}
                                 </button>
                             </div>
                         </form>
@@ -722,15 +708,10 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
                     <div className="w-full max-w-md rounded-2xl border border-rose-500/60 bg-slate-900 p-6 shadow-2xl">
                         <h3 className="text-lg font-bold text-rose-400">
-                            Confirmar Exclusão do Asset
+                            {t(lang, "btn.confirm_delete")}
                         </h3>
                         <p className="mt-2 text-sm text-slate-200">
-                            Tem certeza que deseja excluir{" "}
-                            <strong>&quot;{confirmDeleteAsset.title}&quot;</strong> (
-                            {confirmDeleteAsset.file_name}) do Vault e do disco?
-                        </p>
-                        <p className="mt-1 text-xs text-slate-400">
-                            Esta ação remove o arquivo permanentemente e não pode ser desfeita.
+                            &quot;{confirmDeleteAsset.title}&quot; ({confirmDeleteAsset.file_name})
                         </p>
                         <div className="mt-5 flex justify-end gap-2">
                             <button
@@ -738,7 +719,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 onClick={() => setConfirmDeleteAsset(null)}
                                 className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
                             >
-                                Cancelar
+                                {t(lang, "btn.cancel")}
                             </button>
                             <button
                                 type="button"
@@ -746,7 +727,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 onClick={executeDeleteAsset}
                                 className="rounded-full bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
                             >
-                                {busy ? "Excluindo..." : "Confirmar Exclusão"}
+                                {busy ? "..." : t(lang, "btn.confirm_delete")}
                             </button>
                         </div>
                     </div>
@@ -758,11 +739,10 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
                     <div className="w-full max-w-md rounded-2xl border border-rose-500/60 bg-slate-900 p-6 shadow-2xl">
                         <h3 className="text-lg font-bold text-rose-400">
-                            Confirmar Exclusão da Pasta (Vault)
+                            {t(lang, "btn.confirm_delete")}
                         </h3>
                         <p className="mt-2 text-sm text-slate-200">
-                            Tem certeza que deseja excluir a pasta{" "}
-                            <strong>&quot;{confirmDeleteVault.name}&quot;</strong>?
+                            Vault: <strong>&quot;{confirmDeleteVault.name}&quot;</strong>
                         </p>
                         <p className="mt-1 truncate font-mono text-xs text-slate-400">
                             {confirmDeleteVault.folder_path}
@@ -773,7 +753,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 checked={deleteVaultDisk}
                                 onChange={(e) => setDeleteVaultDisk(e.target.checked)}
                             />
-                            <span>Apagar também os arquivos físicos desta pasta no disco</span>
+                            <span>Also delete physical files from disk</span>
                         </label>
                         <div className="mt-5 flex justify-end gap-2">
                             <button
@@ -781,7 +761,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 onClick={() => setConfirmDeleteVault(null)}
                                 className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
                             >
-                                Cancelar
+                                {t(lang, "btn.cancel")}
                             </button>
                             <button
                                 type="button"
@@ -789,7 +769,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                 onClick={executeDeleteVault}
                                 className="rounded-full bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
                             >
-                                {busy ? "Excluindo..." : "Confirmar Exclusão"}
+                                {busy ? "..." : t(lang, "btn.confirm_delete")}
                             </button>
                         </div>
                     </div>

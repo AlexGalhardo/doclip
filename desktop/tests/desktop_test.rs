@@ -2,7 +2,8 @@ use std::process::Command;
 
 use app::auth;
 use app::domain::{
-    CropRect, DEFAULT_CATEGORIES, MediaPlatform, TrimRange, plan_60s_splits, validate_duration,
+    CropRect, DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, TrimRange, plan_60s_splits,
+    validate_duration,
 };
 use app::services::backend::DesktopBackend;
 use app::store::VaultDeleteMode;
@@ -21,20 +22,35 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
 
     let snap = backend.load_snapshot().expect("snapshot");
     assert_eq!(snap.categories.len(), DEFAULT_CATEGORIES.len());
-    assert!(!snap.vaults.is_empty());
+    for (expected_vault, _) in DEFAULT_VAULTS {
+        assert!(
+            snap.vaults.iter().any(|v| v.name == *expected_vault),
+            "missing default vault {expected_vault}"
+        );
+    }
 
-    let custom_dir = tmp.path().join("Memes_Reels");
-    let custom_dir_str = custom_dir.to_string_lossy().to_string();
     let created = backend
-        .create_vault("Memes Reels", Some(&custom_dir_str), "Reels curtos")
+        .create_vault("Memes Reels", None, "Reels curtos")
         .expect("create vault");
-    assert!(std::path::Path::new(&created.folder_path).is_dir());
+    assert_eq!(created.name, "memes_reels");
+    assert!(
+        std::path::Path::new(&created.folder_path)
+            .join("video")
+            .is_dir()
+    );
+    assert!(
+        std::path::Path::new(&created.folder_path)
+            .join("audio")
+            .is_dir()
+    );
 
     let tools = backend.discover_tools();
-    let sample_video = std::path::Path::new(&created.folder_path).join("clip_teste.mp4");
+    let sample_video = std::path::Path::new(&created.folder_path)
+        .join("video")
+        .join("clip_teste.mp4");
 
     if let Some(ffmpeg) = &tools.ffmpeg {
-        // Generate a real 2-second 320x240 MP4 clip using FFmpeg
+        // Generate a real 2-second 320x240 MP4 clip WITH audio using FFmpeg
         let status = Command::new(ffmpeg)
             .args([
                 "-y",
@@ -42,10 +58,17 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
                 "lavfi",
                 "-i",
                 "color=c=blue:s=320x240:d=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
                 "-c:v",
                 "libopenh264",
                 "-pix_fmt",
                 "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
             ])
             .arg(&sample_video)
             .status()
@@ -90,6 +113,16 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
         assert_eq!(edited.width, 160);
         assert_eq!(edited.height, 160);
         assert!(edited.size_bytes > 0);
+        assert!(edited.file_path.contains("video"));
+
+        // Extract MP3 audio from the video into <vault>/audio/
+        let audio = backend
+            .extract_asset_audio_mp3(asset.id)
+            .expect("extract mp3 must succeed");
+        assert_eq!(audio.format, "mp3");
+        assert!(audio.size_bytes > 0);
+        assert!(audio.file_path.contains("audio"));
+        assert!(std::path::Path::new(&audio.file_path).is_file());
 
         // Move asset to another vault
         let target_vault = snap2

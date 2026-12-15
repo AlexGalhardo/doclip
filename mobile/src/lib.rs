@@ -6,6 +6,8 @@ pub mod auth;
 pub mod config;
 #[path = "../../shared/domain.rs"]
 pub mod domain;
+#[path = "../../shared/i18n.rs"]
+pub mod i18n;
 pub mod mobile;
 #[path = "../../shared/store.rs"]
 pub mod store;

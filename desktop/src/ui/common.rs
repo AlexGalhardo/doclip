@@ -1,9 +1,11 @@
+use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{StyledExt as _, v_flex};
-use gpui_kit::{Hsla, IntoElement, ParentElement as _, Styled, div, rgb};
+use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, px, rgb};
 
-use crate::domain::MediaPlatform;
+use crate::domain::{MediaPlatform, normalize_zoom_pct};
+use crate::i18n::{Lang, tr};
 
-/// All sidebar destinations (8 core MemeVault sections + Configurações).
+/// All sidebar destinations (8 core MemeVault sections + Configurações in footer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageId {
     Vault,
@@ -19,38 +21,30 @@ pub enum PageId {
 
 impl PageId {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label_for(self, lang: Lang) -> &'static str {
         match self {
-            Self::Vault => "Vault",
+            Self::Vault => tr(lang, "nav.home"),
             Self::YouTube => "YouTube",
             Self::X => "X.com",
             Self::Reddit => "Reddit",
             Self::Instagram => "Instagram",
             Self::TikTok => "TikTok",
-            Self::EditVideo => "Edit Video",
-            Self::Split60 => "60 seconds",
-            Self::Configuracoes => "Configurações",
+            Self::EditVideo => tr(lang, "nav.edit_video"),
+            Self::Split60 => tr(lang, "nav.split60"),
+            Self::Configuracoes => tr(lang, "nav.settings"),
         }
     }
 
     #[must_use]
-    pub const fn subtitle(self) -> &'static str {
+    pub fn subtitle_for(self, lang: Lang) -> &'static str {
         match self {
-            Self::Vault => {
-                "Gerencie pastas do PC, espaço em disco, categorias e previews de vídeos"
+            Self::Vault => tr(lang, "sub.home"),
+            Self::YouTube | Self::X | Self::Reddit | Self::Instagram | Self::TikTok => {
+                tr(lang, "sub.download")
             }
-            Self::YouTube => "Baixe vídeos e YouTube Shorts em .mp4 ou .mp3 (máx. 10 min)",
-            Self::X => "Baixe vídeos do X.com em .mp4 ou .mp3 (máx. 10 min)",
-            Self::Reddit => "Baixe vídeos do Reddit em .mp4 ou .mp3 (máx. 10 min)",
-            Self::Instagram => "Baixe Instagram Reels em .mp4 ou .mp3 (máx. 10 min)",
-            Self::TikTok => "Baixe vídeos curtos do TikTok em .mp4 ou .mp3 (máx. 10 min)",
-            Self::EditVideo => {
-                "Corte tempo (início → fim) e dimensões (crop x, y, largura, altura)"
-            }
-            Self::Split60 => "Corte vídeos (> 1 min e <= 10 min) automaticamente em blocos de 60s",
-            Self::Configuracoes => {
-                "Proteção de exclusão, zoom da interface, tela cheia, pastas uploads/exports e ferramentas"
-            }
+            Self::EditVideo => tr(lang, "sub.edit_video"),
+            Self::Split60 => tr(lang, "sub.split60"),
+            Self::Configuracoes => tr(lang, "sub.settings"),
         }
     }
 
@@ -65,6 +59,43 @@ impl PageId {
             Self::Vault | Self::EditVideo | Self::Split60 | Self::Configuracoes => None,
         }
     }
+}
+
+/// Applies dark/light theme, forces high-contrast pure black text in light mode, and sets UI zoom.
+pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: &mut App) {
+    Theme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        Some(window),
+        cx,
+    );
+
+    let pct = normalize_zoom_pct(zoom_pct);
+    let scale = f32::from(pct) / 100.0;
+    let base_rem = px(16.0 * scale);
+    let mono_rem = px(13.0 * scale);
+    {
+        let theme = Theme::global_mut(cx);
+        theme.font_size = base_rem;
+        theme.mono_font_size = mono_rem;
+        if !dark {
+            // Task 18: crisp black text across the entire Light theme for effortless readability
+            let black = gpui_kit::black();
+            let deep_black = gpui_kit::hsla(0.0, 0.0, 0.08, 1.0);
+            theme.foreground = black;
+            theme.muted_foreground = deep_black;
+            theme.secondary_foreground = black;
+            theme.accent_foreground = black;
+            theme.popover_foreground = black;
+            theme.sidebar_foreground = black;
+            theme.info_foreground = black;
+        }
+    }
+    window.set_rem_size(base_rem);
+    window.refresh();
 }
 
 #[must_use]

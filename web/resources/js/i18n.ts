@@ -1,0 +1,91 @@
+export type Lang = "en" | "pt" | "es";
+
+export function normalizeLang(raw?: string | null): Lang {
+    const v = (raw || "").trim().toLowerCase();
+    if (v === "pt" || v === "pt-br") return "pt";
+    if (v === "es" || v === "es-es") return "es";
+    return "en";
+}
+
+export const LANG_OPTIONS: { code: Lang; label: string }[] = [
+    { code: "en", label: "English (Default)" },
+    { code: "pt", label: "Português" },
+    { code: "es", label: "Español" },
+];
+
+const DICT: Record<string, Record<Lang, string>> = {
+    "nav.home": { en: "Home", pt: "Início", es: "Inicio" },
+    "nav.edit_video": { en: "Edit Video", pt: "Editar Vídeo", es: "Editar Video" },
+    "nav.split60": { en: "60 Seconds", pt: "60 Segundos", es: "60 Segundos" },
+    "nav.settings": { en: "Settings", pt: "Configurações", es: "Configuración" },
+    "sub.home": {
+        en: "Manage snake_case folders inside exports/, rename or move media, and watch previews.",
+        pt: "Gerencie pastas em exports/, renomeie ou mova mídias e assista aos previews.",
+        es: "Gestiona carpetas en exports/, renombra o mueve archivos y reproduce vistas previas.",
+    },
+    "sub.download": {
+        en: "Download short videos (.mp4 or .mp3, max 10 min) directly into your Vault.",
+        pt: "Baixe vídeos curtos (.mp4 ou .mp3, máx. 10 min) diretamente para sua pasta Vault.",
+        es: "Descarga videos cortos (.mp4 o .mp3, máx. 10 min) en tu carpeta Vault.",
+    },
+    "sub.edit_video": {
+        en: "Trim start/end timestamps and crop visually by dragging directly on the video preview.",
+        pt: "Corte início/fim e ajuste o crop visualmente arrastando o mouse direto no preview.",
+        es: "Recorta inicio/fin y ajusta el recorte visualmente arrastrando sobre la vista previa.",
+    },
+    "sub.split60": {
+        en: "Automatic 60-second splitting for Instagram Reels (1 click, max 10 min).",
+        pt: "Corte automático em blocos de 60 segundos para Instagram Reels (1 clique, máx. 10 min).",
+        es: "Corte automático en bloques de 60 segundos para Instagram Reels (1 clic, máx. 10 min).",
+    },
+    "sub.settings": {
+        en: "Language, session delete guard, auto-upgrade, zoom, fullscreen, default folders and tools.",
+        pt: "Idioma, proteção de exclusão, auto-atualização, zoom, tela cheia, pastas padrão e ferramentas.",
+        es: "Idioma, protección contra borrado, auto-actualización, zoom, pantalla completa y carpetas.",
+    },
+    "login.username": { en: "Username", pt: "Usuário", es: "Usuario" },
+    "login.password": { en: "Password", pt: "Senha", es: "Contraseña" },
+    "login.submit": { en: "Sign In", pt: "Entrar", es: "Entrar" },
+    "theme.light": { en: "Light theme", pt: "Tema claro", es: "Tema claro" },
+    "theme.dark": { en: "Dark theme", pt: "Tema escuro", es: "Tema oscuro" },
+    "auth.user": { en: "User", pt: "Usuário", es: "Usuario" },
+    "auth.logout": { en: "Logout", pt: "Sair", es: "Salir" },
+    "header.limit": { en: "Max video length:", pt: "Limite por vídeo:", es: "Límite por video:" },
+    "header.minutes": { en: "10 minutes", pt: "10 minutos", es: "10 minutos" },
+    "btn.create_folder": { en: "Create Folder", pt: "Criar Pasta", es: "Crear Carpeta" },
+    "btn.edit": { en: "Edit", pt: "Editar", es: "Editar" },
+    "btn.rename_edit": { en: "Rename / Move", pt: "Editar / Mover", es: "Editar / Mover" },
+    "btn.watch": { en: "Watch", pt: "Assistir", es: "Ver" },
+    "btn.delete": { en: "Delete", pt: "Excluir", es: "Eliminar" },
+    "btn.copy_path": { en: "Copy Path", pt: "Copiar Caminho", es: "Copiar Ruta" },
+    "btn.extract_mp3": { en: "Save Audio (.mp3)", pt: "Salvar Áudio (.mp3)", es: "Guardar Audio (.mp3)" },
+    "btn.play": { en: "Play", pt: "Reproduzir", es: "Reproducir" },
+    "btn.pause": { en: "Pause", pt: "Pausar", es: "Pausar" },
+    "btn.cancel": { en: "Cancel", pt: "Cancelar", es: "Cancelar" },
+    "btn.close": { en: "Close", pt: "Fechar", es: "Cerrar" },
+    "btn.save": { en: "Save Changes", pt: "Salvar Alterações", es: "Guardar Cambios" },
+    "btn.confirm_delete": { en: "Confirm Delete", pt: "Confirmar Exclusão", es: "Confirmar Eliminación" },
+    "vault.all_folders": { en: "All Folders", pt: "Todas as Pastas", es: "Todas las Carpetas" },
+    "vault.all_categories": { en: "All Categories", pt: "Todas Categorias", es: "Todas Categorías" },
+    "vault.created_at": { en: "Created", pt: "Criado em", es: "Creado" },
+    "dl.link_label": { en: "Video Link * (required)", pt: "Link do Vídeo * (obrigatório)", es: "Enlace del Video * (obligatorio)" },
+    "dl.name_label": { en: "File Name * (required)", pt: "Nome do Arquivo * (obrigatório)", es: "Nombre del Archivo * (obligatorio)" },
+    "dl.vault_label": { en: "Destination Vault Folder (exports/)", pt: "Pasta Vault de Destino (exports/)", es: "Carpeta Vault de Destino (exports/)" },
+    "dl.dest_label": { en: "Full path where the file will be saved:", pt: "Caminho completo onde o arquivo será salvo:", es: "Ruta completa donde se guardará el archivo:" },
+    "dl.recent": { en: "Recent downloads", pt: "Últimos downloads", es: "Descargas recientes" },
+    "edit.visual_crop": { en: "Visual Crop (drag with mouse over video preview)", pt: "Crop Visual (arraste o mouse direto no preview do vídeo)", es: "Recorte Visual (arrastra el ratón sobre la vista previa)" },
+    "edit.clear_crop": { en: "Clear Crop", pt: "Limpar Crop", es: "Limpiar Recorte" },
+    "edit.apply": { en: "Apply Trim & Crop and Save", pt: "Aplicar Corte & Crop e Salvar", es: "Aplicar Corte y Recorte y Guardar" },
+    "split.run": { en: "Auto-Split into 60 Seconds (1 Click)", pt: "Cortar Automaticamente em 60 Segundos (1 Clique)", es: "Dividir Automáticamente en 60 Segundos (1 Clic)" },
+    "cfg.lang_title": { en: "Language (i18n)", pt: "Idioma (i18n)", es: "Idioma (i18n)" },
+    "cfg.delete_title": { en: "Allow deleting items in this session?", pt: "Deletar itens nessa sessão?", es: "¿Permitir eliminar elementos en esta sesión?" },
+    "cfg.upgrade_title": { en: "Application Updates (Auto-upgrade)", pt: "Atualizações do aplicativo (Auto-upgrade)", es: "Actualizaciones (Auto-upgrade)" },
+    "cfg.appearance": { en: "Appearance & Display", pt: "Aparência e tela", es: "Apariencia y pantalla" },
+    "cfg.paths_title": { en: "Default Folders & Shared SQLite", pt: "Pastas Padrão e SQLite Compartilhado", es: "Carpetas Predeterminadas y SQLite Compartido" },
+    "cfg.tools_title": { en: "Media Tools", pt: "Ferramentas de Mídia", es: "Herramientas Multimedia" },
+    "player.speed": { en: "Speed:", pt: "Velocidade:", es: "Velocidad:" },
+};
+
+export function t(lang: Lang, key: string): string {
+    return DICT[key]?.[lang] ?? DICT[key]?.en ?? key;
+}

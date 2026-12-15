@@ -5,7 +5,7 @@ set "ROOT_DIR=%~dp0"
 set "PUBLISH_GH=%MEMEVAULT_PUBLISH_GITHUB%"
 if /I "%~1"=="--publish" set "PUBLISH_GH=1"
 
-if not defined MEMEVAULT_RELEASE_TAG set "MEMEVAULT_RELEASE_TAG=v1.1.0"
+if not defined MEMEVAULT_RELEASE_TAG set "MEMEVAULT_RELEASE_TAG=v1.2.0"
 
 if not defined MEMEVAULT_BUILD_STAMP (
     for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format dd-MM-yyyy_HH-mm"') do set "MEMEVAULT_BUILD_STAMP=%%i"
@@ -48,7 +48,7 @@ if defined MEMEVAULT_RELEASE_NOTES_FILE (
         "%ASSET_WEB%" ^
         "%ASSET_APK%" ^
         --title "%MEMEVAULT_RELEASE_TITLE%" ^
-        --notes "Release sincronizada MemeVault %MEMEVAULT_RELEASE_TAG% (%MEMEVAULT_RELEASE_TITLE%) — Desktop Windows 10 (GPUI Kit), Web (Laravel Rust + React + Inertia + Tailwind v4) e Mobile Android APK (Slint Kit)."
+        --notes "Release sincronizada MemeVault %MEMEVAULT_RELEASE_TAG% (%MEMEVAULT_RELEASE_TITLE%) â€” Desktop Windows 10 (GPUI Kit), Web (Laravel Rust + React + Inertia + Tailwind v4) e Mobile Android APK (Slint Kit)."
 )
 set "GH_EXIT=%errorlevel%"
 popd

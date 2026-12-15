@@ -331,80 +331,134 @@ impl DesktopBackend {
             snap.assets.iter().map(|a| a.file_path.clone()).collect();
         let tools = self.discover_tools();
 
-        let entries = std::fs::read_dir(&vault.folder_path)
-            .map_err(|err| format!("Erro ao ler pasta {}: {err}", vault.folder_path))?;
+        let root_dir = PathBuf::from(&vault.folder_path);
+        let scan_dirs = [
+            root_dir.clone(),
+            root_dir.join("video"),
+            root_dir.join("audio"),
+        ];
 
         let mut imported = 0usize;
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let ext = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if ext != "mp4" && ext != "mp3" {
-                continue;
-            }
-            let path_str = path.to_string_lossy().to_string();
-            if existing_paths.contains(&path_str) {
-                continue;
-            }
-            let Ok(probe) = media::probe_local_media(&tools, &path) else {
+        for dir in scan_dirs {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
                 continue;
             };
-            if probe.duration_secs > 0.0 && validate_duration(probe.duration_secs).is_err() {
-                continue;
-            }
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if ext != "mp4" && ext != "mp3" {
+                    continue;
+                }
+                let path_str = path.to_string_lossy().to_string();
+                if existing_paths.contains(&path_str) {
+                    continue;
+                }
+                let Ok(probe) = media::probe_local_media(&tools, &path) else {
+                    continue;
+                };
+                if probe.duration_secs > 0.0 && validate_duration(probe.duration_secs).is_err() {
+                    continue;
+                }
 
-            let file_name = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("asset")
-                .to_string();
-            let stem = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("asset")
-                .to_string();
-            let thumb_path = if ext == "mp4" {
-                let candidate = self.thumb_dir.join(format!("{stem}.jpg"));
-                if media::generate_thumbnail(&tools, &path, &candidate) {
-                    candidate.to_string_lossy().to_string()
+                let file_name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("asset")
+                    .to_string();
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("asset")
+                    .to_string();
+                let thumb_path = if ext == "mp4" {
+                    let candidate = self.thumb_dir.join(format!("{stem}.jpg"));
+                    if media::generate_thumbnail(&tools, &path, &candidate) {
+                        candidate.to_string_lossy().to_string()
+                    } else {
+                        String::new()
+                    }
                 } else {
                     String::new()
-                }
-            } else {
-                String::new()
-            };
+                };
 
-            let rec = NewAssetRecord {
-                vault_id,
-                category_id: default_category_id,
-                title: stem,
-                file_name,
-                file_path: path_str,
-                format: ext,
-                platform: MediaPlatform::Local.as_str().to_string(),
-                source_url: String::new(),
-                duration_secs: probe.duration_secs,
-                width: probe.width,
-                height: probe.height,
-                size_bytes: probe.size_bytes,
-                thumbnail_path: thumb_path,
-            };
-            if self
-                .rt
-                .block_on(self.app.scope(async || store::create_asset(&rec).await))
-                .is_ok()
-            {
-                imported += 1;
+                let rec = NewAssetRecord {
+                    vault_id,
+                    category_id: default_category_id,
+                    title: stem,
+                    file_name,
+                    file_path: path_str,
+                    format: ext,
+                    platform: MediaPlatform::Local.as_str().to_string(),
+                    source_url: String::new(),
+                    duration_secs: probe.duration_secs,
+                    width: probe.width,
+                    height: probe.height,
+                    size_bytes: probe.size_bytes,
+                    thumbnail_path: thumb_path,
+                };
+                if self
+                    .rt
+                    .block_on(self.app.scope(async || store::create_asset(&rec).await))
+                    .is_ok()
+                {
+                    imported += 1;
+                }
             }
         }
 
         Ok(imported)
+    }
+
+    /// Extracts `.mp3` audio from an existing Vault video asset into `<vault>/audio/` and registers it.
+    pub fn extract_asset_audio_mp3(&self, asset_id: i64) -> Result<MediaAsset, String> {
+        let snap = self.load_snapshot()?;
+        let asset = snap
+            .assets
+            .into_iter()
+            .find(|a| a.id == asset_id)
+            .ok_or_else(|| "Vídeo não encontrado.".to_string())?;
+        let vault = snap
+            .vaults
+            .into_iter()
+            .find(|v| v.id == asset.vault_id)
+            .ok_or_else(|| "Pasta (Vault) não encontrada.".to_string())?;
+        let tools = self.discover_tools();
+        let processed = media::extract_audio_mp3(
+            &tools,
+            Path::new(&asset.file_path),
+            Path::new(&vault.folder_path),
+            &asset.title,
+        )?;
+        let record = NewAssetRecord {
+            vault_id: vault.id,
+            category_id: asset.category_id,
+            title: format!("{} (MP3)", processed.title),
+            file_name: processed.file_name,
+            file_path: processed.file_path.to_string_lossy().to_string(),
+            format: "mp3".into(),
+            platform: asset.platform,
+            source_url: asset.source_url,
+            duration_secs: processed.duration_secs,
+            width: 0,
+            height: 0,
+            size_bytes: processed.size_bytes,
+            thumbnail_path: String::new(),
+        };
+        let id = self
+            .rt
+            .block_on(self.app.scope(async || store::create_asset(&record).await))
+            .map_err(|err| err.to_string())?;
+        self.rt
+            .block_on(self.app.scope(async || store::find_asset(id).await))
+            .map_err(|err| err.to_string())?
+            .ok_or_else(|| "Áudio MP3 salvo, mas não encontrado no SQLite.".to_string())
     }
 
     pub fn download_media(

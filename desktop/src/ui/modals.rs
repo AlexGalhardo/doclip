@@ -6,9 +6,11 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::domain::sanitize_vault_folder_name;
+use crate::i18n::tr;
 use crate::store::VaultDeleteMode;
 use crate::ui::MemeVaultApp;
-use crate::ui::common::{labeled_field, red_danger, red_danger_hover};
+use crate::ui::common::{indigo, labeled_field, red_danger, red_danger_hover};
 
 /// Active modal dialog state for creation, editing/renaming, and deletion confirmation.
 #[derive(Clone)]
@@ -41,10 +43,9 @@ pub struct ModalInputs {
 
 impl ModalInputs {
     pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
-        let asset_title_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Título do vídeo/áudio"));
+        let asset_title_input = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
         let asset_filename_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Nome do arquivo (sem extensão)"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("File name (no extension)"));
         Self {
             asset_title_input,
             asset_filename_input,
@@ -60,8 +61,8 @@ pub fn render_active_modal(
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let snap = &app.snapshot;
+    let lang = app.lang;
 
-    // Full-screen translucent modal overlay
     div()
         .id("modal-overlay")
         .absolute()
@@ -75,6 +76,16 @@ pub fn render_active_modal(
             ActiveModal::VaultForm { editing_vault_id } => {
                 let is_edit = editing_vault_id.is_some();
                 let edit_id = *editing_vault_id;
+                let raw_name = app.vault_ui.vault_name_input.read(cx).value().to_string();
+                let preview_slug = sanitize_vault_folder_name(&raw_name)
+                    .unwrap_or_else(|_| "<snake_case_name>".into());
+                let preview_path = app
+                    .backend
+                    .default_vault_root()
+                    .join(&preview_slug)
+                    .display()
+                    .to_string();
+
                 v_flex()
                     .w(px(540.))
                     .p_6()
@@ -89,16 +100,16 @@ pub fn render_active_modal(
                             .justify_between()
                             .items_center()
                             .child(div().text_lg().font_bold().child(if is_edit {
-                                "Editar Pasta (Vault)"
+                                tr(lang, "btn.edit")
                             } else {
-                                "Criar Nova Pasta (Vault)"
+                                tr(lang, "btn.create_folder")
                             }))
                             .child(
                                 Button::new("modal-close-vault")
                                     .ghost()
                                     .small()
                                     .icon(IconName::Close)
-                                    .label("Fechar")
+                                    .label(tr(lang, "btn.close"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.active_modal = None;
                                         cx.notify();
@@ -106,33 +117,29 @@ pub fn render_active_modal(
                             ),
                     )
                     .child(labeled_field(
-                        "Nome da Pasta *",
+                        "Folder name * (snake_case lowercase, e.g. games, nao_acredito)",
                         Input::new(&app.vault_ui.vault_name_input),
                         muted,
                     ))
-                    .child(labeled_field(
-                        "Caminho completo no PC (vazio cria automaticamente em exports/)",
-                        h_flex()
-                            .gap_2()
-                            .child(Input::new(&app.vault_ui.vault_path_input).flex_1())
+                    .child(
+                        v_flex()
+                            .p_2p5()
+                            .gap_0p5()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(indigo().opacity(0.45))
+                            .bg(theme.secondary)
                             .child(
-                                Button::new("modal-pick-folder")
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .label("Escolher Pasta")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                                            let s = dir.to_string_lossy().to_string();
-                                            this.vault_ui
-                                                .vault_path_input
-                                                .update(cx, |inp, cx| inp.set_value(s, window, cx));
-                                        }
-                                    })),
-                            ),
-                        muted,
-                    ))
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(indigo())
+                                    .child(format!("exports/{preview_slug} (video/ + audio/)")),
+                            )
+                            .child(div().text_xs().text_color(muted).child(preview_path)),
+                    )
                     .child(labeled_field(
-                        "Descrição",
+                        "Description",
                         Input::new(&app.vault_ui.vault_desc_input),
                         muted,
                     ))
@@ -144,7 +151,7 @@ pub fn render_active_modal(
                             .child(
                                 Button::new("modal-cancel-vault")
                                     .outline()
-                                    .label("Cancelar")
+                                    .label(tr(lang, "btn.cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.active_modal = None;
                                         cx.notify();
@@ -154,31 +161,41 @@ pub fn render_active_modal(
                                 Button::new("modal-save-vault")
                                     .primary()
                                     .label(if is_edit {
-                                        "Salvar Alterações"
+                                        tr(lang, "btn.save")
                                     } else {
-                                        "Criar Pasta"
+                                        tr(lang, "btn.create_folder")
                                     })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let name =
-                                            this.vault_ui.vault_name_input.read(cx).value().to_string();
-                                        let path =
-                                            this.vault_ui.vault_path_input.read(cx).value().to_string();
-                                        let desc =
-                                            this.vault_ui.vault_desc_input.read(cx).value().to_string();
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let name = this
+                                            .vault_ui
+                                            .vault_name_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
+                                        let desc = this
+                                            .vault_ui
+                                            .vault_desc_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
                                         let res = if let Some(vid) = edit_id {
-                                            this.backend.update_vault(vid, &name, Some(&path), &desc)
+                                            this.backend.update_vault(vid, &name, None, &desc)
                                         } else {
                                             this.backend
-                                                .create_vault(&name, Some(&path), &desc)
+                                                .create_vault(&name, None, &desc)
                                                 .map(|_| ())
                                         };
                                         match res {
                                             Ok(()) => {
                                                 this.active_modal = None;
                                                 this.reload_snapshot();
-                                                this.set_status("Pasta salva com sucesso!", cx);
+                                                this.toast_success(
+                                                    "Vault saved inside exports/ (video/ + audio/).",
+                                                    window,
+                                                    cx,
+                                                );
                                             }
-                                            Err(err) => this.set_error(err, cx),
+                                            Err(err) => this.toast_error(err, window, cx),
                                         }
                                     })),
                             ),
@@ -206,13 +223,18 @@ pub fn render_active_modal(
                         h_flex()
                             .justify_between()
                             .items_center()
-                            .child(div().text_lg().font_bold().child("Renomear / Editar Asset"))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_bold()
+                                    .child(tr(lang, "btn.rename_edit")),
+                            )
                             .child(
                                 Button::new("modal-close-asset")
                                     .ghost()
                                     .small()
                                     .icon(IconName::Close)
-                                    .label("Fechar")
+                                    .label(tr(lang, "btn.close"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.active_modal = None;
                                         cx.notify();
@@ -220,17 +242,17 @@ pub fn render_active_modal(
                             ),
                     )
                     .child(labeled_field(
-                        "Título do Asset *",
+                        "Title *",
                         Input::new(&app.modal_inputs.asset_title_input),
                         muted,
                     ))
                     .child(labeled_field(
-                        "Renomear Arquivo no Disco (sem extensão)",
+                        "File name on disk (without extension)",
                         Input::new(&app.modal_inputs.asset_filename_input),
                         muted,
                     ))
                     .child(labeled_field(
-                        "Pasta (Vault) de Destino",
+                        tr(lang, "dl.vault_label"),
                         h_flex().flex_wrap().gap_1p5().children(snap.vaults.iter().map(|v| {
                             let vid = v.id;
                             let active = cur_vault == vid;
@@ -252,7 +274,7 @@ pub fn render_active_modal(
                         muted,
                     ))
                     .child(labeled_field(
-                        "Categoria",
+                        tr(lang, "dl.category_label"),
                         h_flex().flex_wrap().gap_1p5().children(snap.categories.iter().map(|c| {
                             let cid = c.id;
                             let active = cur_cat == Some(cid);
@@ -282,7 +304,7 @@ pub fn render_active_modal(
                             .child(
                                 Button::new("modal-cancel-asset")
                                     .outline()
-                                    .label("Cancelar")
+                                    .label(tr(lang, "btn.cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.active_modal = None;
                                         cx.notify();
@@ -291,8 +313,8 @@ pub fn render_active_modal(
                             .child(
                                 Button::new("modal-save-asset")
                                     .primary()
-                                    .label("Salvar Alterações")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .label(tr(lang, "btn.save"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         let title = this
                                             .modal_inputs
                                             .asset_title_input
@@ -337,9 +359,13 @@ pub fn render_active_modal(
                                                 {
                                                     this.preview.asset = Some(updated);
                                                 }
-                                                this.set_status("Asset atualizado com sucesso!", cx);
+                                                this.toast_success(
+                                                    "Asset updated and moved cleanly.",
+                                                    window,
+                                                    cx,
+                                                );
                                             }
-                                            Err(err) => this.set_error(err, cx),
+                                            Err(err) => this.toast_error(err, window, cx),
                                         }
                                     })),
                             ),
@@ -366,17 +392,11 @@ pub fn render_active_modal(
                             .text_lg()
                             .font_bold()
                             .text_color(red_danger())
-                            .child("Confirmar Exclusão do Asset"),
+                            .child(tr(lang, "btn.confirm_delete")),
                     )
                     .child(div().text_sm().child(format!(
-                        "Tem certeza que deseja excluir \"{title}\" ({file_name}) do Vault e do disco?"
+                        "\"{title}\" ({file_name})"
                     )))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child("Esta ação remove o arquivo permanentemente e não pode ser desfeita."),
-                    )
                     .child(
                         h_flex()
                             .justify_end()
@@ -385,7 +405,7 @@ pub fn render_active_modal(
                             .child(
                                 Button::new("modal-cancel-del-asset")
                                     .outline()
-                                    .label("Cancelar")
+                                    .label(tr(lang, "btn.cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.active_modal = None;
                                         cx.notify();
@@ -417,15 +437,15 @@ pub fn render_active_modal(
                                                     this.preview.clear();
                                                 }
                                                 this.reload_snapshot();
-                                                this.set_status("Asset excluído com sucesso.", cx);
+                                                this.toast_success("Asset deleted.", window, cx);
                                             }
                                             Err(err) => {
                                                 this.active_modal = None;
-                                                this.set_error(err, cx);
+                                                this.toast_error(err, window, cx);
                                             }
                                         }
                                     }))
-                                    .child("Confirmar Exclusão"),
+                                    .child(tr(lang, "btn.confirm_delete")),
                             ),
                     )
                     .into_any_element()
@@ -452,21 +472,19 @@ pub fn render_active_modal(
                             .text_lg()
                             .font_bold()
                             .text_color(red_danger())
-                            .child("Confirmar Exclusão da Pasta (Vault)"),
+                            .child(tr(lang, "btn.confirm_delete")),
                     )
-                    .child(div().text_sm().child(format!(
-                        "Tem certeza que deseja excluir a pasta \"{name}\"?"
-                    )))
-                    .child(div().text_xs().text_color(muted).child(format!("Caminho: {folder_path}")))
+                    .child(div().text_sm().child(format!("Vault: \"{name}\"")))
+                    .child(div().text_xs().text_color(muted).child(folder_path.clone()))
                     .child(
                         Button::new("modal-toggle-disk-del")
                             .small()
                             .when(del_disk, ButtonVariants::primary)
                             .when(!del_disk, |b| b.outline())
                             .label(if del_disk {
-                                "☑ Apagar também os arquivos físicos do disco"
+                                "☑ Also delete files from disk"
                             } else {
-                                "☐ Manter arquivos físicos no disco (remover apenas do MemeVault)"
+                                "☐ Keep files on disk (remove from database only)"
                             })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(ActiveModal::ConfirmDeleteVault {
@@ -487,7 +505,7 @@ pub fn render_active_modal(
                             .child(
                                 Button::new("modal-cancel-del-vault")
                                     .outline()
-                                    .label("Cancelar")
+                                    .label(tr(lang, "btn.cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.active_modal = None;
                                         cx.notify();
@@ -519,15 +537,15 @@ pub fn render_active_modal(
                                                     this.vault_ui.selected_vault_id = None;
                                                 }
                                                 this.reload_snapshot();
-                                                this.set_status("Pasta (Vault) excluída.", cx);
+                                                this.toast_success("Vault deleted.", window, cx);
                                             }
                                             Err(err) => {
                                                 this.active_modal = None;
-                                                this.set_error(err, cx);
+                                                this.toast_error(err, window, cx);
                                             }
                                         }
                                     }))
-                                    .child("Confirmar Exclusão"),
+                                    .child(tr(lang, "btn.confirm_delete")),
                             ),
                     )
                     .into_any_element()

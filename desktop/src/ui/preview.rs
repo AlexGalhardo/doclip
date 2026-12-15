@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -9,6 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{MediaAsset, PLAYBACK_SPEEDS, format_bytes, format_duration};
+use crate::i18n::tr;
 use crate::media::RemoteProbe;
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::services::video_player::LiveVideoStream;
@@ -27,7 +30,7 @@ pub struct LocalPreview {
     pub frame: Option<PathBuf>,
 }
 
-/// Complete inline GPUI video player state (Play, Pause, Seek, 0.5x–2x speed, live BGRA frames).
+/// Complete inline GPUI video player state (Play, Pause, Clickable Timeline, 0.5x–2x speed, MP3 extract).
 pub struct PreviewState {
     pub asset: Option<MediaAsset>,
     pub local_path: Option<PathBuf>,
@@ -44,6 +47,9 @@ pub struct PreviewState {
     pub stream: Option<LiveVideoStream>,
     pub playing: bool,
     pub speed: f32,
+    pub extracting_mp3: bool,
+    /// Measured screen bounds of the clickable timeline bar for exact YouTube-style seeking.
+    pub timeline_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
 impl Default for PreviewState {
@@ -64,6 +70,8 @@ impl Default for PreviewState {
             stream: None,
             playing: false,
             speed: 1.0,
+            extracting_mp3: false,
+            timeline_bounds: Rc::new(Cell::new(Bounds::default())),
         }
     }
 }
@@ -168,6 +176,7 @@ pub fn render_preview_panel(
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let preview = &app.preview;
+    let lang = app.lang;
 
     // Stage 1 remote preview (before/during Stage 2 download)
     if let Some(remote) = &preview.remote_preview {
@@ -198,7 +207,7 @@ pub fn render_preview_panel(
                                     .child(remote.title.clone()),
                             )
                             .child(div().text_xs().text_color(muted).child(format!(
-                                "Preview da URL · {} · {}×{}",
+                                "Preview · {} · {}×{}",
                                 format_duration(remote.duration_secs),
                                 remote.width,
                                 remote.height
@@ -213,7 +222,7 @@ pub fn render_preview_panel(
                             .text_xs()
                             .font_semibold()
                             .text_color(gpui_kit::white())
-                            .child("Etapa 1 OK"),
+                            .child("1/2 OK"),
                     ),
             )
             .child(
@@ -233,7 +242,7 @@ pub fn render_preview_panel(
                         div()
                             .text_xs()
                             .text_color(gpui_kit::white())
-                            .child("Preview carregado — iniciando download...")
+                            .child("Preview loaded — starting download...")
                             .into_any_element()
                     }),
             )
@@ -251,33 +260,42 @@ pub fn render_preview_panel(
             .border_1()
             .border_color(theme.border)
             .bg(theme.secondary)
-            .child(div().text_sm().font_semibold().child("Player de Vídeo Preview"))
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child("Video Preview Player"),
+            )
             .child(
                 div()
                     .text_xs()
                     .text_color(muted)
-                    .child("Clique em 'Assistir' em qualquer vídeo para reproduzir aqui com Play, Pause e velocidade até 2x."),
+                    .child(tr(lang, "player.timeline_hint")),
             )
             .into_any_element();
     };
 
     let (
+        asset_id_opt,
         title,
         format_label,
         vault_label,
         cat_name,
         cat_color,
+        created_at,
         duration,
         size_bytes,
         width,
         height,
     ) = if let Some(asset) = &preview.asset {
         (
+            Some(asset.id),
             asset.title.clone(),
             asset.format.to_uppercase(),
             asset.vault_name.clone(),
             asset.category_name.clone(),
             asset.category_color.clone(),
+            asset.created_at.clone(),
             asset.duration_secs,
             asset.size_bytes,
             asset.width,
@@ -285,11 +303,13 @@ pub fn render_preview_panel(
         )
     } else {
         (
+            None,
             preview.local_title.clone(),
             "MP4".into(),
-            "Arquivo Local".into(),
+            "Local".into(),
             "Preview".into(),
             "#6366f1".into(),
+            String::new(),
             preview.local_duration,
             preview.local_size,
             preview.local_width,
@@ -303,6 +323,7 @@ pub fn render_preview_panel(
     let cur_secs = preview.current_secs;
     let is_playing = preview.playing;
     let cur_speed = preview.speed;
+    let extracting_mp3 = preview.extracting_mp3;
     let progress_pct = if duration > 0.0 {
         ((cur_secs / duration) * 100.0).clamp(0.0, 100.0) as f32
     } else {
@@ -310,6 +331,8 @@ pub fn render_preview_panel(
     };
     let play_path = active_path.clone();
     let reveal_path = active_path;
+    let timeline_bounds_paint = Rc::clone(&preview.timeline_bounds);
+    let timeline_bounds_click = Rc::clone(&preview.timeline_bounds);
 
     v_flex()
         .w_full()
@@ -318,7 +341,7 @@ pub fn render_preview_panel(
         .border_color(theme.border)
         .bg(theme.secondary)
         .overflow_hidden()
-        // Header
+        // Header (includes creation date!)
         .child(
             h_flex()
                 .justify_between()
@@ -333,9 +356,14 @@ pub fn render_preview_panel(
                         .min_w_0()
                         .child(div().text_sm().font_bold().truncate().child(title))
                         .child(div().text_xs().text_color(muted).child(format!(
-                            "{vault_label} · .{format_label} · {} · {}",
+                            "{vault_label} · .{format_label} · {} · {}{}",
                             format_duration(duration),
-                            format_bytes(size_bytes)
+                            format_bytes(size_bytes),
+                            if created_at.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}: {created_at}", tr(lang, "vault.created_at"))
+                            }
                         ))),
                 )
                 .child(
@@ -375,13 +403,13 @@ pub fn render_preview_panel(
                                 .text_lg()
                                 .font_bold()
                                 .text_color(gpui_kit::white())
-                                .child("Áudio MP3"),
+                                .child("MP3 Audio"),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(muted)
-                                .child("Clique em 'Player Externo (Áudio)' abaixo para ouvir."),
+                                .text_color(gpui_kit::white().opacity(0.75))
+                                .child(tr(lang, "btn.external_player")),
                         )
                         .into_any_element()
                 } else if let Some(render_img) = live_img {
@@ -400,11 +428,11 @@ pub fn render_preview_panel(
                     div()
                         .text_xs()
                         .text_color(gpui_kit::white())
-                        .child("Clique em ▶ Reproduzir para iniciar o vídeo")
+                        .child(tr(lang, "btn.play"))
                         .into_any_element()
                 }),
         )
-        // Controls: Progress bar + Play/Pause/Seek + YouTube-style 0.5x..2x speed!
+        // Controls: Clickable YouTube-style Timeline + Play/Pause/Seek + Speed 0.5x..2x + Save Audio MP3!
         .child(
             v_flex()
                 .p_3()
@@ -413,22 +441,67 @@ pub fn render_preview_panel(
                 .border_color(theme.border)
                 .when(!is_audio, |el| {
                     el
-                        // Visual progress bar
+                        // Interactive Clickable Timeline Scrubber Bar
                         .child(
                             v_flex()
                                 .gap_1()
                                 .child(
                                     div()
+                                        .id("video-timeline-scrubber")
+                                        .relative()
                                         .w_full()
-                                        .h(px(7.))
-                                        .rounded_full()
-                                        .bg(theme.background)
-                                        .overflow_hidden()
+                                        .h(px(16.))
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(
+                                                move |this, ev: &MouseDownEvent, window, cx| {
+                                                    let bounds = timeline_bounds_click.get();
+                                                    let w = f32::from(bounds.size.width);
+                                                    if w > 1.0 && duration > 0.0 {
+                                                        let dx = f32::from(
+                                                            ev.position.x - bounds.left(),
+                                                        );
+                                                        let ratio = (dx / w).clamp(0.0, 1.0);
+                                                        this.seek_video_to(
+                                                            f64::from(ratio) * duration,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                        // Bounds tracker canvas
+                                        .child(
+                                            canvas(
+                                                move |bounds, _, _| {
+                                                    timeline_bounds_paint.set(bounds);
+                                                },
+                                                |_, _, _, _| {},
+                                            )
+                                            .absolute()
+                                            .inset_0(),
+                                        )
+                                        // Track + filled progress + playhead thumb
                                         .child(
                                             div()
-                                                .h_full()
-                                                .w(relative(progress_pct / 100.0))
-                                                .bg(indigo()),
+                                                .relative()
+                                                .w_full()
+                                                .h(px(8.))
+                                                .rounded_full()
+                                                .bg(theme.background)
+                                                .border_1()
+                                                .border_color(theme.border)
+                                                .overflow_hidden()
+                                                .child(
+                                                    div()
+                                                        .h_full()
+                                                        .w(relative(progress_pct / 100.0))
+                                                        .bg(indigo()),
+                                                ),
                                         ),
                                 )
                                 .child(
@@ -446,7 +519,10 @@ pub fn render_preview_panel(
                                                 String::new()
                                             }
                                         ))
-                                        .child(format!("Velocidade: {cur_speed}x")),
+                                        .child(format!(
+                                            "{} {cur_speed}x",
+                                            tr(lang, "player.speed")
+                                        )),
                                 ),
                         )
                         // Play / Pause + Seek controls
@@ -463,7 +539,11 @@ pub fn render_preview_panel(
                                         } else {
                                             IconName::Play
                                         })
-                                        .label(if is_playing { "Pausar" } else { "Reproduzir" })
+                                        .label(if is_playing {
+                                            tr(lang, "btn.pause")
+                                        } else {
+                                            tr(lang, "btn.play")
+                                        })
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.toggle_video_play_pause(window, cx);
                                         })),
@@ -505,7 +585,12 @@ pub fn render_preview_panel(
                                 .items_center()
                                 .flex_wrap()
                                 .gap_1()
-                                .child(div().text_xs().text_color(muted).child("Velocidade:"))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "player.speed")),
+                                )
                                 .children(PLAYBACK_SPEEDS.iter().map(|&spd| {
                                     let active = (cur_speed - spd).abs() < 0.01;
                                     let label = if (spd - spd.round()).abs() < 0.01 {
@@ -523,6 +608,24 @@ pub fn render_preview_panel(
                                         }))
                                 })),
                         )
+                        // Task 4c: Extract Audio (.mp3) directly into <vault>/audio/!
+                        .when_some(asset_id_opt, |el, aid| {
+                            el.child(
+                                Button::new("prev-extract-mp3")
+                                    .outline()
+                                    .small()
+                                    .w_full()
+                                    .icon(IconName::ArrowDown)
+                                    .label(if extracting_mp3 {
+                                        "Extracting .mp3 → audio/..."
+                                    } else {
+                                        tr(lang, "btn.extract_mp3")
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.extract_preview_audio_mp3(aid, window, cx);
+                                    })),
+                            )
+                        })
                 })
                 // External player with audio & Explorer
                 .child(
@@ -535,10 +638,10 @@ pub fn render_preview_panel(
                                 .small()
                                 .flex_1()
                                 .icon(IconName::ExternalLink)
-                                .label("Player Externo (Áudio)")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .label(tr(lang, "btn.external_player"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     if let Err(err) = open_in_native_player(&play_path) {
-                                        this.set_error(err, cx);
+                                        this.toast_error(err, window, cx);
                                     }
                                 })),
                         )
@@ -547,10 +650,10 @@ pub fn render_preview_panel(
                                 .outline()
                                 .small()
                                 .icon(IconName::FolderOpen)
-                                .label("Abrir Pasta")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .label(tr(lang, "btn.open_folder"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     if let Err(err) = reveal_in_explorer(&reveal_path) {
-                                        this.set_error(err, cx);
+                                        this.toast_error(err, window, cx);
                                     }
                                 })),
                         ),

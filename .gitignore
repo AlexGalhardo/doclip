@@ -6,23 +6,28 @@
 web/public/build/
 web/dist/
 
-# SQLite runtime databases
+# SQLite runtime databases (including shared/memevault.sqlite)
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
 *.db
 *.db-shm
 *.db-wal
+shared/thumbnails/
 
 # Compiled Windows & Android binaries (distributed via GitHub Releases)
 *.exe
 *.apk
 
-# Local media files (uploads/ and exports/ folders stay tracked in Git via .gitkeep)
+# Local media files (uploads/ and exports/<vault>/{video,audio} stay tracked via .gitkeep)
 uploads/*
 !uploads/.gitkeep
-exports/*
+exports/**
+!exports/
 !exports/.gitkeep
+!exports/*/
+!exports/*/*/
+!exports/**/.gitkeep
 vaults/
 media/
 thumbnails/

@@ -13,7 +13,9 @@ use crate::domain::validate_duration;
 use crate::domain::{
     AppPrefs, DownloadFormat, MediaPlatform, TrimRange, VaultSnapshot, format_bytes,
     format_duration, normalize_zoom_pct, parse_timestamp, plan_60s_splits, sanitize_filename,
+    vault_media_subdir,
 };
+use crate::i18n::{Lang, tr};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::{AssetItemData, CategoryItemData, MemeVaultWindow, VaultItemData};
 
@@ -87,7 +89,7 @@ impl MobileBackend {
         let vault_root = db_path
             .parent()
             .unwrap_or_else(|| Path::new("."))
-            .join("vaults");
+            .join("exports");
         let _ = std::fs::create_dir_all(&vault_root);
 
         let db_url = store::sqlite_url_for_path(&db_path);
@@ -276,12 +278,12 @@ impl UiController {
             "mp4"
         };
         let full = if let Some((_, dir)) = self.active_target_vault() {
-            Path::new(&dir)
+            vault_media_subdir(Path::new(&dir), ext)
                 .join(format!("{stem}.{ext}"))
                 .display()
                 .to_string()
         } else {
-            "Crie uma pasta (Vault) primeiro.".into()
+            "Create a Vault folder first.".into()
         };
         ui.set_download_dest_path(full.into());
     }
@@ -357,6 +359,7 @@ impl UiController {
                 category_name: a.category_name.clone().into(),
                 size_label: format_bytes(a.size_bytes).into(),
                 duration_label: format_duration(a.duration_secs).into(),
+                created_at: a.created_at.clone().into(),
                 format: a.format.clone().into(),
             })
             .collect();
@@ -387,6 +390,21 @@ fn platform_to_tab(p: MediaPlatform) -> i32 {
     }
 }
 
+fn apply_lang_to_window(ui: &MemeVaultWindow, lang: Lang) {
+    ui.set_lang(lang.code().into());
+    ui.set_lbl_home(tr(lang, "nav.home").into());
+    ui.set_lbl_edit_video(tr(lang, "nav.edit_video").into());
+    ui.set_lbl_split60(tr(lang, "nav.split60").into());
+    ui.set_lbl_settings(tr(lang, "nav.settings").into());
+    ui.set_lbl_login_btn(tr(lang, "login.submit").into());
+    ui.set_lbl_user(tr(lang, "login.username").into());
+    ui.set_lbl_pass(tr(lang, "login.password").into());
+    ui.set_lbl_logout(tr(lang, "auth.logout").into());
+    ui.set_lbl_watch(tr(lang, "btn.watch").into());
+    ui.set_lbl_rename(tr(lang, "btn.rename_edit").into());
+    ui.set_lbl_delete(tr(lang, "btn.delete").into());
+}
+
 /// Runs the MemeVault Slint mobile UI backed by SQLite and the platform bridge.
 pub fn run(
     window: MemeVaultWindow,
@@ -400,6 +418,7 @@ pub fn run(
     bridge.configure(window.as_weak());
     window.set_build_display(crate::BUILD_DISPLAY.into());
     window.set_dark_mode(prefs.theme != "light");
+    apply_lang_to_window(&window, Lang::from_code(&prefs.lang));
     window.set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
     window.set_auto_upgrade(prefs.auto_upgrade);
     window.set_session_delete_enabled(false);
@@ -458,6 +477,22 @@ pub fn run(
         });
     }
 
+    // Language (i18n) selector
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_set_language(move |code| {
+            let Some(ui) = weak.upgrade() else { return };
+            let lang = Lang::from_code(code.as_str());
+            apply_lang_to_window(&ui, lang);
+            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
+            prefs.lang = lang.code().to_string();
+            let _ = st.borrow().backend.save_prefs(&prefs);
+            ui.set_status_is_error(false);
+            ui.set_status_is_warning(false);
+            ui.set_status_message(format!("Language: {}", lang.label()).into());
+        });
+    }
     // Theme toggle, Session Delete guard, Auto-upgrade & Zoom
     {
         let st = Rc::clone(&state);
@@ -914,7 +949,10 @@ pub fn run(
             ui.set_download_progress_label("Etapa 1/2: Buscando vídeo e preview...".into());
             ui.set_status_is_error(false);
             ui.set_status_message("Iniciando download em 2 etapas pelo servidor PC LAN...".into());
-            if let Err(err) = br.remote_download(&server_url, &payload, &folder_path) {
+            let target_dir = vault_media_subdir(Path::new(&folder_path), format.extension());
+            let _ = std::fs::create_dir_all(&target_dir);
+            let target_dir_str = target_dir.to_string_lossy().to_string();
+            if let Err(err) = br.remote_download(&server_url, &payload, &target_dir_str) {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
             }
@@ -968,7 +1006,9 @@ pub fn run(
                 }
             };
             let stem = sanitize_filename(&ui.get_edit_output_name(), "video_editado");
-            let out_path = Path::new(&output_dir).join(format!("{stem}.mp4"));
+            let video_dir = vault_media_subdir(Path::new(&output_dir), "mp4");
+            let _ = std::fs::create_dir_all(&video_dir);
+            let out_path = video_dir.join(format!("{stem}.mp4"));
             ui.set_status_is_error(false);
             ui.set_status_message("Cortando vídeo nativamente no Android...".into());
             if let Err(err) = br.trim_video(
@@ -1012,9 +1052,12 @@ pub fn run(
                 return;
             }
             let base = sanitize_filename(&ui.get_split_base_name(), "reels");
+            let video_dir = vault_media_subdir(Path::new(&output_dir), "mp4");
+            let _ = std::fs::create_dir_all(&video_dir);
+            let video_dir_str = video_dir.to_string_lossy().to_string();
             ui.set_status_is_error(false);
             ui.set_status_message("Gerando blocos automáticos de 60 segundos...".into());
-            if let Err(err) = br.split_video_60(&input_path, &output_dir, &base, duration) {
+            if let Err(err) = br.split_video_60(&input_path, &video_dir_str, &base, duration) {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
             }
@@ -1147,8 +1190,9 @@ pub(crate) fn handle_video_picked(
                 (vid, dir, ctrl.active_target_category())
             };
             let stem = sanitize_filename(&name, "video");
-            let dest = Path::new(&folder_path).join(format!("{stem}.mp4"));
-            let _ = std::fs::create_dir_all(&folder_path);
+            let video_dir = vault_media_subdir(Path::new(&folder_path), "mp4");
+            let _ = std::fs::create_dir_all(&video_dir);
+            let dest = video_dir.join(format!("{stem}.mp4"));
             let final_path = if std::fs::copy(&path, &dest).is_ok() {
                 let _ = std::fs::remove_file(&path);
                 dest

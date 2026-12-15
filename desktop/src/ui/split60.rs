@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{MediaAsset, format_bytes, format_duration, plan_60s_splits};
+use crate::i18n::tr;
 use crate::ui::MemeVaultApp;
 use crate::ui::common::{emerald_text, labeled_field};
 use crate::ui::preview::render_preview_panel;
@@ -47,6 +48,7 @@ pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -
     let muted = theme.muted_foreground;
     let danger = theme.danger;
     let dark = app.dark;
+    let lang = app.lang;
     let snap = &app.snapshot;
 
     let mp4_assets: Vec<_> = snap
@@ -270,12 +272,12 @@ pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -
                                 .w_full()
                                 .icon(IconName::RotateCw)
                                 .label(if app.split_ui.busy {
-                                    "Cortando automaticamente em blocos de 60 segundos..."
+                                    "Splitting into 60-second clips..."
                                 } else {
-                                    "Cortar Automaticamente em 60 Segundos (1 Botão)"
+                                    tr(lang, "split.run")
                                 })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.start_split60(cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.start_split60(window, cx);
                                 })),
                         ),
                 )
@@ -311,10 +313,11 @@ pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -
                                     .border_color(theme.border)
                                     .child(
                                         div().text_xs().child(format!(
-                                            "{} · {} · {}",
+                                            "{} · {} · {} · {}",
                                             clip.file_name,
                                             format_duration(clip.duration_secs),
-                                            format_bytes(clip.size_bytes)
+                                            format_bytes(clip.size_bytes),
+                                            clip.created_at
                                         )),
                                     )
                                     .child(

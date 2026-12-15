@@ -4,6 +4,18 @@ Todas as alterações relevantes do **MemeVault** são documentadas neste arquiv
 
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto segue [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [1.2.0] - 2026-12-15
+
+### Added
+
+- **toast-notifications:** Notificações **Toast** flutuantes no canto superior direito (`success`/`error`/`warning`) nos 3 alvos (`desktop/`, `web/`, `mobile/`), substituindo todos os banners fixos de alerta na interface.
+- **vaults-snake-case-and-audio:** Estrutura canônica exclusivamente dentro de `exports/` com **7 pastas padrão em `snake_case` minúsculo** (`games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`), cada uma com subpastas `video/` e `audio/`, validação/normalização rigorosa em `snake_case` ao criar/renomear vaults e botão **"Save Audio (.mp3)"** no preview do vídeo para extrair `.mp3` via FFmpeg diretamente em `<vault>/audio/`.
+- **timeline-and-visual-crop:** Barra de **timeline clicável** estilo YouTube no preview de vídeo (clique em qualquer posição para pular para o instante exato) e **crop visual manual com o mouse** diretamente sobre o vídeo na tela **Editar Vídeo** (removidos os campos numéricos manuais de X/Y/W/H).
+- **i18n:** Sistema completo de internacionalização em **Configurações** com **English (Default)**, **Português** e **Español** traduzindo toda a UI (`shared/i18n.rs`, `web/resources/js/i18n.ts` e `mobile/ui/app.slint`), incluindo rótulos da sidebar (`Home`/`Início`, `Edit Video`/`Editar Vídeo`, `60 Seconds`/`60 Segundos`).
+- **vault-ux-and-copy-path:** Exibição da **data de criação** (`created_at`) nos vídeos individuais, listas de recentes e preview; botão **Copiar Caminho** em pastas Vault e arquivos; edição de vídeo para renomear título/arquivo físico **e mover entre pastas Vault**; seleção explícita da pasta Vault de destino nas telas de download.
+- **shared-sqlite-and-theme:** Banco SQLite padrão unificado em `shared/memevault.sqlite` (compartilhado entre Desktop, Web e preview Mobile), login flat limpo (sem card, sem subtexto, botão `"Sign In"`/`"Entrar"`), rodapé da sidebar no padrão `patrimonio/` (divisor `<hr/>`, Configurações, Tema, Usuário + Logout, sem linha de Build) e **texto preto puro** no tema claro para contraste máximo.
+- **e2e-suite:** Suíte E2E completa ([desktop/tests/e2e_platforms_test.rs](desktop/tests/e2e_platforms_test.rs) + [run-e2e-real.bat](run-e2e-real.bat)) validando fluxo local (upload em `uploads/`, trim+crop em `exports/<vault>/video/`, extração MP4→MP3 em `exports/<vault>/audio/`, corte 60s, rename/move e preferências i18n) **e downloads reais com links públicos nas 5 plataformas** (`YouTube`, `X.com`, `Reddit`, `Instagram` e `TikTok`).
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

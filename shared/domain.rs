@@ -20,6 +20,88 @@ pub const DEFAULT_CATEGORIES: &[(&str, &str, &str)] = &[
     ("Chorando", "chorando", "#06b6d4"),
 ];
 
+/// Default snake_case Vault folders seeded inside `exports/` (each with `video/` and `audio/`).
+pub const DEFAULT_VAULTS: &[(&str, &str)] = &[
+    ("games", "Games clips and memes"),
+    ("risadas", "Laughs and funny reactions"),
+    ("dancando", "Dances and trends"),
+    ("comemoracao", "Celebrations and wins"),
+    ("filmes", "Movie and series clips"),
+    ("outros", "Other videos and audio"),
+    ("nao_acredito", "Disbelief and shock reactions"),
+];
+
+/// Normalizes a Vault folder name to strict `snake_case` lowercase ASCII (no spaces or special chars).
+///
+/// # Errors
+/// Returns an error if the normalized name would be empty.
+pub fn sanitize_vault_folder_name(raw: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_underscore = true;
+
+    for ch in raw.trim().chars() {
+        let mapped: Option<char> = match ch {
+            'a'..='z' | '0'..='9' => Some(ch),
+            'A'..='Z' => Some(ch.to_ascii_lowercase()),
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => Some('a'),
+            'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => Some('e'),
+            'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => Some('i'),
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => Some('o'),
+            'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => Some('u'),
+            'ç' | 'Ç' => Some('c'),
+            'ñ' | 'Ñ' => Some('n'),
+            ' ' | '-' | '_' | '.' | '/' | '\\' => None,
+            _ => continue,
+        };
+        match mapped {
+            Some(c) => {
+                out.push(c);
+                prev_underscore = false;
+            }
+            None => {
+                if !prev_underscore {
+                    out.push('_');
+                    prev_underscore = true;
+                }
+            }
+        }
+    }
+
+    let trimmed = out.trim_matches('_').to_string();
+    if trimmed.is_empty() {
+        return Err(
+            "Folder name must use snake_case lowercase letters/numbers (e.g., games, nao_acredito)."
+                .into(),
+        );
+    }
+    Ok(trimmed)
+}
+
+/// Returns the `video/` or `audio/` subfolder inside a Vault folder (idempotent if already inside).
+#[must_use]
+pub fn vault_media_subdir(vault_folder: &Path, format: &str) -> std::path::PathBuf {
+    let sub = if format.eq_ignore_ascii_case("mp3") {
+        "audio"
+    } else {
+        "video"
+    };
+    if vault_folder
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("video") || n.eq_ignore_ascii_case("audio"))
+    {
+        return vault_folder.to_path_buf();
+    }
+    vault_folder.join(sub)
+}
+
+/// Ensures both `video/` and `audio/` subfolders exist inside a Vault directory.
+pub fn ensure_vault_subfolders(vault_folder: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(vault_folder.join("video"))?;
+    std::fs::create_dir_all(vault_folder.join("audio"))?;
+    Ok(())
+}
+
 /// Supported media platforms and local creation origins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -338,6 +420,7 @@ pub const fn normalize_zoom_pct(pct: u16) -> u16 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppPrefs {
     pub theme: String,
+    pub lang: String,
     pub side_min: bool,
     pub zoom_pct: u16,
     pub fullscreen: bool,
@@ -353,6 +436,7 @@ impl Default for AppPrefs {
     fn default() -> Self {
         Self {
             theme: "dark".into(),
+            lang: "en".into(),
             side_min: false,
             zoom_pct: 100,
             fullscreen: false,
@@ -827,5 +911,23 @@ mod tests {
             "Meu_Meme_Top!!"
         );
         assert_eq!(sanitize_filename("   ", "fallback_clip"), "fallback_clip");
+        assert_eq!(
+            sanitize_vault_folder_name("Não Acredito!").unwrap(),
+            "nao_acredito"
+        );
+        assert_eq!(sanitize_vault_folder_name("Dançando").unwrap(), "dancando");
+        assert_eq!(
+            sanitize_vault_folder_name("  Memes  Top 2026 ").unwrap(),
+            "memes_top_2026"
+        );
+        assert!(sanitize_vault_folder_name("!!!").is_err());
+        assert_eq!(
+            vault_media_subdir(Path::new("exports/games"), "mp4"),
+            Path::new("exports/games/video")
+        );
+        assert_eq!(
+            vault_media_subdir(Path::new("exports/games"), "mp3"),
+            Path::new("exports/games/audio")
+        );
     }
 }

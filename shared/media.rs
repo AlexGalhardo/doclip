@@ -594,8 +594,10 @@ where
             .to_string()
     })?;
 
-    std::fs::create_dir_all(&req.output_dir)
-        .map_err(|err| format!("Erro ao criar pasta do vault: {err}"))?;
+    let ext = req.format.extension();
+    let target_dir = crate::domain::vault_media_subdir(&req.output_dir, ext);
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|err| format!("Erro ao criar subpasta do vault: {err}"))?;
     std::fs::create_dir_all(&req.thumb_dir)
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
 
@@ -604,14 +606,13 @@ where
         None => probe_remote_url_with_thumb(tools, &url, Some(&req.thumb_dir))?,
     };
 
-    let ext = req.format.extension();
-    let dest_path = unique_output_path(&req.output_dir, &chosen_title, ext);
+    let dest_path = unique_output_path(&target_dir, &chosen_title, ext);
     let stem = dest_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("meme")
         .to_string();
-    let template = req.output_dir.join(format!("{stem}.%(ext)s"));
+    let template = target_dir.join(format!("{stem}.%(ext)s"));
 
     let mut cmd = new_hidden_command(yt_dlp);
     cmd.args([
@@ -678,7 +679,7 @@ where
     let final_path = if dest_path.is_file() {
         dest_path
     } else {
-        find_downloaded_file(&req.output_dir, &stem, ext).ok_or_else(|| {
+        find_downloaded_file(&target_dir, &stem, ext).ok_or_else(|| {
             "Download finalizado, mas o arquivo de saída não foi encontrado na pasta do vault."
                 .to_string()
         })?
@@ -795,7 +796,8 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         return Err("Informe um intervalo de corte (início/fim) ou dimensões de crop.".into());
     }
 
-    std::fs::create_dir_all(&req.output_dir)
+    let target_dir = crate::domain::vault_media_subdir(&req.output_dir, "mp4");
+    std::fs::create_dir_all(&target_dir)
         .map_err(|err| format!("Erro ao criar pasta de destino: {err}"))?;
     std::fs::create_dir_all(&req.thumb_dir)
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
@@ -810,7 +812,7 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
     } else {
         req.output_name.trim().to_string()
     };
-    let dest_path = unique_output_path(&req.output_dir, &stem_base, "mp4");
+    let dest_path = unique_output_path(&target_dir, &stem_base, "mp4");
 
     let video_args = select_video_encoder_args(ffmpeg);
     let mut cmd = new_hidden_command(ffmpeg);
@@ -890,7 +892,8 @@ pub fn split_video_60s(
     let src_probe = probe_local_media(tools, &req.input_path)?;
     let segments = plan_60s_splits(src_probe.duration_secs)?;
 
-    std::fs::create_dir_all(&req.output_dir)
+    let target_dir = crate::domain::vault_media_subdir(&req.output_dir, "mp4");
+    std::fs::create_dir_all(&target_dir)
         .map_err(|err| format!("Erro ao criar pasta de destino: {err}"))?;
     std::fs::create_dir_all(&req.thumb_dir)
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
@@ -910,7 +913,7 @@ pub fn split_video_60s(
 
     for seg in &segments {
         let part_title = format!("{base_stem}_parte{:02}", seg.index);
-        let dest_path = unique_output_path(&req.output_dir, &part_title, "mp4");
+        let dest_path = unique_output_path(&target_dir, &part_title, "mp4");
 
         let output = new_hidden_command(ffmpeg)
             .args([
@@ -971,6 +974,77 @@ pub fn split_video_60s(
     }
 
     Ok((segments, outputs))
+}
+
+/// Extracts an `.mp3` audio track directly from a video file into `<vault>/audio/<stem>.mp3`.
+///
+/// # Errors
+/// Returns an error when FFmpeg is missing or the video has no extractable audio track.
+pub fn extract_audio_mp3(
+    tools: &MediaTools,
+    video_path: &Path,
+    vault_dir: &Path,
+    output_stem: &str,
+) -> Result<ProcessedMedia, String> {
+    let ffmpeg = tools
+        .ffmpeg
+        .as_deref()
+        .ok_or_else(|| "FFmpeg não encontrado no PC para extrair áudio .mp3.".to_string())?;
+    if !video_path.is_file() {
+        return Err("Arquivo de vídeo de origem não encontrado no disco.".into());
+    }
+    let audio_dir = crate::domain::vault_media_subdir(vault_dir, "mp3");
+    std::fs::create_dir_all(&audio_dir)
+        .map_err(|err| format!("Erro ao criar subpasta audio/: {err}"))?;
+
+    let title = if output_stem.trim().is_empty() {
+        video_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("audio")
+            .to_string()
+    } else {
+        output_stem.trim().to_string()
+    };
+    let dest_path = unique_output_path(&audio_dir, &title, "mp3");
+
+    let output = new_hidden_command(ffmpeg)
+        .args(["-y", "-i"])
+        .arg(video_path)
+        .args(["-vn", "-c:a", "libmp3lame", "-q:a", "2"])
+        .arg(&dest_path)
+        .output()
+        .map_err(|err| format!("Falha ao executar FFmpeg para extrair MP3: {err}"))?;
+
+    if !output.status.success() || !dest_path.is_file() {
+        let _ = std::fs::remove_file(&dest_path);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let snippet = stderr
+            .lines()
+            .last()
+            .unwrap_or("O vídeo não possui faixa de áudio ou falhou na conversão MP3.")
+            .trim();
+        return Err(format!("Falha ao extrair MP3: {snippet}"));
+    }
+
+    let probe = probe_local_media(tools, &dest_path)?;
+    let file_name = dest_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("audio.mp3")
+        .to_string();
+
+    Ok(ProcessedMedia {
+        title,
+        file_name,
+        file_path: dest_path,
+        format: DownloadFormat::Mp3,
+        duration_secs: probe.duration_secs,
+        width: 0,
+        height: 0,
+        size_bytes: probe.size_bytes,
+        thumbnail_path: PathBuf::new(),
+    })
 }
 
 /// Moves a media file into a target Vault folder (falling back to copy + delete across drives).

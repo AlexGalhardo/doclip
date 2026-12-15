@@ -1,5 +1,5 @@
 use app::auth;
-use app::domain::{DEFAULT_CATEGORIES, MediaPlatform};
+use app::domain::{DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform};
 use app::store::{self, NewAssetRecord, VaultDeleteMode};
 use laravel::testing::{MakesConsoleRequests as _, MakesHttpRequests as _};
 use serde_json::json;
@@ -34,7 +34,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
                 "seeded user alex/alex123 must authenticate"
             );
 
-            // 2. Exact 6 initial categories
+            // 2. Exact 6 initial categories + 7 snake_case default vaults with video/ and audio/
             let snap = store::load_snapshot().await?;
             let cat_names: Vec<&str> = snap.categories.iter().map(|c| c.name.as_str()).collect();
             for (expected, _, _) in DEFAULT_CATEGORIES {
@@ -43,12 +43,33 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
                     "missing default category {expected}"
                 );
             }
+            for (expected_vault, _) in DEFAULT_VAULTS {
+                let vault = snap
+                    .vaults
+                    .iter()
+                    .find(|v| v.name == *expected_vault)
+                    .unwrap_or_else(|| panic!("missing default vault {expected_vault}"));
+                assert!(
+                    std::path::Path::new(&vault.folder_path)
+                        .join("video")
+                        .is_dir()
+                );
+                assert!(
+                    std::path::Path::new(&vault.folder_path)
+                        .join("audio")
+                        .is_dir()
+                );
+            }
 
-            // 3. Vault CRUD & Move asset between folders
+            // 3. Vault CRUD (snake_case enforcement) & Move asset between folders
             let v1 = store::create_vault("Memes Zap", None, "Grupo", &vault_root).await?;
+            assert_eq!(v1.name, "memes_zap");
             let v2 = store::create_vault("Edicao YT", None, "Cortes", &vault_root).await?;
+            assert_eq!(v2.name, "edicao_yt");
 
-            let fake_mp4 = std::path::Path::new(&v1.folder_path).join("risada.mp4");
+            let fake_mp4 = std::path::Path::new(&v1.folder_path)
+                .join("video")
+                .join("risada.mp4");
             std::fs::write(&fake_mp4, vec![0u8; 4096]).expect("write fake mp4");
 
             let asset_id = store::create_asset(&NewAssetRecord {
@@ -134,13 +155,14 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .await;
     missing_name.assert_unprocessable();
 
-    // 7. Persists zoom, fullscreen and auto_upgrade via /api/v1/prefs
+    // 7. Persists zoom, fullscreen, auto_upgrade and lang via /api/v1/prefs
     let prefs_put = application
         .put("/api/v1/prefs")
         .json(json!({
             "zoom_pct": 120,
             "fullscreen": true,
-            "auto_upgrade": false
+            "auto_upgrade": false,
+            "lang": "pt"
         }))
         .await;
     prefs_put.assert_ok();
@@ -148,4 +170,5 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     assert_eq!(prefs_json["prefs"]["zoom_pct"], 120);
     assert_eq!(prefs_json["prefs"]["fullscreen"], true);
     assert_eq!(prefs_json["prefs"]["auto_upgrade"], false);
+    assert_eq!(prefs_json["prefs"]["lang"], "pt");
 }
