@@ -79,6 +79,19 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
 
     // 4. Generate a 125-second (2m05s) test video with 440Hz audio so we can test upload,
     //    trim+crop, MP4->MP3 extraction, AND 60-second splitting!
+    let encoders = Command::new(&ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let vcodec = if encoders.contains(" libx264 ") {
+        "libx264"
+    } else if encoders.contains(" libopenh264 ") {
+        "libopenh264"
+    } else {
+        "mpeg4"
+    };
     let raw_upload_src = tmp.path().join("camera_raw_meme.mp4");
     let gen_status = Command::new(&ffmpeg)
         .args([
@@ -92,7 +105,7 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
             "-i",
             "sine=frequency=440:duration=125",
             "-c:v",
-            "libopenh264",
+            vcodec,
             "-pix_fmt",
             "yuv420p",
             "-c:a",
