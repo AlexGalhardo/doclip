@@ -362,7 +362,7 @@ public final class DoClipActivity extends NativeActivity {
                 transportBar.setBackground(roundedBox(Color.parseColor("#0A0A0A"), Color.parseColor("#262626"), 12));
 
                 Button back5Btn = new Button(this);
-                back5Btn.setText("↺ -5s");
+                back5Btn.setText("\u21BA -5s");
                 back5Btn.setAllCaps(false);
                 back5Btn.setTextSize(12f);
                 back5Btn.setTextColor(Color.WHITE);
@@ -376,7 +376,7 @@ public final class DoClipActivity extends NativeActivity {
                 });
 
                 Button playPauseBtn = new Button(this);
-                playPauseBtn.setText("❚❚ Pause");
+                playPauseBtn.setText("\u275A\u275A Pause");
                 playPauseBtn.setAllCaps(false);
                 playPauseBtn.setTextSize(13f);
                 playPauseBtn.setTextColor(Color.BLACK);
@@ -387,15 +387,15 @@ public final class DoClipActivity extends NativeActivity {
                 playPauseBtn.setOnClickListener(v -> {
                     if (videoView.isPlaying()) {
                         videoView.pause();
-                        playPauseBtn.setText("▶ Play");
+                        playPauseBtn.setText("\u25B6 Play");
                     } else {
                         videoView.start();
-                        playPauseBtn.setText("❚❚ Pause");
+                        playPauseBtn.setText("\u275A\u275A Pause");
                     }
                 });
 
                 Button fwd5Btn = new Button(this);
-                fwd5Btn.setText("↻ +5s");
+                fwd5Btn.setText("\u21BB +5s");
                 fwd5Btn.setAllCaps(false);
                 fwd5Btn.setTextSize(12f);
                 fwd5Btn.setTextColor(Color.WHITE);
@@ -423,10 +423,10 @@ public final class DoClipActivity extends NativeActivity {
                         }
                     }
                     videoView.start();
-                    playPauseBtn.setText("❚❚ Pause");
+                    playPauseBtn.setText("\u275A\u275A Pause");
                     controller.show(2500);
                 });
-                videoView.setOnCompletionListener(mp -> playPauseBtn.setText("▶ Replay"));
+                videoView.setOnCompletionListener(mp -> playPauseBtn.setText("\u25B6 Replay"));
                 videoView.setOnErrorListener((mp, what, extra) -> {
                     onStatusMessage("Unable to play this file in native player.", true);
                     dialog.dismiss();
