@@ -6,6 +6,9 @@
   </a>
 </h1>
 
+<a href="https://github.com/AlexGalhardo/doclip/actions/workflows/ci.yml"><img src="https://github.com/AlexGalhardo/doclip/actions/workflows/ci.yml/badge.svg" alt="CI & Tests"></a>
+<a href="https://github.com/AlexGalhardo/doclip/actions/workflows/security.yml"><img src="https://github.com/AlexGalhardo/doclip/actions/workflows/security.yml/badge.svg" alt="Security Audit"></a>
+<a href="https://github.com/AlexGalhardo/doclip/actions/workflows/release.yml"><img src="https://github.com/AlexGalhardo/doclip/actions/workflows/release.yml/badge.svg" alt="Release Builds"></a>
 <a href="https://github.com/AlexGalhardo/doclip/releases"><img src="https://img.shields.io/github/v/release/AlexGalhardo/doclip?include_prereleases&label=version" alt="Version"></a>
 <a href="desktop/Cargo.toml"><img src="https://img.shields.io/badge/rust-1.99%2B-orange?logo=rust&logoColor=white" alt="Rust 1.99+"></a>
 <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
