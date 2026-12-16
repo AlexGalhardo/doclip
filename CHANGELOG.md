@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **release:** Bump Desktop, Web, and Mobile crate versions to `0.7.0` ([32113f9](https://github.com/AlexGalhardo/doclip/commit/32113f942fcaad8aabafef34db90a8b515d49483))
 - **docs:** Streamline `README.md` by removing the redundant Quick Start section and pointing directly to `docs/` ([388077d](https://github.com/AlexGalhardo/doclip/commit/388077d1079361427e7c78181f756b21384eae2a))
 
+### Added
+
+- **packaging:** Add native OS installers for Windows via Inno Setup 6 (`packaging/windows/doclip.iss`, `make-ico.ps1`, `build-installer.bat`), Debian/Ubuntu/Mint Linux via `.deb` (`packaging/linux/build-deb.sh`), and macOS via signed `DoClip.app` inside `.dmg` (`packaging/macos/build-dmg.sh`) ([f591e53](https://github.com/AlexGalhardo/doclip/commit/f591e53c71c2042fe10c4974e75ca54ec36ca66d))
+- **ci:** Automate building all 3 native OS installers in `.github/workflows/release.yml` and add cross-platform packaging smoke tests to `.github/workflows/ci.yml` ([b0c94a9](https://github.com/AlexGalhardo/doclip/commit/b0c94a9b15b2661c712dcac3e89eb110e13872ff))
+
 ### Fixed
 
 - **ci:** Upgrade `actions/checkout` to `v7`, `actions/upload-artifact` to `v7`, and `actions/download-artifact` to `v8` across all GitHub Actions workflows so every runner step runs natively on Node.js 24 without Node.js 20 deprecation warnings ([b732d1f](https://github.com/AlexGalhardo/doclip/commit/b732d1f3796b72b4c128115e391d1322c3ea433a))
