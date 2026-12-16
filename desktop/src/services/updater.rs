@@ -448,36 +448,37 @@ pub fn launch_upgrade(update: &LocalUpdate, db_override: Option<&Path>) -> Resul
     let current_exe = std::env::current_exe().ok();
     let _ = cleanup_obsolete_builds_in_dirs(&dirs, update.stamp, current_exe.as_deref());
 
-    let is_stable_launcher = current_exe
-        .as_deref()
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.eq_ignore_ascii_case("doclip-desktop.exe"));
-
     #[cfg(windows)]
-    if is_stable_launcher && let Some(launcher_path) = current_exe.as_deref() {
-        return spawn_windows_launcher_swap(
-            std::process::id(),
-            &update.path,
-            launcher_path,
-            db_override,
-        );
-    }
-
-    #[cfg(windows)]
-    if let Some(old_exe) = current_exe.as_deref()
-        && old_exe != update.path
-        && old_exe
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| is_obsolete_desktop_binary(n, update.stamp))
     {
-        return spawn_windows_stamped_upgrade(
-            std::process::id(),
-            &update.path,
-            old_exe,
-            db_override,
-        );
+        let is_stable_launcher = current_exe
+            .as_deref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("doclip-desktop.exe"));
+
+        if is_stable_launcher && let Some(launcher_path) = current_exe.as_deref() {
+            return spawn_windows_launcher_swap(
+                std::process::id(),
+                &update.path,
+                launcher_path,
+                db_override,
+            );
+        }
+
+        if let Some(old_exe) = current_exe.as_deref()
+            && old_exe != update.path
+            && old_exe
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| is_obsolete_desktop_binary(n, update.stamp))
+        {
+            return spawn_windows_stamped_upgrade(
+                std::process::id(),
+                &update.path,
+                old_exe,
+                db_override,
+            );
+        }
     }
 
     if let Some(parent) = update.path.parent() {
