@@ -3,7 +3,10 @@ import Layout from '../layouts/Layout.astro';
 
 const rawBase = import.meta.env.BASE_URL;
 const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+const releaseVersion = '0.7.0';
+const releaseTag = `v${releaseVersion}`;
 const releaseBase = 'https://github.com/AlexGalhardo/doclip/releases/latest';
+const releaseDownloadBase = `https://github.com/AlexGalhardo/doclip/releases/download/${releaseTag}`;
 const repoUrl = 'https://github.com/AlexGalhardo/doclip';
 
 const showcaseTabs = [
@@ -43,28 +46,28 @@ const osDownloads = [
         label: 'Windows',
         meta: '.exe',
         toneClass: 'btn-os-windows',
-        href: releaseBase,
+        href: `${releaseDownloadBase}/doclip-setup-${releaseVersion}-windows-x64.exe`,
     },
     {
         id: 'macos',
         label: 'macOS',
         meta: '.dmg',
         toneClass: 'btn-os-macos',
-        href: releaseBase,
+        href: `${releaseDownloadBase}/DoClip-${releaseVersion}-macos-arm64.dmg`,
     },
     {
         id: 'linux',
         label: 'Linux',
-        meta: '.deb / AppImage',
+        meta: '.deb',
         toneClass: 'btn-os-linux',
-        href: releaseBase,
+        href: `${releaseDownloadBase}/doclip_${releaseVersion}_amd64.deb`,
     },
     {
         id: 'android',
         label: 'Android',
         meta: '.apk',
         toneClass: 'btn-os-android',
-        href: releaseBase,
+        href: `${releaseDownloadBase}/doclip-android-arm64.apk`,
     },
 ];
 
@@ -134,7 +137,7 @@ const capabilities = [
     description="Download short videos from YouTube, X.com, Reddit, Instagram, and TikTok, trim and visually crop with FFmpeg, split 60-second Reels, and organize every clip offline on your own machine."
 >
     <header id="site-header" class="site-header sticky top-0 z-40">
-        <div class="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-5 py-4 sm:px-6">
+        <div class="mx-auto flex max-w-[960px] items-center justify-between gap-4 px-5 py-4 sm:px-6">
             <a href="#top" class="ink-primary flex items-center gap-3 no-underline">
                 <img
                     src={`${base}logo.png`}
@@ -238,7 +241,7 @@ const capabilities = [
     <main id="top">
         <!-- Opening Hero + Interactive Product Stage -->
         <section class="px-5 pt-8 pb-16 sm:px-6 md:pt-12 md:pb-24">
-            <div class="mx-auto max-w-[920px] text-center">
+            <div class="mx-auto max-w-[736px] text-center">
                 <h1 class="type-hero ink-primary hero-rise">
                     Save, edit, and play every short clip locally.
                 </h1>
@@ -249,12 +252,12 @@ const capabilities = [
                 <div class="hero-rise hero-rise-delay-2 mt-7 flex flex-col items-center gap-3.5">
                     <div
                         id="download"
-                        class="grid w-full max-w-[820px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                        class="grid w-full max-w-[660px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
                     >
                         {osDownloads.map((os) => (
                             <a
                                 href={os.href}
-                                target="_blank"
+                                download
                                 rel="noopener noreferrer"
                                 class={`btn-os ${os.toneClass} no-underline`}
                             >
@@ -294,7 +297,7 @@ const capabilities = [
             </div>
 
             <!-- Wide Interactive Product Workbench Stage -->
-            <div class="hero-rise hero-rise-delay-3 mx-auto mt-10 max-w-[1160px]">
+            <div class="hero-rise hero-rise-delay-3 mx-auto mt-10 max-w-[928px]">
                 <div class="mb-5 flex justify-center">
                     <div
                         class="segmented"
@@ -351,7 +354,7 @@ const capabilities = [
 
         <!-- Sequential Workflow + Product Visuals -->
         <section id="workflow" class="surface-section px-5 py-20 sm:px-6 md:py-28">
-            <div class="mx-auto max-w-[1160px]">
+            <div class="mx-auto max-w-[928px]">
                 <div class="max-w-[62ch]" data-reveal>
                     <h2 class="type-heading ink-primary">
                         From link to finished clip in six local steps.
@@ -486,7 +489,7 @@ const capabilities = [
 
         <!-- Studio Capabilities Matrix -->
         <section id="features" class="canvas-section px-5 py-20 sm:px-6 md:py-24">
-            <div class="mx-auto max-w-[1160px]" data-reveal>
+            <div class="mx-auto max-w-[928px]" data-reveal>
                 <div class="max-w-[60ch]">
                     <h2 class="type-heading ink-primary">
                         Built for speed, privacy, and zero cloud lock-in.
@@ -510,7 +513,7 @@ const capabilities = [
 
         <!-- Agent-First Local MCP Server -->
         <section id="mcp" class="border-t border-[#222222] bg-[#070707] px-5 py-20 text-white sm:px-6 md:py-28">
-            <div class="mx-auto grid max-w-[1160px] gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center" data-reveal>
+            <div class="mx-auto grid max-w-[928px] gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center" data-reveal>
                 <div class="min-w-0">
                     <h2 class="type-heading text-white">
                         Let your AI coding agent run your clip library.
@@ -573,7 +576,7 @@ const capabilities = [
 
         <!-- Closing CTA -->
         <section class="canvas-section px-5 py-20 sm:px-6 md:py-24">
-            <div class="mx-auto max-w-[780px] text-center" data-reveal>
+            <div class="mx-auto max-w-[624px] text-center" data-reveal>
                 <h2 class="type-heading ink-primary">
                     Your clips belong on your disk.
                 </h2>
@@ -600,7 +603,7 @@ const capabilities = [
     </main>
 
     <footer class="canvas-section px-5 py-10 sm:px-6">
-        <div class="mx-auto flex max-w-[1200px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="mx-auto flex max-w-[960px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-center gap-3">
                 <img
                     src={`${base}logo.png`}
