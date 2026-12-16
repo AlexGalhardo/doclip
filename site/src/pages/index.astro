@@ -41,42 +41,30 @@ const osDownloads = [
     {
         id: 'windows',
         label: 'Windows',
-        installerName: 'Windows x64 Installer (Inno Setup)',
-        artifact: 'doclip-setup-windows-x64.exe',
-        notes: 'Installs DoClip Desktop and DoClip Web with Start Menu shortcuts, English, Portuguese, and Spanish wizard, and clean uninstall. Portable .exe builds are also included.',
-        ctaLabel: 'Download for Windows',
+        meta: '.exe',
+        toneClass: 'btn-os-windows',
         href: releaseBase,
-        requirement: 'Windows 10 or 11 (64-bit). Auto-updates directly inside Settings.',
     },
     {
         id: 'macos',
         label: 'macOS',
-        installerName: 'macOS Apple Silicon Disk Image',
-        artifact: 'DoClip-macos-arm64.dmg',
-        notes: 'Native signed DoClip.app bundle ready to drag into Applications, plus portable macOS arm64 binaries for terminal workflows.',
-        ctaLabel: 'Download for macOS',
+        meta: '.dmg',
+        toneClass: 'btn-os-macos',
         href: releaseBase,
-        requirement: 'macOS 13 Ventura or newer on Apple Silicon.',
     },
     {
         id: 'linux',
         label: 'Linux',
-        installerName: 'Debian / Ubuntu (.deb) and Universal AppImage',
-        artifact: 'doclip_amd64.deb and DoClip-x86_64.AppImage',
-        notes: 'Install natively with apt on Debian, Ubuntu, Mint, and Pop!_OS, or run the standalone AppImage on Fedora, Arch, and openSUSE with zero dependencies.',
-        ctaLabel: 'Download for Linux',
+        meta: '.deb / AppImage',
+        toneClass: 'btn-os-linux',
         href: releaseBase,
-        requirement: 'x86_64 Linux with GTK 3, Vulkan, and ALSA.',
     },
     {
         id: 'android',
         label: 'Android',
-        installerName: 'Native Android APK (Slint + SQLite)',
-        artifact: 'doclip-android-arm64.apk',
-        notes: 'Offline SQLite library with native Android VideoView playback, MediaMuxer trim and 60-second split, plus share-sheet link capture from any app.',
-        ctaLabel: 'Download Android APK',
+        meta: '.apk',
+        toneClass: 'btn-os-android',
         href: releaseBase,
-        requirement: 'Android 8.0 Oreo (API 26) or newer, arm64-v8a.',
     },
 ];
 
@@ -160,7 +148,7 @@ const capabilities = [
 
             <div class="flex items-center gap-5 sm:gap-7">
                 <nav aria-label="Primary" class="hidden items-center gap-7 md:flex">
-                    <a href="#download" class="nav-link no-underline">
+                    <a href="#top" class="nav-link no-underline">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                             <polyline points="7 10 12 15 17 10" />
@@ -207,7 +195,9 @@ const capabilities = [
 
                 <span class="md:hidden">
                     <a
-                        href="#download"
+                        href={releaseBase}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         class="nav-link font-semibold no-underline"
                     >
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -256,16 +246,49 @@ const capabilities = [
                     Download from five platforms, trim and visually crop with FFmpeg, split
                     60-second Reels, and organize every video offline on your own machine.
                 </p>
-                <div class="hero-rise hero-rise-delay-2 mt-7 flex flex-col items-center gap-3">
-                    <a href="#download" class="btn-cta no-underline">
-                        <span>Download DoClip</span>
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="5" y1="12" x2="19" y2="12" />
-                            <polyline points="12 5 19 12 12 19" />
-                        </svg>
-                    </a>
+                <div class="hero-rise hero-rise-delay-2 mt-7 flex flex-col items-center gap-3.5">
+                    <div
+                        id="download"
+                        class="grid w-full max-w-[820px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                    >
+                        {osDownloads.map((os) => (
+                            <a
+                                href={os.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class={`btn-os ${os.toneClass} no-underline`}
+                            >
+                                {os.id === 'windows' && (
+                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <path d="M3 5.5 10.8 4.4v7.2H3V5.5Zm8.9-1.3L21 3v8.6h-9.1V4.2ZM3 12.6h7.8v7.1L3 18.6v-6Zm8.9 0H21V21l-9.1-1.3v-7.1Z" />
+                                    </svg>
+                                )}
+                                {os.id === 'macos' && (
+                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <path d="M16.36 12.7c-.02-2.1 1.72-3.12 1.8-3.17-.98-1.44-2.51-1.63-3.05-1.65-1.29-.13-2.53.76-3.19.76-.66 0-1.67-.74-2.75-.72-1.41.02-2.72.82-3.44 2.09-1.48 2.56-.38 6.35 1.05 8.43.7 1.02 1.54 2.16 2.64 2.12 1.06-.04 1.46-.68 2.74-.68 1.28 0 1.64.68 2.76.66 1.14-.02 1.86-1.03 2.55-2.06.81-1.18 1.14-2.32 1.16-2.38-.03-.01-2.25-.86-2.27-3.4ZM14.28 6.53c.58-.71.98-1.69.87-2.67-.84.03-1.87.56-2.47 1.26-.54.62-1.01 1.62-.89 2.58.94.07 1.91-.47 2.49-1.17Z" />
+                                    </svg>
+                                )}
+                                {os.id === 'linux' && (
+                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="4 17 10 11 4 5" />
+                                        <line x1="12" y1="19" x2="20" y2="19" />
+                                    </svg>
+                                )}
+                                {os.id === 'android' && (
+                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <path d="M17.6 9.48 19.44 6.3a.5.5 0 0 0-.86-.5l-1.89 3.26a11.3 11.3 0 0 0-9.38 0L5.42 5.8a.5.5 0 0 0-.86.5L6.4 9.48C3.89 10.88 2.2 13.42 2 16.4h20c-.2-2.98-1.89-5.52-4.4-6.92ZM7.5 14a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm9 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" />
+                                    </svg>
+                                )}
+                                <span class="flex flex-col items-start leading-tight">
+                                    <span>{os.label}</span>
+                                    <span class="btn-os-meta">{os.meta}</span>
+                                </span>
+                            </a>
+                        ))}
+                    </div>
                     <p class="type-sm ink-muted">
-                        Free and open source under MIT. Windows, macOS, Linux, and Android.
+                        Free and open source under MIT. Inno Setup, macOS .dmg, Debian .deb +
+                        AppImage, and native Android APK.
                     </p>
                 </div>
             </div>
@@ -326,95 +349,8 @@ const capabilities = [
             </div>
         </section>
 
-        <!-- Native OS Downloads -->
-        <section id="download" class="surface-section px-5 py-20 sm:px-6 md:py-24">
-            <div class="mx-auto max-w-[1040px]" data-reveal>
-                <div class="max-w-[60ch]">
-                    <h2 class="type-heading ink-primary">
-                        Install natively on every device you use.
-                    </h2>
-                    <p class="type-body ink-muted mt-4">
-                        One shared SQLite database and folder layout across desktop installers,
-                        self-hosted web server, and native Android APK.
-                    </p>
-                </div>
-
-                <div class="mt-10">
-                    <div
-                        class="segmented segmented-elevated"
-                        role="tablist"
-                        aria-label="Select operating system"
-                    >
-                        {osDownloads.map((os, index) => (
-                            <button
-                                type="button"
-                                role="tab"
-                                id={`os-tab-${os.id}`}
-                                aria-selected={index === 0 ? 'true' : 'false'}
-                                aria-controls={`os-panel-${os.id}`}
-                                data-os-tab={os.id}
-                                class="segmented-tab"
-                            >
-                                {os.label}
-                            </button>
-                        ))}
-                    </div>
-
-                    {osDownloads.map((os, index) => (
-                        <div
-                            id={`os-panel-${os.id}`}
-                            role="tabpanel"
-                            aria-labelledby={`os-tab-${os.id}`}
-                            data-os-panel={os.id}
-                            class={index === 0 ? 'os-panel-animate mt-8 block' : 'mt-8 hidden'}
-                        >
-                            <div class="hairline-strong grid gap-8 border-t pt-8 md:grid-cols-[1.3fr_0.7fr] md:items-start">
-                                <div class="min-w-0">
-                                    <h3 class="type-body ink-primary font-semibold">
-                                        {os.installerName}
-                                    </h3>
-                                    <p class="type-sm ink-muted mt-1 font-mono">
-                                        {os.artifact}
-                                    </p>
-                                    <p class="type-body ink-muted mt-4 max-w-[58ch]">
-                                        {os.notes}
-                                    </p>
-                                    <p class="type-sm ink-muted mt-4">
-                                        {os.requirement}
-                                    </p>
-                                </div>
-                                <div class="flex flex-col items-start gap-3 md:items-end">
-                                    <a
-                                        href={os.href}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="btn-cta no-underline"
-                                    >
-                                        <span>{os.ctaLabel}</span>
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                            <polyline points="7 10 12 15 17 10" />
-                                            <line x1="12" y1="15" x2="12" y2="3" />
-                                        </svg>
-                                    </a>
-                                    <a
-                                        href={`${repoUrl}/releases`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="nav-link underline decoration-current/40 underline-offset-4"
-                                    >
-                                        Browse all releases and portable builds
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </section>
-
         <!-- Sequential Workflow + Product Visuals -->
-        <section id="workflow" class="canvas-section px-5 py-20 sm:px-6 md:py-28">
+        <section id="workflow" class="surface-section px-5 py-20 sm:px-6 md:py-28">
             <div class="mx-auto max-w-[1160px]">
                 <div class="max-w-[62ch]" data-reveal>
                     <h2 class="type-heading ink-primary">
@@ -549,7 +485,7 @@ const capabilities = [
         </section>
 
         <!-- Studio Capabilities Matrix -->
-        <section id="features" class="surface-section px-5 py-20 sm:px-6 md:py-24">
+        <section id="features" class="canvas-section px-5 py-20 sm:px-6 md:py-24">
             <div class="mx-auto max-w-[1160px]" data-reveal>
                 <div class="max-w-[60ch]">
                     <h2 class="type-heading ink-primary">
@@ -975,40 +911,6 @@ const capabilities = [
                 setZoom(false);
             }
         });
-
-        // OS Download Switcher (auto-selects visitor OS on load)
-        const osTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-os-tab]'));
-        const osPanels = Array.from(document.querySelectorAll<HTMLElement>('[data-os-panel]'));
-
-        const selectOs = (osId: string) => {
-            for (const tab of osTabs) {
-                tab.setAttribute('aria-selected', tab.dataset.osTab === osId ? 'true' : 'false');
-            }
-            for (const panel of osPanels) {
-                const active = panel.dataset.osPanel === osId;
-                panel.classList.toggle('hidden', !active);
-                panel.classList.toggle('block', active);
-                panel.classList.toggle('os-panel-animate', active);
-            }
-        };
-
-        for (const tab of osTabs) {
-            tab.addEventListener('click', () => {
-                const osId = tab.dataset.osTab;
-                if (osId) selectOs(osId);
-            });
-        }
-
-        const ua = navigator.userAgent.toLowerCase();
-        if (ua.includes('android')) {
-            selectOs('android');
-        } else if (ua.includes('mac os') || ua.includes('macintosh')) {
-            selectOs('macos');
-        } else if (ua.includes('linux')) {
-            selectOs('linux');
-        } else {
-            selectOs('windows');
-        }
 
         // Copy MCP Command
         const copyBtn = document.getElementById('copy-mcp-btn');
