@@ -1,8 +1,8 @@
 <div align="center">
 
 <h1>
-  <a href="https://github.com/AlexGalhardo/doclip" target="_blank" rel="noopener noreferrer">
-    <img src="assets/logo.png" alt="DoClip" width="160">
+  <a href="https://alexgalhardo.github.io/doclip" target="_blank" rel="noopener noreferrer">
+    <img src="assets/logo.png" alt="DoClip" width="140">
   </a>
 </h1>
 
@@ -13,40 +13,77 @@
 <a href="desktop/Cargo.toml"><img src="https://img.shields.io/badge/rust-1.99%2B-orange?logo=rust&logoColor=white" alt="Rust 1.99+"></a>
 <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 
-### Download, organize, trim, visually crop, and extract audio from short videos on your own machine
+### Save, edit, and play every short clip locally on Windows, macOS, Linux, and Android
+
+**[Website](https://alexgalhardo.github.io/doclip)** · **[Download Latest Release](https://github.com/AlexGalhardo/doclip/releases/latest)** · **[Changelog](CHANGELOG.md)** · **[Documentation](docs/)**
 
 <br/>
 
 </div>
 
-## Introduction
+## Split Inspector & Synced-Audio Player
 
-**Why scatter your short videos, reaction clips, and Reels across random cloud websites and tools when one local, cross-platform vault can download, organize, edit, and play everything offline?**
+Browse your entire local library on the left while playing `.mp4` videos and `.mp3` tracks with synced audio, clickable timeline scrubbing, `0.5x` to `2x` speed controls, one-click `.mp3` audio extraction, live disk usage per folder, and session-guarded deletion on the right.
 
-DoClip is an open-source (MIT), local-first short-video built in **Rust** and **GPUI** across three synchronized targets sharing a single SQLite database (`shared/doclip.sqlite`) and a unified domain core (`shared/`):
+<p align="center">
+  <img src="site/public/images/doclip-home.png" alt="DoClip Split Inspector Home Vault with YouTube-style overlay video player" width="100%">
+</p>
 
-- **All your short videos and audio in one structured vault (`exports/`).**
-  - Strict `snake_case` Vault folders inside `exports/` (12 pre-seeded defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`), each organized into `video/` and `audio/`.
-  - Categories stay automatically linked to Vault folder names (UPPERCASE alphanumeric, up to 20 categories), and every asset enforces a unified name (`title == file_stem` on disk, 4–128 characters, globally unique across all folders and categories).
-  - Live disk usage in bytes per Vault folder and per individual clip, creation timestamps, one-click Copy Path, and session-scoped delete protection (hidden delete controls unless explicitly enabled in Settings).
-- **Multi-platform downloads with two-stage preview & live progress.**
-  - Dedicated screens for **YouTube**, **X.com**, **Reddit** (with optional `cookies.txt` or browser cookie support), **Instagram**, and **TikTok** powered by `yt-dlp` / `youtube-dl`.
-  - Strict **10-minute (`600s`) ceiling**, `.mp4` and `.mp3` output formats, and one-click `.mp3` audio extraction directly from any video preview into `<vault>/audio/`.
-- **Built-in video editor & 1-click 60-second Reels splitter.**
-  - **Edit Video:** start/end trim timestamps + visual mouse-drag crop directly on the video preview powered by FFmpeg.
-  - **60 Seconds:** automatically splits videos (> 1 min and <= 10 min) into 60-second chunks ready for Instagram Reels.
-  - **Inline video playback:** clickable YouTube-style timeline scrubber, Play/Pause, seek, and playback speeds up to **2x** (`0.5x`, `1x`, `1.25x`, `1.5x`, `2x`).
-- **Full i18n & three synchronized targets.**
-  - English (default), Portuguese, and Spanish selectable in Settings, light/dark themes, collapsible sidebar, zoom (`80%`, `100%`, `120%`), fullscreen, and local auto-upgrade.
+- **Predictable local folder structure:** everything lives under `exports/` in lowercase `snake_case` vaults with `video/` and `audio/` subdirectories, level-2 nested collections (e.g. `exports/games/gta6`), and unified file naming (`title == file_stem`, globally unique across SQLite and disk).
+- **Pure monochrome themes & full i18n:** instant switch between Light and Dark themes across Desktop, Web, and Mobile, with interface support in **English**, **Português**, and **Español**.
+
+## Five-Platform Downloader
+
+Paste links from **YouTube**, **X.com**, **Reddit** (with optional `cookies.txt` or browser cookie authentication), **Instagram**, or **TikTok**. Inspect metadata first, enforce the strict **10-minute (`600s`) ceiling**, pick `.mp4` or `.mp3`, and save directly to disk via `yt-dlp` and FFmpeg.
+
+<p align="center">
+  <img src="site/public/images/doclip-download.png" alt="DoClip five-platform downloader with live yt-dlp progress and recent saves" width="100%">
+</p>
+
+- **Two-stage live progress:** inspect source resolution and duration before downloading, with real-time progress bar and recent saves feed right beside the workbench.
+- **One-click MP3 extraction:** pull standalone `.mp3` audio from any video directly into `<vault>/audio/` while automatically preventing duplicate extractions.
+
+## FFmpeg Trim & Visual Crop Studio
+
+Drag directly over the video preview frame to crop widescreen clips into vertical `9:16` Reels or `1:1` square cuts, pick exact start and end trim timestamps, inspect the live FFmpeg filter graph, and render locally without opening a heavy video editor.
+
+<p align="center">
+  <img src="site/public/images/doclip-editor.png" alt="DoClip visual crop and trim studio powered by FFmpeg" width="100%">
+</p>
+
+- **Interactive visual crop + presets:** freehand mouse-drag crop directly over the frame plus instant `16:9`, `9:16 Vertical`, and `1:1 Square` presets.
+- **Visual Trim Range bar:** set start/end timestamps (`MM:SS`) with immediate window duration feedback and live local FFmpeg rendering.
+
+## 60-Second Reels Splitter & Native Android App
+
+Feed any video between 1 and 10 minutes into **60 Seconds** to automatically plan and export exact 60-second chunks ready for Instagram Reels, and carry the same SQLite library on **Android** with native `VideoView` playback and `MediaMuxer` splitting.
+
+<p align="center">
+  <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip 60-second Reels splitter alongside the native Android app" width="100%">
+</p>
+
+- **Automatic chunk planning:** e.g. a `04:12` clip generates 5 numbered Reels (`60s + 60s + 60s + 60s + 12s`) saved directly to your chosen folder.
+- **Native installers for every OS:** Windows Inno Setup (`.exe`), macOS Apple Silicon (`.dmg`), Debian/Ubuntu Linux (`.deb`), universal Linux (`.AppImage`), and Android (`.apk`).
+
+## Local MCP Server for AI Agents
+
+DoClip ships with a built-in JSON-RPC 2.0 **MCP server** over `stdio` (`doclip-desktop --mcp`) and localhost HTTP (`http://127.0.0.1:7337/mcp`) with **11 tools** and **2 live library resources** so Claude Code, Cursor, Gemini CLI, or Codex can manage your local clips directly.
+
+```bash
+claude mcp add doclip -- doclip-desktop --mcp
+```
+
+Read the full reference in [`docs/mcp-server.md`](docs/mcp-server.md).
 
 ## Monorepo Targets
 
 | Target | Role | Stack |
 | :--- | :--- | :--- |
 | `shared/` | Shared domain rules, PBKDF2 authentication (`alex`/`alex123`), i18n, SQLite store, and `yt-dlp`/FFmpeg pipeline | Rust (`ring`, `serde`, `chrono`) |
-| `desktop/` | Native Windows 10 desktop application (3-column Home, live inline video player, visual crop, local auto-upgrade) | Rust, GPUI Kit, Laravel Rust, SQLite |
+| `desktop/` | Native desktop app for Windows, macOS, and Linux (Split Workbench UI, live synced audio/video player, visual crop, local auto-upgrade, MCP server) | Rust, GPUI Kit, Laravel Rust, SQLite |
 | `web/` | Full-stack self-hosted web application with HTTP Range video streaming and REST API | Rust (`laravel-rust` + Inertia), React, TypeScript, Tailwind CSS v4, Vite, Bun |
-| `mobile/` | Native Android APK (local SQLite Vault, Android `VideoView`, native `MediaMuxer` trim/60s split, optional LAN bridge) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
+| `mobile/` | Native Android APK (local SQLite library, Android `VideoView`, native `MediaMuxer` trim/60s split, share-sheet capture, optional LAN bridge) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
+| `site/` | Static commercial landing page deployed automatically to GitHub Pages (`alexgalhardo.github.io/doclip`) | Astro 7.5, Tailwind CSS v4, Bun |
 
 ## Docs
 
@@ -56,6 +93,7 @@ Read the technical documentation in [`docs/`](docs/):
 - [Database Schema](docs/database-schema.md)
 - [Domain Rules](docs/domain-doclip.md)
 - [Media Tools (`yt-dlp` & FFmpeg)](docs/media-tools.md)
+- [MCP Server](docs/mcp-server.md)
 - [Release Workflow](docs/release-workflow.md)
 - [Testing & Debugging](docs/testing-and-debugging.md)
 
