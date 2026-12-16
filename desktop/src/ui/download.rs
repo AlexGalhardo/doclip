@@ -13,7 +13,7 @@ use crate::domain::{
     vault_media_subdir,
 };
 use crate::i18n::tr;
-use crate::ui::MemeVaultApp;
+use crate::ui::DoClipApp;
 use crate::ui::common::{emerald_text, indigo, labeled_field};
 use crate::ui::preview::render_preview_panel;
 
@@ -39,7 +39,7 @@ pub struct DownloadUiState {
 }
 
 impl DownloadUiState {
-    pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://..."));
         let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. funny_clip"));
         Self {
@@ -59,9 +59,9 @@ impl DownloadUiState {
 }
 
 pub fn render_download_page(
-    app: &MemeVaultApp,
+    app: &DoClipApp,
     platform: MediaPlatform,
-    cx: &mut Context<MemeVaultApp>,
+    cx: &mut Context<DoClipApp>,
 ) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;

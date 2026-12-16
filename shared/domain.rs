@@ -10,7 +10,7 @@ pub const MAX_DURATION_SECS: f64 = 600.0;
 /// Duration of each automatic Instagram Reels clip in seconds (1 minute).
 pub const SPLIT_CHUNK_SECS: f64 = 60.0;
 
-/// Maximum number of categories allowed in MemeVault.
+/// Maximum number of categories allowed in DoClip.
 pub const MAX_CATEGORIES: usize = 20;
 
 /// Maximum Vault folder nesting depth (`0: exports/`, `1: exports/games/`, `2: exports/games/gta6/`).
@@ -617,7 +617,7 @@ pub struct HistoryEntry {
     pub created_at: String,
 }
 
-/// Complete read snapshot of the MemeVault database.
+/// Complete read snapshot of the DoClip database.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VaultSnapshot {
     pub categories: Vec<Category>,
@@ -749,7 +749,7 @@ pub struct SplitSegment {
     pub duration_secs: f64,
 }
 
-/// Enforces the 10-minute (600-second) maximum duration policy across MemeVault.
+/// Enforces the 10-minute (600-second) maximum duration policy across DoClip.
 ///
 /// # Errors
 /// Returns a Portuguese error message when duration is non-positive or greater than 10 minutes.
@@ -759,7 +759,7 @@ pub fn validate_duration(duration_secs: f64) -> Result<(), String> {
     }
     if duration_secs > MAX_DURATION_SECS {
         return Err(format!(
-            "Vídeo com {} excede o limite máximo de 10 minutos (10:00) aceito pelo MemeVault.",
+            "Vídeo com {} excede o limite máximo de 10 minutos (10:00) aceito pelo DoClip.",
             format_duration(duration_secs)
         ));
     }

@@ -12,7 +12,7 @@ use crate::domain::{
 };
 use crate::i18n::tr;
 use crate::store::VaultDeleteMode;
-use crate::ui::MemeVaultApp;
+use crate::ui::DoClipApp;
 use crate::ui::common::{indigo, labeled_field, red_danger, red_danger_hover};
 
 /// Active modal dialog state for creation, editing/renaming, and deletion confirmation.
@@ -47,7 +47,7 @@ pub struct ModalInputs {
 }
 
 impl ModalInputs {
-    pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let asset_name_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("Unified asset name (4–128 chars)"));
         let category_name_input =
@@ -60,9 +60,9 @@ impl ModalInputs {
 }
 
 pub fn render_active_modal(
-    app: &MemeVaultApp,
+    app: &DoClipApp,
     modal: &ActiveModal,
-    cx: &mut Context<MemeVaultApp>,
+    cx: &mut Context<DoClipApp>,
 ) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;

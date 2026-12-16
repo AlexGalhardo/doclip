@@ -2,38 +2,38 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STAMP="${MEMEVAULT_BUILD_STAMP:-$(date +%d-%m-%Y_%H-%M)}"
-export MEMEVAULT_BUILD_STAMP="$STAMP"
+STAMP="${DOCLIP_BUILD_STAMP:-$(date +%d-%m-%Y_%H-%M)}"
+export DOCLIP_BUILD_STAMP="$STAMP"
 
 TARGET="${1:-}"
 if [ -n "$TARGET" ]; then
     ARCH_LABEL="$TARGET"
     BUILD_ARGS=(--release --target "$TARGET")
-    BIN_PATH="target/${TARGET}/release/memevault-desktop"
+    BIN_PATH="target/${TARGET}/release/doclip-desktop"
 else
     ARCH_LABEL="$(uname -m)-apple-darwin"
     BUILD_ARGS=(--release)
-    BIN_PATH="target/release/memevault-desktop"
+    BIN_PATH="target/release/doclip-desktop"
 fi
 
-PKG_NAME="memevault-desktop-macos-${ARCH_LABEL}_${STAMP}"
+PKG_NAME="doclip-desktop-macos-${ARCH_LABEL}_${STAMP}"
 OUT_DIR="${SCRIPT_DIR}/dist-macos"
-APP_BUNDLE="${OUT_DIR}/MemeVault.app"
+APP_BUNDLE="${OUT_DIR}/DoClip.app"
 
-echo "=== Compilando MemeVault Desktop macOS (${ARCH_LABEL}) [${STAMP}] ==="
+echo "=== Compilando DoClip Desktop macOS (${ARCH_LABEL}) [${STAMP}] ==="
 cd "$SCRIPT_DIR"
 cargo build "${BUILD_ARGS[@]}"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Resources"
-cp "$BIN_PATH" "${APP_BUNDLE}/Contents/MacOS/memevault-desktop"
-chmod +x "${APP_BUNDLE}/Contents/MacOS/memevault-desktop"
+cp "$BIN_PATH" "${APP_BUNDLE}/Contents/MacOS/doclip-desktop"
+chmod +x "${APP_BUNDLE}/Contents/MacOS/doclip-desktop"
 cp "assets/logo.svg" "${APP_BUNDLE}/Contents/Resources/logo.svg"
 cp "assets/logo.png" "${APP_BUNDLE}/Contents/Resources/logo.png"
 
 # Generate native macOS .icns if sips/iconutil are available
 if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
-    ICONSET="${OUT_DIR}/MemeVault.iconset"
+    ICONSET="${OUT_DIR}/DoClip.iconset"
     rm -rf "$ICONSET"
     mkdir -p "$ICONSET"
     for sz in 16 32 128 256; do
@@ -49,11 +49,11 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>MemeVault</string>
+    <string>DoClip</string>
     <key>CFBundleDisplayName</key>
-    <string>MemeVault</string>
+    <string>DoClip</string>
     <key>CFBundleIdentifier</key>
-    <string>com.alexgalhardo.memevault</string>
+    <string>com.alexgalhardo.doclip</string>
     <key>CFBundleVersion</key>
     <string>1.0.0</string>
     <key>CFBundleShortVersionString</key>
@@ -61,7 +61,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
-    <string>memevault-desktop</string>
+    <string>doclip-desktop</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>NSHighResolutionCapable</key>
@@ -70,5 +70,5 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-tar -C "$OUT_DIR" -czf "${SCRIPT_DIR}/${PKG_NAME}.tar.gz" "MemeVault.app"
+tar -C "$OUT_DIR" -czf "${SCRIPT_DIR}/${PKG_NAME}.tar.gz" "DoClip.app"
 echo "Pacote macOS gerado: ${SCRIPT_DIR}/${PKG_NAME}.tar.gz"

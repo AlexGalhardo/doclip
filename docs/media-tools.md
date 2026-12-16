@@ -1,29 +1,29 @@
 # Media Tools (`yt-dlp`, FFmpeg, and Platform Cookies)
 
-MemeVault delegates remote video downloading to **`yt-dlp`** (or `youtube-dl`) and local video/audio processing to **`ffmpeg`** / **`ffprobe`**.
+DoClip delegates remote video downloading to **`yt-dlp`** (or `youtube-dl`) and local video/audio processing to **`ffmpeg`** / **`ffprobe`**.
 
 ## Tool Discovery
 
 `shared/media.rs::discover_tools_with_cookies` searches in priority order:
 1. Custom paths saved in SQLite `app_prefs` (`yt_dlp_path`, `ffmpeg_path`, `ffprobe_path`)
 2. System `PATH`
-3. Managed directory `%LOCALAPPDATA%\MemeVault\bin` (populated by the one-click *"Install yt-dlp"* button in Settings)
+3. Managed directory `%LOCALAPPDATA%\DoClip\bin` (populated by the one-click *"Install yt-dlp"* button in Settings)
 4. Standard Windows locations (`Stuarty-FFmpeg`, WinGet Links, Python `Scripts`, executable directory)
 
 ## Two-Stage Downloads
 
 1. **Stage 1 (Probe):** Runs `yt-dlp --dump-json --no-playlist --no-warnings <url>`, validates the 10-minute ceiling, and downloads the preview thumbnail.
-2. **Stage 2 (Download):** Runs `yt-dlp` with `--progress-template download:MEMEVAULT_PCT:%(progress._percent_str)s`, streaming live 0..100% progress into the UI and writing `.mp4` into `exports/<vault>/video/` or `.mp3` into `exports/<vault>/audio/`.
+2. **Stage 2 (Download):** Runs `yt-dlp` with `--progress-template download:DOCLIP_PCT:%(progress._percent_str)s`, streaming live 0..100% progress into the UI and writing `.mp4` into `exports/<vault>/video/` or `.mp3` into `exports/<vault>/audio/`.
 
 ## Reddit & Login-Gated Platform Authentication
 
 Reddit requires authenticated cookies for standard `reddit.com/r/.../comments/...` post URLs (while direct `v.redd.it/.../HLSPlaylist.m3u8` URLs download anonymously).
 
-MemeVault supports two official `yt-dlp` authentication modes configurable directly on the **Reddit Download** screen or in **Settings**:
+DoClip supports two official `yt-dlp` authentication modes configurable directly on the **Reddit Download** screen or in **Settings**:
 
 1. **Netscape `cookies.txt` file (`--cookies <file>` — recommended on Windows):**
    - Export cookies from your browser using a standard extension (e.g., *Get cookies.txt LOCALLY*).
-   - Select the file via **Select cookies.txt** in Desktop/Settings, enter its path in Web Settings, or drop it at `shared/cookies.txt` / `%LOCALAPPDATA%\MemeVault\cookies.txt` for automatic detection.
+   - Select the file via **Select cookies.txt** in Desktop/Settings, enter its path in Web Settings, or drop it at `shared/cookies.txt` / `%LOCALAPPDATA%\DoClip\cookies.txt` for automatic detection.
 2. **Browser cookies (`--cookies-from-browser <browser>`):**
    - Supported browsers: `firefox`, `chrome`, `edge`, `brave`.
    - Note: On Windows, Chrome/Edge lock their live SQLite cookie database with DPAPI while open; Firefox or an exported `cookies.txt` file works reliably at all times.

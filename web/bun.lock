@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "memevault-web",
+      "name": "doclip-web",
       "dependencies": {
         "@inertiajs/react": "^2.0.0",
         "lucide-react": "^0.511.0",

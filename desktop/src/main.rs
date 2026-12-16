@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     let backend = match DesktopBackend::boot(db_path) {
         Ok(b) => b,
         Err(err) => {
-            eprintln!("Erro ao inicializar MemeVault Desktop: {err}");
+            eprintln!("Erro ao inicializar DoClip Desktop: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -84,7 +84,7 @@ fn main() -> ExitCode {
             };
             let backend = backend.clone();
             gpui_kit::open_window(options, cx, move |window, cx| {
-                window.set_window_title(&format!("MemeVault · {}", app::BUILD_DISPLAY));
+                window.set_window_title(&format!("DoClip · {}", app::BUILD_DISPLAY));
                 let root_view = cx.new(|cx| DesktopRoot::new(backend, window, cx));
                 cx.new(|cx| Root::new(root_view, window, cx))
             })

@@ -5,10 +5,10 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION};
-use crate::ui::MemeVaultApp;
+use crate::ui::DoClipApp;
 use crate::ui::common::{emerald_soft, emerald_text, indigo, indigo_soft};
 
-pub fn render_mcp_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> impl IntoElement {
+pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let border = theme.border;
@@ -22,16 +22,16 @@ pub fn render_mcp_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> im
         .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/mcp"));
     let exe_path = std::env::current_exe()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "C:\\dev\\vault\\desktop\\memevault-desktop.exe".to_string());
+        .unwrap_or_else(|_| "C:\\dev\\vault\\desktop\\doclip-desktop.exe".to_string());
     let db_path = app.backend.db_path().display().to_string();
 
     let stdio_json = format!(
-        "{{\n  \"mcpServers\": {{\n    \"memevault\": {{\n      \"command\": \"{}\",\n      \"args\": [\"--mcp\", \"--db\", \"{}\"]\n    }}\n  }}\n}}",
+        "{{\n  \"mcpServers\": {{\n    \"doclip\": {{\n      \"command\": \"{}\",\n      \"args\": [\"--mcp\", \"--db\", \"{}\"]\n    }}\n  }}\n}}",
         exe_path.replace('\\', "\\\\"),
         db_path.replace('\\', "\\\\"),
     );
     let http_json = format!(
-        "{{\n  \"mcpServers\": {{\n    \"memevault-http\": {{\n      \"url\": \"{endpoint}\"\n    }}\n  }}\n}}"
+        "{{\n  \"mcpServers\": {{\n    \"doclip-http\": {{\n      \"url\": \"{endpoint}\"\n    }}\n  }}\n}}"
     );
 
     let stdio_copy = stdio_json.clone();
@@ -64,7 +64,7 @@ pub fn render_mcp_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> im
                                     div()
                                         .text_base()
                                         .font_bold()
-                                        .child("MemeVault MCP Server (JSON-RPC 2.0)"),
+                                        .child("DoClip MCP Server (JSON-RPC 2.0)"),
                                 )
                                 .child(div().text_xs().text_color(muted).child(format!(
                                     "Protocol {MCP_PROTOCOL_VERSION} · {} autonomous tools + 2 live resources · stdio & local HTTP",
@@ -156,7 +156,7 @@ pub fn render_mcp_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> im
                     div()
                         .text_base()
                         .font_bold()
-                        .child("Step-by-Step Guide: Connect an AI Agent to MemeVault"),
+                        .child("Step-by-Step Guide: Connect an AI Agent to DoClip"),
                 )
                 .child(
                     v_flex()
@@ -166,7 +166,7 @@ pub fn render_mcp_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> im
                         .child("1. Choose your transport: stdio (`--mcp`, works even when the Desktop window is closed) or local HTTP (`127.0.0.1:7337/mcp`, click Start above).")
                         .child("2. Copy one of the ready-to-use JSON configurations below using the Copy button.")
                         .child("3. Paste it into your AI client's MCP settings (Claude Desktop `claude_desktop_config.json`, Cursor `.cursor/mcp.json`, Antigravity MCP config, or VS Code `mcp.json`).")
-                        .child("4. Restart your AI agent and ask e.g.: \"List my MemeVault folders, create exports/games/gta6, and download this YouTube short into it.\""),
+                        .child("4. Restart your AI agent and ask e.g.: \"List my DoClip folders, create exports/games/gta6, and download this YouTube short into it.\""),
                 )
                 .child(
                     h_flex()
@@ -315,7 +315,7 @@ pub fn render_mcp_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> im
                         .gap_1()
                         .text_xs()
                         .text_color(muted)
-                        .child("Resources: `memevault://snapshot` (full live Vault JSON) · `memevault://history` (activity audit log)"),
+                        .child("Resources: `doclip://snapshot` (full live Vault JSON) · `doclip://history` (activity audit log)"),
                 ),
         )
 }

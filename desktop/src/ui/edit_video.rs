@@ -13,7 +13,7 @@ use gpui_kit::*;
 
 use crate::domain::{CropRect, format_bytes, format_duration};
 use crate::i18n::tr;
-use crate::ui::MemeVaultApp;
+use crate::ui::DoClipApp;
 use crate::ui::common::{amber_text, indigo, labeled_field};
 use crate::ui::preview::render_preview_panel;
 
@@ -61,7 +61,7 @@ pub struct EditVideoUiState {
 }
 
 impl EditVideoUiState {
-    pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let start_input = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder("00:00");
             s.set_value("00:00", window, cx);
@@ -90,10 +90,7 @@ impl EditVideoUiState {
     }
 }
 
-pub fn render_edit_video_page(
-    app: &MemeVaultApp,
-    cx: &mut Context<MemeVaultApp>,
-) -> impl IntoElement {
+pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let dark = app.dark;

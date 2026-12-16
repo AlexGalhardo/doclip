@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.alexgalhardo.memevault"
+    package="com.alexgalhardo.doclip"
     android:versionCode="1"
     android:versionName="1.0.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
@@ -10,11 +10,11 @@
         android:allowBackup="false"
         android:debuggable="true"
         android:usesCleartextTraffic="true"
-        android:icon="@drawable/memevault"
-        android:label="MemeVault"
-        android:theme="@style/MemeVaultTheme">
+        android:icon="@drawable/doclip"
+        android:label="DoClip"
+        android:theme="@style/DoClipTheme">
         <activity
-            android:name="com.alexgalhardo.memevault.MemeVaultActivity"
+            android:name="com.alexgalhardo.doclip.DoClipActivity"
             android:exported="true"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout"
             android:windowSoftInputMode="adjustResize">

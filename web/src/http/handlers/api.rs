@@ -62,7 +62,7 @@ fn json_err(status: StatusCode, msg: impl Into<String>) -> Response {
 }
 
 fn resolve_db_path() -> PathBuf {
-    std::env::var("MEMEVAULT_DB_PATH")
+    std::env::var("DOCLIP_DB_PATH")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
@@ -188,7 +188,7 @@ pub async fn create_category(AxumJson(payload): AxumJson<CategoryPayload>) -> Re
     }
 }
 
-/// Downloads official `yt-dlp.exe` into `%LOCALAPPDATA%\MemeVault\bin\yt-dlp.exe`.
+/// Downloads official `yt-dlp.exe` into `%LOCALAPPDATA%\DoClip\bin\yt-dlp.exe`.
 pub async fn install_ytdlp() -> Response {
     let result = tokio::task::spawn_blocking(media::install_yt_dlp_windows).await;
     match result {

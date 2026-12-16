@@ -4,20 +4,20 @@ fn main() {
     println!("cargo:rerun-if-changed=public/logo.png");
     println!("cargo:rerun-if-changed=database/migrations");
     println!("cargo:rerun-if-changed=src");
-    println!("cargo:rerun-if-env-changed=MEMEVAULT_BUILD_STAMP");
+    println!("cargo:rerun-if-env-changed=DOCLIP_BUILD_STAMP");
     println!("cargo:rerun-if-env-changed=AUTH_ENABLED");
 
     let (build_date, build_time, build_display) = resolve_build_stamp();
-    let build_tag = format!("memevault-web_{build_date}_{build_time}");
+    let build_tag = format!("doclip-web_{build_date}_{build_time}");
 
-    println!("cargo:rustc-env=MEMEVAULT_BUILD_DATE={build_date}");
-    println!("cargo:rustc-env=MEMEVAULT_BUILD_TIME={build_time}");
-    println!("cargo:rustc-env=MEMEVAULT_BUILD_TAG={build_tag}");
-    println!("cargo:rustc-env=MEMEVAULT_BUILD_DISPLAY={build_display}");
+    println!("cargo:rustc-env=DOCLIP_BUILD_DATE={build_date}");
+    println!("cargo:rustc-env=DOCLIP_BUILD_TIME={build_time}");
+    println!("cargo:rustc-env=DOCLIP_BUILD_TAG={build_tag}");
+    println!("cargo:rustc-env=DOCLIP_BUILD_DISPLAY={build_display}");
 }
 
 fn resolve_build_stamp() -> (String, String, String) {
-    if let Ok(raw) = std::env::var("MEMEVAULT_BUILD_STAMP") {
+    if let Ok(raw) = std::env::var("DOCLIP_BUILD_STAMP") {
         let trimmed = raw.trim();
         if let Some((date_part, time_part)) = trimmed.split_once('_') {
             let d_parts: Vec<&str> = date_part.split('-').collect();

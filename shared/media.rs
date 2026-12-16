@@ -100,13 +100,13 @@ fn new_hidden_command(program: &Path) -> Command {
     cmd
 }
 
-/// Returns the user-local `%LOCALAPPDATA%\MemeVault\bin` directory for managed tools.
+/// Returns the user-local `%LOCALAPPDATA%\DoClip\bin` directory for managed tools.
 #[must_use]
 pub fn managed_bin_dir() -> PathBuf {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        PathBuf::from(local).join("MemeVault").join("bin")
+        PathBuf::from(local).join("DoClip").join("bin")
     } else if let Some(home) = std::env::var_os("HOME") {
-        PathBuf::from(home).join(".memevault").join("bin")
+        PathBuf::from(home).join(".doclip").join("bin")
     } else {
         PathBuf::from("bin")
     }
@@ -166,7 +166,7 @@ fn resolve_cookies_file(preferred: &str) -> Option<PathBuf> {
             return Some(p);
         }
     }
-    if let Ok(env_path) = std::env::var("MEMEVAULT_COOKIES_FILE") {
+    if let Ok(env_path) = std::env::var("DOCLIP_COOKIES_FILE") {
         let p = PathBuf::from(env_path.trim());
         if p.is_file() {
             return Some(p);
@@ -613,10 +613,10 @@ fn download_preview_thumbnail(
     Some(raw_file)
 }
 
-/// Parses a `yt-dlp` progress percentage from a stdout line (`MEMEVAULT_PCT: 42.3%` or `[download] 42.3%`).
+/// Parses a `yt-dlp` progress percentage from a stdout line (`DOCLIP_PCT: 42.3%` or `[download] 42.3%`).
 #[must_use]
 pub fn parse_ytdlp_percent(line: &str) -> Option<f32> {
-    let candidate = if let Some(rest) = line.split("MEMEVAULT_PCT:").nth(1) {
+    let candidate = if let Some(rest) = line.split("DOCLIP_PCT:").nth(1) {
         rest.trim()
     } else if line.contains("[download]") && line.contains('%') {
         line.split_whitespace().find(|tok| tok.ends_with('%'))?
@@ -759,7 +759,7 @@ where
                 "--no-warnings",
                 "--newline",
                 "--progress-template",
-                "download:MEMEVAULT_PCT:%(progress._percent_str)s",
+                "download:DOCLIP_PCT:%(progress._percent_str)s",
             ]);
             if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
                 cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
@@ -1244,8 +1244,8 @@ mod tests {
 
     #[test]
     fn parses_ytdlp_percentage_lines() {
-        assert_eq!(parse_ytdlp_percent("MEMEVAULT_PCT: 42.5%"), Some(42.5));
-        assert_eq!(parse_ytdlp_percent("MEMEVAULT_PCT: 100.0%"), Some(100.0));
+        assert_eq!(parse_ytdlp_percent("DOCLIP_PCT: 42.5%"), Some(42.5));
+        assert_eq!(parse_ytdlp_percent("DOCLIP_PCT: 100.0%"), Some(100.0));
         assert_eq!(
             parse_ytdlp_percent("[download]  67.8% of 12.34MiB at 2.10MiB/s ETA 00:02"),
             Some(67.8)

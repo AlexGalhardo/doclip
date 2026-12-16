@@ -2,32 +2,32 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STAMP="${MEMEVAULT_BUILD_STAMP:-$(date +%d-%m-%Y_%H-%M)}"
-export MEMEVAULT_BUILD_STAMP="$STAMP"
+STAMP="${DOCLIP_BUILD_STAMP:-$(date +%d-%m-%Y_%H-%M)}"
+export DOCLIP_BUILD_STAMP="$STAMP"
 
 ARCH="$(uname -m)"
 OUT_DIR="${SCRIPT_DIR}/dist-linux"
-PKG_NAME="memevault-desktop-linux-${ARCH}_${STAMP}"
+PKG_NAME="doclip-desktop-linux-${ARCH}_${STAMP}"
 STAGE="${OUT_DIR}/${PKG_NAME}"
 
-echo "=== Compilando MemeVault Desktop Linux (${ARCH}) [${STAMP}] ==="
+echo "=== Compilando DoClip Desktop Linux (${ARCH}) [${STAMP}] ==="
 cd "$SCRIPT_DIR"
 cargo build --release
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/icons"
-cp "target/release/memevault-desktop" "$STAGE/memevault-desktop"
-chmod +x "$STAGE/memevault-desktop"
-cp "assets/logo.svg" "$STAGE/icons/memevault.svg"
-cp "assets/logo.png" "$STAGE/icons/memevault.png"
+cp "target/release/doclip-desktop" "$STAGE/doclip-desktop"
+chmod +x "$STAGE/doclip-desktop"
+cp "assets/logo.svg" "$STAGE/icons/doclip.svg"
+cp "assets/logo.png" "$STAGE/icons/doclip.png"
 
-cat > "$STAGE/memevault.desktop" <<'EOF'
+cat > "$STAGE/doclip.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=MemeVault
+Name=DoClip
 Comment=Hub pessoal de vídeos curtos e memes (Laravel Rust + GPUI Kit + SQLite)
-Exec=memevault-desktop
-Icon=memevault
+Exec=doclip-desktop
+Icon=doclip
 Terminal=false
 Categories=AudioVideo;Video;Utility;
 EOF

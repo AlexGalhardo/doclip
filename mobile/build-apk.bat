@@ -2,17 +2,17 @@
 setlocal
 
 set "PROJECT_DIR=%~dp0"
-if defined MEMEVAULT_BUILD_STAMP (
-    set "STAMP=%MEMEVAULT_BUILD_STAMP%"
+if defined DOCLIP_BUILD_STAMP (
+    set "STAMP=%DOCLIP_BUILD_STAMP%"
 ) else (
     for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format dd-MM-yyyy_HH-mm"') do set "STAMP=%%i"
 )
-set "APK_NAME=memevault-mobile_%STAMP%.apk"
-set "MEMEVAULT_BUILD_STAMP=%STAMP%"
+set "APK_NAME=doclip-mobile_%STAMP%.apk"
+set "DOCLIP_BUILD_STAMP=%STAMP%"
 
 set "DESKTOP_DIR=%PROJECT_DIR%..\desktop\"
 if exist "%DESKTOP_DIR%Cargo.toml" (
-    copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000001_create_memevault_tables.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_memevault_tables.rs" >nul
+    copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.svg" "%PROJECT_DIR%assets\logo.svg" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.png" "%PROJECT_DIR%assets\logo.png" >nul
 )
@@ -56,14 +56,14 @@ if errorlevel 1 (
 )
 
 set "SRC_APK="
-if exist "%PROJECT_DIR%target\debug\apk\memevault-android.apk" (
-    set "SRC_APK=%PROJECT_DIR%target\debug\apk\memevault-android.apk"
-) else if exist "%PROJECT_DIR%target\aarch64-linux-android\debug\apk\memevault-android.apk" (
-    set "SRC_APK=%PROJECT_DIR%target\aarch64-linux-android\debug\apk\memevault-android.apk"
+if exist "%PROJECT_DIR%target\debug\apk\doclip-android.apk" (
+    set "SRC_APK=%PROJECT_DIR%target\debug\apk\doclip-android.apk"
+) else if exist "%PROJECT_DIR%target\aarch64-linux-android\debug\apk\doclip-android.apk" (
+    set "SRC_APK=%PROJECT_DIR%target\aarch64-linux-android\debug\apk\doclip-android.apk"
 )
 
 if not defined SRC_APK (
-    echo APK gerado nao encontrado em target\debug\apk\memevault-android.apk
+    echo APK gerado nao encontrado em target\debug\apk\doclip-android.apk
     popd
     exit /b 1
 )
@@ -74,12 +74,12 @@ if errorlevel 1 (
     exit /b %errorlevel%
 )
 
-copy /Y "%SRC_APK%" "%PROJECT_DIR%memevault-mobile.apk" >nul 2>&1
-for %%f in ("%PROJECT_DIR%memevault-mobile_*.apk") do (
+copy /Y "%SRC_APK%" "%PROJECT_DIR%doclip-mobile.apk" >nul 2>&1
+for %%f in ("%PROJECT_DIR%doclip-mobile_*.apk") do (
     if /I not "%%~nxf"=="%APK_NAME%" del /F /Q "%%~f" >nul 2>&1
 )
 
 echo APK gerado: %PROJECT_DIR%%APK_NAME%
-echo APK atualizado: %PROJECT_DIR%memevault-mobile.apk
+echo APK atualizado: %PROJECT_DIR%doclip-mobile.apk
 popd
 endlocal

@@ -1,6 +1,6 @@
 # Architecture
 
-MemeVault is a **Rust tri-target monorepo** designed around a shared domain and persistence core (`shared/`) consumed by three first-class frontends that operate on the same local SQLite database (`shared/memevault.sqlite`) and folder structure (`exports/` and `uploads/`).
+DoClip is a **Rust tri-target monorepo** designed around a shared domain and persistence core (`shared/`) consumed by three first-class frontends that operate on the same local SQLite database (`shared/doclip.sqlite`) and folder structure (`exports/` and `uploads/`).
 
 ## Directory Layout
 
@@ -9,7 +9,7 @@ vault/
 ├── assets/               # Canonical official icon (`logo.png`)
 ├── exports/              # All managed Vault folders (<snake_case>/{video,audio})
 ├── uploads/              # Archived raw local video uploads
-├── shared/               # Shared Rust modules (auth, domain, i18n, store, media) + default memevault.sqlite
+├── shared/               # Shared Rust modules (auth, domain, i18n, store, media) + default doclip.sqlite
 ├── desktop/              # Native Windows 10 app (GPUI Kit + Laravel Rust + live FFmpeg video player)
 ├── web/                  # Self-hosted Web app (Laravel Rust + Inertia.js + React + Tailwind CSS v4)
 ├── mobile/               # Native Android APK (Slint Kit + Laravel Rust + VideoView + MediaMuxer)

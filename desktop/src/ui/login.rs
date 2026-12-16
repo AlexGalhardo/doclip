@@ -3,7 +3,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, v_flex};
 use gpui_kit::*;
 
-use super::{LogoutRequested, MemeVaultApp};
+use super::{DoClipApp, LogoutRequested};
 use crate::auth;
 use crate::domain::AuthSession;
 use crate::i18n::{Lang, tr};
@@ -13,11 +13,11 @@ use crate::ui::common::apply_theme_and_zoom;
 
 const LOGIN_FORM_WIDTH: f32 = 280.0;
 
-/// Root view toggling between flat Login screen (Patrimonio style) and authenticated `MemeVaultApp`.
+/// Root view toggling between flat Login screen (Patrimonio style) and authenticated `DoClipApp`.
 pub enum DesktopRoot {
     Login(LoginForm),
     App {
-        app: Entity<MemeVaultApp>,
+        app: Entity<DoClipApp>,
         backend: DesktopBackend,
         _logout: Subscription,
     },
@@ -95,7 +95,7 @@ impl DesktopRoot {
         cx: &mut Context<Self>,
     ) -> Self {
         let app_backend = backend.clone();
-        let app = cx.new(|cx| MemeVaultApp::new(app_backend, session, auth_enabled, window, cx));
+        let app = cx.new(|cx| DoClipApp::new(app_backend, session, auth_enabled, window, cx));
         let _logout = cx.subscribe_in(&app, window, |this, _, _: &LogoutRequested, window, cx| {
             this.logout(window, cx);
         });
@@ -183,7 +183,7 @@ impl Render for DesktopRoot {
                                     .rounded_xl()
                                     .object_fit(ObjectFit::Contain),
                             )
-                            .child(div().text_xl().font_bold().child("MemeVault")),
+                            .child(div().text_xl().font_bold().child("DoClip")),
                     )
                     .child(
                         v_flex()

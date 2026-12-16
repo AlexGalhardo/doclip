@@ -4,12 +4,12 @@ use std::process::Command;
 use serde::Deserialize;
 
 /// GitHub Releases remote update check is implemented below, but kept DISABLED
-/// while the repository (`AlexGalhardo/meme-vault`) is private.
+/// while the repository (`AlexGalhardo/doclip`) is private.
 /// Desktop auto-upgrade currently checks locally only.
 pub const GITHUB_RELEASE_UPGRADE_ENABLED: bool = false;
-pub const GITHUB_REPO: &str = "AlexGalhardo/meme-vault";
+pub const GITHUB_REPO: &str = "AlexGalhardo/doclip";
 pub const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/AlexGalhardo/meme-vault/releases/latest";
+    "https://api.github.com/repos/AlexGalhardo/doclip/releases/latest";
 
 /// Chronologically comparable build timestamp extracted from `DD-MM-YYYY_HH-MM`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -30,9 +30,9 @@ impl BuildStamp {
         )
     }
 
-    /// Parses a build stamp from filenames (`memevault-desktop_15-12-2026_11-30.exe`,
-    /// `memevault-mobile_15-12-2026_11-30.apk`, `memevault-web_15-12-2026_11-30.exe`),
-    /// build tags (`memevault-desktop_15-12-2026_11-30`), or GitHub release tags
+    /// Parses a build stamp from filenames (`doclip-desktop_15-12-2026_11-30.exe`,
+    /// `doclip-mobile_15-12-2026_11-30.apk`, `doclip-web_15-12-2026_11-30.exe`),
+    /// build tags (`doclip-desktop_15-12-2026_11-30`), or GitHub release tags
     /// (`v1.1.0-15-12-2026_11-30`).
     #[must_use]
     pub fn parse_from_tag(raw: &str) -> Option<Self> {
@@ -44,11 +44,11 @@ impl BuildStamp {
             .or_else(|| trimmed.strip_suffix(".APK"))
             .unwrap_or(trimmed);
 
-        let stamp_part = if let Some(rest) = without_ext.strip_prefix("memevault-desktop_") {
+        let stamp_part = if let Some(rest) = without_ext.strip_prefix("doclip-desktop_") {
             rest
-        } else if let Some(rest) = without_ext.strip_prefix("memevault-mobile_") {
+        } else if let Some(rest) = without_ext.strip_prefix("doclip-mobile_") {
             rest
-        } else if let Some(rest) = without_ext.strip_prefix("memevault-web_") {
+        } else if let Some(rest) = without_ext.strip_prefix("doclip-web_") {
             rest
         } else if let Some((_, rest)) = without_ext.split_once('-') {
             if rest.contains('_') {
@@ -152,7 +152,7 @@ pub fn parse_github_release_json(
         return Ok(None);
     }
     let Some(asset) = payload.assets.into_iter().find(|a| {
-        a.name.starts_with("memevault-desktop_") && a.name.to_ascii_lowercase().ends_with(".exe")
+        a.name.starts_with("doclip-desktop_") && a.name.to_ascii_lowercase().ends_with(".exe")
     }) else {
         return Ok(None);
     };
@@ -176,11 +176,11 @@ pub fn check_github_release_update() -> Result<Option<GitHubReleaseCandidate>, S
     ))
 }
 
-/// Returns directories to scan for newer local `memevault-desktop_DD-MM-YYYY_HH-MM.exe` builds.
+/// Returns directories to scan for newer local `doclip-desktop_DD-MM-YYYY_HH-MM.exe` builds.
 #[must_use]
 pub fn candidate_update_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(raw) = std::env::var("MEMEVAULT_UPDATE_DIR") {
+    if let Ok(raw) = std::env::var("DOCLIP_UPDATE_DIR") {
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
             let p = PathBuf::from(trimmed);
@@ -210,7 +210,7 @@ pub fn candidate_update_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Scans `dirs` for a local `memevault-desktop_DD-MM-YYYY_HH-MM.exe` newer than `current_tag`.
+/// Scans `dirs` for a local `doclip-desktop_DD-MM-YYYY_HH-MM.exe` newer than `current_tag`.
 pub fn check_local_update_in_dirs(
     dirs: &[PathBuf],
     current_tag: &str,
@@ -233,7 +233,7 @@ pub fn check_local_update_in_dirs(
             let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if !file_name.starts_with("memevault-desktop_")
+            if !file_name.starts_with("doclip-desktop_")
                 || !file_name.to_ascii_lowercase().ends_with(".exe")
             {
                 continue;
@@ -306,7 +306,7 @@ fn candidate_sibling_dirs(desktop_dirs: &[PathBuf], sub: &str) -> Vec<PathBuf> {
 }
 
 fn is_obsolete_desktop_binary(file_name: &str, keep_stamp: BuildStamp) -> bool {
-    if !file_name.starts_with("memevault-desktop_")
+    if !file_name.starts_with("doclip-desktop_")
         || !file_name.to_ascii_lowercase().ends_with(".exe")
     {
         return false;
@@ -315,16 +315,14 @@ fn is_obsolete_desktop_binary(file_name: &str, keep_stamp: BuildStamp) -> bool {
 }
 
 fn is_obsolete_web_binary(file_name: &str, keep_stamp: BuildStamp) -> bool {
-    if !file_name.starts_with("memevault-web_") || !file_name.to_ascii_lowercase().ends_with(".exe")
-    {
+    if !file_name.starts_with("doclip-web_") || !file_name.to_ascii_lowercase().ends_with(".exe") {
         return false;
     }
     BuildStamp::parse_from_tag(file_name).is_some_and(|stamp| stamp < keep_stamp)
 }
 
 fn is_obsolete_mobile_apk(file_name: &str, keep_stamp: BuildStamp) -> bool {
-    if !file_name.starts_with("memevault-mobile_")
-        || !file_name.to_ascii_lowercase().ends_with(".apk")
+    if !file_name.starts_with("doclip-mobile_") || !file_name.to_ascii_lowercase().ends_with(".apk")
     {
         return false;
     }
@@ -332,8 +330,8 @@ fn is_obsolete_mobile_apk(file_name: &str, keep_stamp: BuildStamp) -> bool {
 }
 
 /// Removes obsolete stamped `.exe` and `.apk` builds while preserving the build matching
-/// `keep_stamp` (or newer) and canonical launchers (`memevault-desktop.exe`, `memevault-web.exe`,
-/// `memevault-mobile.apk`).
+/// `keep_stamp` (or newer) and canonical launchers (`doclip-desktop.exe`, `doclip-web.exe`,
+/// `doclip-mobile.apk`).
 pub fn cleanup_obsolete_builds_in_dirs(
     desktop_dirs: &[PathBuf],
     keep_stamp: BuildStamp,
@@ -406,7 +404,7 @@ pub fn cleanup_obsolete_builds_in_dirs(
         let latest_apk_stamp = files
             .iter()
             .filter(|(_, name)| {
-                name.starts_with("memevault-mobile_") && name.to_ascii_lowercase().ends_with(".apk")
+                name.starts_with("doclip-mobile_") && name.to_ascii_lowercase().ends_with(".apk")
             })
             .filter_map(|(_, name)| BuildStamp::parse_from_tag(name))
             .max();
@@ -454,7 +452,7 @@ pub fn launch_upgrade(update: &LocalUpdate, db_override: Option<&Path>) -> Resul
         .as_deref()
         .and_then(|p| p.file_name())
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.eq_ignore_ascii_case("memevault-desktop.exe"));
+        .is_some_and(|n| n.eq_ignore_ascii_case("doclip-desktop.exe"));
 
     #[cfg(windows)]
     if is_stable_launcher && let Some(launcher_path) = current_exe.as_deref() {
@@ -483,7 +481,7 @@ pub fn launch_upgrade(update: &LocalUpdate, db_override: Option<&Path>) -> Resul
     }
 
     if let Some(parent) = update.path.parent() {
-        let stable_launcher = parent.join("memevault-desktop.exe");
+        let stable_launcher = parent.join("doclip-desktop.exe");
         if current_exe.as_deref() != Some(stable_launcher.as_path()) {
             let _ = std::fs::copy(&update.path, &stable_launcher);
         }
@@ -513,7 +511,7 @@ fn spawn_windows_stamped_upgrade(
     let src = ps_quote(new_exe);
     let old = ps_quote(old_exe);
     let stable_copy = new_exe.parent().map(|parent| {
-        let stable = ps_quote(&parent.join("memevault-desktop.exe"));
+        let stable = ps_quote(&parent.join("doclip-desktop.exe"));
         format!(
             "Copy-Item -LiteralPath '{src}' -Destination '{stable}' -Force -ErrorAction SilentlyContinue; "
         )
@@ -594,10 +592,10 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn parses_and_compares_memevault_build_stamps() {
-        let older = BuildStamp::parse_from_tag("memevault-desktop_15-12-2026_10-03.exe").unwrap();
-        let newer = BuildStamp::parse_from_tag("memevault-desktop_15-12-2026_11-30.exe").unwrap();
-        let apk = BuildStamp::parse_from_tag("memevault-mobile_15-12-2026_11-30.apk").unwrap();
+    fn parses_and_compares_doclip_build_stamps() {
+        let older = BuildStamp::parse_from_tag("doclip-desktop_15-12-2026_10-03.exe").unwrap();
+        let newer = BuildStamp::parse_from_tag("doclip-desktop_15-12-2026_11-30.exe").unwrap();
+        let apk = BuildStamp::parse_from_tag("doclip-mobile_15-12-2026_11-30.apk").unwrap();
         let next_day = BuildStamp::parse_from_tag("v1.1.0-16-12-2026_08-00").unwrap();
         assert_eq!(newer, apk);
         assert!(newer > older);
@@ -608,22 +606,22 @@ mod tests {
     #[test]
     fn finds_newest_local_exe_in_directory() {
         let dir = tempdir().unwrap();
-        let cur_exe = dir.path().join("memevault-desktop_15-12-2026_10-03.exe");
-        let new_exe = dir.path().join("memevault-desktop_15-12-2026_12-15.exe");
-        let mid_exe = dir.path().join("memevault-desktop_15-12-2026_11-20.exe");
+        let cur_exe = dir.path().join("doclip-desktop_15-12-2026_10-03.exe");
+        let new_exe = dir.path().join("doclip-desktop_15-12-2026_12-15.exe");
+        let mid_exe = dir.path().join("doclip-desktop_15-12-2026_11-20.exe");
         for p in [&cur_exe, &mid_exe, &new_exe] {
             std::fs::write(p, b"MZ").unwrap();
         }
 
         let res = check_local_update_in_dirs(
             &[dir.path().to_path_buf()],
-            "memevault-desktop_15-12-2026_10-03",
+            "doclip-desktop_15-12-2026_10-03",
             Some(&cur_exe),
         )
         .unwrap();
         match res {
             UpdateCheckResult::Available(u) => {
-                assert_eq!(u.file_name, "memevault-desktop_15-12-2026_12-15.exe");
+                assert_eq!(u.file_name, "doclip-desktop_15-12-2026_12-15.exe");
                 assert_eq!(u.build_display, "15/12/2026 12:15");
             }
             other => panic!("expected available update, got {other:?}"),
@@ -631,7 +629,7 @@ mod tests {
 
         let up_to_date = check_local_update_in_dirs(
             &[dir.path().to_path_buf()],
-            "memevault-desktop_15-12-2026_12-15",
+            "doclip-desktop_15-12-2026_12-15",
             Some(&new_exe),
         )
         .unwrap();
@@ -647,15 +645,15 @@ mod tests {
             "tag_name": "v1.1.0-16-12-2026_09-30",
             "assets": [
                 {
-                    "name": "memevault-desktop_16-12-2026_09-30.exe",
-                    "browser_download_url": "https://github.com/AlexGalhardo/meme-vault/releases/download/v1.1.0-16-12-2026_09-30/memevault-desktop_16-12-2026_09-30.exe"
+                    "name": "doclip-desktop_16-12-2026_09-30.exe",
+                    "browser_download_url": "https://github.com/AlexGalhardo/doclip/releases/download/v1.1.0-16-12-2026_09-30/doclip-desktop_16-12-2026_09-30.exe"
                 }
             ]
         }"#;
-        let parsed = parse_github_release_json(sample, "memevault-desktop_15-12-2026_10-03")
+        let parsed = parse_github_release_json(sample, "doclip-desktop_15-12-2026_10-03")
             .unwrap()
             .expect("newer release candidate");
-        assert_eq!(parsed.asset_name, "memevault-desktop_16-12-2026_09-30.exe");
+        assert_eq!(parsed.asset_name, "doclip-desktop_16-12-2026_09-30.exe");
         assert_eq!(parsed.build_display, "16/12/2026 09:30");
     }
 
@@ -667,18 +665,17 @@ mod tests {
         std::fs::create_dir_all(&desktop_dir).unwrap();
         std::fs::create_dir_all(&mobile_dir).unwrap();
 
-        let keep_stamp =
-            BuildStamp::parse_from_tag("memevault-desktop_15-12-2026_12-00.exe").unwrap();
+        let keep_stamp = BuildStamp::parse_from_tag("doclip-desktop_15-12-2026_12-00.exe").unwrap();
 
         let keep_files = [
-            desktop_dir.join("memevault-desktop.exe"),
-            desktop_dir.join("memevault-desktop_15-12-2026_12-00.exe"),
-            mobile_dir.join("memevault-mobile.apk"),
-            mobile_dir.join("memevault-mobile_15-12-2026_12-00.apk"),
+            desktop_dir.join("doclip-desktop.exe"),
+            desktop_dir.join("doclip-desktop_15-12-2026_12-00.exe"),
+            mobile_dir.join("doclip-mobile.apk"),
+            mobile_dir.join("doclip-mobile_15-12-2026_12-00.apk"),
         ];
         let old_files = [
-            desktop_dir.join("memevault-desktop_15-12-2026_10-03.exe"),
-            mobile_dir.join("memevault-mobile_15-12-2026_10-03.apk"),
+            desktop_dir.join("doclip-desktop_15-12-2026_10-03.exe"),
+            mobile_dir.join("doclip-mobile_15-12-2026_10-03.apk"),
         ];
         for path in keep_files.iter().chain(old_files.iter()) {
             std::fs::write(path, b"bin").unwrap();
@@ -693,8 +690,8 @@ mod tests {
         assert_eq!(
             report.removed_files,
             vec![
-                "memevault-desktop_15-12-2026_10-03.exe",
-                "memevault-mobile_15-12-2026_10-03.apk",
+                "doclip-desktop_15-12-2026_10-03.exe",
+                "doclip-mobile_15-12-2026_10-03.apk",
             ]
         );
         for path in &keep_files {

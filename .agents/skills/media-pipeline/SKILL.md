@@ -6,8 +6,8 @@ description: Operational guide for yt-dlp/youtube-dl downloads, Reddit/platform 
 # Skill: Media Pipeline (`yt-dlp` & FFmpeg)
 
 1. **Tool Discovery (`shared/media.rs`):**
-   - Resolve `yt-dlp`/`youtube-dl`, `ffmpeg`, and `ffprobe` via `discover_tools_with_cookies(...)` checking saved preferences, `PATH`, `%LOCALAPPDATA%\MemeVault\bin`, and standard Windows install paths.
-   - Pass `--cookies <file>` when `cookies.txt` is configured (or found in `shared/cookies.txt` / `%LOCALAPPDATA%\MemeVault\cookies.txt`) or `--cookies-from-browser <browser>` when a browser is selected in Settings / Reddit Download.
+   - Resolve `yt-dlp`/`youtube-dl`, `ffmpeg`, and `ffprobe` via `discover_tools_with_cookies(...)` checking saved preferences, `PATH`, `%LOCALAPPDATA%\DoClip\bin`, and standard Windows install paths.
+   - Pass `--cookies <file>` when `cookies.txt` is configured (or found in `shared/cookies.txt` / `%LOCALAPPDATA%\DoClip\cookies.txt`) or `--cookies-from-browser <browser>` when a browser is selected in Settings / Reddit Download.
 2. **Enforce Domain Invariants Before Running External Processes:**
    - Validate platform URL via `MediaPlatform::validate_url`.
    - Validate asset name (`4..=128` chars, unified `title == disk file_stem`) via `validate_asset_name` and check global uniqueness via `store::assert_unique_asset_name`.

@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ============================================================
-echo  MemeVault â€” Suite E2E Completa (Local + 5 Plataformas Reais)
+echo  DoClip â€” Suite E2E Completa (Local + 5 Plataformas Reais)
 echo  YouTube ^| X.com ^| Reddit ^| Instagram ^| TikTok
 echo ============================================================
 

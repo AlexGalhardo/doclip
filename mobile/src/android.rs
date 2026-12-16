@@ -6,10 +6,10 @@ use jni::objects::{JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 use slint::{Weak, android::AndroidApp};
 
-use crate::MemeVaultWindow;
+use crate::DoClipWindow;
 use crate::mobile::{self, PlatformBridge};
 
-static WINDOW: Mutex<Option<Weak<MemeVaultWindow>>> = Mutex::new(None);
+static WINDOW: Mutex<Option<Weak<DoClipWindow>>> = Mutex::new(None);
 
 thread_local! {
     static CONTROLLER: RefCell<Option<Rc<RefCell<crate::mobile::UiController>>>> = const { RefCell::new(None) };
@@ -52,7 +52,7 @@ impl AndroidBridge {
 }
 
 impl PlatformBridge for AndroidBridge {
-    fn configure(&self, window: Weak<MemeVaultWindow>) {
+    fn configure(&self, window: Weak<DoClipWindow>) {
         if let Ok(mut guard) = WINDOW.lock() {
             *guard = Some(window);
         }
@@ -106,7 +106,7 @@ impl PlatformBridge for AndroidBridge {
     }
 }
 
-fn on_window(op: impl FnOnce(MemeVaultWindow) + Send + 'static) {
+fn on_window(op: impl FnOnce(DoClipWindow) + Send + 'static) {
     let win = WINDOW.lock().ok().and_then(|g| g.clone());
     if let Some(w) = win {
         let _ = w.upgrade_in_event_loop(op);
@@ -114,7 +114,7 @@ fn on_window(op: impl FnOnce(MemeVaultWindow) + Send + 'static) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onVideoPicked(
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onVideoPicked(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,
     purpose: JString<'_>,
@@ -158,7 +158,7 @@ pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onVideo
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onMediaJobFinished(
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onMediaJobFinished(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,
     kind: JString<'_>,
@@ -180,7 +180,7 @@ pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onMedia
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onDownloadProgress(
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onDownloadProgress(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,
     stage: i32,
@@ -196,7 +196,7 @@ pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onDownl
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onStatusMessage(
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onStatusMessage(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,
     message: JString<'_>,
@@ -212,7 +212,7 @@ pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onStatu
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onSharedLink(
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onSharedLink(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,
     url: JString<'_>,
@@ -225,7 +225,7 @@ pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onShare
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_alexgalhardo_memevault_MemeVaultActivity_onBackKey(
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onBackKey(
     _env: JNIEnv<'_>,
     _activity: JObject<'_>,
 ) {
@@ -237,16 +237,16 @@ fn android_main(app: AndroidApp) {
     let directory = app
         .internal_data_path()
         .expect("diretório interno do Android");
-    std::fs::create_dir_all(&directory).expect("preparar pasta privada do MemeVault");
+    std::fs::create_dir_all(&directory).expect("preparar pasta privada do DoClip");
     std::env::set_current_dir(&directory).expect("definir diretório de trabalho");
     slint::android::init(app.clone()).expect("inicializar Slint no Android");
-    let window = MemeVaultWindow::new().expect("criar janela MemeVault");
+    let window = DoClipWindow::new().expect("criar janela DoClip");
     mobile::run(
         window,
-        directory.join("memevault.sqlite"),
+        directory.join("doclip.sqlite"),
         Rc::new(AndroidBridge { app }),
     )
-    .expect("executar interface MemeVault Android");
+    .expect("executar interface DoClip Android");
     if let Ok(mut guard) = WINDOW.lock() {
         *guard = None;
     }

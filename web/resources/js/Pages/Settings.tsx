@@ -324,7 +324,7 @@ export default function Settings({
                     </div>
                 </section>
 
-                {/* 4. Default folders (exports/, uploads/, shared/memevault.sqlite) */}
+                {/* 4. Default folders (exports/, uploads/, shared/doclip.sqlite) */}
                 <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex items-center gap-2">
                         <FolderOpen className="h-5 w-5 text-indigo-400" />
@@ -336,7 +336,7 @@ export default function Settings({
                     {[
                         { label: "Vault Videos & Audio (exports/)", value: exports_dir },
                         { label: "Uploads (uploads/)", value: uploads_dir },
-                        { label: "Shared SQLite (shared/memevault.sqlite)", value: db_path },
+                        { label: "Shared SQLite (shared/doclip.sqlite)", value: db_path },
                     ].map((row) => (
                         <div key={row.label} className="space-y-1">
                             <div className="flex items-center justify-between text-xs">

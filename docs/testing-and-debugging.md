@@ -30,10 +30,10 @@ cmd /c "cd /d C:\dev\vault\desktop && cargo test -j 1 --test e2e_platforms_test 
 cmd /c "cd /d C:\dev\vault\desktop && cargo test -j 1 --test e2e_platforms_test -- --ignored --nocapture"
 ```
 
-Optional URL overrides for live E2E: `E2E_YOUTUBE_URL`, `E2E_X_URL`, `E2E_REDDIT_URL`, `E2E_INSTAGRAM_URL`, `E2E_TIKTOK_URL`, and `MEMEVAULT_COOKIES_FILE`.
+Optional URL overrides for live E2E: `E2E_YOUTUBE_URL`, `E2E_X_URL`, `E2E_REDDIT_URL`, `E2E_INSTAGRAM_URL`, `E2E_TIKTOK_URL`, and `DOCLIP_COOKIES_FILE`.
 
 ## Debugging Tips
 
-- **Desktop `--version` check:** Run `desktop\memevault-desktop_<stamp>.exe --version` to verify build stamp and version metadata.
+- **Desktop `--version` check:** Run `desktop\doclip-desktop_<stamp>.exe --version` to verify build stamp and version metadata.
 - **Skip auto-upgrade check:** Launch Desktop with `--no-auto-upgrade` during local debugging.
 - **Clean isolated tests:** Passing a `TempDir`-rooted `db_path` to `DesktopBackend::boot` automatically isolates `exports/`, `uploads/`, and `thumbnails/` inside the temporary workspace so repository folders stay clean.

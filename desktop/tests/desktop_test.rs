@@ -180,7 +180,7 @@ fn desktop_enforces_ten_minute_limit_and_60s_reels_split() {
 #[test]
 fn desktop_subfolders_depth_two_history_and_mcp_server() {
     let temp_dir = std::env::temp_dir().join(format!(
-        "memevault_mcp_hist_{}_{}",
+        "doclip_mcp_hist_{}_{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -188,7 +188,7 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
             .unwrap_or(0)
     ));
     let _ = std::fs::create_dir_all(&temp_dir);
-    let db_path = temp_dir.join("memevault_mcp.sqlite");
+    let db_path = temp_dir.join("doclip_mcp.sqlite");
     let backend = DesktopBackend::boot(db_path).expect("boot desktop backend");
 
     // 1. Create Level-2 subfolder inside seeded 'games' vault (max depth = 2)
@@ -240,7 +240,7 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
         }),
     )
     .expect("initialize response");
-    assert_eq!(init_resp["result"]["serverInfo"]["name"], "memevault-mcp");
+    assert_eq!(init_resp["result"]["serverInfo"]["name"], "doclip-mcp");
 
     let list_resp = app::services::mcp::handle_jsonrpc_request(
         &backend,

@@ -1,5 +1,5 @@
 ---
-description: Mandatory Rust quality standards (BeautifulRust) for every MemeVault session.
+description: Mandatory Rust quality standards (BeautifulRust) for every DoClip session.
 ---
 
 # Rule: Mandatory Rust Quality (BeautifulRust)

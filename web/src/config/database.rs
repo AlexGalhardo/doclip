@@ -10,7 +10,7 @@ fn database(env: &Env) -> Database {
 
     let default_url = env
         .get::<String>("DATABASE_URL")
-        .unwrap_or_else(|| "sqlite:memevault.sqlite?mode=rwc".into());
+        .unwrap_or_else(|| "sqlite:doclip.sqlite?mode=rwc".into());
 
     let mut sqlite = ConnectionConfig::new(default_url);
     sqlite.max_connections = 5;

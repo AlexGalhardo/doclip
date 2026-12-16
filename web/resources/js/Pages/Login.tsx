@@ -41,10 +41,10 @@ export default function Login({ error }: LoginProps) {
                 <div className="flex flex-col items-center text-center">
                     <img
                         src="/logo.png"
-                        alt="MemeVault"
+                        alt="DoClip"
                         className="mb-3 h-20 w-20 rounded-2xl object-contain"
                     />
-                    <h1 className="text-2xl font-bold tracking-tight">MemeVault</h1>
+                    <h1 className="text-2xl font-bold tracking-tight">DoClip</h1>
                 </div>
 
                 {error && (

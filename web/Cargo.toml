@@ -1,9 +1,9 @@
 [package]
-name = "memevault-web"
-version = "1.4.0"
+name = "doclip-web"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
-description = "MemeVault Web App (Laravel Rust + React + Inertia.js + Tailwind CSS v4 + SQLite)"
+description = "DoClip Web App (Laravel Rust + React + Inertia.js + Tailwind CSS v4 + SQLite)"
 publish = false
 
 [lib]
@@ -11,7 +11,7 @@ name = "app"
 path = "src/lib.rs"
 
 [[bin]]
-name = "memevault-web"
+name = "doclip-web"
 path = "src/main.rs"
 
 [dependencies]

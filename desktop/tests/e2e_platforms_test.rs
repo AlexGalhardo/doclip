@@ -40,7 +40,7 @@ fn find_vault_id(backend: &DesktopBackend, name: &str) -> i64 {
 #[test]
 fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
     let tmp = tempfile::tempdir().expect("temp workspace");
-    let db_path = tmp.path().join("shared").join("memevault.sqlite");
+    let db_path = tmp.path().join("shared").join("doclip.sqlite");
     let backend = DesktopBackend::boot(db_path).expect("boot isolated desktop backend");
 
     // 1. Verify workspace paths resolve to <workspace>/exports and <workspace>/uploads
@@ -255,7 +255,7 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
 #[ignore = "requires live internet access and yt-dlp; run via run-e2e-real.bat"]
 fn e2e_live_downloads_all_five_platforms_and_mp4_to_mp3() {
     let tmp = tempfile::tempdir().expect("temp workspace");
-    let db_path = tmp.path().join("shared").join("memevault.sqlite");
+    let db_path = tmp.path().join("shared").join("doclip.sqlite");
     let backend = DesktopBackend::boot(db_path).expect("boot isolated desktop backend");
 
     let tools = backend.discover_tools();
