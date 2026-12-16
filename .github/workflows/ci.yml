@@ -63,6 +63,11 @@ jobs:
           print("All .bat files have valid CRLF line endings.")
           PY
 
+      - name: Verify packaging shell scripts syntax
+        run: |
+          bash -n packaging/linux/build-deb.sh
+          bash -n packaging/macos/build-dmg.sh
+
   web-frontend:
     name: Web Frontend (TypeScript + Vite + Tailwind v4)
     runs-on: ubuntu-latest
@@ -130,6 +135,24 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+      - name: Smoke-test Windows Inno Setup installer script
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist-smoke | Out-Null
+          Set-Content -Path dist-smoke/doclip-desktop.exe -Value "smoke"
+          Set-Content -Path dist-smoke/doclip-web.exe -Value "smoke"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/make-ico.ps1 -InputPng desktop/assets/logo.png -OutputIco dist-smoke/doclip.ico
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc -and (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=0.7.0" "/DDesktopExe=$(Resolve-Path dist-smoke/doclip-desktop.exe)" "/DWebExe=$(Resolve-Path dist-smoke/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist-smoke/doclip.ico)" "/DOutputDir=$(Resolve-Path dist-smoke)" packaging/windows/doclip.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path dist-smoke/doclip-setup-0.7.0-windows-x64.exe)) { exit 1 }
 
   desktop-linux:
     name: Desktop Linux (fmt, clippy, tests & FFmpeg E2E)
@@ -157,6 +180,14 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+      - name: Smoke-test Debian .deb packaging
+        run: |
+          mkdir -p dist-smoke
+          printf '#!/bin/sh\necho smoke\n' > dist-smoke/doclip-desktop
+          printf '#!/bin/sh\necho smoke\n' > dist-smoke/doclip-web
+          chmod +x dist-smoke/doclip-desktop dist-smoke/doclip-web
+          bash packaging/linux/build-deb.sh 0.7.0 dist-smoke/doclip-desktop dist-smoke/doclip-web dist-smoke
+          test -f dist-smoke/doclip_0.7.0_amd64.deb
 
   desktop-macos:
     name: Desktop macOS (fmt, clippy, tests & FFmpeg E2E)
@@ -177,6 +208,14 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+      - name: Smoke-test macOS .dmg (DoClip.app) packaging
+        run: |
+          mkdir -p dist-smoke
+          printf '#!/bin/sh\necho smoke\n' > dist-smoke/doclip-desktop
+          printf '#!/bin/sh\necho smoke\n' > dist-smoke/doclip-web
+          chmod +x dist-smoke/doclip-desktop dist-smoke/doclip-web
+          bash packaging/macos/build-dmg.sh 0.7.0 dist-smoke/doclip-desktop dist-smoke/doclip-web dist-smoke arm64
+          test -f dist-smoke/DoClip-0.7.0-macos-arm64.dmg
 
   mobile-rust:
     name: Mobile Crate (Slint + Rust fmt, clippy & tests)
