@@ -16,9 +16,15 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.view.DisplayCutout;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -45,6 +51,8 @@ public final class DoClipActivity extends NativeActivity {
     private static final int PICK_VIDEO_REQ = 41;
     private String pendingPurpose = "vault";
     private String initialSharedText = null;
+    private volatile int safeTopDp = 0;
+    private volatile int safeBottomDp = 0;
 
     private native void onVideoPicked(
             String purpose,
@@ -60,11 +68,95 @@ public final class DoClipActivity extends NativeActivity {
     private native void onStatusMessage(String message, boolean isError);
     private native void onSharedLink(String url);
     private native void onBackKey();
+    private native void onSafeInsetsChanged(int topDp, int bottomDp);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        configureNonFullscreenSystemBars(getWindow());
+        installSafeAreaInsetListener();
         captureShareIntent(getIntent());
+    }
+
+    /**
+     * Enforces non-fullscreen system bars (pure black status bar + navigation bar) so the
+     * top header and bottom navigation never overlap the punch-hole camera cutout or native
+     * 3-button Android navigation bar (e.g. Samsung Galaxy S20 FE).
+     */
+    private void configureNonFullscreenSystemBars(Window window) {
+        if (window == null) return;
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(Color.BLACK);
+        window.setNavigationBarColor(Color.BLACK);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(true);
+        }
+    }
+
+    private int[] extractSafeInsetsPx(WindowInsets insets) {
+        int topPx = 0;
+        int bottomPx = 0;
+        if (insets != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets bars = insets.getInsets(
+                        WindowInsets.Type.statusBars()
+                                | WindowInsets.Type.displayCutout()
+                                | WindowInsets.Type.navigationBars()
+                );
+                topPx = bars.top;
+                bottomPx = bars.bottom;
+            } else {
+                topPx = insets.getSystemWindowInsetTop();
+                bottomPx = insets.getSystemWindowInsetBottom();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    DisplayCutout cutout = insets.getDisplayCutout();
+                    if (cutout != null) {
+                        topPx = Math.max(topPx, cutout.getSafeInsetTop());
+                        bottomPx = Math.max(bottomPx, cutout.getSafeInsetBottom());
+                    }
+                }
+            }
+        }
+        return new int[]{topPx, bottomPx};
+    }
+
+    private void installSafeAreaInsetListener() {
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decor == null) return;
+        decor.setOnApplyWindowInsetsListener((view, insets) -> {
+            int[] px = extractSafeInsetsPx(insets);
+            float density = Math.max(1.0f, getResources().getDisplayMetrics().density);
+            safeTopDp = Math.round(px[0] / density);
+            safeBottomDp = Math.round(px[1] / density);
+            try {
+                onSafeInsetsChanged(safeTopDp, safeBottomDp);
+            } catch (UnsatisfiedLinkError ignored) {
+                // Native library not bound yet; querySafeInsets() will sync once Slint boots.
+            }
+            return view.onApplyWindowInsets(insets);
+        });
+        decor.requestApplyInsets();
+    }
+
+    public void querySafeInsets() {
+        runOnUiThread(() -> {
+            View decor = getWindow() != null ? getWindow().getDecorView() : null;
+            if (decor != null) {
+                WindowInsets rootInsets = decor.getRootWindowInsets();
+                if (rootInsets != null) {
+                    int[] px = extractSafeInsetsPx(rootInsets);
+                    float density = Math.max(1.0f, getResources().getDisplayMetrics().density);
+                    safeTopDp = Math.round(px[0] / density);
+                    safeBottomDp = Math.round(px[1] / density);
+                }
+                decor.requestApplyInsets();
+            }
+            try {
+                onSafeInsetsChanged(safeTopDp, safeBottomDp);
+            } catch (UnsatisfiedLinkError ignored) {
+            }
+        });
     }
 
     @Override
@@ -101,79 +193,94 @@ public final class DoClipActivity extends NativeActivity {
         onBackKey();
     }
 
+    private GradientDrawable roundedBox(int fillColor, int strokeColor, int radiusDp) {
+        float density = getResources().getDisplayMetrics().density;
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(fillColor);
+        gd.setCornerRadius(radiusDp * density);
+        if (strokeColor != 0) {
+            gd.setStroke(Math.max(1, Math.round(density)), strokeColor);
+        }
+        return gd;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     /**
-     * Opens a fullscreen native Android VideoView + MediaController dialog with YouTube-style
-     * playback speed buttons (0.5x, 1x, 1.25x, 1.5x, 2x).
+     * Opens a NON-FULLSCREEN native Android VideoView + MediaController dialog respecting
+     * top status bar / punch-hole camera cutout and bottom 3-button Android navigation bar,
+     * styled in DoClip's pure monochrome theme with 0.5x..2x speed pills and -5s/+5s seek controls.
      */
     public void playVideo(String pathOrUrl, String title) {
         runOnUiThread(() -> {
             try {
-                Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+                Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
                 dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                configureNonFullscreenSystemBars(dialog.getWindow());
 
                 LinearLayout root = new LinearLayout(this);
                 root.setOrientation(LinearLayout.VERTICAL);
                 root.setBackgroundColor(Color.BLACK);
+                root.setFitsSystemWindows(true);
+                root.setOnApplyWindowInsetsListener((view, insets) -> {
+                    int[] safe = extractSafeInsetsPx(insets);
+                    view.setPadding(0, safe[0], 0, safe[1]);
+                    return insets;
+                });
 
+                // Safe Header strictly below punch-hole camera / status bar
                 LinearLayout header = new LinearLayout(this);
                 header.setOrientation(LinearLayout.HORIZONTAL);
-                header.setPadding(24, 20, 24, 20);
+                header.setPadding(dp(16), dp(12), dp(16), dp(12));
                 header.setBackgroundColor(Color.BLACK);
                 header.setGravity(Gravity.CENTER_VERTICAL);
 
                 TextView titleView = new TextView(this);
-                titleView.setText(title == null || title.isEmpty() ? "Preview DoClip" : title);
+                titleView.setText(title == null || title.isEmpty() ? "DoClip Preview" : title);
                 titleView.setTextColor(Color.WHITE);
-                titleView.setTextSize(16f);
+                titleView.setTextSize(15f);
+                titleView.setSingleLine(true);
                 titleView.setLayoutParams(new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                 Button closeBtn = new Button(this);
-                closeBtn.setText("Fechar");
+                closeBtn.setText("Close");
+                closeBtn.setAllCaps(false);
                 closeBtn.setTextColor(Color.BLACK);
-                closeBtn.setBackgroundColor(Color.WHITE);
+                closeBtn.setTextSize(12f);
+                closeBtn.setBackground(roundedBox(Color.WHITE, 0, 8));
+                closeBtn.setPadding(dp(16), dp(6), dp(16), dp(6));
+                closeBtn.setMinimumHeight(dp(34));
+                closeBtn.setMinHeight(dp(34));
                 closeBtn.setOnClickListener(v -> dialog.dismiss());
 
                 header.addView(titleView);
                 header.addView(closeBtn);
                 root.addView(header);
 
-                FrameLayout videoContainer = new FrameLayout(this);
-                videoContainer.setLayoutParams(new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                // Divider
+                View topDivider = new View(this);
+                topDivider.setBackgroundColor(Color.parseColor("#1F1F1F"));
+                topDivider.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+                root.addView(topDivider);
 
-                VideoView videoView = new VideoView(this);
-                FrameLayout.LayoutParams vParams = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        Gravity.CENTER);
-                videoView.setLayoutParams(vParams);
-
-                MediaController controller = new MediaController(this);
-                controller.setAnchorView(videoView);
-                videoView.setMediaController(controller);
-
-                if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
-                    videoView.setVideoURI(Uri.parse(pathOrUrl));
-                } else {
-                    videoView.setVideoPath(pathOrUrl);
-                }
+                // Monochrome Playback Speed Bar (0.5x, 1x, 1.25x, 1.5x, 2x)
+                LinearLayout speedBar = new LinearLayout(this);
+                speedBar.setOrientation(LinearLayout.HORIZONTAL);
+                speedBar.setPadding(dp(12), dp(10), dp(12), dp(10));
+                speedBar.setBackgroundColor(Color.parseColor("#0A0A0A"));
+                speedBar.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams speedWrap = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                speedWrap.setMargins(dp(16), dp(10), dp(16), dp(10));
+                speedBar.setLayoutParams(speedWrap);
+                speedBar.setBackground(roundedBox(Color.parseColor("#0A0A0A"), Color.parseColor("#262626"), 10));
 
                 final MediaPlayer[] activePlayer = new MediaPlayer[1];
                 final float[] currentSpeed = new float[]{1.0f};
-
-                // YouTube-style Playback Speed Bar overlaid on top of video player (pure Black & White)
-                LinearLayout speedBar = new LinearLayout(this);
-                speedBar.setOrientation(LinearLayout.HORIZONTAL);
-                speedBar.setPadding(16, 10, 16, 10);
-                speedBar.setBackgroundColor(Color.parseColor("#CC000000"));
-                speedBar.setGravity(Gravity.CENTER);
-                FrameLayout.LayoutParams speedParams = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.TOP);
-                speedBar.setLayoutParams(speedParams);
-
                 final float[] speeds = new float[]{0.5f, 1.0f, 1.25f, 1.5f, 2.0f};
                 final String[] speedLabels = new String[]{"0.5x", "1x", "1.25x", "1.5x", "2x"};
                 final Button[] speedButtons = new Button[speeds.length];
@@ -183,21 +290,25 @@ public final class DoClipActivity extends NativeActivity {
                     final float spd = speeds[i];
                     Button btn = new Button(this);
                     btn.setText(speedLabels[i]);
-                    btn.setTextSize(12f);
+                    btn.setAllCaps(false);
+                    btn.setTextSize(11f);
+                    btn.setMinimumHeight(dp(32));
+                    btn.setMinHeight(dp(32));
+                    btn.setPadding(dp(4), dp(4), dp(4), dp(4));
                     btn.setTextColor(spd == 1.0f ? Color.BLACK : Color.WHITE);
-                    btn.setBackgroundColor(spd == 1.0f
-                            ? Color.WHITE
-                            : Color.parseColor("#1A1A1A"));
+                    btn.setBackground(spd == 1.0f
+                            ? roundedBox(Color.WHITE, 0, 7)
+                            : roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 7));
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                    lp.setMargins(6, 0, 6, 0);
+                            0, dp(32), 1f);
+                    lp.setMargins(dp(3), 0, dp(3), 0);
                     btn.setLayoutParams(lp);
                     btn.setOnClickListener(v -> {
                         currentSpeed[0] = spd;
                         for (int j = 0; j < speedButtons.length; j++) {
-                            speedButtons[j].setBackgroundColor(j == idx
-                                    ? Color.WHITE
-                                    : Color.parseColor("#1A1A1A"));
+                            speedButtons[j].setBackground(j == idx
+                                    ? roundedBox(Color.WHITE, 0, 7)
+                                    : roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 7));
                             speedButtons[j].setTextColor(j == idx ? Color.BLACK : Color.WHITE);
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && activePlayer[0] != null) {
@@ -211,6 +322,96 @@ public final class DoClipActivity extends NativeActivity {
                     speedButtons[i] = btn;
                     speedBar.addView(btn);
                 }
+                root.addView(speedBar);
+
+                // Safe Video Viewport Stage
+                FrameLayout videoContainer = new FrameLayout(this);
+                LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+                stageLp.setMargins(dp(16), 0, dp(16), dp(12));
+                videoContainer.setLayoutParams(stageLp);
+                videoContainer.setBackground(roundedBox(Color.parseColor("#090909"), Color.parseColor("#333333"), 12));
+                videoContainer.setClipToPadding(true);
+
+                VideoView videoView = new VideoView(this);
+                FrameLayout.LayoutParams vParams = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        Gravity.CENTER);
+                videoView.setLayoutParams(vParams);
+
+                MediaController controller = new MediaController(this);
+                controller.setAnchorView(videoContainer);
+                videoView.setMediaController(controller);
+
+                if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
+                    videoView.setVideoURI(Uri.parse(pathOrUrl));
+                } else {
+                    videoView.setVideoPath(pathOrUrl);
+                }
+
+                // Bottom Monochrome Transport Controls strictly ABOVE the 48dp Android 3-button nav bar
+                LinearLayout transportBar = new LinearLayout(this);
+                transportBar.setOrientation(LinearLayout.HORIZONTAL);
+                transportBar.setGravity(Gravity.CENTER);
+                transportBar.setPadding(dp(12), dp(10), dp(12), dp(10));
+                LinearLayout.LayoutParams transLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                transLp.setMargins(dp(16), 0, dp(16), dp(16));
+                transportBar.setLayoutParams(transLp);
+                transportBar.setBackground(roundedBox(Color.parseColor("#0A0A0A"), Color.parseColor("#262626"), 12));
+
+                Button back5Btn = new Button(this);
+                back5Btn.setText("↺ -5s");
+                back5Btn.setAllCaps(false);
+                back5Btn.setTextSize(12f);
+                back5Btn.setTextColor(Color.WHITE);
+                back5Btn.setBackground(roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 9));
+                LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                seekLp.setMargins(dp(4), 0, dp(4), 0);
+                back5Btn.setLayoutParams(seekLp);
+                back5Btn.setOnClickListener(v -> {
+                    int pos = Math.max(0, videoView.getCurrentPosition() - 5000);
+                    videoView.seekTo(pos);
+                });
+
+                Button playPauseBtn = new Button(this);
+                playPauseBtn.setText("❚❚ Pause");
+                playPauseBtn.setAllCaps(false);
+                playPauseBtn.setTextSize(13f);
+                playPauseBtn.setTextColor(Color.BLACK);
+                playPauseBtn.setBackground(roundedBox(Color.WHITE, 0, 9));
+                LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, dp(42), 1.6f);
+                ppLp.setMargins(dp(4), 0, dp(4), 0);
+                playPauseBtn.setLayoutParams(ppLp);
+                playPauseBtn.setOnClickListener(v -> {
+                    if (videoView.isPlaying()) {
+                        videoView.pause();
+                        playPauseBtn.setText("▶ Play");
+                    } else {
+                        videoView.start();
+                        playPauseBtn.setText("❚❚ Pause");
+                    }
+                });
+
+                Button fwd5Btn = new Button(this);
+                fwd5Btn.setText("↻ +5s");
+                fwd5Btn.setAllCaps(false);
+                fwd5Btn.setTextSize(12f);
+                fwd5Btn.setTextColor(Color.WHITE);
+                fwd5Btn.setBackground(roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 9));
+                LinearLayout.LayoutParams fwdLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                fwdLp.setMargins(dp(4), 0, dp(4), 0);
+                fwd5Btn.setLayoutParams(fwdLp);
+                fwd5Btn.setOnClickListener(v -> {
+                    int dur = videoView.getDuration();
+                    int pos = videoView.getCurrentPosition() + 5000;
+                    videoView.seekTo(dur > 0 ? Math.min(dur, pos) : pos);
+                });
+
+                transportBar.addView(back5Btn);
+                transportBar.addView(playPauseBtn);
+                transportBar.addView(fwd5Btn);
 
                 videoView.setOnPreparedListener(mp -> {
                     activePlayer[0] = mp;
@@ -222,22 +423,25 @@ public final class DoClipActivity extends NativeActivity {
                         }
                     }
                     videoView.start();
-                    controller.show(3000);
+                    playPauseBtn.setText("❚❚ Pause");
+                    controller.show(2500);
                 });
+                videoView.setOnCompletionListener(mp -> playPauseBtn.setText("▶ Replay"));
                 videoView.setOnErrorListener((mp, what, extra) -> {
-                    onStatusMessage("Não foi possível reproduzir este arquivo no player nativo.", true);
+                    onStatusMessage("Unable to play this file in native player.", true);
                     dialog.dismiss();
                     return true;
                 });
 
                 videoContainer.addView(videoView);
-                videoContainer.addView(speedBar);
                 root.addView(videoContainer);
+                root.addView(transportBar);
 
                 dialog.setContentView(root);
                 dialog.show();
+                root.requestApplyInsets();
             } catch (RuntimeException ex) {
-                onStatusMessage("Erro ao abrir player de vídeo: " + ex.getMessage(), true);
+                onStatusMessage("Error opening video player: " + ex.getMessage(), true);
             }
         });
     }

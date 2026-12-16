@@ -104,6 +104,10 @@ impl PlatformBridge for AndroidBridge {
     fn check_pending_share(&self) {
         let _ = self.call("checkPendingSharedLink", &[]);
     }
+
+    fn query_safe_insets(&self) {
+        let _ = self.call("querySafeInsets", &[]);
+    }
 }
 
 fn on_window(op: impl FnOnce(DoClipWindow) + Send + 'static) {
@@ -230,6 +234,21 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onBackKey(
     _activity: JObject<'_>,
 ) {
     on_window(|ui| ui.invoke_back());
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onSafeInsetsChanged(
+    _env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    top_dp: i32,
+    bottom_dp: i32,
+) {
+    let top = f32::from(u16::try_from(top_dp.max(0)).unwrap_or(0));
+    let bottom = f32::from(u16::try_from(bottom_dp.max(0)).unwrap_or(0));
+    on_window(move |ui| {
+        ui.set_safe_inset_top(top);
+        ui.set_safe_inset_bottom(bottom);
+    });
 }
 
 #[unsafe(no_mangle)]
