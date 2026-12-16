@@ -15,9 +15,14 @@ web/dist/
 *.db-wal
 shared/thumbnails/
 
-# Compiled Windows & Android binaries (distributed via GitHub Releases)
+# Compiled installers & binaries (distributed via GitHub Releases)
 *.exe
 *.apk
+*.deb
+*.dmg
+*.AppImage
+dist/
+dist-smoke/
 
 # Local media files (uploads/ and exports/<vault>/{video,audio} stay tracked via .gitkeep)
 uploads/*
