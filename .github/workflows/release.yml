@@ -23,34 +23,30 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            web -> target
+            desktop -> target
+      - uses: oven-sh/setup-bun@v2
       - name: Build Web frontend
         working-directory: web
         run: |
           bun install --frozen-lockfile || bun install
           bun run build
-
       - name: Build doclip-web (Windows x64)
         working-directory: web
         run: cargo build --release
-
       - name: Build doclip-desktop (Windows x64)
         working-directory: desktop
         run: cargo build --release
-
       - name: Package Windows binaries
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item web/target/release/doclip-web.exe dist/doclip-web-windows-x64.exe
           Copy-Item desktop/target/release/doclip-desktop.exe dist/doclip-desktop-windows-x64.exe
-
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
@@ -61,7 +57,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Linux GUI & build libraries
         run: |
           sudo apt-get update
@@ -71,34 +66,30 @@ jobs:
             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libvulkan-dev libgtk-3-dev libasound2-dev
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            web -> target
+            desktop -> target
+      - uses: oven-sh/setup-bun@v2
       - name: Build Web frontend
         working-directory: web
         run: |
           bun install --frozen-lockfile || bun install
           bun run build
-
       - name: Build doclip-web (Linux x64)
         working-directory: web
         run: cargo build --release
-
       - name: Build doclip-desktop (Linux x64)
         working-directory: desktop
         run: cargo build --release
-
       - name: Package Linux binaries
         run: |
           mkdir -p dist
           cp web/target/release/doclip-web dist/doclip-web-linux-x64
           cp desktop/target/release/doclip-desktop dist/doclip-desktop-linux-x64
           tar -czf dist/doclip-linux-x64.tar.gz -C dist doclip-desktop-linux-x64 doclip-web-linux-x64
-
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux
@@ -109,34 +100,30 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            web -> target
+            desktop -> target
+      - uses: oven-sh/setup-bun@v2
       - name: Build Web frontend
         working-directory: web
         run: |
           bun install --frozen-lockfile || bun install
           bun run build
-
       - name: Build doclip-web (macOS arm64)
         working-directory: web
         run: cargo build --release
-
       - name: Build doclip-desktop (macOS arm64)
         working-directory: desktop
         run: cargo build --release
-
       - name: Package macOS binaries
         run: |
           mkdir -p dist
           cp web/target/release/doclip-web dist/doclip-web-macos-arm64
           cp desktop/target/release/doclip-desktop dist/doclip-desktop-macos-arm64
           tar -czf dist/doclip-macos-arm64.tar.gz -C dist doclip-desktop-macos-arm64 doclip-web-macos-arm64
-
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
@@ -148,13 +135,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
-
       - name: Extract changelog notes & publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
