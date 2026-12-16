@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  web-check:
+    name: Web (React + Rust clippy & test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: oven-sh/setup-bun@v2
+      - name: Build frontend
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile || bun install
+          bun run build
+      - name: Check migrations & logo parity
+        run: sh .githooks/pre-commit
+      - name: Format, Clippy & Test (web)
+        working-directory: web
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+  desktop-check:
+    name: Desktop (Windows clippy & test)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format, Clippy & Test (desktop)
+        working-directory: desktop
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
