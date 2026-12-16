@@ -1,23 +1,21 @@
 # STATUS — DoClip
 
-**Updated at:** 16/12/2026 09:07 BRT (`America/Sao_Paulo`)
-**Version:** `v0.6.0` (PR `release/v0.6.0` -> `main`)
+**Updated at:** 16/12/2026 12:38 BRT (`America/Sao_Paulo`)
+**Version:** `v0.8.0` (PR `release/v0.8.0` -> `main`)
 **Repository:** `https://github.com/AlexGalhardo/doclip` (public, `main` protected)
 
-## Release Summary (`v0.6.0` — PR `release/v0.6.0`)
+## Release Summary (`v0.8.0` — PR `release/v0.8.0`)
 
-- **Official rebrand to DoClip:** Renamed project, UI, docs, crates (`doclip-desktop`, `doclip-web`, `doclip-android`), SQLite default (`shared/doclip.sqlite`), migrations, Android package (`com.alexgalhardo.doclip`), git history, and GitHub repository (`AlexGalhardo/doclip`).
-- **Retroactive SemVer & Keep a Changelog (`vukem` standard):** Rebuilt `v0.1.0` through `v0.5.0` retroactive GitHub Releases and `CHANGELOG.md` using `Changed` / `Added` / `Removed` / `Fixed` with linked micro-commit SHAs, and opened PR `chore(release): v0.6.0` from branch `release/v0.6.0` with `main` locked against direct commits/pushes.
-- **MP4 Live Audio + YouTube-style Overlay Player:** Synchronized live `.mp4` audio playback on Desktop (`winmm.dll` `waveOut` + FFmpeg PCM) and Web, with Play/Pause, seek, mute/volume, clickable timeline, `0.5x–2x` speed cycle, and MP3 extraction overlaid directly inside the video frame.
-- **Split Inspector Home UI (`home-v3-split-inspector`):** Generated 3 monochrome Home design proposals via FigCraft MCP in local ignored `design/` and implemented the selected Option 3 (`Split Inspector`) on Desktop and Web.
-- **Pure Black & White Monochrome Theme:** Enforced pure Black (`#000000` bg / `#ffffff` text) in Dark Mode and pure White (`#ffffff` bg / `#000000` text) in Light Mode across Desktop, Web, and Mobile.
-- **Automated Multi-OS GitHub Actions:** Added `.github/workflows/release.yml` (Windows x64, Linux x64, macOS arm64) and `.github/workflows/ci.yml` on the public `AlexGalhardo/doclip` repository.
+- **Mobile Monochrome Redesign & S20 FE Non-Fullscreen Safe-Area:** Redesigned all 10 Android Slint screens (`Login`, `Home / Vault`, `Navigation Drawer`, `Multi-Platform Downloader`, `Edit Video`, `60 Seconds Auto-Split`, `History`, `Settings`, `Modals & Safe Toast`) in pure monochrome with a 3-band safe-area shell (`safe-inset-top` + safe viewport + `safe-inset-bottom`) driven by live Android `WindowInsets` (`statusBars + displayCutout` and `navigationBars`), and converted the native Android `VideoView` player dialog out of fullscreen so headers, toasts, footers, and controls never collide with the punch-hole camera or native 3-button navigation bar.
+- **Desktop Global `F11` Fullscreen Shortcut:** Added a global `F11` keystroke interceptor in `DesktopRoot` (active across Login and Workspace, supporting `Fn+F11` while ignoring `Ctrl/Alt/Shift+F11`) and documented the `F11` shortcut directly in the Settings screen across `en`, `pt`, and `es`.
+- **Commercial Landing Page (`site/`):** Narrowed the navbar and page container widths by 20% (`960px`/`928px`), updated the hero headline and subtitle copy for YouTube, TikTok, Instagram Reels, X.com, and Reddit, and linked all 4 hero OS download buttons directly to the `v0.8.0` installer artifacts (`.exe`, `.dmg`, `.deb`, `.apk`).
+- **Automated Multi-OS Release & Android APK:** Coordinated `v0.8.0` version bumps across Desktop, Web, Mobile (`Cargo.toml` + `AndroidManifest.xml`), and Site, publishing Windows Inno Setup `.exe`, macOS `.dmg`, Linux `.deb` + `.AppImage`, portable archives, and native Android `doclip-android-arm64.apk`.
 
 ## Quality & Tests Verified
 
 | Target / Suite | Verification | Result |
 | :--- | :--- | :--- |
-| `web/` (frontend) | `bun run build` (React + Inertia + Tailwind v4) | OK (`app.css` 46.57 kB, `app.js` 584.21 kB, 4.69s) |
-| `web/` (Rust) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 9 tests) |
-| `desktop/` (Rust) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 16 tests + offline E2E) |
-| `mobile/` (Rust + Slint) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 8 tests) |
+| `site/` (Astro 7.5) | `bun run build` | OK |
+| `web/` (frontend + Rust) | `bun run build` + `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings) |
+| `desktop/` (Rust GPUI) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 18 tests) |
+| `mobile/` (Rust Slint + Android) | `cargo fmt` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` + `cargo apk2 build` | OK (0 warnings, 9 tests) |
