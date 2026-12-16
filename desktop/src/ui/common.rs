@@ -5,7 +5,7 @@ use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, 
 use crate::domain::{MediaPlatform, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
 
-/// All sidebar destinations (8 core MemeVault sections + Configurações in footer).
+/// All sidebar destinations (8 core DoClip sections + Configurações in footer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageId {
     Vault,
@@ -72,7 +72,8 @@ impl PageId {
     }
 }
 
-/// Applies dark/light theme, forces high-contrast pure black text in light mode, and sets UI zoom.
+/// Applies pure monochrome Black & White theme (Dark = #000000 bg / #FFFFFF text; Light = #FFFFFF bg / #000000 text)
+/// and sets UI zoom consistently across Desktop.
 pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: &mut App) {
     Theme::change(
         if dark {
@@ -92,100 +93,139 @@ pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: 
         let theme = Theme::global_mut(cx);
         theme.font_size = base_rem;
         theme.mono_font_size = mono_rem;
-        if !dark {
-            // Task 18: crisp black text across the entire Light theme for effortless readability
-            let black = gpui_kit::black();
-            let deep_black = gpui_kit::hsla(0.0, 0.0, 0.08, 1.0);
-            theme.foreground = black;
-            theme.muted_foreground = deep_black;
-            theme.secondary_foreground = black;
-            theme.accent_foreground = black;
-            theme.popover_foreground = black;
-            theme.sidebar_foreground = black;
-            theme.info_foreground = black;
+        let pure_black = gpui_kit::black();
+        let pure_white = gpui_kit::white();
+        if dark {
+            let surface = Hsla::from(rgb(0x0a0a0a));
+            let border = Hsla::from(rgb(0x262626));
+            let muted = Hsla::from(rgb(0xd4d4d4));
+            theme.background = pure_black;
+            theme.secondary = surface;
+            theme.sidebar = pure_black;
+            theme.popover = surface;
+            theme.border = border;
+            theme.input = border;
+            theme.foreground = pure_white;
+            theme.muted_foreground = muted;
+            theme.secondary_foreground = pure_white;
+            theme.accent_foreground = pure_white;
+            theme.popover_foreground = pure_white;
+            theme.sidebar_foreground = pure_white;
+            theme.info_foreground = pure_white;
+            theme.primary = pure_white;
+            theme.primary_hover = Hsla::from(rgb(0xe5e5e5));
+            theme.primary_active = Hsla::from(rgb(0xd4d4d4));
+            theme.primary_foreground = pure_black;
+        } else {
+            let surface = Hsla::from(rgb(0xfafafa));
+            let border = Hsla::from(rgb(0x262626));
+            let muted = Hsla::from(rgb(0x171717));
+            theme.background = pure_white;
+            theme.secondary = surface;
+            theme.sidebar = pure_white;
+            theme.popover = pure_white;
+            theme.border = border;
+            theme.input = border;
+            theme.foreground = pure_black;
+            theme.muted_foreground = muted;
+            theme.secondary_foreground = pure_black;
+            theme.accent_foreground = pure_black;
+            theme.popover_foreground = pure_black;
+            theme.sidebar_foreground = pure_black;
+            theme.info_foreground = pure_black;
+            theme.primary = pure_black;
+            theme.primary_hover = Hsla::from(rgb(0x1f1f1f));
+            theme.primary_active = Hsla::from(rgb(0x333333));
+            theme.primary_foreground = pure_white;
         }
     }
     window.set_rem_size(base_rem);
     window.refresh();
 }
 
+/// Primary foreground/accent color for Pure Black & White theme.
+#[must_use]
+pub fn accent_fg(dark: bool) -> Hsla {
+    if dark {
+        gpui_kit::white()
+    } else {
+        gpui_kit::black()
+    }
+}
+
+/// Monochrome high-contrast accent (white in dark mode / black in light mode).
 #[must_use]
 pub fn indigo() -> Hsla {
-    Hsla::from(rgb(0x4f46e5))
+    Hsla::from(rgb(0x737373))
 }
 
 #[must_use]
 pub fn indigo_soft(dark: bool) -> Hsla {
     if dark {
-        Hsla::from(rgb(0x1e1b4b))
+        Hsla::from(rgb(0x1a1a1a))
     } else {
-        Hsla::from(rgb(0xeef2ff))
+        Hsla::from(rgb(0xebebeb))
     }
 }
 
 #[must_use]
 pub fn emerald_text(dark: bool) -> Hsla {
     if dark {
-        Hsla::from(rgb(0x34d399))
+        gpui_kit::white()
     } else {
-        Hsla::from(rgb(0x047857))
+        gpui_kit::black()
     }
 }
 
 #[must_use]
 pub fn emerald_soft(dark: bool) -> Hsla {
     if dark {
-        Hsla::from(rgb(0x064e3b))
+        Hsla::from(rgb(0x171717))
     } else {
-        Hsla::from(rgb(0xd1fae5))
+        Hsla::from(rgb(0xededed))
     }
 }
 
 #[must_use]
 pub fn amber_text(dark: bool) -> Hsla {
     if dark {
-        Hsla::from(rgb(0xfbbf24))
+        gpui_kit::white()
     } else {
-        Hsla::from(rgb(0xb45309))
+        gpui_kit::black()
     }
 }
 
 #[must_use]
 pub fn red_danger() -> Hsla {
-    Hsla::from(rgb(0xdc2626))
+    Hsla::from(rgb(0x111111))
 }
 
 #[must_use]
 pub fn red_danger_hover() -> Hsla {
-    Hsla::from(rgb(0xb91c1c))
+    Hsla::from(rgb(0x2b2b2b))
 }
 
 #[must_use]
 pub fn red_soft(dark: bool) -> Hsla {
     if dark {
-        Hsla::from(rgb(0x450a0a))
+        Hsla::from(rgb(0x1c1c1c))
     } else {
-        Hsla::from(rgb(0xfee2e2))
+        Hsla::from(rgb(0xe5e5e5))
     }
 }
 
 #[must_use]
 pub fn red_text(dark: bool) -> Hsla {
     if dark {
-        Hsla::from(rgb(0xfca5a5))
+        gpui_kit::white()
     } else {
-        Hsla::from(rgb(0xb91c1c))
+        gpui_kit::black()
     }
 }
 
 #[must_use]
-pub fn parse_hex_color(hex: &str) -> Hsla {
-    let trimmed = hex.trim().trim_start_matches('#');
-    if let Ok(val) = u32::from_str_radix(trimmed, 16) {
-        Hsla::from(rgb(val))
-    } else {
-        indigo()
-    }
+pub fn parse_hex_color(_hex: &str) -> Hsla {
+    Hsla::from(rgb(0x171717))
 }
 
 /// Consistent labeled input/control wrapper.

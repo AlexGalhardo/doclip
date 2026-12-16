@@ -36,16 +36,20 @@ export struct HistoryItemData {
     created-at: string,
 }
 
-export component MemeVaultWindow inherits Window {
-    title: "MemeVault";
+export component DoClipWindow inherits Window {
+    title: "DoClip";
     min-width: 360px;
     min-height: 640px;
 
     in-out property <bool> dark-mode: true;
     property <KitTheme> theme: root.dark-mode ? KitThemes.dark : KitThemes.light;
-    // Task 18: Pure crisp black text in Light theme
-    property <color> fg-text: root.dark-mode ? root.theme.text-primary : #000000;
-    property <color> fg-muted: root.dark-mode ? root.theme.text-secondary : #111111;
+    // Pure Monochrome Black & White theme across Dark (#000000 / #FFFFFF) and Light (#FFFFFF / #000000)
+    property <color> bg-canvas: root.dark-mode ? #000000 : #ffffff;
+    property <color> bg-surface: root.dark-mode ? #0a0a0a : #ffffff;
+    property <color> border-line: root.dark-mode ? #333333 : #000000;
+    property <color> accent-mono: root.dark-mode ? #ffffff : #000000;
+    property <color> fg-text: root.dark-mode ? #ffffff : #000000;
+    property <color> fg-muted: root.dark-mode ? #d4d4d4 : #111111;
 
     // Language (i18n: "en" default, "pt", "es")
     in-out property <string> lang: "en";
@@ -161,13 +165,13 @@ export component MemeVaultWindow inherits Window {
     callback save-server-url(string);
     callback back();
 
-    background: root.theme.canvas;
+    background: root.bg-canvas;
 
     // Tasks 13, 14, 15: Flat login screen (no card box, no subtitle, concise Sign In / Entrar)
     if !root.logged-in: Rectangle {
         width: 100%;
         height: 100%;
-        background: root.theme.canvas;
+        background: root.bg-canvas;
 
         VerticalLayout {
             alignment: center;
@@ -182,7 +186,7 @@ export component MemeVaultWindow inherits Window {
             }
 
             Text {
-                text: "MemeVault";
+                text: "DoClip";
                 font-size: 24px;
                 font-weight: 700;
                 color: root.fg-text;
@@ -236,9 +240,9 @@ export component MemeVaultWindow inherits Window {
             // Top Bar
             Rectangle {
                 height: 56px;
-                background: root.theme.surface;
+                background: root.bg-surface;
                 border-width: 1px;
-                border-color: root.theme.border-subtle;
+                border-color: root.border-line;
 
                 HorizontalLayout {
                     padding-left: 12px;
@@ -292,9 +296,9 @@ export component MemeVaultWindow inherits Window {
 
             // Navigation Drawer (8 main links + horizontal divider + Settings & Logout footer — Task 16)
             if root.menu-open: Rectangle {
-                background: root.theme.surface;
+                background: root.bg-surface;
                 border-width: 1px;
-                border-color: root.theme.border-subtle;
+                border-color: root.border-line;
 
                 VerticalLayout {
                     padding: 12px;
@@ -505,8 +509,8 @@ export component MemeVaultWindow inherits Window {
                         for v in root.vaults: Rectangle {
                             border-radius: 10px;
                             border-width: 1px;
-                            border-color: v.selected ? #6366f1 : root.theme.border-subtle;
-                            background: root.theme.surface;
+                            border-color: v.selected ? root.accent-mono : root.border-line;
+                            background: root.bg-surface;
 
                             HorizontalLayout {
                                 padding: 10px;
@@ -537,7 +541,7 @@ export component MemeVaultWindow inherits Window {
                                 // Task 2: Hide delete button when session-delete-enabled is false
                                 if v.id > 0 && root.session-delete-enabled: Rectangle {
                                     border-radius: 16px;
-                                    background: #dc2626;
+                                    background: root.accent-mono;
                                     height: 32px;
                                     min-width: 72px;
 
@@ -550,7 +554,7 @@ export component MemeVaultWindow inherits Window {
                                         alignment: center;
                                         Text {
                                             text: root.lbl-delete;
-                                            color: #ffffff;
+                                            color: root.dark-mode ? #000000 : #ffffff;
                                             font-size: 12px;
                                             font-weight: 700;
                                             vertical-alignment: center;
@@ -585,8 +589,8 @@ export component MemeVaultWindow inherits Window {
                         for a in root.assets: Rectangle {
                             border-radius: 12px;
                             border-width: 1px;
-                            border-color: root.theme.border-subtle;
-                            background: root.theme.surface;
+                            border-color: root.border-line;
+                            background: root.bg-surface;
 
                             VerticalLayout {
                                 padding: 12px;
@@ -642,7 +646,7 @@ export component MemeVaultWindow inherits Window {
                                     // Task 2: Hide delete button completely when session-delete-enabled is false
                                     if root.session-delete-enabled: Rectangle {
                                         border-radius: 18px;
-                                        background: #dc2626;
+                                        background: root.accent-mono;
                                         height: 36px;
                                         horizontal-stretch: 1;
 
@@ -655,7 +659,7 @@ export component MemeVaultWindow inherits Window {
                                             alignment: center;
                                             Text {
                                                 text: root.lbl-delete;
-                                                color: #ffffff;
+                                                color: root.dark-mode ? #000000 : #ffffff;
                                                 font-size: 12px;
                                                 font-weight: 700;
                                                 vertical-alignment: center;
@@ -735,8 +739,8 @@ export component MemeVaultWindow inherits Window {
                         Rectangle {
                             border-radius: 10px;
                             border-width: 1px;
-                            border-color: #6366f1;
-                            background: root.theme.surface;
+                            border-color: root.accent-mono;
+                            background: root.bg-surface;
                             VerticalLayout {
                                 padding: 10px;
                                 spacing: 4px;
@@ -744,7 +748,7 @@ export component MemeVaultWindow inherits Window {
                                     text: "Destination path:";
                                     font-size: 11px;
                                     font-weight: 700;
-                                    color: #818cf8;
+                                    color: root.fg-text;
                                 }
                                 Text {
                                     text: root.download-dest-path;
@@ -758,8 +762,8 @@ export component MemeVaultWindow inherits Window {
                         if root.download-stage > 0: Rectangle {
                             border-radius: 10px;
                             border-width: 1px;
-                            border-color: #6366f1;
-                            background: root.theme.surface;
+                            border-color: root.accent-mono;
+                            background: root.bg-surface;
 
                             VerticalLayout {
                                 padding: 10px;
@@ -774,7 +778,7 @@ export component MemeVaultWindow inherits Window {
                                 Rectangle {
                                     height: 10px;
                                     border-radius: 5px;
-                                    background: root.theme.border-subtle;
+                                    background: root.border-line;
                                     clip: true;
                                     Rectangle {
                                         x: 0;
@@ -782,7 +786,7 @@ export component MemeVaultWindow inherits Window {
                                         height: 100%;
                                         width: parent.width * max(5, min(100, root.download-progress)) / 100;
                                         border-radius: 5px;
-                                        background: #6366f1;
+                                        background: root.accent-mono;
                                     }
                                 }
                             }
@@ -1179,13 +1183,15 @@ export component MemeVaultWindow inherits Window {
             }
         }
 
-        // Task 1: Top-right floating Toast notification overlay
+        // Task 1: Top-right floating Toast notification overlay (Pure Black & White)
         if root.status-message != "": Rectangle {
             x: parent.width - min(parent.width - 24px, 310px) - 12px;
             y: 12px;
             width: min(parent.width - 24px, 310px);
             border-radius: 12px;
-            background: root.status-is-error ? #dc2626 : (root.status-is-warning ? #d97706 : #059669);
+            border-width: 1px;
+            border-color: root.accent-mono;
+            background: root.dark-mode ? #111111 : #000000;
             drop-shadow-blur: 14px;
             drop-shadow-color: #00000066;
 
