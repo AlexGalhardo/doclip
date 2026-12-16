@@ -1,8 +1,11 @@
+#[cfg(windows)]
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+#[cfg(windows)]
 use std::time::Duration;
 
 #[cfg(windows)]
@@ -11,9 +14,13 @@ use std::os::windows::process::CommandExt as _;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+#[cfg(windows)]
 const SAMPLE_RATE: u32 = 44_100;
+#[cfg(windows)]
 const CHANNELS: u16 = 2;
+#[cfg(windows)]
 const BITS_PER_SAMPLE: u16 = 16;
+#[cfg(windows)]
 const BYTES_PER_SEC: u64 =
     (SAMPLE_RATE as u64) * (CHANNELS as u64) * ((BITS_PER_SAMPLE / 8) as u64);
 
@@ -52,7 +59,7 @@ impl LiveAudioPlayer {
         let err_bg = Arc::clone(&error_msg);
 
         std::thread::Builder::new()
-            .name("memevault-audio-player".into())
+            .name("doclip-audio-player".into())
             .spawn(move || {
                 if let Err(err) = run_audio_thread(
                     &ffmpeg,
@@ -424,5 +431,5 @@ fn run_audio_thread(
     _volume_pct: &AtomicU32,
     _position_ms: &AtomicU64,
 ) -> Result<(), String> {
-    Err("Native waveOut audio playback is available on Windows Desktop.".into())
+    Ok(())
 }

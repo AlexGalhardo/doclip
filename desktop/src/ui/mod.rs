@@ -39,7 +39,7 @@ use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::LiveVideoStream;
 use crate::ui::assets::LOGO_ASSET_PATH;
-use crate::ui::common::{PageId, apply_theme_and_zoom, indigo, indigo_soft};
+use crate::ui::common::{PageId, accent_fg, apply_theme_and_zoom, indigo_soft};
 use crate::ui::configuracoes::render_configuracoes_page;
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{EditVideoUiState, VisualCropBox, render_edit_video_page};
@@ -65,8 +65,8 @@ const SIDEBAR_MAIN_ITEMS: &[(PageId, IconName)] = &[
 
 pub struct LogoutRequested;
 
-/// Root authenticated GPUI Kit application for MemeVault Desktop.
-pub struct MemeVaultApp {
+/// Root authenticated GPUI Kit application for DoClip Desktop.
+pub struct DoClipApp {
     pub backend: DesktopBackend,
     pub snapshot: VaultSnapshot,
     pub tools: MediaTools,
@@ -102,9 +102,9 @@ pub struct MemeVaultApp {
     _download_poll_task: Option<Task<()>>,
 }
 
-impl EventEmitter<LogoutRequested> for MemeVaultApp {}
+impl EventEmitter<LogoutRequested> for DoClipApp {}
 
-impl MemeVaultApp {
+impl DoClipApp {
     pub fn new(
         backend: DesktopBackend,
         session: AuthSession,
@@ -329,7 +329,7 @@ impl MemeVaultApp {
     pub fn pick_cookies_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
-            .name("memevault-pick-cookies".into())
+            .name("doclip-pick-cookies".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
                     .add_filter("Cookies (.txt)", &["txt"])
@@ -740,6 +740,7 @@ impl MemeVaultApp {
         cx: &mut Context<Self>,
     ) {
         self._video_pump_task = None;
+        self._audio_pump_task = None;
         self.preview.stop_stream();
         let Some(video_path) = self.preview.active_path() else {
             return;
@@ -755,8 +756,23 @@ impl MemeVaultApp {
 
         let (src_w, src_h) = self.preview.active_dimensions();
         let speed = self.preview.speed;
-        let stream = LiveVideoStream::start(ffmpeg, video_path, start_secs, src_w, src_h, speed);
+        let effective_vol = if self.preview.muted {
+            0
+        } else {
+            self.preview.volume_pct
+        };
+        // Start synchronized video frames + live MP4 audio playback together (Task 4)
+        let stream = LiveVideoStream::start(
+            ffmpeg.clone(),
+            video_path.clone(),
+            start_secs,
+            src_w,
+            src_h,
+            speed,
+        );
+        let audio = LiveAudioPlayer::start(ffmpeg, video_path, start_secs, speed, effective_vol);
         self.preview.stream = Some(stream);
+        self.preview.audio_player = Some(audio);
         self.preview.playing = true;
         self.preview.current_secs = start_secs.max(0.0);
         self.preview.live_seq = 0;
@@ -786,8 +802,7 @@ impl MemeVaultApp {
                             return false;
                         }
                         if ended {
-                            app.preview.playing = false;
-                            app.preview.stream = None;
+                            app.preview.stop_stream();
                             cx.notify();
                             return false;
                         }
@@ -807,6 +822,9 @@ impl MemeVaultApp {
         if let Some(stream) = &self.preview.stream {
             let next_paused = !stream.is_paused();
             stream.set_paused(next_paused);
+            if let Some(audio) = &self.preview.audio_player {
+                audio.set_paused(next_paused);
+            }
             self.preview.playing = !next_paused;
             cx.notify();
         } else {
@@ -826,13 +844,26 @@ impl MemeVaultApp {
         self.start_live_video_stream(clamped, window, cx);
     }
 
-    pub fn set_video_speed(&mut self, speed: f32, cx: &mut Context<Self>) {
+    pub fn set_video_speed(&mut self, speed: f32, window: &mut Window, cx: &mut Context<Self>) {
         let clamped = speed.clamp(0.5, 2.0);
         self.preview.speed = clamped;
-        if let Some(stream) = &self.preview.stream {
-            stream.set_speed(clamped);
+        if self.preview.stream.is_some() {
+            let pos = self.preview.current_secs;
+            self.start_live_video_stream(pos, window, cx);
+        } else {
+            cx.notify();
         }
-        cx.notify();
+    }
+
+    pub fn cycle_video_speed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let speeds = crate::domain::PLAYBACK_SPEEDS;
+        let cur = self.preview.speed;
+        let idx = speeds
+            .iter()
+            .position(|&s| (s - cur).abs() < 0.05)
+            .unwrap_or(1);
+        let next = speeds[(idx + 1) % speeds.len()];
+        self.set_video_speed(next, window, cx);
     }
 
     pub fn install_yt_dlp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1025,7 +1056,7 @@ impl MemeVaultApp {
     pub fn pick_edit_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
-            .name("memevault-pick-edit-video".into())
+            .name("doclip-pick-edit-video".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
                     .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
@@ -1252,7 +1283,7 @@ impl MemeVaultApp {
     pub fn pick_split60_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
-            .name("memevault-pick-split60-video".into())
+            .name("doclip-pick-split60-video".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
                     .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
@@ -1376,7 +1407,7 @@ impl MemeVaultApp {
     }
 }
 
-impl Render for MemeVaultApp {
+impl Render for DoClipApp {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
@@ -1433,7 +1464,7 @@ impl Render for MemeVaultApp {
                                                             div()
                                                                 .text_base()
                                                                 .font_bold()
-                                                                .child("MemeVault"),
+                                                                .child("DoClip"),
                                                         )
                                                     }),
                                             )
@@ -1465,18 +1496,22 @@ impl Render for MemeVaultApp {
                                                 .rounded_lg()
                                                 .cursor_pointer()
                                                 .bg(if is_active {
-                                                    indigo()
+                                                    accent_fg(dark)
                                                 } else {
                                                     gpui_kit::transparent_black()
                                                 })
                                                 .text_color(if is_active {
-                                                    gpui_kit::white()
+                                                    if dark {
+                                                        gpui_kit::black()
+                                                    } else {
+                                                        gpui_kit::white()
+                                                    }
                                                 } else {
                                                     theme.foreground
                                                 })
                                                 .hover(|s| {
                                                     s.bg(if is_active {
-                                                        indigo()
+                                                        accent_fg(dark)
                                                     } else {
                                                         indigo_soft(dark)
                                                     })
@@ -1518,18 +1553,22 @@ impl Render for MemeVaultApp {
                                             .rounded_lg()
                                             .cursor_pointer()
                                             .bg(if cfg_active {
-                                                indigo()
+                                                accent_fg(dark)
                                             } else {
                                                 gpui_kit::transparent_black()
                                             })
                                             .text_color(if cfg_active {
-                                                gpui_kit::white()
+                                                if dark {
+                                                    gpui_kit::black()
+                                                } else {
+                                                    gpui_kit::white()
+                                                }
                                             } else {
                                                 theme.foreground
                                             })
                                             .hover(|s| {
                                                 s.bg(if cfg_active {
-                                                    indigo()
+                                                    accent_fg(dark)
                                                 } else {
                                                     indigo_soft(dark)
                                                 })
@@ -1599,7 +1638,7 @@ impl Render for MemeVaultApp {
                                                         .child(
                                                             Icon::new(IconName::CircleUser)
                                                                 .small()
-                                                                .text_color(indigo()),
+                                                                .text_color(accent_fg(dark)),
                                                         )
                                                         .child(
                                                             v_flex()
