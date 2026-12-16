@@ -369,202 +369,91 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 </div>
             </section>
 
-            {/* Task 4d: 3 EQUAL-WIDTH COLUMNS with uniform card styling (Folders | Assets | Live Preview) */}
-            <div className="grid items-start gap-4 lg:grid-cols-3">
-                {/* Column 1: Vault Folder Cards */}
-                <div className="min-w-0 space-y-3">
-                    <div className="flex items-center justify-between px-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-                        <span>
-                            {t(lang, "vault.col_folders")} ({vaults.length})
-                        </span>
-                        <span className="text-indigo-400">{formatBytes(totalVaultBytes)}</span>
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={() => setSelectedVaultId("all")}
-                        className={`w-full rounded-2xl border p-4 text-left transition ${
-                            selectedVaultId === "all"
-                                ? "border-indigo-500 bg-indigo-950/40 shadow-lg"
-                                : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
-                        }`}
-                    >
-                        <div className="flex items-center justify-between">
-                            <span className="inline-flex items-center gap-2 text-sm font-semibold text-white">
-                                <Folder className="h-4 w-4 text-indigo-400" />
-                                {t(lang, "vault.all_folders")}
-                            </span>
-                            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                                {assets.length} items
-                            </span>
-                        </div>
-                        <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
-                            <HardDrive className="h-3.5 w-3.5 text-indigo-400" />
-                            <span>{formatBytes(totalVaultBytes)}</span>
-                        </div>
-                    </button>
-
-                    {vaults.map((vault) => {
-                        const active = selectedVaultId === vault.id;
-                        return (
-                            <div
-                                key={vault.id}
-                                onClick={() => setSelectedVaultId(vault.id)}
-                                className={`cursor-pointer rounded-2xl border p-4 transition ${
-                                    active
-                                        ? "border-indigo-500 bg-indigo-950/40 shadow-lg"
-                                        : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
-                                }`}
-                            >
-                                <div className="flex items-start justify-between gap-2">
-                                    <div className="flex min-w-0 items-center gap-2">
-                                        <Folder className="h-4 w-4 shrink-0 text-amber-400" />
-                                        <span className="truncate text-sm font-semibold text-white">
-                                            {vault.name}
-                                        </span>
-                                    </div>
-                                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-300">
-                                        <HardDrive className="h-3.5 w-3.5" />
-                                        {formatBytes(vault.size_bytes)}
-                                    </span>
-                                </div>
-                                <p
-                                    className="mt-1 truncate font-mono text-[11px] text-slate-500"
-                                    title={vault.folder_path}
-                                >
-                                    {vault.asset_count} items · {vault.folder_path}
-                                </p>
-                                <div
-                                    className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-300"
-                                    onClick={(e) => e.stopPropagation()}
-                                >
-                                    <button
-                                        type="button"
-                                        onClick={() => copyPath(vault.folder_path)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
-                                    >
-                                        <Copy className="h-3 w-3" />
-                                        {t(lang, "btn.copy_path")}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => openEditFolder(vault)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
-                                    >
-                                        <Pencil className="h-3 w-3" />
-                                        {t(lang, "btn.edit")}
-                                    </button>
-                                    {/* Task 2: Hide Delete button completely when sessionDeleteEnabled is false */}
-                                    {sessionDeleteEnabled && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setDeleteVaultDisk(false);
-                                                setConfirmDeleteVault(vault);
-                                            }}
-                                            className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-rose-500"
-                                        >
-                                            <Trash2 className="h-3 w-3" />
-                                            {t(lang, "btn.delete")}
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-
-                {/* Column 2: Individual Assets */}
-                <div className="min-w-0 space-y-3">
-                    <div className="flex items-center justify-between px-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-                        <span>
-                            {t(lang, "vault.col_assets")} ({filteredAssets.length})
-                        </span>
-                    </div>
-
-                    {filteredAssets.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center text-xs text-slate-400">
-                            No media items found.
-                        </div>
-                    ) : (
-                        filteredAssets.map((asset) => {
-                            const isSelected = previewAsset?.id === asset.id;
+            {/* Option 3: Split Inspector Layout (Left: Folder Tabs + Dense Asset Table | Right: Sticky YouTube Inspector) */}
+            <div className="grid items-start gap-5 xl:grid-cols-12">
+                {/* LEFT PANE: Compact Folder Tabs + Optional Folder Actions + High-Density Asset Table */}
+                <div className="min-w-0 space-y-3 xl:col-span-7">
+                    {/* Compact Folder Tabs Strip */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => setSelectedVaultId("all")}
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                                selectedVaultId === "all"
+                                    ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
+                                    : "border-neutral-300 bg-white text-black hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-900"
+                            }`}
+                        >
+                            {t(lang, "vault.all_folders")} ({assets.length}) ·{" "}
+                            {formatBytes(totalVaultBytes)}
+                        </button>
+                        {vaults.map((vault) => {
+                            const active = selectedVaultId === vault.id;
                             return (
-                                <div
-                                    key={asset.id}
-                                    className={`rounded-2xl border p-4 transition ${
-                                        isSelected
-                                            ? "border-indigo-500 bg-indigo-950/30 shadow-lg"
-                                            : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
+                                <button
+                                    key={vault.id}
+                                    type="button"
+                                    onClick={() => setSelectedVaultId(vault.id)}
+                                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                                        active
+                                            ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
+                                            : "border-neutral-300 bg-white text-black hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-900"
                                     }`}
                                 >
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex items-center gap-1.5">
-                                                {asset.format === "mp3" ? (
-                                                    <Music className="h-4 w-4 shrink-0 text-fuchsia-400" />
-                                                ) : (
-                                                    <Film className="h-4 w-4 shrink-0 text-indigo-400" />
-                                                )}
-                                                <h3 className="truncate text-sm font-semibold text-white">
-                                                    {asset.title}
-                                                </h3>
-                                            </div>
-                                            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-400">
-                                                <span>{asset.vault_name}</span>
-                                                <span className="inline-flex items-center gap-1">
-                                                    <Clock className="h-3 w-3" />
-                                                    {formatDuration(asset.duration_secs)}
-                                                </span>
-                                                <span className="inline-flex items-center gap-1 font-medium text-indigo-300">
-                                                    <HardDrive className="h-3 w-3" />
-                                                    {formatBytes(asset.size_bytes)}
-                                                </span>
-                                                <span className="inline-flex items-center gap-1">
-                                                    <Calendar className="h-3 w-3" />
-                                                    {asset.created_at}
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <span
-                                            className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
-                                            style={{ backgroundColor: asset.category_color }}
-                                        >
-                                            {asset.category_name}
-                                        </span>
-                                    </div>
+                                    {vault.name} ({vault.asset_count})
+                                </button>
+                            );
+                        })}
+                    </div>
 
-                                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => setPreviewAsset(asset)}
-                                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                    {/* Selected Folder Inline Context Bar */}
+                    {selectedVaultId !== "all" &&
+                        (() => {
+                            const activeVault = vaults.find((v) => v.id === selectedVaultId);
+                            if (!activeVault) return null;
+                            return (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 dark:border-neutral-800 dark:bg-neutral-950">
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-2 text-xs font-bold">
+                                            <Folder className="h-3.5 w-3.5 shrink-0" />
+                                            <span>{activeVault.name}</span>
+                                            <span className="opacity-70">
+                                                · {activeVault.asset_count} items ·{" "}
+                                                {formatBytes(activeVault.size_bytes)}
+                                            </span>
+                                        </div>
+                                        <p
+                                            className="mt-0.5 truncate font-mono text-[11px] opacity-65"
+                                            title={activeVault.folder_path}
                                         >
-                                            <Play className="h-3 w-3" />
-                                            {t(lang, "btn.watch")}
-                                        </button>
+                                            {activeVault.folder_path}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                         <button
                                             type="button"
-                                            onClick={() => openEditAssetModal(asset)}
-                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
-                                        >
-                                            <Pencil className="h-3 w-3" />
-                                            {t(lang, "btn.rename_edit")}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => copyPath(asset.file_path)}
-                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                                            onClick={() => copyPath(activeVault.folder_path)}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
                                         >
                                             <Copy className="h-3 w-3" />
                                             {t(lang, "btn.copy_path")}
                                         </button>
-                                        {/* Task 2: Hide Delete button completely when sessionDeleteEnabled is false */}
+                                        <button
+                                            type="button"
+                                            onClick={() => openEditFolder(activeVault)}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
+                                        >
+                                            <Pencil className="h-3 w-3" />
+                                            {t(lang, "btn.edit")}
+                                        </button>
                                         {sessionDeleteEnabled && (
                                             <button
                                                 type="button"
-                                                onClick={() => setConfirmDeleteAsset(asset)}
-                                                className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-rose-500"
+                                                onClick={() => {
+                                                    setDeleteVaultDisk(false);
+                                                    setConfirmDeleteVault(activeVault);
+                                                }}
+                                                className="inline-flex items-center gap-1 rounded-full border border-black bg-black px-3 py-1 text-xs font-semibold text-white dark:border-white dark:bg-white dark:text-black"
                                             >
                                                 <Trash2 className="h-3 w-3" />
                                                 {t(lang, "btn.delete")}
@@ -573,16 +462,136 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                     </div>
                                 </div>
                             );
-                        })
-                    )}
+                        })()}
+
+                    {/* Dense Scannable Asset Table (Linear / Finder style) */}
+                    <div className="overflow-hidden rounded-2xl border border-neutral-300 bg-white dark:border-neutral-800 dark:bg-neutral-950">
+                        <div className="grid grid-cols-12 gap-2 border-b border-neutral-200 bg-neutral-100 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider opacity-75 dark:border-neutral-800 dark:bg-neutral-900">
+                            <div className="col-span-5">
+                                Asset Name ({filteredAssets.length})
+                            </div>
+                            <div className="col-span-2">Folder</div>
+                            <div className="col-span-2">Category</div>
+                            <div className="col-span-1 text-right">Time</div>
+                            <div className="col-span-2 text-right">Size</div>
+                        </div>
+
+                        {filteredAssets.length === 0 ? (
+                            <div className="p-8 text-center text-xs opacity-65">
+                                No media items found.
+                            </div>
+                        ) : (
+                            <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                                {filteredAssets.map((asset) => {
+                                    const isSelected = previewAsset?.id === asset.id;
+                                    return (
+                                        <div
+                                            key={asset.id}
+                                            onClick={() => setPreviewAsset(asset)}
+                                            className={`grid cursor-pointer grid-cols-12 items-center gap-2 px-4 py-3 text-xs transition ${
+                                                isSelected
+                                                    ? "bg-black font-semibold text-white dark:bg-white dark:text-black"
+                                                    : "hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                                            }`}
+                                        >
+                                            <div className="col-span-5 flex min-w-0 items-center gap-2">
+                                                {asset.format === "mp3" ? (
+                                                    <Music className="h-3.5 w-3.5 shrink-0" />
+                                                ) : (
+                                                    <Play className="h-3.5 w-3.5 shrink-0" />
+                                                )}
+                                                <span className="truncate text-sm">
+                                                    {asset.file_name}
+                                                </span>
+                                            </div>
+                                            <div className="col-span-2 truncate opacity-80">
+                                                {asset.vault_name}
+                                            </div>
+                                            <div className="col-span-2 truncate font-bold uppercase">
+                                                {asset.category_name}
+                                            </div>
+                                            <div className="col-span-1 text-right font-mono opacity-80">
+                                                {formatDuration(asset.duration_secs)}
+                                            </div>
+                                            <div className="col-span-2 text-right font-mono font-semibold">
+                                                {formatBytes(asset.size_bytes)}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
                 </div>
 
-                {/* Column 3: Playable Preview Column */}
-                <div className="min-w-0 space-y-3 lg:sticky lg:top-20">
-                    <div className="flex items-center justify-between px-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-                        <span>{t(lang, "vault.col_preview")}</span>
-                    </div>
+                {/* RIGHT PANE: Sticky YouTube-Style Inspector + Metadata & 2x2 Action Grid */}
+                <div className="min-w-0 space-y-3 xl:sticky xl:top-20 xl:col-span-5">
                     <MediaPreview asset={previewAsset} />
+
+                    {previewAsset && (
+                        <div className="space-y-3 rounded-2xl border border-neutral-300 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
+                            <div className="text-[11px] font-bold uppercase tracking-wider opacity-70">
+                                Inspector &amp; Actions
+                            </div>
+                            <div className="space-y-1 text-xs">
+                                <div className="truncate font-mono">
+                                    Folder: exports/{previewAsset.vault_name}/
+                                    {previewAsset.format === "mp3" ? "audio/" : "video/"}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 opacity-75">
+                                    <span>Category: {previewAsset.category_name}</span>
+                                    <span className="inline-flex items-center gap-1">
+                                        <Calendar className="h-3 w-3" />
+                                        {previewAsset.created_at}
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 opacity-75">
+                                    <span className="inline-flex items-center gap-1">
+                                        <Clock className="h-3 w-3" />
+                                        {formatDuration(previewAsset.duration_secs)}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                        <HardDrive className="h-3 w-3" />
+                                        {formatBytes(previewAsset.size_bytes)}
+                                    </span>
+                                    {previewAsset.width > 0 && previewAsset.height > 0 && (
+                                        <span>
+                                            {previewAsset.width}×{previewAsset.height}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => openEditAssetModal(previewAsset)}
+                                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-black px-3 py-2 text-xs font-semibold text-white transition hover:opacity-85 dark:bg-white dark:text-black"
+                                >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                    {t(lang, "btn.rename_edit")}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => copyPath(previewAsset.file_path)}
+                                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300 px-3 py-2 text-xs font-semibold hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
+                                >
+                                    <Copy className="h-3.5 w-3.5" />
+                                    {t(lang, "btn.copy_path")}
+                                </button>
+                                {sessionDeleteEnabled && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteAsset(previewAsset)}
+                                        className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-black bg-black px-3 py-2 text-xs font-semibold text-white dark:border-white dark:bg-white dark:text-black"
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                        {t(lang, "btn.delete")}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 
