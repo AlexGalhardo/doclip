@@ -12,7 +12,7 @@ const showcaseTabs = [
         label: 'Split Inspector & Player',
         image: `${base}images/doclip-home.png`,
         alt: 'DoClip Split Inspector home screen showing folder tabs, clip list, and YouTube-style video player with synced MP4 audio',
-        caption: 'Browse your entire vault on the left while playing MP4 and MP3 clips with synced audio, timeline scrubbing, and 0.5x to 2x speed controls on the right.',
+        caption: 'Browse your entire short-video library on the left while playing MP4 and MP3 clips with synced audio, timeline scrubbing, and 0.5x to 2x speed controls on the right.',
     },
     {
         id: 'downloader',
@@ -26,14 +26,14 @@ const showcaseTabs = [
         label: 'FFmpeg Visual Crop & Trim',
         image: `${base}images/doclip-editor.png`,
         alt: 'DoClip visual video editor showing a 9:16 vertical crop rectangle and trim timeline markers',
-        caption: 'Drag directly across the video preview to frame vertical 9:16 Reels or square memes, pick exact start and end timestamps, and render locally with FFmpeg.',
+        caption: 'Drag directly across the video preview to frame vertical 9:16 Reels or square social clips, pick exact start and end timestamps, and render locally with FFmpeg.',
     },
     {
         id: 'reels',
         label: '60-Second Reels & Android',
         image: `${base}images/doclip-reels-mobile.png`,
         alt: 'DoClip 60-second Reels splitter next to the native Android Slint app',
-        caption: 'Split longer clips up to 10 minutes into exact 60-second parts ready for Instagram Reels, and carry the same SQLite vault in the native Android APK.',
+        caption: 'Split longer clips up to 10 minutes into exact 60-second parts ready for Instagram Reels, and carry the same SQLite library in the native Android APK.',
     },
 ];
 
@@ -73,7 +73,7 @@ const osDownloads = [
         label: 'Android',
         installerName: 'Native Android APK (Slint + SQLite)',
         artifact: 'doclip-android-arm64.apk',
-        notes: 'Offline SQLite vault with native Android VideoView playback, MediaMuxer trim and 60-second split, plus share-sheet link capture from any app.',
+        notes: 'Offline SQLite library with native Android VideoView playback, MediaMuxer trim and 60-second split, plus share-sheet link capture from any app.',
         ctaLabel: 'Download Android APK',
         href: releaseBase,
         requirement: 'Android 8.0 Oreo (API 26) or newer, arm64-v8a.',
@@ -89,7 +89,7 @@ const workflowSteps = [
     {
         num: '2',
         title: 'Store every clip in predictable, human-readable folders',
-        body: 'Everything lives under exports/ in clean lowercase snake_case vaults with video/ and audio/ subfolders, nested level-2 collections like exports/games/gta6, and unified file names that stay identical on disk and in SQLite.',
+        body: 'Everything lives under exports/ in clean lowercase snake_case folders with video/ and audio/ subdirectories, nested level-2 collections like exports/games/gta6, and unified file names that stay identical on disk and in SQLite.',
     },
     {
         num: '3',
@@ -104,12 +104,12 @@ const workflowSteps = [
     {
         num: '5',
         title: 'Split longer footage into ready-to-post 60-second Reels',
-        body: 'Feed any video between 1 and 10 minutes into the 60 Seconds screen. DoClip calculates exact 60-second segments and writes numbered parts directly into your chosen vault.',
+        body: 'Feed any video between 1 and 10 minutes into the 60 Seconds screen. DoClip calculates exact 60-second segments and writes numbered parts directly into your chosen folder.',
     },
     {
         num: '6',
         title: 'Extract MP3 audio and audit every action locally',
-        body: 'Pull a standalone MP3 from any video in one click without duplicates, inspect real disk usage per vault and per clip, keep deletion hidden behind a session guard, and review the full Activity History log.',
+        body: 'Pull a standalone MP3 from any video in one click without duplicates, inspect real disk usage per folder and per clip, keep deletion hidden behind a session guard, and review the full Activity History log.',
     },
 ];
 
@@ -120,11 +120,11 @@ const capabilities = [
     },
     {
         title: 'Strict 10-minute clip discipline',
-        body: 'Downloads, local uploads, FFmpeg edits, and 60-second splits enforce a 600-second ceiling so your meme and short-video vault stays lean and fast.',
+        body: 'Downloads, local uploads, FFmpeg edits, and 60-second splits enforce a 600-second ceiling so your short-video library stays lean, fast, and easy to search.',
     },
     {
         title: 'One click from video to MP3',
-        body: 'Extract clean MP3 audio straight from any MP4 preview into the vault audio folder, automatically blocking duplicate extractions from the same source clip.',
+        body: 'Extract clean MP3 audio straight from any MP4 preview into the folder audio directory, automatically blocking duplicate extractions from the same source clip.',
     },
     {
         title: 'Protected deletion and full audit history',
@@ -142,43 +142,106 @@ const capabilities = [
 ---
 
 <Layout
-    title="DoClip | Local Short-Video and Meme Vault for Windows, macOS, Linux, and Android"
-    description="Download short videos from YouTube, X.com, Reddit, Instagram, and TikTok, trim and visually crop with FFmpeg, split 60-second Reels, and organize everything offline on your own machine."
+    title="DoClip | Local Short-Video Studio for Windows, macOS, Linux, and Android"
+    description="Download short videos from YouTube, X.com, Reddit, Instagram, and TikTok, trim and visually crop with FFmpeg, split 60-second Reels, and organize every clip offline on your own machine."
 >
     <header id="site-header" class="site-header sticky top-0 z-40">
-        <div class="mx-auto flex max-w-[1200px] items-center justify-between px-6 py-4">
-            <a href="#top" class="flex items-center gap-3 text-[#0a0a0a] no-underline">
+        <div class="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-5 py-4 sm:px-6">
+            <a href="#top" class="ink-primary flex items-center gap-3 no-underline">
                 <img
-                    src={`${base}logo.svg`}
-                    alt="DoClip logo"
+                    src={`${base}logo.png`}
+                    alt="DoClip"
                     width="32"
                     height="32"
-                    class="h-8 w-8 rounded-md"
+                    class="h-8 w-8 object-contain"
                 />
                 <span class="text-[1.25rem] font-bold tracking-[-0.03em]">DoClip</span>
             </a>
 
-            <nav aria-label="Primary" class="hidden items-center gap-8 md:flex">
-                <a href="#download" class="nav-link no-underline">Download</a>
-                <a href="#workflow" class="nav-link no-underline">Workflow</a>
-                <a href="#features" class="nav-link no-underline">Features</a>
-                <a href="#mcp" class="nav-link no-underline">MCP</a>
-                <a
-                    href={repoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="nav-link no-underline"
-                >
-                    GitHub
-                </a>
-            </nav>
+            <div class="flex items-center gap-5 sm:gap-7">
+                <nav aria-label="Primary" class="hidden items-center gap-7 md:flex">
+                    <a href="#download" class="nav-link no-underline">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        <span>Download</span>
+                    </a>
+                    <a href="#workflow" class="nav-link no-underline">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                            <polyline points="2 17 12 22 22 17" />
+                            <polyline points="2 12 12 17 22 12" />
+                        </svg>
+                        <span>Workflow</span>
+                    </a>
+                    <a href="#features" class="nav-link no-underline">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="3" width="7" height="7" rx="1" />
+                            <rect x="14" y="3" width="7" height="7" rx="1" />
+                            <rect x="14" y="14" width="7" height="7" rx="1" />
+                            <rect x="3" y="14" width="7" height="7" rx="1" />
+                        </svg>
+                        <span>Features</span>
+                    </a>
+                    <a href="#mcp" class="nav-link no-underline">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="4 17 10 11 4 5" />
+                            <line x1="12" y1="19" x2="20" y2="19" />
+                        </svg>
+                        <span>MCP</span>
+                    </a>
+                    <a
+                        href={repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="nav-link no-underline"
+                    >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.56 2.35 1.11 2.92.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.27 2.75 1.05a9.35 9.35 0 0 1 5 0c1.91-1.32 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
+                        </svg>
+                        <span>GitHub</span>
+                    </a>
+                </nav>
 
-            <a
-                href="#download"
-                class="type-sm font-semibold text-[#0a0a0a] no-underline md:hidden"
-            >
-                Download
-            </a>
+                <span class="md:hidden">
+                    <a
+                        href="#download"
+                        class="nav-link font-semibold no-underline"
+                    >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        <span>Download</span>
+                    </a>
+                </span>
+
+                <button
+                    type="button"
+                    id="theme-toggle-btn"
+                    class="theme-toggle"
+                    aria-label="Toggle light and dark theme"
+                    title="Toggle light and dark theme"
+                >
+                    <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                    </svg>
+                    <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4" />
+                        <path d="M12 2v2" />
+                        <path d="M12 20v2" />
+                        <path d="m4.93 4.93 1.41 1.41" />
+                        <path d="m17.66 17.66 1.41 1.41" />
+                        <path d="M2 12h2" />
+                        <path d="M20 12h2" />
+                        <path d="m6.34 17.66-1.41 1.41" />
+                        <path d="m19.07 4.93-1.41 1.41" />
+                    </svg>
+                </button>
+            </div>
         </div>
     </header>
 
@@ -186,25 +249,29 @@ const capabilities = [
         <!-- Opening Hero + Interactive Product Stage -->
         <section class="px-5 pt-8 pb-16 sm:px-6 md:pt-12 md:pb-24">
             <div class="mx-auto max-w-[920px] text-center">
-                <h1 class="type-hero text-[#0a0a0a]">
+                <h1 class="type-hero ink-primary hero-rise">
                     Save, edit, and play every short clip locally.
                 </h1>
-                <p class="type-body mx-auto mt-5 max-w-[54ch] text-[#525252]">
+                <p class="type-body ink-muted hero-rise hero-rise-delay-1 mx-auto mt-5 max-w-[54ch]">
                     Download from five platforms, trim and visually crop with FFmpeg, split
-                    60-second Reels, and organize everything offline in one local vault.
+                    60-second Reels, and organize every video offline on your own machine.
                 </p>
-                <div class="mt-7 flex flex-col items-center gap-2.5">
-                    <a href="#download" class="btn-primary no-underline">
-                        Download DoClip
+                <div class="hero-rise hero-rise-delay-2 mt-7 flex flex-col items-center gap-3">
+                    <a href="#download" class="btn-cta no-underline">
+                        <span>Download DoClip</span>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="5" y1="12" x2="19" y2="12" />
+                            <polyline points="12 5 19 12 12 19" />
+                        </svg>
                     </a>
-                    <p class="type-sm text-[#525252]">
+                    <p class="type-sm ink-muted">
                         Free and open source under MIT. Windows, macOS, Linux, and Android.
                     </p>
                 </div>
             </div>
 
             <!-- Wide Interactive Product Workbench Stage -->
-            <div class="mx-auto mt-10 max-w-[1160px]">
+            <div class="hero-rise hero-rise-delay-3 mx-auto mt-10 max-w-[1160px]">
                 <div class="mb-5 flex justify-center">
                     <div
                         class="segmented"
@@ -244,7 +311,7 @@ const capabilities = [
                     </div>
                     <p
                         id="stage-caption"
-                        class="type-sm mx-auto mt-4 max-w-[65ch] text-center text-[#525252]"
+                        class="type-sm ink-muted mx-auto mt-4 max-w-[65ch] text-center"
                     >
                         {showcaseTabs[0].caption}
                     </p>
@@ -253,13 +320,13 @@ const capabilities = [
         </section>
 
         <!-- Native OS Downloads -->
-        <section id="download" class="border-t border-[#e5e5e5] bg-[#f5f5f4] px-6 py-20 md:py-24">
-            <div class="mx-auto max-w-[1040px]">
+        <section id="download" class="surface-section px-5 py-20 sm:px-6 md:py-24">
+            <div class="mx-auto max-w-[1040px]" data-reveal>
                 <div class="max-w-[60ch]">
-                    <h2 class="type-heading text-[#0a0a0a]">
+                    <h2 class="type-heading ink-primary">
                         Install natively on every device you use.
                     </h2>
-                    <p class="type-body mt-4 text-[#525252]">
+                    <p class="type-body ink-muted mt-4">
                         One shared SQLite database and folder layout across desktop installers,
                         self-hosted web server, and native Android APK.
                     </p>
@@ -267,7 +334,7 @@ const capabilities = [
 
                 <div class="mt-10">
                     <div
-                        class="segmented bg-white"
+                        class="segmented segmented-elevated"
                         role="tablist"
                         aria-label="Select operating system"
                     >
@@ -292,20 +359,20 @@ const capabilities = [
                             role="tabpanel"
                             aria-labelledby={`os-tab-${os.id}`}
                             data-os-panel={os.id}
-                            class={index === 0 ? 'mt-8 block' : 'mt-8 hidden'}
+                            class={index === 0 ? 'os-panel-animate mt-8 block' : 'mt-8 hidden'}
                         >
-                            <div class="grid gap-8 border-t border-[#d4d4d4] pt-8 md:grid-cols-[1.3fr_0.7fr] md:items-start">
-                                <div>
-                                    <h3 class="type-body font-semibold text-[#0a0a0a]">
+                            <div class="hairline-strong grid gap-8 border-t pt-8 md:grid-cols-[1.3fr_0.7fr] md:items-start">
+                                <div class="min-w-0">
+                                    <h3 class="type-body ink-primary font-semibold">
                                         {os.installerName}
                                     </h3>
-                                    <p class="type-sm mt-1 font-mono text-[#525252]">
+                                    <p class="type-sm ink-muted mt-1 font-mono">
                                         {os.artifact}
                                     </p>
-                                    <p class="type-body mt-4 max-w-[58ch] text-[#525252]">
+                                    <p class="type-body ink-muted mt-4 max-w-[58ch]">
                                         {os.notes}
                                     </p>
-                                    <p class="type-sm mt-4 text-[#525252]">
+                                    <p class="type-sm ink-muted mt-4">
                                         {os.requirement}
                                     </p>
                                 </div>
@@ -314,17 +381,22 @@ const capabilities = [
                                         href={os.href}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        class="btn-primary no-underline"
+                                        class="btn-cta no-underline"
                                     >
-                                        {os.ctaLabel}
+                                        <span>{os.ctaLabel}</span>
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                            <polyline points="7 10 12 15 17 10" />
+                                            <line x1="12" y1="15" x2="12" y2="3" />
+                                        </svg>
                                     </a>
                                     <a
                                         href={`${repoUrl}/releases`}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        class="type-sm text-[#525252] underline decoration-[#a3a3a3] underline-offset-4 hover:text-[#0a0a0a]"
+                                        class="nav-link underline decoration-current/40 underline-offset-4"
                                     >
-                                        Browse all releases and checksums
+                                        Browse all releases and portable builds
                                     </a>
                                 </div>
                             </div>
@@ -335,13 +407,13 @@ const capabilities = [
         </section>
 
         <!-- Sequential Workflow + Product Visuals -->
-        <section id="workflow" class="border-t border-[#e5e5e5] px-6 py-20 md:py-28">
+        <section id="workflow" class="canvas-section px-5 py-20 sm:px-6 md:py-28">
             <div class="mx-auto max-w-[1160px]">
-                <div class="max-w-[62ch]">
-                    <h2 class="type-heading text-[#0a0a0a]">
+                <div class="max-w-[62ch]" data-reveal>
+                    <h2 class="type-heading ink-primary">
                         From link to finished clip in six local steps.
                     </h2>
-                    <p class="type-body mt-4 text-[#525252]">
+                    <p class="type-body ink-muted mt-4">
                         Every stage happens on your own disk using battle-tested open tools:
                         yt-dlp, FFmpeg, and SQLite.
                     </p>
@@ -349,18 +421,18 @@ const capabilities = [
 
                 <!-- Steps 1-3 + Download visual -->
                 <div class="mt-14 grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
-                    <ol class="m-0 list-none divide-y divide-[#e5e5e5] p-0">
+                    <ol class="hairline-border m-0 list-none divide-y p-0" data-reveal>
                         {workflowSteps.slice(0, 3).map((step) => (
-                            <li class="py-6 first:pt-0 last:pb-0">
+                            <li class="workflow-step py-6 first:pt-0 last:pb-0">
                                 <div class="grid grid-cols-[2rem_1fr] gap-4">
-                                    <span class="type-body tabular font-bold text-[#0a0a0a]">
+                                    <span class="type-body tabular font-bold text-[#ff5e00]">
                                         {step.num}
                                     </span>
                                     <div>
-                                        <h3 class="type-body font-semibold text-[#0a0a0a]">
+                                        <h3 class="type-body ink-primary font-semibold">
                                             {step.title}
                                         </h3>
-                                        <p class="type-body mt-2 text-[#525252]">
+                                        <p class="type-body ink-muted mt-2">
                                             {step.body}
                                         </p>
                                     </div>
@@ -369,7 +441,7 @@ const capabilities = [
                         ))}
                     </ol>
 
-                    <figure class="m-0">
+                    <figure class="m-0 min-w-0" data-reveal>
                         <div class="stage-frame">
                             <img
                                 src={`${base}images/doclip-download.png`}
@@ -380,16 +452,16 @@ const capabilities = [
                                 class="stage-img"
                             />
                         </div>
-                        <figcaption class="type-sm mt-3 text-[#525252]">
-                            Inspect video metadata, choose the destination vault, and download
+                        <figcaption class="type-sm ink-muted mt-3">
+                            Inspect video metadata, choose the destination folder, and download
                             MP4 or MP3 clips directly to disk.
                         </figcaption>
                     </figure>
                 </div>
 
                 <!-- Steps 4-6 + Editor & Reels visuals -->
-                <div class="mt-20 grid gap-12 border-t border-[#e5e5e5] pt-16 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-                    <div class="grid gap-8">
+                <div class="hairline-border mt-20 grid gap-12 border-t pt-16 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+                    <div class="grid min-w-0 gap-8" data-reveal>
                         <figure class="m-0">
                             <div class="stage-frame">
                                 <img
@@ -401,7 +473,7 @@ const capabilities = [
                                     class="stage-img"
                                 />
                             </div>
-                            <figcaption class="type-sm mt-3 text-[#525252]">
+                            <figcaption class="type-sm ink-muted mt-3">
                                 Interactive visual crop and start/end trim timestamps rendered
                                 locally with FFmpeg.
                             </figcaption>
@@ -418,25 +490,25 @@ const capabilities = [
                                     class="stage-img"
                                 />
                             </div>
-                            <figcaption class="type-sm mt-3 text-[#525252]">
+                            <figcaption class="type-sm ink-muted mt-3">
                                 Automatic 60-second splitting for Reels paired with the native
-                                Android vault.
+                                Android app.
                             </figcaption>
                         </figure>
                     </div>
 
-                    <ol class="m-0 list-none divide-y divide-[#e5e5e5] p-0">
+                    <ol class="hairline-border m-0 list-none divide-y p-0" data-reveal>
                         {workflowSteps.slice(3, 6).map((step) => (
-                            <li class="py-6 first:pt-0 last:pb-0">
+                            <li class="workflow-step py-6 first:pt-0 last:pb-0">
                                 <div class="grid grid-cols-[2rem_1fr] gap-4">
-                                    <span class="type-body tabular font-bold text-[#0a0a0a]">
+                                    <span class="type-body tabular font-bold text-[#ff5e00]">
                                         {step.num}
                                     </span>
                                     <div>
-                                        <h3 class="type-body font-semibold text-[#0a0a0a]">
+                                        <h3 class="type-body ink-primary font-semibold">
                                             {step.title}
                                         </h3>
-                                        <p class="type-body mt-2 text-[#525252]">
+                                        <p class="type-body ink-muted mt-2">
                                             {step.body}
                                         </p>
                                     </div>
@@ -449,23 +521,23 @@ const capabilities = [
         </section>
 
         <!-- Studio Capabilities Matrix -->
-        <section id="features" class="border-t border-[#e5e5e5] bg-[#f5f5f4] px-6 py-20 md:py-24">
-            <div class="mx-auto max-w-[1160px]">
+        <section id="features" class="surface-section px-5 py-20 sm:px-6 md:py-24">
+            <div class="mx-auto max-w-[1160px]" data-reveal>
                 <div class="max-w-[60ch]">
-                    <h2 class="type-heading text-[#0a0a0a]">
+                    <h2 class="type-heading ink-primary">
                         Built for speed, privacy, and zero cloud lock-in.
                     </h2>
-                    <p class="type-body mt-4 text-[#525252]">
+                    <p class="type-body ink-muted mt-4">
                         Every design choice keeps your media portable, searchable, and under your
                         full control.
                     </p>
                 </div>
 
-                <div class="mt-14 grid gap-x-10 gap-y-10 border-t border-[#d4d4d4] pt-10 md:grid-cols-2 lg:grid-cols-3">
+                <div class="hairline-strong mt-14 grid gap-x-10 gap-y-10 border-t pt-10 md:grid-cols-2 lg:grid-cols-3">
                     {capabilities.map((item) => (
-                        <div>
-                            <h3 class="type-body font-semibold text-[#0a0a0a]">{item.title}</h3>
-                            <p class="type-body mt-2 text-[#525252]">{item.body}</p>
+                        <div class="feature-cell">
+                            <h3 class="type-body ink-primary font-semibold">{item.title}</h3>
+                            <p class="type-body ink-muted mt-2">{item.body}</p>
                         </div>
                     ))}
                 </div>
@@ -473,11 +545,11 @@ const capabilities = [
         </section>
 
         <!-- Agent-First Local MCP Server -->
-        <section id="mcp" class="bg-[#0a0a0a] px-5 py-20 text-white sm:px-6 md:py-28">
-            <div class="mx-auto grid max-w-[1160px] gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
+        <section id="mcp" class="border-t border-[#222222] bg-[#070707] px-5 py-20 text-white sm:px-6 md:py-28">
+            <div class="mx-auto grid max-w-[1160px] gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center" data-reveal>
                 <div class="min-w-0">
                     <h2 class="type-heading text-white">
-                        Let your AI coding agent run your vault.
+                        Let your AI coding agent run your clip library.
                     </h2>
                     <p class="type-body mt-5 text-[#a3a3a3]">
                         DoClip ships with a built-in local JSON-RPC 2.0 MCP server over stdio and
@@ -486,7 +558,7 @@ const capabilities = [
                         Reels directly from your terminal.
                     </p>
                     <ul class="type-body mt-6 space-y-2 pl-5 text-[#d4d4d4]">
-                        <li>11 local MCP tools and 2 live vault resources</li>
+                        <li>11 local MCP tools and 2 live library resources</li>
                         <li>Runs over stdio or http://127.0.0.1:7337/mcp</li>
                         <li>Same SQLite validation and 10-minute rules as the UI</li>
                     </ul>
@@ -495,9 +567,13 @@ const capabilities = [
                             href={`${repoUrl}/blob/main/docs/mcp-server.md`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="btn-primary-on-dark no-underline"
+                            class="btn-cta no-underline"
                         >
-                            Read the MCP guide
+                            <span>Read the MCP guide</span>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="5" y1="12" x2="19" y2="12" />
+                                <polyline points="12 5 19 12 12 19" />
+                            </svg>
                         </a>
                     </div>
                 </div>
@@ -526,18 +602,18 @@ const capabilities = [
    saved exports/games/gta6/audio/gta6_trailer_reaction.mp3 (2.1 MB)
 
 <span class="text-[#16a34a]">ok</span> doclip_vault_stats()
-   12 vaults, 48 clips, 412.6 MB total on local disk</code></pre>
+   12 folders, 48 clips, 412.6 MB total on local disk</code></pre>
                 </div>
             </div>
         </section>
 
         <!-- Closing CTA -->
-        <section class="border-t border-[#e5e5e5] px-6 py-20 md:py-24">
-            <div class="mx-auto max-w-[780px] text-center">
-                <h2 class="type-heading text-[#0a0a0a]">
+        <section class="canvas-section px-5 py-20 sm:px-6 md:py-24">
+            <div class="mx-auto max-w-[780px] text-center" data-reveal>
+                <h2 class="type-heading ink-primary">
                     Your clips belong on your disk.
                 </h2>
-                <p class="type-body mx-auto mt-4 max-w-[50ch] text-[#525252]">
+                <p class="type-body ink-muted mx-auto mt-4 max-w-[50ch]">
                     Download the latest release for Windows, macOS, Linux, or Android, or inspect
                     every line of Rust source code on GitHub.
                 </p>
@@ -546,27 +622,31 @@ const capabilities = [
                         href={releaseBase}
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="btn-primary no-underline"
+                        class="btn-cta no-underline"
                     >
-                        Download from GitHub Releases
+                        <span>Download from GitHub Releases</span>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="5" y1="12" x2="19" y2="12" />
+                            <polyline points="12 5 19 12 12 19" />
+                        </svg>
                     </a>
                 </div>
             </div>
         </section>
     </main>
 
-    <footer class="border-t border-[#e5e5e5] px-6 py-10">
+    <footer class="canvas-section px-5 py-10 sm:px-6">
         <div class="mx-auto flex max-w-[1200px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-center gap-3">
                 <img
-                    src={`${base}logo.svg`}
-                    alt=""
+                    src={`${base}logo.png`}
+                    alt="DoClip"
                     width="24"
                     height="24"
-                    class="h-6 w-6 rounded"
+                    class="h-6 w-6 object-contain"
                 />
-                <span class="type-sm font-semibold text-[#0a0a0a]">DoClip</span>
-                <span class="type-sm text-[#525252]">MIT License</span>
+                <span class="type-sm ink-primary font-semibold">DoClip</span>
+                <span class="type-sm ink-muted">MIT License</span>
             </div>
             <div class="flex flex-wrap items-center gap-6">
                 <a
@@ -606,6 +686,7 @@ const capabilities = [
     </footer>
 
     <script>
+        // Header scroll state
         const header = document.getElementById('site-header');
         const syncHeader = () => {
             if (!header) return;
@@ -613,6 +694,41 @@ const capabilities = [
         };
         syncHeader();
         window.addEventListener('scroll', syncHeader, { passive: true });
+
+        // Light / Dark Theme Toggle
+        const themeBtn = document.getElementById('theme-toggle-btn');
+        if (themeBtn) {
+            themeBtn.addEventListener('click', () => {
+                const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+                const next = current === 'dark' ? 'light' : 'dark';
+                document.documentElement.dataset.theme = next;
+                try {
+                    localStorage.setItem('doclip-site-theme', next);
+                } catch {
+                    // ignore storage failures in private browsing
+                }
+            });
+        }
+
+        // Scroll-triggered reveals (progressive enhancement)
+        const revealEls = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
+        if ('IntersectionObserver' in window && revealEls.length > 0) {
+            document.documentElement.classList.add('js-reveal');
+            const observer = new IntersectionObserver(
+                (entries) => {
+                    for (const entry of entries) {
+                        if (entry.isIntersecting) {
+                            entry.target.setAttribute('data-reveal', 'visible');
+                            observer.unobserve(entry.target);
+                        }
+                    }
+                },
+                { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
+            );
+            for (const el of revealEls) {
+                observer.observe(el);
+            }
+        }
 
         // Interactive Hero Product Workbench Tabs
         const stageTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-stage-tab]'));
@@ -629,11 +745,13 @@ const capabilities = [
                 const nextAlt = tab.dataset.alt;
                 const nextCaption = tab.dataset.caption;
                 if (stageImage && nextImage) {
-                    stageImage.style.opacity = '0.65';
+                    stageImage.style.opacity = '0.45';
+                    stageImage.style.transform = 'scale(0.988)';
                     stageImage.src = nextImage;
                     if (nextAlt) stageImage.alt = nextAlt;
                     requestAnimationFrame(() => {
                         stageImage.style.opacity = '1';
+                        stageImage.style.transform = 'scale(1)';
                     });
                 }
                 if (stageCaption && nextCaption) {
@@ -657,6 +775,7 @@ const capabilities = [
                 const active = panel.dataset.osPanel === osId;
                 panel.classList.toggle('hidden', !active);
                 panel.classList.toggle('block', active);
+                panel.classList.toggle('os-panel-animate', active);
             }
         };
 
