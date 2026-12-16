@@ -1,10 +1,12 @@
 # Rust / Cargo build outputs
 **/target/
 
-# Node / Vite / Bun build caches
+# Node / Vite / Bun / Astro build caches
 **/node_modules/
 web/public/build/
 web/dist/
+site/dist/
+site/.astro/
 
 # SQLite runtime databases (including shared/doclip.sqlite)
 *.sqlite

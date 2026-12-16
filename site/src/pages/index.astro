@@ -1,0 +1,697 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const rawBase = import.meta.env.BASE_URL;
+const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+const releaseBase = 'https://github.com/AlexGalhardo/doclip/releases/latest';
+const repoUrl = 'https://github.com/AlexGalhardo/doclip';
+
+const showcaseTabs = [
+    {
+        id: 'inspector',
+        label: 'Split Inspector & Player',
+        image: `${base}images/doclip-home.png`,
+        alt: 'DoClip Split Inspector home screen showing folder tabs, clip list, and YouTube-style video player with synced MP4 audio',
+        caption: 'Browse your entire vault on the left while playing MP4 and MP3 clips with synced audio, timeline scrubbing, and 0.5x to 2x speed controls on the right.',
+    },
+    {
+        id: 'downloader',
+        label: 'Five-Platform Downloader',
+        image: `${base}images/doclip-download.png`,
+        alt: 'DoClip downloader screen fetching a YouTube clip with live yt-dlp progress and destination folder selector',
+        caption: 'Paste links from YouTube, X.com, Reddit, Instagram, or TikTok. Inspect metadata first, enforce the 10-minute ceiling, and save as MP4 or MP3.',
+    },
+    {
+        id: 'editor',
+        label: 'FFmpeg Visual Crop & Trim',
+        image: `${base}images/doclip-editor.png`,
+        alt: 'DoClip visual video editor showing a 9:16 vertical crop rectangle and trim timeline markers',
+        caption: 'Drag directly across the video preview to frame vertical 9:16 Reels or square memes, pick exact start and end timestamps, and render locally with FFmpeg.',
+    },
+    {
+        id: 'reels',
+        label: '60-Second Reels & Android',
+        image: `${base}images/doclip-reels-mobile.png`,
+        alt: 'DoClip 60-second Reels splitter next to the native Android Slint app',
+        caption: 'Split longer clips up to 10 minutes into exact 60-second parts ready for Instagram Reels, and carry the same SQLite vault in the native Android APK.',
+    },
+];
+
+const osDownloads = [
+    {
+        id: 'windows',
+        label: 'Windows',
+        installerName: 'Windows x64 Installer (Inno Setup)',
+        artifact: 'doclip-setup-windows-x64.exe',
+        notes: 'Installs DoClip Desktop and DoClip Web with Start Menu shortcuts, English, Portuguese, and Spanish wizard, and clean uninstall. Portable .exe builds are also included.',
+        ctaLabel: 'Download for Windows',
+        href: releaseBase,
+        requirement: 'Windows 10 or 11 (64-bit). Auto-updates directly inside Settings.',
+    },
+    {
+        id: 'macos',
+        label: 'macOS',
+        installerName: 'macOS Apple Silicon Disk Image',
+        artifact: 'DoClip-macos-arm64.dmg',
+        notes: 'Native signed DoClip.app bundle ready to drag into Applications, plus portable macOS arm64 binaries for terminal workflows.',
+        ctaLabel: 'Download for macOS',
+        href: releaseBase,
+        requirement: 'macOS 13 Ventura or newer on Apple Silicon.',
+    },
+    {
+        id: 'linux',
+        label: 'Linux',
+        installerName: 'Debian / Ubuntu (.deb) and Universal AppImage',
+        artifact: 'doclip_amd64.deb and DoClip-x86_64.AppImage',
+        notes: 'Install natively with apt on Debian, Ubuntu, Mint, and Pop!_OS, or run the standalone AppImage on Fedora, Arch, and openSUSE with zero dependencies.',
+        ctaLabel: 'Download for Linux',
+        href: releaseBase,
+        requirement: 'x86_64 Linux with GTK 3, Vulkan, and ALSA.',
+    },
+    {
+        id: 'android',
+        label: 'Android',
+        installerName: 'Native Android APK (Slint + SQLite)',
+        artifact: 'doclip-android-arm64.apk',
+        notes: 'Offline SQLite vault with native Android VideoView playback, MediaMuxer trim and 60-second split, plus share-sheet link capture from any app.',
+        ctaLabel: 'Download Android APK',
+        href: releaseBase,
+        requirement: 'Android 8.0 Oreo (API 26) or newer, arm64-v8a.',
+    },
+];
+
+const workflowSteps = [
+    {
+        num: '1',
+        title: 'Capture from five platforms without ads or sketchy web converters',
+        body: 'Paste a URL from YouTube, X.com, Reddit, Instagram, or TikTok. DoClip previews duration and resolution before downloading with yt-dlp, including optional browser or cookies.txt authentication for protected Reddit posts.',
+    },
+    {
+        num: '2',
+        title: 'Store every clip in predictable, human-readable folders',
+        body: 'Everything lives under exports/ in clean lowercase snake_case vaults with video/ and audio/ subfolders, nested level-2 collections like exports/games/gta6, and unified file names that stay identical on disk and in SQLite.',
+    },
+    {
+        num: '3',
+        title: 'Preview with synced audio and familiar video controls',
+        body: 'Play MP4 videos and MP3 tracks straight inside the Split Inspector. Scrub the timeline, jump five seconds back or forward, toggle mute, cycle playback speed from 0.5x to 2x, and copy the disk path in one click.',
+    },
+    {
+        num: '4',
+        title: 'Trim and visually crop without opening a heavy NLE',
+        body: 'Draw a crop rectangle directly over the preview frame to reframe widescreen footage into 9:16 vertical clips, set start and end timestamps, and render cleanly with FFmpeg.',
+    },
+    {
+        num: '5',
+        title: 'Split longer footage into ready-to-post 60-second Reels',
+        body: 'Feed any video between 1 and 10 minutes into the 60 Seconds screen. DoClip calculates exact 60-second segments and writes numbered parts directly into your chosen vault.',
+    },
+    {
+        num: '6',
+        title: 'Extract MP3 audio and audit every action locally',
+        body: 'Pull a standalone MP3 from any video in one click without duplicates, inspect real disk usage per vault and per clip, keep deletion hidden behind a session guard, and review the full Activity History log.',
+    },
+];
+
+const capabilities = [
+    {
+        title: 'Native Rust performance across three targets',
+        body: 'Desktop runs natively in Rust with GPUI Kit, Web serves HTTP Range streaming via Laravel Rust and React, and Mobile runs natively in Rust with Slint Kit.',
+    },
+    {
+        title: 'Strict 10-minute clip discipline',
+        body: 'Downloads, local uploads, FFmpeg edits, and 60-second splits enforce a 600-second ceiling so your meme and short-video vault stays lean and fast.',
+    },
+    {
+        title: 'One click from video to MP3',
+        body: 'Extract clean MP3 audio straight from any MP4 preview into the vault audio folder, automatically blocking duplicate extractions from the same source clip.',
+    },
+    {
+        title: 'Protected deletion and full audit history',
+        body: 'Delete controls remain completely hidden until explicitly unlocked for the current session in Settings, and every create, move, rename, or export is logged in SQLite.',
+    },
+    {
+        title: 'Built-in dark and light monochrome themes',
+        body: 'Switch instantly between pure black and crisp white across Desktop, Web, and Mobile, with full interface support in English, Portuguese, and Spanish.',
+    },
+    {
+        title: 'Zero cloud accounts, zero telemetry',
+        body: 'No login wall on remote servers, no subscription tiers, and no file size upsells. Your clips, database, and backups never leave your own hardware.',
+    },
+];
+---
+
+<Layout
+    title="DoClip | Local Short-Video and Meme Vault for Windows, macOS, Linux, and Android"
+    description="Download short videos from YouTube, X.com, Reddit, Instagram, and TikTok, trim and visually crop with FFmpeg, split 60-second Reels, and organize everything offline on your own machine."
+>
+    <header id="site-header" class="site-header sticky top-0 z-40">
+        <div class="mx-auto flex max-w-[1200px] items-center justify-between px-6 py-4">
+            <a href="#top" class="flex items-center gap-3 text-[#0a0a0a] no-underline">
+                <img
+                    src={`${base}logo.svg`}
+                    alt="DoClip logo"
+                    width="32"
+                    height="32"
+                    class="h-8 w-8 rounded-md"
+                />
+                <span class="text-[1.25rem] font-bold tracking-[-0.03em]">DoClip</span>
+            </a>
+
+            <nav aria-label="Primary" class="hidden items-center gap-8 md:flex">
+                <a href="#download" class="nav-link no-underline">Download</a>
+                <a href="#workflow" class="nav-link no-underline">Workflow</a>
+                <a href="#features" class="nav-link no-underline">Features</a>
+                <a href="#mcp" class="nav-link no-underline">MCP</a>
+                <a
+                    href={repoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="nav-link no-underline"
+                >
+                    GitHub
+                </a>
+            </nav>
+
+            <a
+                href="#download"
+                class="type-sm font-semibold text-[#0a0a0a] no-underline md:hidden"
+            >
+                Download
+            </a>
+        </div>
+    </header>
+
+    <main id="top">
+        <!-- Opening Hero + Interactive Product Stage -->
+        <section class="px-5 pt-8 pb-16 sm:px-6 md:pt-12 md:pb-24">
+            <div class="mx-auto max-w-[920px] text-center">
+                <h1 class="type-hero text-[#0a0a0a]">
+                    Save, edit, and play every short clip locally.
+                </h1>
+                <p class="type-body mx-auto mt-5 max-w-[54ch] text-[#525252]">
+                    Download from five platforms, trim and visually crop with FFmpeg, split
+                    60-second Reels, and organize everything offline in one local vault.
+                </p>
+                <div class="mt-7 flex flex-col items-center gap-2.5">
+                    <a href="#download" class="btn-primary no-underline">
+                        Download DoClip
+                    </a>
+                    <p class="type-sm text-[#525252]">
+                        Free and open source under MIT. Windows, macOS, Linux, and Android.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Wide Interactive Product Workbench Stage -->
+            <div class="mx-auto mt-10 max-w-[1160px]">
+                <div class="mb-5 flex justify-center">
+                    <div
+                        class="segmented"
+                        role="tablist"
+                        aria-label="DoClip screens in action"
+                    >
+                        {showcaseTabs.map((tab, index) => (
+                            <button
+                                type="button"
+                                role="tab"
+                                id={`tab-${tab.id}`}
+                                aria-selected={index === 0 ? 'true' : 'false'}
+                                aria-controls="product-stage-panel"
+                                data-stage-tab
+                                data-image={tab.image}
+                                data-alt={tab.alt}
+                                data-caption={tab.caption}
+                                class="segmented-tab"
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div id="product-stage-panel" role="tabpanel" aria-labelledby="tab-inspector">
+                    <div class="stage-frame">
+                        <img
+                            id="stage-image"
+                            src={showcaseTabs[0].image}
+                            alt={showcaseTabs[0].alt}
+                            width="1440"
+                            height="900"
+                            loading="eager"
+                            class="stage-img"
+                        />
+                    </div>
+                    <p
+                        id="stage-caption"
+                        class="type-sm mx-auto mt-4 max-w-[65ch] text-center text-[#525252]"
+                    >
+                        {showcaseTabs[0].caption}
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Native OS Downloads -->
+        <section id="download" class="border-t border-[#e5e5e5] bg-[#f5f5f4] px-6 py-20 md:py-24">
+            <div class="mx-auto max-w-[1040px]">
+                <div class="max-w-[60ch]">
+                    <h2 class="type-heading text-[#0a0a0a]">
+                        Install natively on every device you use.
+                    </h2>
+                    <p class="type-body mt-4 text-[#525252]">
+                        One shared SQLite database and folder layout across desktop installers,
+                        self-hosted web server, and native Android APK.
+                    </p>
+                </div>
+
+                <div class="mt-10">
+                    <div
+                        class="segmented bg-white"
+                        role="tablist"
+                        aria-label="Select operating system"
+                    >
+                        {osDownloads.map((os, index) => (
+                            <button
+                                type="button"
+                                role="tab"
+                                id={`os-tab-${os.id}`}
+                                aria-selected={index === 0 ? 'true' : 'false'}
+                                aria-controls={`os-panel-${os.id}`}
+                                data-os-tab={os.id}
+                                class="segmented-tab"
+                            >
+                                {os.label}
+                            </button>
+                        ))}
+                    </div>
+
+                    {osDownloads.map((os, index) => (
+                        <div
+                            id={`os-panel-${os.id}`}
+                            role="tabpanel"
+                            aria-labelledby={`os-tab-${os.id}`}
+                            data-os-panel={os.id}
+                            class={index === 0 ? 'mt-8 block' : 'mt-8 hidden'}
+                        >
+                            <div class="grid gap-8 border-t border-[#d4d4d4] pt-8 md:grid-cols-[1.3fr_0.7fr] md:items-start">
+                                <div>
+                                    <h3 class="type-body font-semibold text-[#0a0a0a]">
+                                        {os.installerName}
+                                    </h3>
+                                    <p class="type-sm mt-1 font-mono text-[#525252]">
+                                        {os.artifact}
+                                    </p>
+                                    <p class="type-body mt-4 max-w-[58ch] text-[#525252]">
+                                        {os.notes}
+                                    </p>
+                                    <p class="type-sm mt-4 text-[#525252]">
+                                        {os.requirement}
+                                    </p>
+                                </div>
+                                <div class="flex flex-col items-start gap-3 md:items-end">
+                                    <a
+                                        href={os.href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="btn-primary no-underline"
+                                    >
+                                        {os.ctaLabel}
+                                    </a>
+                                    <a
+                                        href={`${repoUrl}/releases`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="type-sm text-[#525252] underline decoration-[#a3a3a3] underline-offset-4 hover:text-[#0a0a0a]"
+                                    >
+                                        Browse all releases and checksums
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </section>
+
+        <!-- Sequential Workflow + Product Visuals -->
+        <section id="workflow" class="border-t border-[#e5e5e5] px-6 py-20 md:py-28">
+            <div class="mx-auto max-w-[1160px]">
+                <div class="max-w-[62ch]">
+                    <h2 class="type-heading text-[#0a0a0a]">
+                        From link to finished clip in six local steps.
+                    </h2>
+                    <p class="type-body mt-4 text-[#525252]">
+                        Every stage happens on your own disk using battle-tested open tools:
+                        yt-dlp, FFmpeg, and SQLite.
+                    </p>
+                </div>
+
+                <!-- Steps 1-3 + Download visual -->
+                <div class="mt-14 grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
+                    <ol class="m-0 list-none divide-y divide-[#e5e5e5] p-0">
+                        {workflowSteps.slice(0, 3).map((step) => (
+                            <li class="py-6 first:pt-0 last:pb-0">
+                                <div class="grid grid-cols-[2rem_1fr] gap-4">
+                                    <span class="type-body tabular font-bold text-[#0a0a0a]">
+                                        {step.num}
+                                    </span>
+                                    <div>
+                                        <h3 class="type-body font-semibold text-[#0a0a0a]">
+                                            {step.title}
+                                        </h3>
+                                        <p class="type-body mt-2 text-[#525252]">
+                                            {step.body}
+                                        </p>
+                                    </div>
+                                </div>
+                            </li>
+                        ))}
+                    </ol>
+
+                    <figure class="m-0">
+                        <div class="stage-frame">
+                            <img
+                                src={`${base}images/doclip-download.png`}
+                                alt="DoClip downloader fetching a video with real-time yt-dlp progress and destination folder selection"
+                                width="1440"
+                                height="900"
+                                loading="lazy"
+                                class="stage-img"
+                            />
+                        </div>
+                        <figcaption class="type-sm mt-3 text-[#525252]">
+                            Inspect video metadata, choose the destination vault, and download
+                            MP4 or MP3 clips directly to disk.
+                        </figcaption>
+                    </figure>
+                </div>
+
+                <!-- Steps 4-6 + Editor & Reels visuals -->
+                <div class="mt-20 grid gap-12 border-t border-[#e5e5e5] pt-16 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+                    <div class="grid gap-8">
+                        <figure class="m-0">
+                            <div class="stage-frame">
+                                <img
+                                    src={`${base}images/doclip-editor.png`}
+                                    alt="DoClip visual crop and trim screen showing interactive 9:16 crop overlay"
+                                    width="1440"
+                                    height="900"
+                                    loading="lazy"
+                                    class="stage-img"
+                                />
+                            </div>
+                            <figcaption class="type-sm mt-3 text-[#525252]">
+                                Interactive visual crop and start/end trim timestamps rendered
+                                locally with FFmpeg.
+                            </figcaption>
+                        </figure>
+
+                        <figure class="m-0">
+                            <div class="stage-frame">
+                                <img
+                                    src={`${base}images/doclip-reels-mobile.png`}
+                                    alt="DoClip 60-second Reels splitter alongside the native Android app"
+                                    width="1440"
+                                    height="900"
+                                    loading="lazy"
+                                    class="stage-img"
+                                />
+                            </div>
+                            <figcaption class="type-sm mt-3 text-[#525252]">
+                                Automatic 60-second splitting for Reels paired with the native
+                                Android vault.
+                            </figcaption>
+                        </figure>
+                    </div>
+
+                    <ol class="m-0 list-none divide-y divide-[#e5e5e5] p-0">
+                        {workflowSteps.slice(3, 6).map((step) => (
+                            <li class="py-6 first:pt-0 last:pb-0">
+                                <div class="grid grid-cols-[2rem_1fr] gap-4">
+                                    <span class="type-body tabular font-bold text-[#0a0a0a]">
+                                        {step.num}
+                                    </span>
+                                    <div>
+                                        <h3 class="type-body font-semibold text-[#0a0a0a]">
+                                            {step.title}
+                                        </h3>
+                                        <p class="type-body mt-2 text-[#525252]">
+                                            {step.body}
+                                        </p>
+                                    </div>
+                                </div>
+                            </li>
+                        ))}
+                    </ol>
+                </div>
+            </div>
+        </section>
+
+        <!-- Studio Capabilities Matrix -->
+        <section id="features" class="border-t border-[#e5e5e5] bg-[#f5f5f4] px-6 py-20 md:py-24">
+            <div class="mx-auto max-w-[1160px]">
+                <div class="max-w-[60ch]">
+                    <h2 class="type-heading text-[#0a0a0a]">
+                        Built for speed, privacy, and zero cloud lock-in.
+                    </h2>
+                    <p class="type-body mt-4 text-[#525252]">
+                        Every design choice keeps your media portable, searchable, and under your
+                        full control.
+                    </p>
+                </div>
+
+                <div class="mt-14 grid gap-x-10 gap-y-10 border-t border-[#d4d4d4] pt-10 md:grid-cols-2 lg:grid-cols-3">
+                    {capabilities.map((item) => (
+                        <div>
+                            <h3 class="type-body font-semibold text-[#0a0a0a]">{item.title}</h3>
+                            <p class="type-body mt-2 text-[#525252]">{item.body}</p>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </section>
+
+        <!-- Agent-First Local MCP Server -->
+        <section id="mcp" class="bg-[#0a0a0a] px-5 py-20 text-white sm:px-6 md:py-28">
+            <div class="mx-auto grid max-w-[1160px] gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
+                <div class="min-w-0">
+                    <h2 class="type-heading text-white">
+                        Let your AI coding agent run your vault.
+                    </h2>
+                    <p class="type-body mt-5 text-[#a3a3a3]">
+                        DoClip ships with a built-in local JSON-RPC 2.0 MCP server over stdio and
+                        localhost HTTP. Connect Claude Code, Cursor, Gemini CLI, or Codex to
+                        download clips, inspect disk usage, extract MP3 audio, and split 60-second
+                        Reels directly from your terminal.
+                    </p>
+                    <ul class="type-body mt-6 space-y-2 pl-5 text-[#d4d4d4]">
+                        <li>11 local MCP tools and 2 live vault resources</li>
+                        <li>Runs over stdio or http://127.0.0.1:7337/mcp</li>
+                        <li>Same SQLite validation and 10-minute rules as the UI</li>
+                    </ul>
+                    <div class="mt-8">
+                        <a
+                            href={`${repoUrl}/blob/main/docs/mcp-server.md`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="btn-primary-on-dark no-underline"
+                        >
+                            Read the MCP guide
+                        </a>
+                    </div>
+                </div>
+
+                <div class="min-w-0 overflow-hidden rounded-2xl border border-[#262626] bg-[#000000]">
+                    <div class="flex items-center justify-between border-b border-[#262626] px-5 py-3.5">
+                        <span class="type-sm font-mono text-[#a3a3a3]">
+                            doclip-desktop --mcp
+                        </span>
+                        <button
+                            type="button"
+                            id="copy-mcp-btn"
+                            class="type-sm cursor-pointer rounded border border-[#333333] bg-transparent px-3 py-1 font-medium text-white transition-colors duration-150 hover:bg-[#1a1a1a]"
+                        >
+                            Copy command
+                        </button>
+                    </div>
+                    <pre class="type-sm m-0 overflow-x-auto p-6 font-mono leading-relaxed text-[#e5e5e5]"><code><span class="text-[#737373]">$</span> claude mcp add doclip -- doclip-desktop --mcp
+
+<span class="text-[#737373]">&gt;</span> Download this clip into exports/games/gta6 and extract MP3 audio.
+
+<span class="text-[#16a34a]">ok</span> doclip_download_video(url="https://youtu.be/...", vault="games/gta6")
+   saved exports/games/gta6/video/gta6_trailer_reaction.mp4 (44s, 18.4 MB)
+
+<span class="text-[#16a34a]">ok</span> doclip_extract_mp3(asset_name="gta6_trailer_reaction")
+   saved exports/games/gta6/audio/gta6_trailer_reaction.mp3 (2.1 MB)
+
+<span class="text-[#16a34a]">ok</span> doclip_vault_stats()
+   12 vaults, 48 clips, 412.6 MB total on local disk</code></pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- Closing CTA -->
+        <section class="border-t border-[#e5e5e5] px-6 py-20 md:py-24">
+            <div class="mx-auto max-w-[780px] text-center">
+                <h2 class="type-heading text-[#0a0a0a]">
+                    Your clips belong on your disk.
+                </h2>
+                <p class="type-body mx-auto mt-4 max-w-[50ch] text-[#525252]">
+                    Download the latest release for Windows, macOS, Linux, or Android, or inspect
+                    every line of Rust source code on GitHub.
+                </p>
+                <div class="mt-8">
+                    <a
+                        href={releaseBase}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="btn-primary no-underline"
+                    >
+                        Download from GitHub Releases
+                    </a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="border-t border-[#e5e5e5] px-6 py-10">
+        <div class="mx-auto flex max-w-[1200px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex items-center gap-3">
+                <img
+                    src={`${base}logo.svg`}
+                    alt=""
+                    width="24"
+                    height="24"
+                    class="h-6 w-6 rounded"
+                />
+                <span class="type-sm font-semibold text-[#0a0a0a]">DoClip</span>
+                <span class="type-sm text-[#525252]">MIT License</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-6">
+                <a
+                    href={`${repoUrl}/releases`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="nav-link no-underline"
+                >
+                    Releases
+                </a>
+                <a
+                    href={`${repoUrl}/blob/main/CHANGELOG.md`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="nav-link no-underline"
+                >
+                    Changelog
+                </a>
+                <a
+                    href={`${repoUrl}/tree/main/docs`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="nav-link no-underline"
+                >
+                    Documentation
+                </a>
+                <a
+                    href={repoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="nav-link no-underline"
+                >
+                    GitHub
+                </a>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const header = document.getElementById('site-header');
+        const syncHeader = () => {
+            if (!header) return;
+            header.dataset.scrolled = window.scrollY > 12 ? 'true' : 'false';
+        };
+        syncHeader();
+        window.addEventListener('scroll', syncHeader, { passive: true });
+
+        // Interactive Hero Product Workbench Tabs
+        const stageTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-stage-tab]'));
+        const stageImage = document.getElementById('stage-image') as HTMLImageElement | null;
+        const stageCaption = document.getElementById('stage-caption');
+        const stagePanel = document.getElementById('product-stage-panel');
+
+        for (const tab of stageTabs) {
+            tab.addEventListener('click', () => {
+                for (const item of stageTabs) {
+                    item.setAttribute('aria-selected', item === tab ? 'true' : 'false');
+                }
+                const nextImage = tab.dataset.image;
+                const nextAlt = tab.dataset.alt;
+                const nextCaption = tab.dataset.caption;
+                if (stageImage && nextImage) {
+                    stageImage.style.opacity = '0.65';
+                    stageImage.src = nextImage;
+                    if (nextAlt) stageImage.alt = nextAlt;
+                    requestAnimationFrame(() => {
+                        stageImage.style.opacity = '1';
+                    });
+                }
+                if (stageCaption && nextCaption) {
+                    stageCaption.textContent = nextCaption;
+                }
+                if (stagePanel && tab.id) {
+                    stagePanel.setAttribute('aria-labelledby', tab.id);
+                }
+            });
+        }
+
+        // OS Download Switcher (auto-selects visitor OS on load)
+        const osTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-os-tab]'));
+        const osPanels = Array.from(document.querySelectorAll<HTMLElement>('[data-os-panel]'));
+
+        const selectOs = (osId: string) => {
+            for (const tab of osTabs) {
+                tab.setAttribute('aria-selected', tab.dataset.osTab === osId ? 'true' : 'false');
+            }
+            for (const panel of osPanels) {
+                const active = panel.dataset.osPanel === osId;
+                panel.classList.toggle('hidden', !active);
+                panel.classList.toggle('block', active);
+            }
+        };
+
+        for (const tab of osTabs) {
+            tab.addEventListener('click', () => {
+                const osId = tab.dataset.osTab;
+                if (osId) selectOs(osId);
+            });
+        }
+
+        const ua = navigator.userAgent.toLowerCase();
+        if (ua.includes('android')) {
+            selectOs('android');
+        } else if (ua.includes('mac os') || ua.includes('macintosh')) {
+            selectOs('macos');
+        } else if (ua.includes('linux')) {
+            selectOs('linux');
+        } else {
+            selectOs('windows');
+        }
+
+        // Copy MCP Command
+        const copyBtn = document.getElementById('copy-mcp-btn');
+        if (copyBtn) {
+            copyBtn.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText('claude mcp add doclip -- doclip-desktop --mcp');
+                    copyBtn.textContent = 'Copied';
+                    window.setTimeout(() => {
+                        copyBtn.textContent = 'Copy command';
+                    }, 1800);
+                } catch {
+                    copyBtn.textContent = 'Copy failed';
+                }
+            });
+        }
+    </script>
+</Layout>
