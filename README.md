@@ -21,9 +21,9 @@
 
 ## Introduction
 
-**Why scatter your memes, reaction clips, and Reels across random cloud websites when one local, cross-platform vault can download, organize, edit, and play everything offline?**
+**Why scatter your short videos, reaction clips, and Reels across random cloud websites and tools when one local, cross-platform vault can download, organize, edit, and play everything offline?**
 
-DoClip is an open-source (MIT), local-first short-video and meme vault built in **Rust** across three synchronized targets sharing a single SQLite database (`shared/doclip.sqlite`) and a unified domain core (`shared/`):
+DoClip is an open-source (MIT), local-first short-video built in **Rust** and **GPUI** across three synchronized targets sharing a single SQLite database (`shared/doclip.sqlite`) and a unified domain core (`shared/`):
 
 - **All your short videos and audio in one structured vault (`exports/`).**
   - Strict `snake_case` Vault folders inside `exports/` (12 pre-seeded defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`), each organized into `video/` and `audio/`.
