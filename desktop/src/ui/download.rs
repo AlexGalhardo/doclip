@@ -3,7 +3,7 @@ use std::path::Path;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -14,7 +14,7 @@ use crate::domain::{
 };
 use crate::i18n::tr;
 use crate::ui::DoClipApp;
-use crate::ui::common::{emerald_text, indigo, labeled_field};
+use crate::ui::common::labeled_field;
 use crate::ui::preview::render_preview_panel;
 
 /// Two-stage download loading indicator.
@@ -41,7 +41,7 @@ pub struct DownloadUiState {
 impl DownloadUiState {
     pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://..."));
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. funny_clip"));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. gta6_clip"));
         Self {
             url_input,
             name_input,
@@ -63,9 +63,11 @@ pub fn render_download_page(
     platform: MediaPlatform,
     cx: &mut Context<DoClipApp>,
 ) -> impl IntoElement {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let dark = app.dark;
+    let border = cx.theme().border;
+    let bg_secondary = cx.theme().secondary;
+    let bg_primary = cx.theme().background;
+    let fg = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
     let lang = app.lang;
     let snap = &app.snapshot;
     let selected_vault = app
@@ -82,15 +84,15 @@ pub fn render_download_page(
         .assets
         .iter()
         .filter(|a| a.platform.eq_ignore_ascii_case(platform.as_str()))
-        .take(15)
+        .take(12)
         .cloned()
         .collect();
 
     let raw_name = app.download_ui.name_input.read(cx).value().to_string();
     let preview_stem = if raw_name.trim().is_empty() {
-        "<file_name>".to_string()
+        "<clip_name>".to_string()
     } else {
-        sanitize_filename(&raw_name, "meme")
+        sanitize_filename(&raw_name, "clip")
     };
     let ext = app.download_ui.format.extension();
     let full_dest_path = if let Some(v) = selected_vault_obj {
@@ -108,45 +110,133 @@ pub fn render_download_page(
     let stage = app.download_ui.stage.clone();
     let busy = app.download_ui.is_busy();
 
-    h_flex()
+    v_flex()
         .w_full()
-        .items_start()
-        .gap_5()
+        .gap_4()
+        // Top Header Bar (Clean Split Workbench v0.7.0)
         .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
+            h_flex()
+                .w_full()
+                .justify_between()
+                .items_center()
                 .gap_4()
                 .child(
                     v_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xl()
+                                .font_bold()
+                                .child(format!("{} Downloader", platform.display_name())),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child("Paste a URL, pick destination folder and format (.mp4 or .mp3), and save locally under 10 minutes."),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .when(platform == MediaPlatform::Reddit, |row| {
+                            let has_cookies = app.tools.cookies_file.is_some()
+                                || app.tools.cookies_browser.is_some();
+                            row.child(
+                                Button::new("dl-header-cookies")
+                                    .outline()
+                                    .icon(IconName::FolderOpen)
+                                    .label(if has_cookies {
+                                        "Cookies: Active"
+                                    } else {
+                                        "Cookies: Auto"
+                                    })
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.pick_cookies_file(window, cx);
+                                    })),
+                            )
+                        })
+                        .child(
+                            Button::new("btn-header-download")
+                                .primary()
+                                .disabled(busy)
+                                .loading(busy)
+                                .icon(IconName::ArrowDown)
+                                .label(match &stage {
+                                    DownloadStage::Idle => "Save to Vault".to_string(),
+                                    DownloadStage::FetchingPreview => "Inspecting...".to_string(),
+                                    DownloadStage::Downloading { percent } => {
+                                        format!("Saving {percent:.0}%")
+                                    }
+                                })
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.start_platform_download(platform, window, cx);
+                                })),
+                        ),
+                ),
+        )
+        // Full-Width URL Command Bar
+        .child(
+            h_flex()
+                .w_full()
+                .p_3()
+                .gap_3()
+                .items_center()
+                .rounded_xl()
+                .border_1()
+                .border_color(border)
+                .bg(bg_secondary)
+                .child(div().flex_1().min_w_0().child(Input::new(&app.download_ui.url_input)))
+                .child(
+                    Button::new("btn-start-download")
+                        .primary()
+                        .disabled(busy)
+                        .loading(busy)
+                        .icon(IconName::ArrowDown)
+                        .label(match &stage {
+                            DownloadStage::Idle => format!(
+                                "Download (.{})",
+                                app.download_ui.format.extension()
+                            ),
+                            DownloadStage::FetchingPreview => "Reading URL...".to_string(),
+                            DownloadStage::Downloading { percent } => {
+                                format!("{percent:.0}%")
+                            }
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.start_platform_download(platform, window, cx);
+                        })),
+                ),
+        )
+        // Main 2-Column Split Workbench
+        .child(
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_5()
+                // Left Column: Media Preview + Structured 2x2 Settings + Progress
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
                         .p_5()
                         .gap_4()
                         .rounded_xl()
                         .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.secondary)
-                        .child(
-                            div()
-                                .text_base()
-                                .font_bold()
-                                .child(format!("Download · {}", platform.display_name())),
-                        )
-                        .child(labeled_field(
-                            &format!(
-                                "{} ({}) — paste full URL, max 10 min",
-                                tr(lang, "dl.link_label"),
-                                platform.url_placeholder()
-                            ),
-                            Input::new(&app.download_ui.url_input),
-                            muted,
-                        ))
+                        .border_color(border)
+                        .bg(bg_secondary)
+                        .child(render_preview_panel(app, cx))
+                        // 2-Column Metadata Form Row
                         .child(
                             h_flex()
+                                .w_full()
                                 .gap_3()
+                                .items_end()
                                 .child(
                                     labeled_field(
                                         &format!(
-                                            "{} — unique title & filename on disk",
+                                            "{} (title = file_stem)",
                                             tr(lang, "dl.name_label")
                                         ),
                                         Input::new(&app.download_ui.name_input),
@@ -157,7 +247,7 @@ pub fn render_download_page(
                                 .child(labeled_field(
                                     tr(lang, "dl.format_label"),
                                     h_flex()
-                                        .gap_2()
+                                        .gap_1p5()
                                         .child(
                                             Button::new("dl-fmt-mp4")
                                                 .when(
@@ -168,7 +258,7 @@ pub fn render_download_page(
                                                     app.download_ui.format != DownloadFormat::Mp4,
                                                     |b| b.outline(),
                                                 )
-                                                .label(".mp4")
+                                                .label("MP4 Video")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.download_ui.format = DownloadFormat::Mp4;
                                                     cx.notify();
@@ -184,7 +274,7 @@ pub fn render_download_page(
                                                     app.download_ui.format != DownloadFormat::Mp3,
                                                     |b| b.outline(),
                                                 )
-                                                .label(".mp3")
+                                                .label("MP3 Audio")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.download_ui.format = DownloadFormat::Mp3;
                                                     cx.notify();
@@ -193,6 +283,7 @@ pub fn render_download_page(
                                     muted,
                                 )),
                         )
+                        // Destination Folder Pills
                         .child(labeled_field(
                             tr(lang, "dl.vault_label"),
                             h_flex()
@@ -213,55 +304,7 @@ pub fn render_download_page(
                                 })),
                             muted,
                         ))
-                        // Explicit full destination path box + Copy Path button
-                        .child(
-                            v_flex()
-                                .p_3()
-                                .gap_1()
-                                .rounded_lg()
-                                .border_1()
-                                .border_color(indigo().opacity(0.5))
-                                .bg(theme.background)
-                                .child(
-                                    h_flex()
-                                        .justify_between()
-                                        .items_center()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(indigo())
-                                                .child(tr(lang, "dl.dest_label")),
-                                        )
-                                        .child(
-                                            Button::new("dl-copy-dest")
-                                                .outline()
-                                                .small()
-                                                .icon(IconName::Copy)
-                                                .label(tr(lang, "btn.copy_path"))
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        cx.write_to_clipboard(
-                                                            ClipboardItem::new_string(
-                                                                copy_dest.clone(),
-                                                            ),
-                                                        );
-                                                        this.toast_success(
-                                                            "Destination path copied.",
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    },
-                                                )),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.foreground)
-                                        .child(full_dest_path),
-                                ),
-                        )
+                        // Linked Category Pills
                         .child(labeled_field(
                             tr(lang, "dl.category_label"),
                             h_flex()
@@ -282,6 +325,57 @@ pub fn render_download_page(
                                 })),
                             muted,
                         ))
+                        // Compact Resolved Destination Strip
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .p_3()
+                                .gap_3()
+                                .justify_between()
+                                .items_center()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(border)
+                                .bg(bg_primary)
+                                .child(
+                                    v_flex()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(muted)
+                                                .child(tr(lang, "dl.dest_label")),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(fg)
+                                                .truncate()
+                                                .child(full_dest_path),
+                                        ),
+                                )
+                                .child(
+                                    Button::new("dl-copy-dest")
+                                        .outline()
+                                        .small()
+                                        .icon(IconName::Copy)
+                                        .label(tr(lang, "btn.copy_path"))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                copy_dest.clone(),
+                                            ));
+                                            this.toast_success(
+                                                "Destination path copied.",
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                ),
+                        )
+                        // Reddit Cookies Panel (monochrome clean)
                         .when(platform == MediaPlatform::Reddit, |card| {
                             let active_file = app
                                 .tools
@@ -297,8 +391,8 @@ pub fn render_download_page(
                                     .gap_2()
                                     .rounded_lg()
                                     .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.background)
+                                    .border_color(border)
+                                    .bg(bg_primary)
                                     .child(
                                         div()
                                             .text_xs()
@@ -306,14 +400,10 @@ pub fn render_download_page(
                                             .child(tr(lang, "reddit.auth_title")),
                                     )
                                     .child(
-                                        v_flex()
-                                            .gap_1()
+                                        div()
                                             .text_xs()
                                             .text_color(muted)
-                                            .child("1. Open reddit.com in Brave, Chrome, Edge, or Firefox and sign in to your account.")
-                                            .child("2. Install the free browser extension 'Get cookies.txt LOCALLY' and export your reddit.com cookies as cookies.txt.")
-                                            .child("3. Click 'Select cookies.txt' below and choose the exported file (recommended on Windows — Brave/Chrome/Edge lock their live DB via DPAPI).")
-                                            .child("4. Paste the Reddit post link above and click Download! (YouTube, X.com, Instagram, and TikTok never use Reddit browser cookies by default.)"),
+                                            .child("Export reddit.com cookies via 'Get cookies.txt LOCALLY' or select a browser profile (only applied to Reddit URLs)."),
                                     )
                                     .child(
                                         h_flex()
@@ -373,163 +463,158 @@ pub fn render_download_page(
                                         box_el.child(
                                             div()
                                                 .text_xs()
-                                                .text_color(emerald_text(dark))
+                                                .text_color(fg)
                                                 .truncate()
-                                                .child(format!("cookies.txt: {active_file}")),
+                                                .child(format!("Active cookies.txt: {active_file}")),
                                         )
                                     }),
                             )
                         })
-                        // 2-Stage Loading Bar
+                        // Sleek Monochrome Live Progress Bar
                         .when(busy, |el| {
                             let (step1_done, pct, label_text) = match &stage {
                                 DownloadStage::FetchingPreview => (
                                     false,
-                                    18.0_f32,
-                                    "Stage 1/2: Fetching URL metadata & preview...".to_string(),
+                                    20.0_f32,
+                                    "Stage 1/2: Inspecting URL metadata & duration ceiling..."
+                                        .to_string(),
                                 ),
                                 DownloadStage::Downloading { percent } => (
                                     true,
                                     *percent,
-                                    format!("Stage 2/2: Downloading... {:.0}%", percent),
+                                    format!(
+                                        "Stage 2/2: Downloading via yt-dlp + FFmpeg mux ({percent:.0}%)"
+                                    ),
                                 ),
                                 DownloadStage::Idle => (false, 0.0, String::new()),
                             };
                             el.child(
                                 v_flex()
-                                    .p_3()
+                                    .pt_3()
                                     .gap_2()
-                                    .rounded_lg()
-                                    .border_1()
-                                    .border_color(indigo())
-                                    .bg(theme.background)
+                                    .border_t_1()
+                                    .border_color(border)
                                     .child(
                                         h_flex()
                                             .justify_between()
                                             .text_xs()
                                             .child(
-                                                div()
-                                                    .font_semibold()
-                                                    .text_color(if step1_done {
-                                                        emerald_text(dark)
-                                                    } else {
-                                                        indigo()
-                                                    })
-                                                    .child(if step1_done {
-                                                        "✓ Stage 1: Preview ready"
-                                                    } else {
-                                                        "⏳ Stage 1: Reading URL..."
-                                                    }),
+                                                div().font_semibold().child(if step1_done {
+                                                    "Downloading via yt-dlp + FFmpeg mux"
+                                                } else {
+                                                    "Inspecting source metadata..."
+                                                }),
                                             )
                                             .child(
                                                 div()
-                                                    .font_semibold()
-                                                    .text_color(if step1_done {
-                                                        indigo()
-                                                    } else {
-                                                        muted
-                                                    })
-                                                    .child(if step1_done {
-                                                        format!("⏳ Stage 2: {:.0}%", pct)
-                                                    } else {
-                                                        "Stage 2: Waiting...".to_string()
-                                                    }),
+                                                    .font_bold()
+                                                    .child(format!("{pct:.0}%")),
                                             ),
                                     )
                                     .child(
                                         div()
                                             .w_full()
-                                            .h(px(10.))
+                                            .h(px(7.))
                                             .rounded_full()
-                                            .bg(theme.secondary)
+                                            .bg(bg_primary)
+                                            .border_1()
+                                            .border_color(border)
                                             .overflow_hidden()
                                             .child(
                                                 div()
                                                     .h_full()
-                                                    .w(relative((pct / 100.0).clamp(0.04, 1.0)))
-                                                    .bg(indigo()),
+                                                    .w(relative((pct / 100.0).clamp(0.05, 1.0)))
+                                                    .bg(fg),
                                             ),
                                     )
                                     .child(div().text_xs().text_color(muted).child(label_text)),
                             )
-                        })
-                        .child(
-                            Button::new("btn-start-download")
-                                .primary()
-                                .w_full()
-                                .icon(IconName::ArrowDown)
-                                .label(match &stage {
-                                    DownloadStage::Idle => format!(
-                                        "Download {} (.{}) — max 10 min",
-                                        platform.display_name(),
-                                        app.download_ui.format.extension()
-                                    ),
-                                    DownloadStage::FetchingPreview => {
-                                        "Stage 1/2: Fetching preview...".to_string()
-                                    }
-                                    DownloadStage::Downloading { percent } => {
-                                        format!("Stage 2/2: Downloading... {:.0}%", percent)
-                                    }
-                                })
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.start_platform_download(platform, window, cx);
-                                })),
-                        ),
+                        }),
                 )
-                // Recent downloads for this platform (showing creation date!)
+                // Right Column: Recent Multi-Platform Saves Feed
                 .child(
                     v_flex()
-                        .p_4()
-                        .gap_2()
+                        .w(px(420.))
+                        .flex_shrink_0()
+                        .p_5()
+                        .gap_3()
                         .rounded_xl()
                         .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.secondary)
-                        .child(div().text_sm().font_bold().child(format!(
-                            "{} · {} ({})",
-                            tr(lang, "dl.recent"),
-                            platform.display_name(),
-                            recent.len()
-                        )))
+                        .border_color(border)
+                        .bg(bg_secondary)
+                        .child(
+                            h_flex()
+                                .justify_between()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_bold()
+                                        .child(format!(
+                                            "{} · {}",
+                                            tr(lang, "dl.recent"),
+                                            platform.display_name()
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(format!("{} saved", recent.len())),
+                                ),
+                        )
                         .when(recent.is_empty(), |el| {
                             el.child(
                                 div()
+                                    .p_4()
+                                    .rounded_lg()
+                                    .border_1()
+                                    .border_color(border)
+                                    .bg(bg_primary)
                                     .text_xs()
                                     .text_color(muted)
-                                    .child("No downloads from this platform yet."),
+                                    .child("No downloads from this platform yet. Paste a link above to save your first clip."),
                             )
                         })
                         .children(recent.into_iter().map(|item| {
                             let id = item.id;
+                            let is_selected =
+                                app.preview.asset.as_ref().map(|a| a.id) == Some(id);
                             let for_prev = item.clone();
                             h_flex()
                                 .justify_between()
                                 .items_center()
-                                .p_2()
+                                .gap_2()
+                                .p_3()
                                 .rounded_lg()
                                 .border_1()
-                                .border_color(theme.border)
+                                .border_color(if is_selected { fg } else { border })
+                                .bg(bg_primary)
                                 .child(
                                     v_flex()
                                         .min_w_0()
+                                        .flex_1()
+                                        .gap_0p5()
                                         .child(
                                             div()
                                                 .text_sm()
                                                 .font_semibold()
                                                 .truncate()
-                                                .child(item.title.clone()),
+                                                .child(item.file_name.clone()),
                                         )
-                                        .child(div().text_xs().text_color(muted).child(format!(
-                                            "{} · {} · {} · {}",
-                                            item.vault_name,
-                                            format_duration(item.duration_secs),
-                                            format_bytes(item.size_bytes),
-                                            item.created_at
-                                        ))),
+                                        .child(div().text_xs().text_color(muted).truncate().child(
+                                            format!(
+                                                "{} · {} · {}",
+                                                item.vault_name,
+                                                format_duration(item.duration_secs),
+                                                format_bytes(item.size_bytes),
+                                            ),
+                                        )),
                                 )
                                 .child(
                                     Button::new(format!("dl-prev-{id}"))
-                                        .outline()
+                                        .when(is_selected, ButtonVariants::primary)
+                                        .when(!is_selected, |b| b.outline())
                                         .small()
                                         .icon(IconName::Play)
                                         .label(tr(lang, "btn.watch"))
@@ -543,11 +628,5 @@ pub fn render_download_page(
                                 )
                         })),
                 ),
-        )
-        .child(
-            v_flex()
-                .w(px(450.))
-                .flex_shrink_0()
-                .child(render_preview_panel(app, cx)),
         )
 }

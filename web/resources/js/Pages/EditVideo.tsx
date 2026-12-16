@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import { Scissors, Upload, Crop, CheckCircle2, Loader2 } from "lucide-react";
+import { Scissors, Upload, Crop, CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { CropOverlay, MediaPreview } from "../components/MediaPreview";
 import {
@@ -18,6 +18,17 @@ interface EditVideoProps {
     vaults: VaultFolder[];
     assets: MediaAsset[];
     categories: Category[];
+}
+
+function parseTimestamp(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
+    const parts = trimmed.split(":").map((p) => Number(p));
+    if (parts.some((n) => Number.isNaN(n))) return null;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return null;
 }
 
 export default function EditVideo({ vaults, assets, categories }: EditVideoProps) {
@@ -38,7 +49,6 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
 
     const [startTime, setStartTime] = useState("00:00");
     const [endTime, setEndTime] = useState("");
-    // Task 9: Visual manual mouse-drag crop (NO numeric X/Y/W/H inputs!)
     const [cropRect, setCropRect] = useState<CropOverlay | null>(null);
 
     const [outputName, setOutputName] = useState("");
@@ -54,6 +64,33 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
 
     const activeWidth = sourceMode === "upload" ? localMeta.width : selectedAsset?.width ?? 0;
     const activeHeight = sourceMode === "upload" ? localMeta.height : selectedAsset?.height ?? 0;
+    const activeDuration =
+        sourceMode === "upload" ? localMeta.duration : selectedAsset?.duration_secs ?? 0;
+
+    const filterGraph = cropRect
+        ? `crop=${cropRect.width}:${cropRect.height}:${cropRect.x}:${cropRect.y}`
+        : "Full frame (no crop filter)";
+
+    const trimVisual = useMemo(() => {
+        const s = Math.max(0, parseTimestamp(startTime) ?? 0);
+        const e = Math.min(
+            activeDuration > 0 ? activeDuration : Math.max(s, 1),
+            parseTimestamp(endTime) ?? activeDuration
+        );
+        const selectedSecs = Math.max(0, e - s);
+        if (activeDuration <= 0.1) {
+            return { leftPct: 0, widthPct: 100, startSecs: s, endSecs: e, selectedSecs };
+        }
+        const leftPct = Math.min(96, Math.max(0, (s / activeDuration) * 100));
+        const rightPct = Math.min(100, Math.max(leftPct + 4, (e / activeDuration) * 100));
+        return {
+            leftPct,
+            widthPct: Math.max(4, rightPct - leftPct),
+            startSecs: s,
+            endSecs: e,
+            selectedSecs,
+        };
+    }, [startTime, endTime, activeDuration]);
 
     const applyPreset = (ratioW: number, ratioH: number) => {
         if (activeWidth <= 0 || activeHeight <= 0) {
@@ -91,10 +128,8 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
         }
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const runEdit = async () => {
         setProcessing(true);
-
         try {
             const enableCrop = cropRect !== null && cropRect.width >= 16 && cropRect.height >= 16;
             let resp: Response;
@@ -150,7 +185,10 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                 pushToast("error", data.error || "Video edit failed.");
             } else {
                 setResultAsset(data.asset);
-                pushToast("success", `Saved: ${data.asset.file_name} (${formatBytes(data.asset.size_bytes)})`);
+                pushToast(
+                    "success",
+                    `Saved: ${data.asset.file_name} (${formatBytes(data.asset.size_bytes)})`
+                );
                 router.reload({ only: ["assets", "vaults", "total_size_bytes"] });
             }
         } catch {
@@ -160,255 +198,141 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
         }
     };
 
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        await runEdit();
+    };
+
+    const headerActions = (
+        <>
+            <button
+                type="button"
+                onClick={() => setCropRect(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-800"
+            >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t(lang, "edit.clear_crop")}
+            </button>
+            <button
+                type="button"
+                disabled={processing}
+                onClick={() => void runEdit()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-500 disabled:opacity-50"
+            >
+                {processing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                    <Scissors className="h-3.5 w-3.5" />
+                )}
+                {processing ? "Rendering..." : "Render Edited Clip"}
+            </button>
+        </>
+    );
+
     return (
         <AppLayout
             active="edit"
-            title={t(lang, "nav.edit_video")}
+            title="Edit Video: Trim & Visual Crop"
             subtitle={t(lang, "sub.edit_video")}
+            headerActions={headerActions}
         >
-            <div className="grid gap-6 xl:grid-cols-12">
-                <form
-                    onSubmit={handleSubmit}
-                    className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-6 xl:col-span-6"
-                >
-                    <div className="grid grid-cols-2 gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setSourceMode("vault")}
-                            className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
-                                sourceMode === "vault"
-                                    ? "border-indigo-500 bg-indigo-600 text-white"
-                                    : "border-slate-700 bg-slate-950 text-slate-300"
-                            }`}
-                        >
-                            From Vault
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setSourceMode("upload")}
-                            className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition ${
-                                sourceMode === "upload"
-                                    ? "border-indigo-500 bg-indigo-600 text-white"
-                                    : "border-slate-700 bg-slate-950 text-slate-300"
-                            }`}
-                        >
-                            <Upload className="h-4 w-4" />
-                            Local Upload
-                        </button>
-                    </div>
+            <div className="grid gap-5 xl:grid-cols-12">
+                {/* Left Workbench: Interactive Visual Crop Stage + Trim Range Bar + Presets */}
+                <div className="space-y-5 xl:col-span-8">
+                    <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                        <MediaPreview
+                            asset={sourceMode === "vault" ? selectedAsset : null}
+                            localUrl={sourceMode === "upload" ? localPreviewUrl : null}
+                            localName={uploadedFile?.name}
+                            localSizeBytes={uploadedFile?.size}
+                            localDuration={localMeta.duration}
+                            localWidth={activeWidth}
+                            localHeight={activeHeight}
+                            cropOverlay={cropRect}
+                            interactiveCrop={true}
+                            onCropChange={(next) => setCropRect(next)}
+                            onMetadataLoaded={(meta) => {
+                                setLocalMeta(meta);
+                                if (!endTime && meta.duration > 0) {
+                                    setEndTime(formatDuration(meta.duration));
+                                }
+                            }}
+                            onTimeCapture={(kind, current) => {
+                                const formatted = formatDuration(current);
+                                if (kind === "start") setStartTime(formatted);
+                                else setEndTime(formatted);
+                            }}
+                        />
 
-                    {sourceMode === "vault" ? (
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-400">
-                                Vault Video
-                            </label>
-                            <select
-                                value={selectedAssetId}
-                                onChange={(e) => {
-                                    setSelectedAssetId(Number(e.target.value));
-                                    setResultAsset(null);
-                                    setCropRect(null);
-                                }}
-                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
-                            >
-                                {videoAssets.length === 0 && <option value={0}>No videos yet</option>}
-                                {videoAssets.map((a) => (
-                                    <option key={a.id} value={a.id}>
-                                        {a.title} [{formatDuration(a.duration_secs)} ·{" "}
-                                        {formatBytes(a.size_bytes)}]
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    ) : (
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-400">
-                                Video File (max 10 min)
-                            </label>
-                            <input
-                                type="file"
-                                accept="video/*"
-                                onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-                                className="block w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 file:mr-4 file:rounded-lg file:border-0 file:bg-indigo-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
-                            />
-                        </div>
-                    )}
-
-                    {/* Trim range */}
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                        <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300">
-                            <Scissors className="h-4 w-4" />
-                            Trim (MM:SS)
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                                <label className="mb-1 block text-xs text-slate-400">Start</label>
-                                <input
-                                    type="text"
-                                    value={startTime}
-                                    title="Start timestamp in MM:SS or seconds (e.g. 00:05)"
-                                    onChange={(e) => setStartTime(e.target.value)}
-                                    placeholder="00:00"
-                                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-                                />
+                        {/* Visual Trim Range Bar */}
+                        <div className="space-y-2 border-t border-slate-800 pt-4">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="font-bold text-white">Trim Range</span>
+                                <span className="font-mono text-slate-300">
+                                    {activeDuration > 0
+                                        ? `${formatDuration(trimVisual.startSecs)} -> ${formatDuration(trimVisual.endSecs)} (${trimVisual.selectedSecs.toFixed(1)}s selected)`
+                                        : "Select a clip to preview trim range"}
+                                </span>
                             </div>
-                            <div>
-                                <label className="mb-1 block text-xs text-slate-400">End</label>
-                                <input
-                                    type="text"
-                                    value={endTime}
-                                    title="End timestamp in MM:SS or seconds (e.g. 00:30)"
-                                    onChange={(e) => setEndTime(e.target.value)}
-                                    placeholder="00:30"
-                                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-                                />
+                            <div className="relative h-11 w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+                                <div
+                                    className="absolute inset-y-0 flex items-center justify-center border-x-2 border-white bg-white/10 font-mono text-xs font-semibold text-white"
+                                    style={{
+                                        left: `${trimVisual.leftPct}%`,
+                                        width: `${trimVisual.widthPct}%`,
+                                    }}
+                                >
+                                    {activeDuration > 0
+                                        ? `${trimVisual.selectedSecs.toFixed(1)}s window`
+                                        : "Full duration"}
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    {/* Visual Crop instructions + presets (NO numeric inputs!) */}
-                    <div className="rounded-xl border border-amber-500/40 bg-slate-950/60 p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
-                                <Crop className="h-4 w-4" />
-                                {t(lang, "edit.visual_crop")}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
+                        {/* Aspect Presets Row */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => applyPreset(16, 9)}
+                                    className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
+                                >
+                                    16:9 Full
+                                </button>
                                 <button
                                     type="button"
                                     onClick={() => applyPreset(9, 16)}
-                                    className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-indigo-600 hover:text-white"
+                                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
                                 >
-                                    9:16 Reels
+                                    9:16 Vertical
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => applyPreset(1, 1)}
-                                    className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-indigo-600 hover:text-white"
+                                    className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
                                 >
-                                    1:1
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => applyPreset(16, 9)}
-                                    className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-indigo-600 hover:text-white"
-                                >
-                                    16:9
+                                    1:1 Square
                                 </button>
                                 {cropRect && (
                                     <button
                                         type="button"
                                         onClick={() => setCropRect(null)}
-                                        className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500"
+                                        className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
                                     >
                                         {t(lang, "edit.clear_crop")}
                                     </button>
                                 )}
                             </div>
-                        </div>
-                        <p className="mt-2 text-xs text-slate-400">
-                            {cropRect
-                                ? `Active visual crop: ${cropRect.width}×${cropRect.height} px at (${cropRect.x}, ${cropRect.y}) — drag on the preview on the right to adjust.`
-                                : "Click and drag directly over the video preview on the right to draw your crop box visually."}
-                        </p>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-3">
-                        <div>
-                            <label className="mb-1 block text-xs text-slate-400">Output name</label>
-                            <input
-                                type="text"
-                                value={outputName}
-                                title="Unique output name (4-128 chars) for the edited video"
-                                onChange={(e) => setOutputName(e.target.value)}
-                                placeholder="my_edit"
-                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-                            />
-                        </div>
-                        <div>
-                            <label className="mb-1 block text-xs text-slate-400">
-                                {t(lang, "dl.vault_label")}
-                            </label>
-                            <select
-                                value={targetVaultId}
-                                onChange={(e) => setTargetVaultId(Number(e.target.value))}
-                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-                            >
-                                {vaults.map((v) => (
-                                    <option key={v.id} value={v.id}>
-                                        {v.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="mb-1 block text-xs text-slate-400">Category</label>
-                            <select
-                                value={categoryId}
-                                onChange={(e) => setCategoryId(Number(e.target.value))}
-                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-                            >
-                                {categories.map((cat) => (
-                                    <option key={cat.id} value={cat.id}>
-                                        {cat.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-
-                    {processing && (
-                        <div className="flex items-center gap-3 rounded-xl border border-indigo-500/60 bg-indigo-950/40 px-4 py-3 text-xs font-semibold text-indigo-200">
-                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-400" />
-                            <span>
-                                Processing video with FFmpeg (trim / visual crop)... Please wait.
+                            <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                                <Crop className="h-3.5 w-3.5" />
+                                Drag directly on preview frame to crop
                             </span>
                         </div>
-                    )}
-
-                    <button
-                        type="submit"
-                        disabled={processing}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-indigo-500 disabled:opacity-50"
-                    >
-                        {processing ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                            <Scissors className="h-4 w-4" />
-                        )}
-                        {processing ? "Processing with FFmpeg..." : t(lang, "edit.apply")}
-                    </button>
-                </form>
-
-                {/* Interactive Visual Crop Preview */}
-                <div className="space-y-4 xl:col-span-6">
-                    <MediaPreview
-                        asset={sourceMode === "vault" ? selectedAsset : null}
-                        localUrl={sourceMode === "upload" ? localPreviewUrl : null}
-                        localName={uploadedFile?.name}
-                        localSizeBytes={uploadedFile?.size}
-                        localDuration={localMeta.duration}
-                        localWidth={activeWidth}
-                        localHeight={activeHeight}
-                        cropOverlay={cropRect}
-                        interactiveCrop={true}
-                        onCropChange={(next) => setCropRect(next)}
-                        onMetadataLoaded={(meta) => {
-                            setLocalMeta(meta);
-                            if (!endTime && meta.duration > 0) {
-                                setEndTime(formatDuration(meta.duration));
-                            }
-                        }}
-                        onTimeCapture={(kind, current) => {
-                            const formatted = formatDuration(current);
-                            if (kind === "start") setStartTime(formatted);
-                            else setEndTime(formatted);
-                        }}
-                    />
+                    </div>
 
                     {resultAsset && (
-                        <div className="space-y-3 rounded-2xl border border-emerald-500/40 bg-emerald-950/20 p-4">
-                            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+                        <div className="space-y-3 rounded-2xl border border-slate-700 bg-slate-900/70 p-4">
+                            <div className="flex items-center gap-2 text-sm font-semibold text-white">
                                 <CheckCircle2 className="h-4 w-4" />
                                 Saved: {resultAsset.file_name} ({formatBytes(resultAsset.size_bytes)}
                                 )
@@ -416,6 +340,180 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                             <MediaPreview asset={resultAsset} />
                         </div>
                     )}
+                </div>
+
+                {/* Right Sticky Inspector */}
+                <div className="xl:col-span-4">
+                    <form
+                        onSubmit={handleSubmit}
+                        className="sticky top-24 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5"
+                    >
+                        <div className="grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setSourceMode("vault")}
+                                className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                                    sourceMode === "vault"
+                                        ? "border-indigo-500 bg-indigo-600 text-white"
+                                        : "border-slate-700 bg-slate-950 text-slate-300"
+                                }`}
+                            >
+                                From Vault
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSourceMode("upload")}
+                                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
+                                    sourceMode === "upload"
+                                        ? "border-indigo-500 bg-indigo-600 text-white"
+                                        : "border-slate-700 bg-slate-950 text-slate-300"
+                                }`}
+                            >
+                                <Upload className="h-3.5 w-3.5" />
+                                Local Upload
+                            </button>
+                        </div>
+
+                        {sourceMode === "vault" ? (
+                            <div className="border-b border-slate-800 pb-4">
+                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                    Source Asset
+                                </label>
+                                <select
+                                    value={selectedAssetId}
+                                    onChange={(e) => {
+                                        setSelectedAssetId(Number(e.target.value));
+                                        setResultAsset(null);
+                                        setCropRect(null);
+                                    }}
+                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-xs text-white"
+                                >
+                                    {videoAssets.length === 0 && (
+                                        <option value={0}>No videos yet</option>
+                                    )}
+                                    {videoAssets.map((a) => (
+                                        <option key={a.id} value={a.id}>
+                                            {a.file_name} ({formatDuration(a.duration_secs)})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        ) : (
+                            <div className="border-b border-slate-800 pb-4">
+                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                    Local Video File (max 10 min)
+                                </label>
+                                <input
+                                    type="file"
+                                    accept="video/*"
+                                    onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                                    className="block w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                                />
+                            </div>
+                        )}
+
+                        <div>
+                            <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                Output Name
+                            </label>
+                            <input
+                                type="text"
+                                value={outputName}
+                                title="Unique output name (4-128 chars) for the edited video"
+                                onChange={(e) => setOutputName(e.target.value)}
+                                placeholder="gta6_trailer_vertical_cut"
+                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-xs text-white"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                Trim Timestamps (MM:SS)
+                            </label>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <input
+                                    type="text"
+                                    value={startTime}
+                                    title="Start timestamp in MM:SS or seconds"
+                                    onChange={(e) => setStartTime(e.target.value)}
+                                    placeholder="00:00"
+                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
+                                />
+                                <input
+                                    type="text"
+                                    value={endTime}
+                                    title="End timestamp in MM:SS or seconds"
+                                    onChange={(e) => setEndTime(e.target.value)}
+                                    placeholder="00:30"
+                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
+                                />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                FFmpeg Filter Graph
+                            </label>
+                            <div className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 font-mono text-xs text-slate-300">
+                                {filterGraph}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                    {t(lang, "dl.vault_label")}
+                                </label>
+                                <select
+                                    value={targetVaultId}
+                                    onChange={(e) => setTargetVaultId(Number(e.target.value))}
+                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-xs text-white"
+                                >
+                                    {vaults.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                            {v.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                    Category
+                                </label>
+                                <select
+                                    value={categoryId}
+                                    onChange={(e) => setCategoryId(Number(e.target.value))}
+                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                                >
+                                    {categories.map((cat) => (
+                                        <option key={cat.id} value={cat.id}>
+                                            {cat.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+
+                        {processing && (
+                            <div className="flex items-center gap-2.5 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs font-semibold text-white">
+                                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                                <span>Processing video with FFmpeg...</span>
+                            </div>
+                        )}
+
+                        <button
+                            type="submit"
+                            disabled={processing}
+                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-indigo-500 disabled:opacity-50"
+                        >
+                            {processing ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                                <Scissors className="h-4 w-4" />
+                            )}
+                            {processing ? "Processing with FFmpeg..." : t(lang, "edit.apply")}
+                        </button>
+                    </form>
                 </div>
             </div>
         </AppLayout>
