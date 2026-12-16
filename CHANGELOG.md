@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **packaging:** Add native OS installers for Windows via Inno Setup 6 (`packaging/windows/doclip.iss`, `make-ico.ps1`, `build-installer.bat`), Debian/Ubuntu/Mint Linux via `.deb` (`packaging/linux/build-deb.sh`), and macOS via signed `DoClip.app` inside `.dmg` (`packaging/macos/build-dmg.sh`) ([f591e53](https://github.com/AlexGalhardo/doclip/commit/f591e53c71c2042fe10c4974e75ca54ec36ca66d))
-- **ci:** Automate building all 3 native OS installers in `.github/workflows/release.yml` and add cross-platform packaging smoke tests to `.github/workflows/ci.yml` ([b0c94a9](https://github.com/AlexGalhardo/doclip/commit/b0c94a9b15b2661c712dcac3e89eb110e13872ff))
+- **packaging:** Add native OS installers for Windows via Inno Setup 6 (`packaging/windows/doclip.iss`, `make-ico.ps1`, `build-installer.bat`), Debian/Ubuntu/Mint Linux via `.deb` (`packaging/linux/build-deb.sh`), universal Linux via `.AppImage` (`packaging/linux/build-appimage.sh`), and macOS via signed `DoClip.app` inside `.dmg` (`packaging/macos/build-dmg.sh`) ([f591e53](https://github.com/AlexGalhardo/doclip/commit/f591e53c71c2042fe10c4974e75ca54ec36ca66d), [672388c](https://github.com/AlexGalhardo/doclip/commit/672388c5e29b2a68e9603fc7f28621b7f9fd64fe))
+- **ci:** Automate building all 4 native OS installers (Windows Inno Setup, Linux `.deb` + `.AppImage`, macOS `.dmg`) in `.github/workflows/release.yml` and add cross-platform packaging smoke tests to `.github/workflows/ci.yml` ([b0c94a9](https://github.com/AlexGalhardo/doclip/commit/b0c94a9b15b2661c712dcac3e89eb110e13872ff), [672388c](https://github.com/AlexGalhardo/doclip/commit/672388c5e29b2a68e9603fc7f28621b7f9fd64fe))
 
 ### Fixed
 
