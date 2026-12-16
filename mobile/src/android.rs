@@ -260,6 +260,9 @@ fn android_main(app: AndroidApp) {
     std::env::set_current_dir(&directory).expect("definir diretório de trabalho");
     slint::android::init(app.clone()).expect("inicializar Slint no Android");
     let window = DoClipWindow::new().expect("criar janela DoClip");
+    // Safe non-fullscreen defaults from frame 0 before JNI WindowInsets callback fires
+    window.set_safe_inset_top(42.0);
+    window.set_safe_inset_bottom(56.0);
     mobile::run(
         window,
         directory.join("doclip.sqlite"),

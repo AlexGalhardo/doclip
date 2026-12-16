@@ -82,7 +82,6 @@ export default function Login({ error }: LoginProps) {
                                 type="password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                placeholder="••••••••"
                                 autoComplete="current-password"
                                 required
                                 className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-indigo-500"

@@ -94,21 +94,26 @@ public final class DoClipActivity extends NativeActivity {
         }
     }
 
+    private int readSystemDimenPx(String name) {
+        int resId = getResources().getIdentifier(name, "dimen", "android");
+        return resId > 0 ? getResources().getDimensionPixelSize(resId) : 0;
+    }
+
     private int[] extractSafeInsetsPx(WindowInsets insets) {
-        int topPx = 0;
-        int bottomPx = 0;
+        int topPx = readSystemDimenPx("status_bar_height");
+        int bottomPx = readSystemDimenPx("navigation_bar_height");
         if (insets != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Insets bars = insets.getInsets(
+                Insets bars = insets.getInsetsIgnoringVisibility(
                         WindowInsets.Type.statusBars()
                                 | WindowInsets.Type.displayCutout()
                                 | WindowInsets.Type.navigationBars()
                 );
-                topPx = bars.top;
-                bottomPx = bars.bottom;
+                topPx = Math.max(topPx, bars.top);
+                bottomPx = Math.max(bottomPx, bars.bottom);
             } else {
-                topPx = insets.getSystemWindowInsetTop();
-                bottomPx = insets.getSystemWindowInsetBottom();
+                topPx = Math.max(topPx, insets.getSystemWindowInsetTop());
+                bottomPx = Math.max(bottomPx, insets.getSystemWindowInsetBottom());
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     DisplayCutout cutout = insets.getDisplayCutout();
                     if (cutout != null) {
@@ -121,40 +126,55 @@ public final class DoClipActivity extends NativeActivity {
         return new int[]{topPx, bottomPx};
     }
 
+    private void dispatchSafeInsets(WindowInsets insets) {
+        int[] px = extractSafeInsetsPx(insets);
+        float density = Math.max(1.0f, getResources().getDisplayMetrics().density);
+        // Add 4dp breathing margin so headers and bottom nav never kiss system icons
+        int measuredTop = Math.round(px[0] / density);
+        int measuredBottom = Math.round(px[1] / density);
+        safeTopDp = Math.max(38, measuredTop > 0 ? measuredTop + 4 : 42);
+        safeBottomDp = Math.max(48, measuredBottom > 0 ? measuredBottom + 4 : 52);
+        try {
+            onSafeInsetsChanged(safeTopDp, safeBottomDp);
+        } catch (UnsatisfiedLinkError ignored) {
+            // Native library not bound yet; querySafeInsets() will sync once Slint boots.
+        }
+    }
+
     private void installSafeAreaInsetListener() {
         View decor = getWindow() != null ? getWindow().getDecorView() : null;
         if (decor == null) return;
         decor.setOnApplyWindowInsetsListener((view, insets) -> {
-            int[] px = extractSafeInsetsPx(insets);
-            float density = Math.max(1.0f, getResources().getDisplayMetrics().density);
-            safeTopDp = Math.round(px[0] / density);
-            safeBottomDp = Math.round(px[1] / density);
-            try {
-                onSafeInsetsChanged(safeTopDp, safeBottomDp);
-            } catch (UnsatisfiedLinkError ignored) {
-                // Native library not bound yet; querySafeInsets() will sync once Slint boots.
-            }
+            dispatchSafeInsets(insets);
             return view.onApplyWindowInsets(insets);
         });
-        decor.requestApplyInsets();
+        decor.post(() -> {
+            dispatchSafeInsets(decor.getRootWindowInsets());
+            decor.requestApplyInsets();
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        querySafeInsets();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            querySafeInsets();
+        }
     }
 
     public void querySafeInsets() {
         runOnUiThread(() -> {
             View decor = getWindow() != null ? getWindow().getDecorView() : null;
+            WindowInsets rootInsets = decor != null ? decor.getRootWindowInsets() : null;
+            dispatchSafeInsets(rootInsets);
             if (decor != null) {
-                WindowInsets rootInsets = decor.getRootWindowInsets();
-                if (rootInsets != null) {
-                    int[] px = extractSafeInsetsPx(rootInsets);
-                    float density = Math.max(1.0f, getResources().getDisplayMetrics().density);
-                    safeTopDp = Math.round(px[0] / density);
-                    safeBottomDp = Math.round(px[1] / density);
-                }
                 decor.requestApplyInsets();
-            }
-            try {
-                onSafeInsetsChanged(safeTopDp, safeBottomDp);
-            } catch (UnsatisfiedLinkError ignored) {
             }
         });
     }

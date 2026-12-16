@@ -406,7 +406,7 @@ export component DoClipWindow inherits Window {
                         }
                     }
 
-                    // Centered flat login form (no card box)
+                    // Centered flat login form (official blue logo only — no title, no subtitle, no footer)
                     VerticalLayout {
                         vertical-stretch: 1;
                         alignment: center;
@@ -414,27 +414,14 @@ export component DoClipWindow inherits Window {
                         padding-right: 8px;
                         spacing: 16px;
 
-                        Image {
-                            source: @image-url("../assets/logo.svg");
-                            width: 68px;
-                            height: 68px;
-                            horizontal-alignment: center;
-                        }
-
-                        VerticalLayout {
-                            spacing: 4px;
-                            Text {
-                                text: "DoClip";
-                                font-size: 26px;
-                                font-weight: 800;
-                                color: root.fg-text;
-                                horizontal-alignment: center;
-                            }
-                            Text {
-                                text: "Local Short-Video Vault · Android";
-                                font-size: 12px;
-                                color: root.fg-muted;
-                                horizontal-alignment: center;
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-bottom: 6px;
+                            Image {
+                                source: @image-url("../assets/logo.png");
+                                width: 88px;
+                                height: 88px;
+                                image-fit: contain;
                             }
                         }
 
@@ -448,7 +435,7 @@ export component DoClipWindow inherits Window {
                         KitTextField {
                             theme: root.theme;
                             label: root.lbl-pass;
-                            placeholder: "••••••••";
+                            placeholder: "";
                             purpose: TextPurpose.password;
                             reveal-label: "Show";
                             hide-label: "Hide";
@@ -464,21 +451,15 @@ export component DoClipWindow inherits Window {
                             horizontal-alignment: center;
                         }
 
-                        KitButton {
-                            theme: root.theme;
-                            intent: ButtonIntent.primary;
-                            control-width: ControlWidth.fill;
-                            text: root.lbl-login-btn;
-                            activated => { root.login-submit(); }
+                        MonoChip {
+                            label: root.lbl-login-btn;
+                            active: true;
+                            dark-mode: root.dark-mode;
+                            chip-height: 46px;
+                            chip-radius: 10px;
+                            chip-font-size: 14px;
+                            clicked => { root.login-submit(); }
                         }
-                    }
-
-                    // Bottom safe version metadata
-                    Text {
-                        text: "Offline SQLite Vault · PBKDF2 Auth · " + root.build-display;
-                        font-size: 11px;
-                        color: root.fg-muted;
-                        horizontal-alignment: center;
                     }
                 }
             }
@@ -634,6 +615,7 @@ export component DoClipWindow inherits Window {
                         content-width: self.visible-width;
 
                         VerticalLayout {
+                            alignment: start;
                             padding: 14px;
                             spacing: 12px;
 
@@ -641,6 +623,7 @@ export component DoClipWindow inherits Window {
                             // SCREEN 02: HOME / VAULT (Monochrome Linear/Finder)
                             // =================================================
                             if root.active-tab == 0: VerticalLayout {
+                                alignment: start;
                                 spacing: 10px;
 
                                 // Search + Import row
@@ -711,9 +694,11 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 ScrollView {
-                                    height: 40px;
+                                    height: 38px;
+                                    vertical-stretch: 0;
                                     vertical-scrollbar-policy: always-off;
                                     HorizontalLayout {
+                                        alignment: start;
                                         spacing: 6px;
                                         padding-top: 2px;
                                         padding-bottom: 2px;
@@ -741,9 +726,11 @@ export component DoClipWindow inherits Window {
 
                                 // Categories Horizontal Scrollable Chips
                                 ScrollView {
-                                    height: 32px;
+                                    height: 30px;
+                                    vertical-stretch: 0;
                                     vertical-scrollbar-policy: always-off;
                                     HorizontalLayout {
+                                        alignment: start;
                                         spacing: 6px;
                                         for c in root.categories: MonoChip {
                                             label: c.name;
@@ -938,6 +925,7 @@ export component DoClipWindow inherits Window {
                             // SCREEN 04: MULTI-PLATFORM DOWNLOADER (Tabs 1..5)
                             // =================================================
                             if root.active-tab >= 1 && root.active-tab <= 5: VerticalLayout {
+                                alignment: start;
                                 spacing: 12px;
 
                                 // 5-Platform 1-Tap Switcher
@@ -1155,6 +1143,7 @@ export component DoClipWindow inherits Window {
                             // SCREEN 05: EDIT VIDEO — TRIM & VISUAL CROP
                             // =================================================
                             if root.active-tab == 6: VerticalLayout {
+                                alignment: start;
                                 spacing: 12px;
 
                                 // Interactive Visual Crop Preview Stage
@@ -1326,6 +1315,7 @@ export component DoClipWindow inherits Window {
                             // SCREEN 06: 60 SECONDS AUTO-SPLIT (REELS)
                             // =================================================
                             if root.active-tab == 7: VerticalLayout {
+                                alignment: start;
                                 spacing: 12px;
 
                                 // Source Summary Card
@@ -1450,6 +1440,7 @@ export component DoClipWindow inherits Window {
                             // SCREEN 07: HISTORY / AUDIT LOG
                             // =================================================
                             if root.active-tab == 9: VerticalLayout {
+                                alignment: start;
                                 spacing: 10px;
 
                                 // Action Filter Chips
@@ -1591,6 +1582,7 @@ export component DoClipWindow inherits Window {
                             // SCREEN 08: SETTINGS
                             // =================================================
                             if root.active-tab == 8: VerticalLayout {
+                                alignment: start;
                                 spacing: 12px;
 
                                 // 1. Language (i18n)
@@ -1833,7 +1825,7 @@ export component DoClipWindow inherits Window {
                                 spacing: 4px;
 
                                 BottomNavTab {
-                                    icon-text: "⌂";
+                                    icon-text: "■";
                                     label: root.lbl-home;
                                     active: root.active-tab == 0;
                                     dark-mode: root.dark-mode;
@@ -1975,7 +1967,7 @@ export component DoClipWindow inherits Window {
                                     }
 
                                     DrawerRow {
-                                        icon-text: "⌂";
+                                        icon-text: "■";
                                         label: root.lbl-home;
                                         tag: root.assets.length + " clips";
                                         active: root.active-tab == 0;
@@ -1991,7 +1983,7 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.select-tab(1); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "𝕏";
+                                        icon-text: "X";
                                         label: "X.com";
                                         active: root.active-tab == 2;
                                         dark-mode: root.dark-mode;
@@ -2006,7 +1998,7 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.select-tab(3); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "◎";
+                                        icon-text: "◉";
                                         label: "Instagram";
                                         active: root.active-tab == 4;
                                         dark-mode: root.dark-mode;
@@ -2036,7 +2028,7 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.select-tab(7); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "◷";
+                                        icon-text: "↻";
                                         label: root.lbl-history;
                                         tag: "Audit";
                                         active: root.active-tab == 9;
@@ -2053,14 +2045,14 @@ export component DoClipWindow inherits Window {
                             }
 
                             DrawerRow {
-                                icon-text: "⚙";
+                                icon-text: "≡";
                                 label: root.lbl-settings;
                                 active: root.active-tab == 8;
                                 dark-mode: root.dark-mode;
                                 clicked => { root.select-tab(8); root.menu-open = false; }
                             }
                             DrawerRow {
-                                icon-text: root.dark-mode ? "☀" : "☾";
+                                icon-text: "◐";
                                 label: root.dark-mode ? "Light Theme" : "Dark Theme";
                                 active: false;
                                 dark-mode: root.dark-mode;
