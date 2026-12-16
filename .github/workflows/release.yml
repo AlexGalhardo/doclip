@@ -19,7 +19,7 @@ env:
 
 jobs:
   build-windows:
-    name: Build Windows x64 (Desktop + Web)
+    name: Build Windows x64 (Inno Setup Installer + Portable)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,19 +41,40 @@ jobs:
       - name: Build doclip-desktop (Windows x64)
         working-directory: desktop
         run: cargo build --release
-      - name: Package Windows binaries
+      - name: Package Windows portable binaries & Inno Setup installer
         shell: pwsh
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          $version = $env:TAG -replace '^v', ''
+          if (-not ($version -match '^\d+\.\d+\.\d+')) {
+            $version = ((Select-String -Path desktop/Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value)
+          }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item web/target/release/doclip-web.exe dist/doclip-web-windows-x64.exe
           Copy-Item desktop/target/release/doclip-desktop.exe dist/doclip-desktop-windows-x64.exe
+
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/make-ico.ps1 -InputPng desktop/assets/logo.png -OutputIco dist/doclip.ico
+
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc -and (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=$version" "/DDesktopExe=$(Resolve-Path desktop/target/release/doclip-desktop.exe)" "/DWebExe=$(Resolve-Path web/target/release/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist/doclip.ico)" "/DOutputDir=$(Resolve-Path dist)" packaging/windows/doclip.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item dist/doclip.ico -Force
+          Get-ChildItem dist
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows
-          path: dist/*
+          path: dist/*.exe
 
   build-linux:
-    name: Build Linux x64 (Desktop + Web)
+    name: Build Linux x64 (Debian .deb Installer + Portable)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -84,19 +105,29 @@ jobs:
       - name: Build doclip-desktop (Linux x64)
         working-directory: desktop
         run: cargo build --release
-      - name: Package Linux binaries
+      - name: Package Linux Debian .deb installer & tar.gz archive
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          VERSION="${TAG#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            VERSION="$(grep -m1 '^version = ' desktop/Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')"
+          fi
           mkdir -p dist
           cp web/target/release/doclip-web dist/doclip-web-linux-x64
           cp desktop/target/release/doclip-desktop dist/doclip-desktop-linux-x64
           tar -czf dist/doclip-linux-x64.tar.gz -C dist doclip-desktop-linux-x64 doclip-web-linux-x64
+          bash packaging/linux/build-deb.sh "$VERSION" desktop/target/release/doclip-desktop web/target/release/doclip-web dist
+          ls -lh dist/doclip_*.deb dist/doclip-linux-x64.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux
-          path: dist/doclip-linux-x64.tar.gz
+          path: |
+            dist/doclip_*_amd64.deb
+            dist/doclip-linux-x64.tar.gz
 
   build-macos:
-    name: Build macOS Apple Silicon (Desktop + Web)
+    name: Build macOS Apple Silicon (.dmg App Installer + Portable)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -118,16 +149,26 @@ jobs:
       - name: Build doclip-desktop (macOS arm64)
         working-directory: desktop
         run: cargo build --release
-      - name: Package macOS binaries
+      - name: Package macOS .dmg (DoClip.app) & tar.gz archive
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          VERSION="${TAG#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            VERSION="$(grep -m1 '^version = ' desktop/Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')"
+          fi
           mkdir -p dist
           cp web/target/release/doclip-web dist/doclip-web-macos-arm64
           cp desktop/target/release/doclip-desktop dist/doclip-desktop-macos-arm64
           tar -czf dist/doclip-macos-arm64.tar.gz -C dist doclip-desktop-macos-arm64 doclip-web-macos-arm64
+          bash packaging/macos/build-dmg.sh "$VERSION" desktop/target/release/doclip-desktop web/target/release/doclip-web dist arm64
+          ls -lh dist/DoClip-*-macos-arm64.dmg dist/doclip-macos-arm64.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: release-macos
-          path: dist/doclip-macos-arm64.tar.gz
+          path: |
+            dist/DoClip-*-macos-arm64.dmg
+            dist/doclip-macos-arm64.tar.gz
 
   publish:
     name: Publish GitHub Release
