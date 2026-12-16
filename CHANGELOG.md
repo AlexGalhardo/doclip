@@ -18,12 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **player:** Synchronize live `.mp4` audio playback via FFmpeg PCM + Windows `winmm.dll` `waveOut` and move Play/Pause, seek, mute/volume, clickable timeline, speed cycle (`0.5x–2x`), MP3 extraction, and fullscreen/folder actions directly into a YouTube-style overlay inside the video frame ([4b7a79b](https://github.com/AlexGalhardo/doclip/commit/4b7a79b599be79fe877927c75a33935e6a25d58d))
-- **ci:** Add automated GitHub Actions release pipeline (`.github/workflows/release.yml`) building Windows x64, Linux x64, and macOS arm64 binaries on `v*` tags plus PR CI checks (`.github/workflows/ci.yml`) ([4c6dede](https://github.com/AlexGalhardo/doclip/commit/4c6dede6dc99f92650d498eea4a3ae64f8a4abe4))
+- **ci:** Add automated GitHub Actions release pipeline (`.github/workflows/release.yml`) building Windows x64, Linux x64, and macOS arm64 binaries on `v*` tags plus 9-check CI/CD validation across Windows, Linux, macOS, Mobile, TypeScript, Conventional Commit PR titles, and security audits ([4c6dede](https://github.com/AlexGalhardo/doclip/commit/4c6dede6dc99f92650d498eea4a3ae64f8a4abe4), [30e214f](https://github.com/AlexGalhardo/doclip/commit/30e214fb489b8105da8ae299b770eebd27326e82))
+- **docs:** Add CI & Tests, Security Audit, and Release Builds status badges to `README.md` ([adeb949](https://github.com/AlexGalhardo/doclip/commit/adeb949400dd136a473c8b285805c2ec80e7676f))
 - **git:** Guard `main` against direct commits and pushes locally (`.githooks/pre-commit`, `.githooks/pre-push`) and via GitHub Branch Protection ([04f1196](https://github.com/AlexGalhardo/doclip/commit/04f119623c05be44475a8d6221e7268495189ffe))
 
 ### Removed
 
 - **player:** Remove the bulky below-video button rows on Desktop and Web video previews in favor of direct YouTube-style overlay controls ([4b7a79b](https://github.com/AlexGalhardo/doclip/commit/4b7a79b599be79fe877927c75a33935e6a25d58d))
+
+### Fixed
+
+- **ci:** Eliminate Linux/macOS `-D warnings` unused-variable/unused-mut warnings in `shared/media.rs` and `desktop/src/services/updater.rs` and add `vite-env.d.ts` for strict `tsc --noEmit` ([6092eee](https://github.com/AlexGalhardo/doclip/commit/6092eeeb75fd0c9131a69419dd57721c26554b08))
+- **tests:** Auto-select available FFmpeg H.264/MPEG-4 video encoders (`libx264` -> `libopenh264` -> `mpeg4`) in Desktop & E2E tests so Linux, macOS, and Windows runners all pass cleanly ([1b03cc8](https://github.com/AlexGalhardo/doclip/commit/1b03cc859e85431baf51f3b9bfcd41a4ba084a86))
 
 ## [0.5.0] - 2026-12-15
 
