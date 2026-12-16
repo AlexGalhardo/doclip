@@ -457,6 +457,34 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                 )
                 .child(
                     h_flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .bg(subtle_bg)
+                        .border_1()
+                        .border_color(border)
+                        .child(
+                            div()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(border)
+                                .text_xs()
+                                .font_semibold()
+                                .child("F11"),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(tr(lang, "cfg.fullscreen_shortcut")),
+                        ),
+                )
+                .child(
+                    h_flex()
                         .flex_wrap()
                         .items_center()
                         .justify_between()

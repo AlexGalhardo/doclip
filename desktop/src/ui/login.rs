@@ -13,8 +13,24 @@ use crate::ui::common::apply_theme_and_zoom;
 
 const LOGIN_FORM_WIDTH: f32 = 280.0;
 
-/// Root view toggling between flat Login screen (Patrimonio style) and authenticated `DoClipApp`.
-pub enum DesktopRoot {
+/// Returns `true` when the keystroke is a bare `F11` press (ignoring laptop `Fn` modifier).
+#[must_use]
+pub fn is_fullscreen_shortcut(keystroke: &Keystroke) -> bool {
+    keystroke.key.eq_ignore_ascii_case("f11")
+        && !keystroke.modifiers.control
+        && !keystroke.modifiers.alt
+        && !keystroke.modifiers.shift
+        && !keystroke.modifiers.platform
+}
+
+/// Root view toggling between flat Login screen (Patrimonio style) and authenticated `DoClipApp`,
+/// while keeping the global `F11` fullscreen shortcut active across the whole desktop window.
+pub struct DesktopRoot {
+    state: RootState,
+    _keystroke_sub: Subscription,
+}
+
+enum RootState {
     Login(LoginForm),
     App {
         app: Entity<DoClipApp>,
@@ -35,13 +51,54 @@ pub struct LoginForm {
 
 impl DesktopRoot {
     pub fn new(backend: DesktopBackend, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        if !auth::enabled() {
-            return Self::open_app(backend, AuthSession::direct_access(), false, window, cx);
+        let state = if !auth::enabled() {
+            Self::open_app(backend, AuthSession::direct_access(), false, window, cx)
+        } else {
+            Self::login_screen(backend, window, cx)
+        };
+
+        let weak_root = cx.weak_entity();
+        let _keystroke_sub = cx.intercept_keystrokes(move |event, window, cx| {
+            if !is_fullscreen_shortcut(&event.keystroke) {
+                return;
+            }
+            if let Some(root) = weak_root.upgrade() {
+                root.update(cx, |this, cx| {
+                    this.toggle_fullscreen(window, cx);
+                });
+                cx.stop_propagation();
+            }
+        });
+
+        Self {
+            state,
+            _keystroke_sub,
         }
-        Self::login_screen(backend, window, cx)
     }
 
-    fn login_screen(backend: DesktopBackend, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.state {
+            RootState::App { app, .. } => {
+                app.update(cx, |app, cx| {
+                    app.toggle_fullscreen(window, cx);
+                });
+            }
+            RootState::Login(form) => {
+                let next = !window.is_fullscreen();
+                window.toggle_fullscreen();
+                let mut prefs = form.backend.load_prefs().unwrap_or_default();
+                prefs.fullscreen = next;
+                let _ = form.backend.save_prefs(&prefs);
+                cx.notify();
+            }
+        }
+    }
+
+    fn login_screen(
+        backend: DesktopBackend,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> RootState {
         let prefs = backend.load_prefs().unwrap_or_default();
         let dark = prefs.theme != "light";
         let lang = Lang::from_code(&prefs.lang);
@@ -76,7 +133,7 @@ impl DesktopRoot {
             input.focus(window, cx);
         });
 
-        Self::Login(LoginForm {
+        RootState::Login(LoginForm {
             backend,
             username,
             password,
@@ -93,13 +150,13 @@ impl DesktopRoot {
         auth_enabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Self {
+    ) -> RootState {
         let app_backend = backend.clone();
         let app = cx.new(|cx| DoClipApp::new(app_backend, session, auth_enabled, window, cx));
         let _logout = cx.subscribe_in(&app, window, |this, _, _: &LogoutRequested, window, cx| {
             this.logout(window, cx);
         });
-        Self::App {
+        RootState::App {
             app,
             backend,
             _logout,
@@ -107,16 +164,18 @@ impl DesktopRoot {
     }
 
     fn logout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Self::App { backend, .. } = self else {
+        let RootState::App { backend, .. } = &self.state else {
             return;
         };
         let backend = backend.clone();
-        *self = Self::login_screen(backend, window, cx);
+        self.state = Self::login_screen(backend, window, cx);
         cx.notify();
     }
 
     fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Self::Login(form) = self else { return };
+        let RootState::Login(form) = &mut self.state else {
+            return;
+        };
         form.dark = !form.dark;
         let mut prefs = form.backend.load_prefs().unwrap_or_default();
         apply_theme_and_zoom(form.dark, prefs.zoom_pct, window, cx);
@@ -130,14 +189,16 @@ impl DesktopRoot {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Self::Login(form) = self else { return };
+        let RootState::Login(form) = &mut self.state else {
+            return;
+        };
         let users = form.backend.list_users().unwrap_or_default();
         let username = form.username.read(cx).value().to_string();
         let password = form.password.read(cx).value().to_string();
 
         if let Some(session) = auth::authenticate_with_users(&username, &password, &users) {
             let backend = form.backend.clone();
-            *self = Self::open_app(backend, session, true, window, cx);
+            self.state = Self::open_app(backend, session, true, window, cx);
         } else {
             form.invalid = true;
             form.password.update(cx, |input, cx| {
@@ -151,9 +212,9 @@ impl DesktopRoot {
 
 impl Render for DesktopRoot {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let form = match self {
-            Self::App { app, .. } => return app.clone().into_any_element(),
-            Self::Login(form) => form,
+        let form = match &self.state {
+            RootState::App { app, .. } => return app.clone().into_any_element(),
+            RootState::Login(form) => form,
         };
         let theme = cx.theme();
         let danger = theme.danger;
@@ -255,5 +316,37 @@ impl Render for DesktopRoot {
                 ),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_fullscreen_shortcut;
+    use gpui_kit::{Keystroke, Modifiers};
+
+    #[test]
+    fn f11_matches_fullscreen_shortcut_without_modifiers() {
+        let bare = Keystroke::parse("f11").expect("parse f11");
+        assert!(is_fullscreen_shortcut(&bare));
+
+        let with_fn = Keystroke {
+            modifiers: Modifiers {
+                function: true,
+                ..Modifiers::default()
+            },
+            ..bare
+        };
+        assert!(is_fullscreen_shortcut(&with_fn));
+    }
+
+    #[test]
+    fn modified_or_other_keys_do_not_trigger_fullscreen_shortcut() {
+        for combo in ["ctrl-f11", "alt-f11", "shift-f11", "f12", "escape"] {
+            let ks = Keystroke::parse(combo).expect("parse keystroke");
+            assert!(
+                !is_fullscreen_shortcut(&ks),
+                "unexpected fullscreen match for {combo}"
+            );
+        }
     }
 }
