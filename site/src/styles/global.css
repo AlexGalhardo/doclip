@@ -192,6 +192,79 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     display: none;
 }
 
+/* Neon Multi-OS Hero Download Buttons */
+.btn-os {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    color: #0a0a0a;
+    font-size: var(--text-body);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    padding: 0.85rem 1.35rem;
+    border-radius: 0.625rem;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    transition-property: background-color, box-shadow, transform, filter;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-out-expo);
+}
+
+.btn-os:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.06);
+}
+
+.btn-os:active {
+    transform: translateY(0);
+}
+
+.btn-os-meta {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    opacity: 0.78;
+}
+
+.btn-os-windows {
+    background-color: #00d4ff;
+    box-shadow: 0 10px 28px -6px rgba(0, 212, 255, 0.55);
+}
+
+.btn-os-windows:hover {
+    background-color: #29deff;
+    box-shadow: 0 14px 36px -4px rgba(0, 212, 255, 0.8);
+}
+
+.btn-os-macos {
+    background-color: #ff4da6;
+    box-shadow: 0 10px 28px -6px rgba(255, 77, 166, 0.55);
+}
+
+.btn-os-macos:hover {
+    background-color: #ff69b4;
+    box-shadow: 0 14px 36px -4px rgba(255, 77, 166, 0.8);
+}
+
+.btn-os-linux {
+    background-color: #ff6400;
+    box-shadow: 0 10px 28px -6px rgba(255, 100, 0, 0.58);
+}
+
+.btn-os-linux:hover {
+    background-color: #ff7a24;
+    box-shadow: 0 14px 36px -4px rgba(255, 100, 0, 0.82);
+}
+
+.btn-os-android {
+    background-color: #22ff66;
+    box-shadow: 0 10px 28px -6px rgba(34, 255, 102, 0.52);
+}
+
+.btn-os-android:hover {
+    background-color: #4aff82;
+    box-shadow: 0 14px 36px -4px rgba(34, 255, 102, 0.78);
+}
+
 /* Neon Orange Primary Call-to-Action Buttons */
 .btn-cta {
     display: inline-flex;
