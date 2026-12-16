@@ -112,11 +112,7 @@ impl DesktopRoot {
             input.set_value("alex", window, cx);
             input
         });
-        let password = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("••••••••")
-                .masked(true)
-        });
+        let password = cx.new(|cx| InputState::new(window, cx).masked(true));
 
         let submit_sub = cx.subscribe_in(&password, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
