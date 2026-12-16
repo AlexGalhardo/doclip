@@ -17,7 +17,9 @@ use crate::domain::{
 };
 use crate::i18n::{Lang, tr};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
-use crate::{AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, VaultItemData};
+use crate::{
+    AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, SplitPartData, VaultItemData,
+};
 
 /// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
 pub trait PlatformBridge {
@@ -45,6 +47,7 @@ pub trait PlatformBridge {
         output_dir: &str,
     ) -> Result<(), String>;
     fn check_pending_share(&self) {}
+    fn query_safe_insets(&self) {}
 }
 
 /// Host preview stub when running `cargo run` on Windows/Linux.
@@ -258,6 +261,7 @@ pub(crate) struct UiController {
     selected_vault_id: i64,
     selected_category_id: i64,
     format_filter: String,
+    history_filter: String,
     search: String,
     edit_source: Option<PickedVideo>,
     split_source: Option<PickedVideo>,
@@ -402,6 +406,7 @@ impl UiController {
         let hist_items: Vec<HistoryItemData> = self
             .history
             .iter()
+            .filter(|h| matches_history_filter(&h.action, &self.history_filter))
             .map(|h| HistoryItemData {
                 id: i32::try_from(h.id).unwrap_or(0),
                 action: h.action.clone().into(),
@@ -411,8 +416,47 @@ impl UiController {
             })
             .collect();
         ui.set_history_entries(ModelRc::new(VecModel::from(hist_items)));
+        ui.set_history_filter(self.history_filter.clone().into());
         ui.set_format_filter(self.format_filter.clone().into());
     }
+}
+
+/// Filters SQLite activity audit entries for the mobile History filter chips.
+#[must_use]
+pub fn matches_history_filter(action: &str, filter: &str) -> bool {
+    match filter {
+        "all" | "" => true,
+        "download" => action.contains("download"),
+        "edit" => action.contains("edit") || action.contains("renamed") || action.contains("moved"),
+        "split60" => action.contains("split"),
+        "vault" => action.contains("vault") || action.contains("category"),
+        "delete" => action.contains("deleted"),
+        other => action.eq_ignore_ascii_case(other),
+    }
+}
+
+/// Builds structured 60-second Reels split plan rows for the mobile 60 Seconds screen.
+#[must_use]
+pub fn build_split_part_rows(base_name: &str, duration_secs: f64) -> Vec<SplitPartData> {
+    let Ok(parts) = plan_60s_splits(duration_secs) else {
+        return Vec::new();
+    };
+    let stem = sanitize_filename(base_name, "reels");
+    let total = parts.len();
+    parts
+        .into_iter()
+        .map(|part| SplitPartData {
+            index_label: format!("{}/{total}", part.index).into(),
+            file_name: format!("{stem}_parte{:02}.mp4", part.index).into(),
+            range_label: format!(
+                "{} → {} · {:.0}s",
+                format_duration(part.start_secs),
+                format_duration(part.end_secs),
+                part.duration_secs.max(0.0)
+            )
+            .into(),
+        })
+        .collect()
 }
 
 fn tab_to_platform(tab: i32) -> MediaPlatform {
@@ -486,6 +530,7 @@ pub fn run(
         selected_vault_id: 0,
         selected_category_id: 0,
         format_filter: "all".into(),
+        history_filter: "all".into(),
         search: String::new(),
         edit_source: None,
         split_source: None,
@@ -641,6 +686,15 @@ pub fn run(
         window.on_select_format_filter(move |fmt| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().format_filter = fmt.to_string();
+            st.borrow().sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_select_history_filter(move |flt| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().history_filter = flt.to_string();
             st.borrow().sync_window(&ui);
         });
     }
@@ -1223,6 +1277,7 @@ pub fn run(
         });
     }
 
+    bridge.query_safe_insets();
     bridge.check_pending_share();
     window.run()?;
     Ok(())
@@ -1287,19 +1342,22 @@ pub(crate) fn handle_video_picked(
                 )
                 .into(),
             );
-            ui.set_split_base_name(stem.into());
+            ui.set_split_base_name(stem.clone().into());
             match plan_60s_splits(duration_secs) {
                 Ok(parts) => {
                     ui.set_split_plan_summary(
                         format!(
-                            "Serão gerados {} vídeos de até 60s automaticamente!",
+                            "{} clips of up to 60s ready to export automatically.",
                             parts.len()
                         )
                         .into(),
                     );
+                    let rows = build_split_part_rows(&stem, duration_secs);
+                    ui.set_split_parts(ModelRc::new(VecModel::from(rows)));
                 }
                 Err(err) => {
                     ui.set_split_plan_summary(err.into());
+                    ui.set_split_parts(ModelRc::new(VecModel::from(Vec::<SplitPartData>::new())));
                 }
             }
             ctrl_rc.borrow_mut().split_source = Some(PickedVideo {
