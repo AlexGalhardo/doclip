@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
+### Changed
+
+- **mobile:** Redesign all 10 mobile screens in `mobile/ui/app.slint` in DoClip's pure monochrome style with bottom navigation bar, full-height drawer, 5-platform downloader switcher, visual crop preview stage, structured 60s split plan rows, history filter chips, and modal sheets ([c01220b](https://github.com/AlexGalhardo/doclip/commit/c01220b5dc86c7199e308776d58b045774d2c159))
+- **site:** Narrow the commercial landing page navbar and section containers by 20% (`960px`/`928px`), update the hero headline and subtitle copy for all 5 platforms, stack a second screenshot in the workflow section for visual symmetry, word-wrap the MCP terminal snippet to eliminate horizontal scrolling, replace technical jargon with everyday language (and add `.agents/rules/landing-page-copy.md`), and point the 4 hero OS buttons directly to the `v0.8.0` installer downloads (`.exe`, `.dmg`, `.deb`, `.apk`) ([4f447c8](https://github.com/AlexGalhardo/doclip/commit/4f447c86b156898aa174cdb7d811b3a26c6f49d0), [34ceea9](https://github.com/AlexGalhardo/doclip/commit/34ceea94aad5b87ff4be16485dee57bb58eb849d))
+
+### Added
+
+- **desktop:** Bind global `F11` keyboard shortcut to toggle fullscreen mode across both the Login screen and authenticated Workspace, and display the `F11` shortcut hint on the Settings screen in English, Portuguese, and Spanish ([6067d99](https://github.com/AlexGalhardo/doclip/commit/6067d99c58073f27ddf9de0ba5c6992d35f71cb1))
+
+### Fixed
+
+- **mobile:** Enforce non-fullscreen Android system bars and dynamically pass `WindowInsets` (`statusBars + displayCutout` top and `navigationBars` bottom) from `DoClipActivity` into Slint and the native `VideoView` player so headers, toasts, footers, and playback controls never overlap the punch-hole camera or 3-button native navigation bar on devices like Samsung Galaxy S20 FE ([c01220b](https://github.com/AlexGalhardo/doclip/commit/c01220b5dc86c7199e308776d58b045774d2c159))
+
 ## [0.7.0] - 2026-12-16
 
 ### Changed
