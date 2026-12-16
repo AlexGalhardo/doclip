@@ -50,6 +50,20 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
         .join("clip_teste.mp4");
 
     if let Some(ffmpeg) = &tools.ffmpeg {
+        // Pick first available H.264/MP4 encoder across Windows, Linux, and macOS FFmpeg builds
+        let encoders = Command::new(ffmpeg)
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let vcodec = if encoders.contains(" libx264 ") {
+            "libx264"
+        } else if encoders.contains(" libopenh264 ") {
+            "libopenh264"
+        } else {
+            "mpeg4"
+        };
         // Generate a real 2-second 320x240 MP4 clip WITH audio using FFmpeg
         let status = Command::new(ffmpeg)
             .args([
@@ -63,7 +77,7 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
                 "-i",
                 "sine=frequency=440:duration=2",
                 "-c:v",
-                "libopenh264",
+                vcodec,
                 "-pix_fmt",
                 "yuv420p",
                 "-c:a",
