@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+### Changed
+
+- **release:** Bump Desktop, Web, and Mobile crate versions to `0.7.0` ([32113f9](https://github.com/AlexGalhardo/doclip/commit/32113f942fcaad8aabafef34db90a8b515d49483))
+
+### Fixed
+
+- **ci:** Upgrade `actions/checkout` to `v7`, `actions/upload-artifact` to `v7`, and `actions/download-artifact` to `v8` across all GitHub Actions workflows so every runner step runs natively on Node.js 24 without Node.js 20 deprecation warnings ([b732d1f](https://github.com/AlexGalhardo/doclip/commit/b732d1f3796b72b4c128115e391d1322c3ea433a))
+
 ## [0.6.0] - 2026-12-16
 
 ### Changed
