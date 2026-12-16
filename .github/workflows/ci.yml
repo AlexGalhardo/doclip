@@ -18,7 +18,7 @@ jobs:
     name: Repo Hygiene (Migrations, Logo, Versions, CRLF)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify tri-target migrations & logo byte parity
         run: |
@@ -67,7 +67,7 @@ jobs:
     name: Web Frontend (TypeScript + Vite + Tailwind v4)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - name: Install dependencies
         working-directory: web
@@ -86,7 +86,7 @@ jobs:
     name: Web Backend (Rust fmt, clippy, unit & API tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -110,7 +110,7 @@ jobs:
     name: Desktop Windows (fmt, clippy, tests & FFmpeg E2E)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -135,7 +135,7 @@ jobs:
     name: Desktop Linux (fmt, clippy, tests & FFmpeg E2E)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux GPUI & FFmpeg dependencies
         run: |
           sudo apt-get update
@@ -162,7 +162,7 @@ jobs:
     name: Desktop macOS (fmt, clippy, tests & FFmpeg E2E)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install FFmpeg
         run: brew install ffmpeg
       - uses: dtolnay/rust-toolchain@stable
@@ -182,7 +182,7 @@ jobs:
     name: Mobile Crate (Slint + Rust fmt, clippy & tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Slint host dependencies
         run: |
           sudo apt-get update
