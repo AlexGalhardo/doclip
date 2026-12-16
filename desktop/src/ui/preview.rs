@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -16,8 +16,8 @@ use crate::media::RemoteProbe;
 use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::services::video_player::LiveVideoStream;
-use crate::ui::MemeVaultApp;
-use crate::ui::common::{emerald_text, indigo, parse_hex_color};
+use crate::ui::DoClipApp;
+use crate::ui::common::accent_fg;
 
 /// Metadata for a locally selected (unsaved) video preview.
 #[derive(Debug, Clone)]
@@ -31,7 +31,8 @@ pub struct LocalPreview {
     pub frame: Option<PathBuf>,
 }
 
-/// Complete inline GPUI video player state (Play, Pause, Clickable Timeline, 0.5x–2x speed, MP3 extract).
+/// Complete inline GPUI video & audio player state (YouTube-style overlay for `.mp4` with live audio,
+/// Spotify-style controls for `.mp3`).
 pub struct PreviewState {
     pub asset: Option<MediaAsset>,
     pub local_path: Option<PathBuf>,
@@ -52,7 +53,7 @@ pub struct PreviewState {
     pub volume_pct: u32,
     pub muted: bool,
     pub extracting_mp3: bool,
-    /// Measured screen bounds of the clickable timeline bar for exact YouTube/Spotify-style seeking.
+    /// Measured screen bounds of the clickable timeline bar for exact YouTube-style seeking.
     pub timeline_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
@@ -179,12 +180,10 @@ impl PreviewState {
     }
 }
 
-pub fn render_preview_panel(
-    app: &MemeVaultApp,
-    cx: &mut Context<MemeVaultApp>,
-) -> impl IntoElement {
+pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
+    let dark = app.dark;
     let preview = &app.preview;
     let lang = app.lang;
 
@@ -195,7 +194,7 @@ pub fn render_preview_panel(
             .w_full()
             .rounded_xl()
             .border_1()
-            .border_color(indigo())
+            .border_color(accent_fg(dark))
             .bg(theme.secondary)
             .overflow_hidden()
             .child(
@@ -228,10 +227,14 @@ pub fn render_preview_panel(
                             .px_2()
                             .py_0p5()
                             .rounded_full()
-                            .bg(indigo())
+                            .bg(accent_fg(dark))
                             .text_xs()
                             .font_semibold()
-                            .text_color(gpui_kit::white())
+                            .text_color(if dark {
+                                gpui_kit::black()
+                            } else {
+                                gpui_kit::white()
+                            })
                             .child("1/2 OK"),
                     ),
             )
@@ -274,7 +277,7 @@ pub fn render_preview_panel(
                 div()
                     .text_sm()
                     .font_semibold()
-                    .child("Video Preview Player"),
+                    .child("DoClip Video & Audio Player"),
             )
             .child(
                 div()
@@ -291,12 +294,9 @@ pub fn render_preview_panel(
         format_label,
         vault_label,
         cat_name,
-        cat_color,
         created_at,
         duration,
         size_bytes,
-        width,
-        height,
     ) = if let Some(asset) = &preview.asset {
         (
             Some(asset.id),
@@ -304,12 +304,9 @@ pub fn render_preview_panel(
             asset.format.to_uppercase(),
             asset.vault_name.clone(),
             asset.category_name.clone(),
-            asset.category_color.clone(),
             asset.created_at.clone(),
             asset.duration_secs,
             asset.size_bytes,
-            asset.width,
-            asset.height,
         )
     } else {
         (
@@ -317,18 +314,14 @@ pub fn render_preview_panel(
             preview.local_title.clone(),
             "MP4".into(),
             "Local".into(),
-            "Preview".into(),
-            "#6366f1".into(),
+            "PREVIEW".into(),
             String::new(),
             preview.local_duration,
             preview.local_size,
-            preview.local_width,
-            preview.local_height,
         )
     };
 
     let is_audio = format_label == "MP3";
-    let dark = app.dark;
     let live_img = preview.live_frame.clone();
     let static_img = preview.frame_image.clone();
     let cur_secs = preview.current_secs;
@@ -342,13 +335,28 @@ pub fn render_preview_panel(
     } else {
         0.0
     };
+    let speed_label = if (cur_speed - cur_speed.round()).abs() < 0.01 {
+        format!("{}x", cur_speed as u32)
+    } else {
+        format!("{cur_speed}x")
+    };
     let play_path = active_path.clone();
     let reveal_path = active_path;
     let timeline_bounds_paint = Rc::clone(&preview.timeline_bounds);
     let timeline_bounds_click = Rc::clone(&preview.timeline_bounds);
     let audio_title = title.clone();
     let audio_vault = vault_label.clone();
-    let spotify_green = rgb(0x1db954);
+
+    let badge_bg = if dark {
+        gpui_kit::white()
+    } else {
+        gpui_kit::black()
+    };
+    let badge_fg = if dark {
+        gpui_kit::black()
+    } else {
+        gpui_kit::white()
+    };
 
     v_flex()
         .w_full()
@@ -357,7 +365,7 @@ pub fn render_preview_panel(
         .border_color(theme.border)
         .bg(theme.secondary)
         .overflow_hidden()
-        // Header (includes creation date!)
+        // Compact header
         .child(
             h_flex()
                 .justify_between()
@@ -378,59 +386,292 @@ pub fn render_preview_panel(
                             if created_at.is_empty() {
                                 String::new()
                             } else {
-                                format!(" · {}: {created_at}", tr(lang, "vault.created_at"))
+                                format!(" · {created_at}")
                             }
                         ))),
                 )
                 .child(
                     div()
-                        .px_2()
+                        .px_2p5()
                         .py_0p5()
                         .rounded_full()
-                        .bg(parse_hex_color(&cat_color))
+                        .bg(badge_bg)
                         .text_xs()
-                        .font_semibold()
-                        .text_color(gpui_kit::white())
+                        .font_bold()
+                        .text_color(badge_fg)
                         .child(cat_name),
                 ),
         )
-        // Video canvas (live RenderImage frames -> thumbnail fallback)
-        .child(
-            div()
-                .id("video-canvas")
-                .w_full()
-                .h(px(270.))
-                .bg(gpui_kit::black())
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if this.preview.is_audio() {
-                        this.toggle_audio_play_pause(window, cx);
-                    } else {
+        // Video Stage (YouTube-style player with ALL controls directly overlaid inside the player!)
+        .when(!is_audio, |panel| {
+            panel.child(
+                div()
+                    .id("yt-video-stage")
+                    .relative()
+                    .w_full()
+                    .h(px(340.))
+                    .bg(gpui_kit::black())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_video_play_pause(window, cx);
-                    }
-                }))
-                .child(if is_audio {
-                    // Spotify-style Audio Player Visual Stage
+                    }))
+                    // Live video frame or thumbnail
+                    .child(if let Some(render_img) = live_img {
+                        img(render_img)
+                            .w_full()
+                            .h_full()
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element()
+                    } else if let Some(img_path) = static_img {
+                        img(img_path)
+                            .w_full()
+                            .h_full()
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element()
+                    } else {
+                        div()
+                            .text_xs()
+                            .text_color(gpui_kit::white())
+                            .child(tr(lang, "btn.play"))
+                            .into_any_element()
+                    })
+                    // Translucent YouTube-style Center Play Indicator when paused
+                    .when(!is_playing, |stage| {
+                        stage.child(
+                            div()
+                                .absolute()
+                                .size(px(56.))
+                                .rounded_full()
+                                .bg(hsla(0.0, 0.0, 0.0, 0.72))
+                                .border_1()
+                                .border_color(gpui_kit::white().opacity(0.65))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(Icon::new(IconName::Play).text_color(gpui_kit::white())),
+                        )
+                    })
+                    // YouTube-style Bottom Overlay Control Bar (Scrubber + Play/Pause + Seek + Mute + Speed + MP3 + Folder/External)
+                    .child(
+                        v_flex()
+                            .id("yt-overlay-bar")
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .bg(hsla(0.0, 0.0, 0.0, 0.86))
+                            .px_3()
+                            .pt_1p5()
+                            .pb_2()
+                            .gap_1p5()
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            // Row 1: Full-width clickable YouTube progress scrubber
+                            .child(
+                                div()
+                                    .id("video-timeline-scrubber")
+                                    .relative()
+                                    .w_full()
+                                    .h(px(14.))
+                                    .flex()
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(
+                                            move |this, ev: &MouseDownEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                let bounds = timeline_bounds_click.get();
+                                                let w = f32::from(bounds.size.width);
+                                                if w > 1.0 && duration > 0.0 {
+                                                    let dx =
+                                                        f32::from(ev.position.x - bounds.left());
+                                                    let ratio = (dx / w).clamp(0.0, 1.0);
+                                                    this.seek_video_to(
+                                                        f64::from(ratio) * duration,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }
+                                            },
+                                        ),
+                                    )
+                                    .child(
+                                        canvas(
+                                            move |bounds, _, _| {
+                                                timeline_bounds_paint.set(bounds);
+                                            },
+                                            |_, _, _, _| {},
+                                        )
+                                        .absolute()
+                                        .inset_0(),
+                                    )
+                                    .child(
+                                        div()
+                                            .relative()
+                                            .w_full()
+                                            .h(px(5.))
+                                            .rounded_full()
+                                            .bg(gpui_kit::white().opacity(0.28))
+                                            .overflow_hidden()
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(relative(progress_pct / 100.0))
+                                                    .bg(gpui_kit::white()),
+                                            ),
+                                    ),
+                            )
+                            // Row 2: Direct YouTube transport + audio + speed + utility icons
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                yt_ctrl_chip(
+                                                    "yt-play-pause",
+                                                    if is_playing { "⏸" } else { "▶" },
+                                                )
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    this.toggle_video_play_pause(window, cx);
+                                                })),
+                                            )
+                                            .child(yt_ctrl_chip("yt-back-5", "-5s").on_click(
+                                                cx.listener(|this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    let next =
+                                                        (this.preview.current_secs - 5.0).max(0.0);
+                                                    this.seek_video_to(next, window, cx);
+                                                }),
+                                            ))
+                                            .child(yt_ctrl_chip("yt-fwd-5", "+5s").on_click(
+                                                cx.listener(|this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    let max = this.preview.active_duration();
+                                                    let next =
+                                                        (this.preview.current_secs + 5.0).min(max);
+                                                    this.seek_video_to(next, window, cx);
+                                                }),
+                                            ))
+                                            .child(
+                                                yt_ctrl_chip(
+                                                    "yt-mute",
+                                                    if is_muted || cur_vol == 0 {
+                                                        "🔇"
+                                                    } else {
+                                                        "🔊"
+                                                    },
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.toggle_audio_mute(cx);
+                                                })),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .text_color(gpui_kit::white())
+                                                    .child(format!(
+                                                        "{} / {}",
+                                                        format_duration(cur_secs),
+                                                        format_duration(duration),
+                                                    )),
+                                            ),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                yt_ctrl_chip("yt-speed-cycle", &speed_label)
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            cx.stop_propagation();
+                                                            this.cycle_video_speed(window, cx);
+                                                        },
+                                                    )),
+                                            )
+                                            .when_some(asset_id_opt, |row, aid| {
+                                                row.child(
+                                                    yt_ctrl_chip(
+                                                        "yt-extract-mp3",
+                                                        if extracting_mp3 { "..." } else { "MP3" },
+                                                    )
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            cx.stop_propagation();
+                                                            this.extract_preview_audio_mp3(
+                                                                aid, window, cx,
+                                                            );
+                                                        },
+                                                    )),
+                                                )
+                                            })
+                                            .child(yt_ctrl_chip("yt-open-dir", "📁").on_click(
+                                                cx.listener(move |this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    if let Err(err) =
+                                                        reveal_in_explorer(&reveal_path)
+                                                    {
+                                                        this.toast_error(err, window, cx);
+                                                    }
+                                                }),
+                                            ))
+                                            .child(yt_ctrl_chip("yt-ext-open", "↗").on_click(
+                                                cx.listener(move |this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    if let Err(err) =
+                                                        open_in_native_player(&play_path)
+                                                    {
+                                                        this.toast_error(err, window, cx);
+                                                    }
+                                                }),
+                                            )),
+                                    ),
+                            ),
+                    ),
+            )
+        })
+        // Monochrome Spotify-style MP3 Audio Player
+        .when(is_audio, |panel| {
+            let audio_bounds_paint = Rc::clone(&preview.timeline_bounds);
+            let audio_bounds_click = Rc::clone(&preview.timeline_bounds);
+            let play_audio_ext = active_path_clone(&preview.active_path());
+            let reveal_audio_dir = active_path_clone(&preview.active_path());
+            panel
+                .child(
                     v_flex()
+                        .id("audio-stage")
                         .w_full()
-                        .h_full()
+                        .h(px(210.))
                         .p_5()
                         .items_center()
                         .justify_center()
                         .gap_3()
-                        .bg(rgb(0x121212))
+                        .bg(gpui_kit::black())
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_audio_play_pause(window, cx);
+                        }))
                         .child(
                             div()
-                                .size(px(92.))
+                                .size(px(80.))
                                 .rounded_2xl()
-                                .bg(spotify_green)
+                                .bg(gpui_kit::white())
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .shadow_lg()
                                 .child(
                                     div()
                                         .text_2xl()
@@ -452,50 +693,29 @@ pub fn render_preview_panel(
                                         .truncate()
                                         .child(audio_title),
                                 )
-                                .child(div().text_xs().text_color(spotify_green).child(format!(
-                                    "{} · {} · {}",
-                                    if is_playing { "Now Playing" } else { "Paused" },
-                                    audio_vault,
-                                    if is_muted {
-                                        "Muted".to_string()
-                                    } else {
-                                        format!("Vol {cur_vol}%")
-                                    }
-                                ))),
-                        )
-                        .into_any_element()
-                } else if let Some(render_img) = live_img {
-                    img(render_img)
-                        .max_w_full()
-                        .max_h(px(266.))
-                        .object_fit(ObjectFit::Contain)
-                        .into_any_element()
-                } else if let Some(img_path) = static_img {
-                    img(img_path)
-                        .max_w_full()
-                        .max_h(px(266.))
-                        .object_fit(ObjectFit::Contain)
-                        .into_any_element()
-                } else {
-                    div()
-                        .text_xs()
-                        .text_color(gpui_kit::white())
-                        .child(tr(lang, "btn.play"))
-                        .into_any_element()
-                }),
-        )
-        // Controls: Clickable YouTube-style Timeline + Play/Pause/Seek + Speed 0.5x..2x + Save Audio MP3!
-        .child(
-            v_flex()
-                .p_3()
-                .gap_2p5()
-                .border_t_1()
-                .border_color(theme.border)
-                .when(is_audio, |el| {
-                    let audio_bounds_paint = Rc::clone(&preview.timeline_bounds);
-                    let audio_bounds_click = Rc::clone(&preview.timeline_bounds);
-                    el
-                        // Spotify-style Clickable Audio Timeline Scrubber Bar
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(gpui_kit::white().opacity(0.75))
+                                        .child(format!(
+                                            "{} · {} · {}",
+                                            if is_playing { "Now Playing" } else { "Paused" },
+                                            audio_vault,
+                                            if is_muted {
+                                                "Muted".to_string()
+                                            } else {
+                                                format!("Vol {cur_vol}%")
+                                            }
+                                        )),
+                                ),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .p_3()
+                        .gap_2p5()
+                        .border_t_1()
+                        .border_color(theme.border)
                         .child(
                             v_flex()
                                 .gap_1()
@@ -542,7 +762,7 @@ pub fn render_preview_panel(
                                             div()
                                                 .relative()
                                                 .w_full()
-                                                .h(px(8.))
+                                                .h(px(6.))
                                                 .rounded_full()
                                                 .bg(theme.background)
                                                 .border_1()
@@ -552,7 +772,7 @@ pub fn render_preview_panel(
                                                     div()
                                                         .h_full()
                                                         .w(relative(progress_pct / 100.0))
-                                                        .bg(spotify_green),
+                                                        .bg(accent_fg(dark)),
                                                 ),
                                         ),
                                 )
@@ -566,20 +786,17 @@ pub fn render_preview_panel(
                                             format_duration(cur_secs),
                                             format_duration(duration),
                                         ))
-                                        .child(div().text_color(emerald_text(dark)).child(
-                                            format!(
-                                                "{} {cur_speed}x · {}",
-                                                tr(lang, "player.speed"),
-                                                if is_muted {
-                                                    "Muted".to_string()
-                                                } else {
-                                                    format!("{cur_vol}%")
-                                                }
-                                            ),
+                                        .child(format!(
+                                            "{} {speed_label} · {}",
+                                            tr(lang, "player.speed"),
+                                            if is_muted {
+                                                "Muted".to_string()
+                                            } else {
+                                                format!("{cur_vol}%")
+                                            }
                                         )),
                                 ),
                         )
-                        // Spotify-style Transport Controls
                         .child(
                             h_flex()
                                 .flex_wrap()
@@ -633,7 +850,6 @@ pub fn render_preview_panel(
                                         })),
                                 ),
                         )
-                        // Volume + Mute Controls
                         .child(
                             h_flex()
                                 .items_center()
@@ -661,255 +877,76 @@ pub fn render_preview_panel(
                                         }))
                                 })),
                         )
-                        // Audio Playback Speed (0.5x .. 2x)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .flex_wrap()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "player.speed")),
-                                )
-                                .children(PLAYBACK_SPEEDS.iter().map(|&spd| {
-                                    let active = (cur_speed - spd).abs() < 0.01;
-                                    let label = if (spd - spd.round()).abs() < 0.01 {
-                                        format!("{}x", spd as u32)
-                                    } else {
-                                        format!("{spd}x")
-                                    };
-                                    Button::new(format!("audio-spd-{}", (spd * 100.0) as u32))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(label)
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.set_audio_speed(spd, window, cx);
-                                        }))
-                                })),
-                        )
-                })
-                .when(!is_audio, |el| {
-                    el
-                        // Interactive Clickable Timeline Scrubber Bar
-                        .child(
-                            v_flex()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .id("video-timeline-scrubber")
-                                        .relative()
-                                        .w_full()
-                                        .h(px(16.))
-                                        .flex()
-                                        .items_center()
-                                        .cursor_pointer()
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(
-                                                move |this, ev: &MouseDownEvent, window, cx| {
-                                                    let bounds = timeline_bounds_click.get();
-                                                    let w = f32::from(bounds.size.width);
-                                                    if w > 1.0 && duration > 0.0 {
-                                                        let dx = f32::from(
-                                                            ev.position.x - bounds.left(),
-                                                        );
-                                                        let ratio = (dx / w).clamp(0.0, 1.0);
-                                                        this.seek_video_to(
-                                                            f64::from(ratio) * duration,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    }
-                                                },
-                                            ),
-                                        )
-                                        // Bounds tracker canvas
-                                        .child(
-                                            canvas(
-                                                move |bounds, _, _| {
-                                                    timeline_bounds_paint.set(bounds);
-                                                },
-                                                |_, _, _, _| {},
-                                            )
-                                            .absolute()
-                                            .inset_0(),
-                                        )
-                                        // Track + filled progress + playhead thumb
-                                        .child(
-                                            div()
-                                                .relative()
-                                                .w_full()
-                                                .h(px(8.))
-                                                .rounded_full()
-                                                .bg(theme.background)
-                                                .border_1()
-                                                .border_color(theme.border)
-                                                .overflow_hidden()
-                                                .child(
-                                                    div()
-                                                        .h_full()
-                                                        .w(relative(progress_pct / 100.0))
-                                                        .bg(indigo()),
-                                                ),
-                                        ),
-                                )
-                                .child(
-                                    h_flex()
-                                        .justify_between()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(format!(
-                                            "{} / {}{}",
-                                            format_duration(cur_secs),
-                                            format_duration(duration),
-                                            if width > 0 && height > 0 {
-                                                format!(" · {width}×{height}")
-                                            } else {
-                                                String::new()
-                                            }
-                                        ))
-                                        .child(format!(
-                                            "{} {cur_speed}x",
-                                            tr(lang, "player.speed")
-                                        )),
-                                ),
-                        )
-                        // Play / Pause + Seek controls
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1p5()
-                                .child(
-                                    Button::new("player-play-pause")
-                                        .primary()
-                                        .small()
-                                        .icon(if is_playing {
-                                            IconName::Pause
-                                        } else {
-                                            IconName::Play
-                                        })
-                                        .label(if is_playing {
-                                            tr(lang, "btn.pause")
-                                        } else {
-                                            tr(lang, "btn.play")
-                                        })
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.toggle_video_play_pause(window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("player-seek-0")
-                                        .outline()
-                                        .small()
-                                        .label("0:00")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.seek_video_to(0.0, window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("player-seek-back")
-                                        .outline()
-                                        .small()
-                                        .label("-5s")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            let next = (this.preview.current_secs - 5.0).max(0.0);
-                                            this.seek_video_to(next, window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("player-seek-fwd")
-                                        .outline()
-                                        .small()
-                                        .label("+5s")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            let max = this.preview.active_duration();
-                                            let next = (this.preview.current_secs + 5.0).min(max);
-                                            this.seek_video_to(next, window, cx);
-                                        })),
-                                ),
-                        )
-                        // YouTube-style Playback Speed controls (0.5x .. 2x)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .flex_wrap()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "player.speed")),
-                                )
-                                .children(PLAYBACK_SPEEDS.iter().map(|&spd| {
-                                    let active = (cur_speed - spd).abs() < 0.01;
-                                    let label = if (spd - spd.round()).abs() < 0.01 {
-                                        format!("{}x", spd as u32)
-                                    } else {
-                                        format!("{spd}x")
-                                    };
-                                    Button::new(format!("player-spd-{}", (spd * 100.0) as u32))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(label)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.set_video_speed(spd, cx);
-                                        }))
-                                })),
-                        )
-                        // Task 4c: Extract Audio (.mp3) directly into <vault>/audio/!
-                        .when_some(asset_id_opt, |el, aid| {
-                            el.child(
-                                Button::new("prev-extract-mp3")
-                                    .outline()
+                        .child(h_flex().items_center().flex_wrap().gap_1().children(
+                            PLAYBACK_SPEEDS.iter().map(|&spd| {
+                                let active = (cur_speed - spd).abs() < 0.01;
+                                let lbl = if (spd - spd.round()).abs() < 0.01 {
+                                    format!("{}x", spd as u32)
+                                } else {
+                                    format!("{spd}x")
+                                };
+                                Button::new(format!("audio-spd-{}", (spd * 100.0) as u32))
                                     .small()
-                                    .w_full()
-                                    .icon(IconName::ArrowDown)
-                                    .label(if extracting_mp3 {
-                                        "Extracting .mp3 → audio/..."
-                                    } else {
-                                        tr(lang, "btn.extract_mp3")
-                                    })
+                                    .when(active, ButtonVariants::primary)
+                                    .when(!active, |b| b.outline())
+                                    .label(lbl)
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.extract_preview_audio_mp3(aid, window, cx);
-                                    })),
+                                        this.set_audio_speed(spd, window, cx);
+                                    }))
+                            }),
+                        ))
+                        .when_some(play_audio_ext.zip(reveal_audio_dir), |el, (p1, p2)| {
+                            el.child(
+                                h_flex()
+                                    .gap_2()
+                                    .pt_1()
+                                    .child(
+                                        Button::new("prev-open-full")
+                                            .outline()
+                                            .small()
+                                            .flex_1()
+                                            .icon(IconName::ExternalLink)
+                                            .label(tr(lang, "btn.external_player"))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                if let Err(err) = open_in_native_player(&p1) {
+                                                    this.toast_error(err, window, cx);
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("prev-reveal")
+                                            .outline()
+                                            .small()
+                                            .icon(IconName::FolderOpen)
+                                            .label(tr(lang, "btn.open_folder"))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                if let Err(err) = reveal_in_explorer(&p2) {
+                                                    this.toast_error(err, window, cx);
+                                                }
+                                            })),
+                                    ),
                             )
-                        })
-                })
-                // External player with audio & Explorer
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .pt_1()
-                        .child(
-                            Button::new("prev-open-full")
-                                .outline()
-                                .small()
-                                .flex_1()
-                                .icon(IconName::ExternalLink)
-                                .label(tr(lang, "btn.external_player"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if let Err(err) = open_in_native_player(&play_path) {
-                                        this.toast_error(err, window, cx);
-                                    }
-                                })),
-                        )
-                        .child(
-                            Button::new("prev-reveal")
-                                .outline()
-                                .small()
-                                .icon(IconName::FolderOpen)
-                                .label(tr(lang, "btn.open_folder"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if let Err(err) = reveal_in_explorer(&reveal_path) {
-                                        this.toast_error(err, window, cx);
-                                    }
-                                })),
-                        ),
-                ),
-        )
+                        }),
+                )
+        })
         .into_any_element()
+}
+
+fn active_path_clone(opt: &Option<PathBuf>) -> Option<PathBuf> {
+    opt.clone()
+}
+
+fn yt_ctrl_chip(id: &'static str, text: &str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .py_0p5()
+        .rounded_md()
+        .bg(gpui_kit::white().opacity(0.14))
+        .hover(|s| s.bg(gpui_kit::white().opacity(0.3)))
+        .text_xs()
+        .font_semibold()
+        .text_color(gpui_kit::white())
+        .cursor_pointer()
+        .child(text.to_string())
 }
