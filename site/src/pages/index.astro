@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 
 const rawBase = import.meta.env.BASE_URL;
 const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-const releaseVersion = '0.7.0';
+const releaseVersion = '0.8.0';
 const releaseTag = `v${releaseVersion}`;
 const releaseBase = 'https://github.com/AlexGalhardo/doclip/releases/latest';
 const releaseDownloadBase = `https://github.com/AlexGalhardo/doclip/releases/download/${releaseTag}`;
@@ -12,31 +12,31 @@ const repoUrl = 'https://github.com/AlexGalhardo/doclip';
 const showcaseTabs = [
     {
         id: 'inspector',
-        label: 'Split Inspector & Player',
+        label: 'Library & Video Player',
         image: `${base}images/doclip-home.png`,
-        alt: 'DoClip Split Inspector home screen showing folder tabs, clip list, and YouTube-style video player with synced MP4 audio',
+        alt: 'DoClip home screen showing folders, clip list, and video player with audio and speed controls',
         caption: 'Browse your entire short-video library on the left while playing MP4 and MP3 clips with synced audio, timeline scrubbing, and 0.5x to 2x speed controls on the right.',
     },
     {
         id: 'downloader',
         label: 'Five-Platform Downloader',
         image: `${base}images/doclip-download.png`,
-        alt: 'DoClip downloader screen fetching a YouTube clip with live yt-dlp progress and destination folder selector',
-        caption: 'Paste links from YouTube, X.com, Reddit, Instagram, or TikTok. Inspect metadata first, enforce the 10-minute ceiling, and save as MP4 or MP3.',
+        alt: 'DoClip downloader screen fetching a YouTube clip with live download progress and folder selector',
+        caption: 'Paste links from YouTube, X.com, Reddit, Instagram, or TikTok. Preview the video first, keep clips under 10 minutes, and save as MP4 or MP3.',
     },
     {
         id: 'editor',
-        label: 'FFmpeg Visual Crop & Trim',
+        label: 'Video Visual Crop & Trim',
         image: `${base}images/doclip-editor.png`,
-        alt: 'DoClip visual video editor showing a 9:16 vertical crop rectangle and trim timeline markers',
-        caption: 'Drag directly across the video preview to frame vertical 9:16 Reels or square social clips, pick exact start and end timestamps, and render locally with FFmpeg.',
+        alt: 'DoClip visual video editor showing a 9:16 vertical crop box and trim timeline markers',
+        caption: 'Drag directly across the video preview to frame vertical 9:16 Reels or square social clips, pick exact start and end times, and save directly to your device.',
     },
     {
         id: 'reels',
         label: '60-Second Reels & Android',
         image: `${base}images/doclip-reels-mobile.png`,
-        alt: 'DoClip 60-second Reels splitter next to the native Android Slint app',
-        caption: 'Split longer clips up to 10 minutes into exact 60-second parts ready for Instagram Reels, and carry the same SQLite library in the native Android APK.',
+        alt: 'DoClip 60-second Reels splitter next to the Android mobile app',
+        caption: 'Split longer videos up to 10 minutes into exact 60-second parts ready for Instagram Reels, and carry your clip library on Android too.',
     },
 ];
 
@@ -74,60 +74,60 @@ const osDownloads = [
 const workflowSteps = [
     {
         num: '1',
-        title: 'Capture from five platforms without ads or sketchy web converters',
-        body: 'Paste a URL from YouTube, X.com, Reddit, Instagram, or TikTok. DoClip previews duration and resolution before downloading with yt-dlp, including optional browser or cookies.txt authentication for protected Reddit posts.',
+        title: 'Download from five platforms without ads or sketchy websites',
+        body: 'Paste a link from YouTube, X.com, Reddit, Instagram, or TikTok. DoClip previews duration and quality before saving, including optional browser sign-in for private Reddit posts.',
     },
     {
         num: '2',
-        title: 'Store every clip in predictable, human-readable folders',
-        body: 'Everything lives under exports/ in clean lowercase snake_case folders with video/ and audio/ subdirectories, nested level-2 collections like exports/games/gta6, and unified file names that stay identical on disk and in SQLite.',
+        title: 'Store every clip in simple, organized folders',
+        body: 'Everything stays neatly sorted into clean folders with separate video and audio sections, nested collections like games/gta6, and matching file names that are always easy to find.',
     },
     {
         num: '3',
-        title: 'Preview with synced audio and familiar video controls',
-        body: 'Play MP4 videos and MP3 tracks straight inside the Split Inspector. Scrub the timeline, jump five seconds back or forward, toggle mute, cycle playback speed from 0.5x to 2x, and copy the disk path in one click.',
+        title: 'Watch with synced audio and familiar player controls',
+        body: 'Play MP4 videos and MP3 tracks side by side with your library. Jump five seconds back or forward, toggle mute, switch playback speed from 0.5x to 2x, and open the file folder in one click.',
     },
     {
         num: '4',
-        title: 'Trim and visually crop without opening a heavy NLE',
-        body: 'Draw a crop rectangle directly over the preview frame to reframe widescreen footage into 9:16 vertical clips, set start and end timestamps, and render cleanly with FFmpeg.',
+        title: 'Trim and visually crop without a complicated video editor',
+        body: 'Draw a crop box directly over the preview to turn wide videos into vertical 9:16 Reels, pick your start and end times, and save a clean new clip in seconds.',
     },
     {
         num: '5',
-        title: 'Split longer footage into ready-to-post 60-second Reels',
-        body: 'Feed any video between 1 and 10 minutes into the 60 Seconds screen. DoClip calculates exact 60-second segments and writes numbered parts directly into your chosen folder.',
+        title: 'Split longer videos into ready-to-post 60-second Reels',
+        body: 'Pick any video between 1 and 10 minutes in the 60 Seconds screen. DoClip automatically creates exact 60-second parts and saves them numbered right inside your chosen folder.',
     },
     {
         num: '6',
-        title: 'Extract MP3 audio and audit every action locally',
-        body: 'Pull a standalone MP3 from any video in one click without duplicates, inspect real disk usage per folder and per clip, keep deletion hidden behind a session guard, and review the full Activity History log.',
+        title: 'Extract MP3 audio and track every change privately',
+        body: 'Pull a standalone MP3 from any video in one click without duplicates, see how much space each folder uses, keep delete buttons safely locked, and check your recent activity anytime.',
     },
 ];
 
 const capabilities = [
     {
-        title: 'Native Rust performance across three targets',
-        body: 'Desktop runs natively in Rust with GPUI Kit, Web serves HTTP Range streaming via Laravel Rust and React, and Mobile runs natively in Rust with Slint Kit.',
+        title: 'Fast native app on desktop, web, and mobile',
+        body: 'Built to open instantly and play smoothly on Windows, macOS, Linux, your browser, and Android without heavy web bloat.',
     },
     {
-        title: 'Strict 10-minute clip discipline',
-        body: 'Downloads, local uploads, FFmpeg edits, and 60-second splits enforce a 600-second ceiling so your short-video library stays lean, fast, and easy to search.',
+        title: 'Built for short clips up to 10 minutes',
+        body: 'Downloads, local uploads, trims, and 60-second splits stay under 10 minutes so your short-video library stays lean, fast, and easy to search.',
     },
     {
         title: 'One click from video to MP3',
-        body: 'Extract clean MP3 audio straight from any MP4 preview into the folder audio directory, automatically blocking duplicate extractions from the same source clip.',
+        body: 'Extract clean MP3 audio straight from any video preview into your folder audio list, automatically preventing duplicate copies from the same clip.',
     },
     {
-        title: 'Protected deletion and full audit history',
-        body: 'Delete controls remain completely hidden until explicitly unlocked for the current session in Settings, and every create, move, rename, or export is logged in SQLite.',
+        title: 'Accidental-delete protection & activity history',
+        body: 'Delete buttons stay completely hidden until you unlock them in Settings for the current session, and every saved, moved, renamed, or split clip is recorded in History.',
     },
     {
         title: 'Built-in dark and light monochrome themes',
         body: 'Switch instantly between pure black and crisp white across Desktop, Web, and Mobile, with full interface support in English, Portuguese, and Spanish.',
     },
     {
-        title: 'Zero cloud accounts, zero telemetry',
-        body: 'No login wall on remote servers, no subscription tiers, and no file size upsells. Your clips, database, and backups never leave your own hardware.',
+        title: 'No cloud accounts, no tracking',
+        body: 'No sign-up walls, no monthly subscriptions, and no file size upsells. Your videos, folders, and backups never leave your own computer or phone.',
     },
 ];
 ---
@@ -290,8 +290,8 @@ const capabilities = [
                         ))}
                     </div>
                     <p class="type-sm ink-muted">
-                        Free and open source under MIT. Inno Setup, macOS .dmg, Debian .deb +
-                        AppImage, and native Android APK.
+                        100% free and open source. Ready-to-install apps for Windows, macOS,
+                        Linux, and Android.
                     </p>
                 </div>
             </div>
@@ -360,8 +360,8 @@ const capabilities = [
                         From link to finished clip in six local steps.
                     </h2>
                     <p class="type-body ink-muted mt-4">
-                        Every stage happens on your own disk using battle-tested open tools:
-                        yt-dlp, FFmpeg, and SQLite.
+                        Every download, edit, and folder stays fast, organized, and completely
+                        private on your own device.
                     </p>
                 </div>
 
@@ -387,29 +387,55 @@ const capabilities = [
                         ))}
                     </ol>
 
-                    <figure class="m-0 min-w-0" data-reveal>
-                        <div
-                            class="stage-frame"
-                            data-lightbox-trigger
-                            data-lightbox-index="1"
-                            tabindex="0"
-                            role="button"
-                            aria-label="Zoom Five-Platform Downloader screenshot"
-                        >
-                            <img
-                                src={`${base}images/doclip-download.png`}
-                                alt="DoClip downloader fetching a video with real-time yt-dlp progress and destination folder selection"
-                                width="1440"
-                                height="900"
-                                loading="lazy"
-                                class="stage-img"
-                            />
-                        </div>
-                        <figcaption class="type-sm ink-muted mt-3">
-                            Inspect video metadata, choose the destination folder, and download
-                            MP4 or MP3 clips directly to disk.
-                        </figcaption>
-                    </figure>
+                    <div class="grid min-w-0 gap-8" data-reveal>
+                        <figure class="m-0">
+                            <div
+                                class="stage-frame"
+                                data-lightbox-trigger
+                                data-lightbox-index="1"
+                                tabindex="0"
+                                role="button"
+                                aria-label="Zoom Five-Platform Downloader screenshot"
+                            >
+                                <img
+                                    src={`${base}images/doclip-download.png`}
+                                    alt="DoClip downloader fetching a video with real-time yt-dlp progress and destination folder selection"
+                                    width="1440"
+                                    height="900"
+                                    loading="lazy"
+                                    class="stage-img"
+                                />
+                            </div>
+                            <figcaption class="type-sm ink-muted mt-3">
+                                Preview the video first, pick your destination folder, and save MP4
+                                or MP3 clips directly to your device.
+                            </figcaption>
+                        </figure>
+
+                        <figure class="m-0">
+                            <div
+                                class="stage-frame"
+                                data-lightbox-trigger
+                                data-lightbox-index="0"
+                                tabindex="0"
+                                role="button"
+                                aria-label="Zoom Split Inspector and Player screenshot"
+                            >
+                                <img
+                                    src={`${base}images/doclip-home.png`}
+                                    alt="DoClip Split Inspector showing folder tabs, searchable clip table, and YouTube-style video player with synced MP4 audio"
+                                    width="1440"
+                                    height="900"
+                                    loading="lazy"
+                                    class="stage-img"
+                                />
+                            </div>
+                            <figcaption class="type-sm ink-muted mt-3">
+                                Organize clips into clean folders and play MP4 or MP3 previews with
+                                synced audio and 0.5x–2x speed controls.
+                            </figcaption>
+                        </figure>
+                    </div>
                 </div>
 
                 <!-- Steps 4-6 + Editor & Reels visuals -->
@@ -422,7 +448,7 @@ const capabilities = [
                                 data-lightbox-index="2"
                                 tabindex="0"
                                 role="button"
-                                aria-label="Zoom FFmpeg Visual Crop and Trim screenshot"
+                                aria-label="Zoom Video Visual Crop and Trim screenshot"
                             >
                                 <img
                                     src={`${base}images/doclip-editor.png`}
@@ -434,8 +460,8 @@ const capabilities = [
                                 />
                             </div>
                             <figcaption class="type-sm ink-muted mt-3">
-                                Interactive visual crop and start/end trim timestamps rendered
-                                locally with FFmpeg.
+                                Drag to crop vertical 9:16 or square videos and pick exact start
+                                and end times directly on your device.
                             </figcaption>
                         </figure>
 
@@ -558,7 +584,7 @@ const capabilities = [
                             Copy command
                         </button>
                     </div>
-                    <pre class="type-sm m-0 overflow-x-auto p-6 font-mono leading-relaxed text-[#e5e5e5]"><code><span class="text-[#737373]">$</span> claude mcp add doclip -- doclip-desktop --mcp
+                    <pre class="type-sm m-0 whitespace-pre-wrap break-words p-6 font-mono leading-relaxed text-[#e5e5e5]"><code><span class="text-[#737373]">$</span> claude mcp add doclip -- doclip-desktop --mcp
 
 <span class="text-[#737373]">&gt;</span> Download this clip into exports/games/gta6 and extract MP3 audio.
 
@@ -581,8 +607,8 @@ const capabilities = [
                     Your clips belong on your disk.
                 </h2>
                 <p class="type-body ink-muted mx-auto mt-4 max-w-[50ch]">
-                    Download the latest release for Windows, macOS, Linux, or Android, or inspect
-                    every line of Rust source code on GitHub.
+                    Download the latest version for Windows, macOS, Linux, or Android — free,
+                    private, and open source on GitHub.
                 </p>
                 <div class="mt-8">
                     <a
