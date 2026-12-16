@@ -472,13 +472,23 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "cfg.appearance") => "Aparência e tela",
         (Lang::Es, "cfg.appearance") => "Apariencia y pantalla",
 
-        (Lang::En, "cfg.fullscreen_on") => "Exit fullscreen",
-        (Lang::Pt, "cfg.fullscreen_on") => "Sair da tela cheia",
-        (Lang::Es, "cfg.fullscreen_on") => "Salir de pantalla completa",
+        (Lang::En, "cfg.fullscreen_on") => "Exit fullscreen (F11)",
+        (Lang::Pt, "cfg.fullscreen_on") => "Sair da tela cheia (F11)",
+        (Lang::Es, "cfg.fullscreen_on") => "Salir de pantalla completa (F11)",
 
-        (Lang::En, "cfg.fullscreen_off") => "Enter fullscreen",
-        (Lang::Pt, "cfg.fullscreen_off") => "Entrar em tela cheia",
-        (Lang::Es, "cfg.fullscreen_off") => "Pantalla completa",
+        (Lang::En, "cfg.fullscreen_off") => "Enter fullscreen (F11)",
+        (Lang::Pt, "cfg.fullscreen_off") => "Entrar em tela cheia (F11)",
+        (Lang::Es, "cfg.fullscreen_off") => "Pantalla completa (F11)",
+
+        (Lang::En, "cfg.fullscreen_shortcut") => {
+            "Shortcut: press F11 anytime to enter or exit fullscreen mode."
+        }
+        (Lang::Pt, "cfg.fullscreen_shortcut") => {
+            "Atalho: pressione F11 a qualquer momento para entrar ou sair do modo tela cheia."
+        }
+        (Lang::Es, "cfg.fullscreen_shortcut") => {
+            "Atajo: presiona F11 en cualquier momento para entrar o salir de pantalla completa."
+        }
 
         (Lang::En, "cfg.zoom_title") => "Interface Zoom",
         (Lang::Pt, "cfg.zoom_title") => "Zoom geral da interface",
