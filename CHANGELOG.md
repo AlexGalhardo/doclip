@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **release:** Bump Desktop, Web, and Mobile crate versions to `0.7.0` ([32113f9](https://github.com/AlexGalhardo/doclip/commit/32113f942fcaad8aabafef34db90a8b515d49483))
+- **docs:** Streamline `README.md` by removing the redundant Quick Start section and pointing directly to `docs/` ([388077d](https://github.com/AlexGalhardo/doclip/commit/388077d1079361427e7c78181f756b21384eae2a))
 
 ### Fixed
 
