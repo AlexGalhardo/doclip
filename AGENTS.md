@@ -72,7 +72,7 @@ cmd /c "C:\dev\vault\build-all-release.bat --publish"
 
 ## 4. References
 
-- Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-doclip.md`, `.agents/rules/code-style-and-git.md`
+- Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-doclip.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/landing-page-copy.md`
 - Workflow: `.agents/workflows/rust-session.md`
 - Skills: `.agents/skills/rust-best-practices/SKILL.md`, `.agents/skills/rust-review/SKILL.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/media-pipeline/SKILL.md`, `.agents/skills/sync-release/SKILL.md`
 - Documentation: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-doclip.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`

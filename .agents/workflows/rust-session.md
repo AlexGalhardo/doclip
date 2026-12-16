@@ -18,4 +18,5 @@ description: Standard Rust development, review, and verification workflow for Do
    ```powershell
    cmd /c "C:\dev\vault\run-e2e-real.bat"
    ```
-6. **Review & deliver:** Audit diffs against `rust-review`, update `CHANGELOG.md` and `STATUS.md`, verify `git status` contains zero binaries/media/databases, commit with Conventional Commits, and publish via `build-all-release.bat --publish`.
+6. **Landing page copy rule (`site/`):** When editing the commercial landing page in `site/`, follow `.agents/rules/landing-page-copy.md` — avoid technical/developer jargon (`FFmpeg`, `yt-dlp`, `SQLite`, `GPUI`, `Slint`, `snake_case`, etc.) in general user-facing copy (keeping technical details strictly inside the dedicated `#mcp` developer section) and wrap terminal snippets without horizontal scroll.
+7. **Review & deliver:** Audit diffs against `rust-review`, update `CHANGELOG.md` and `STATUS.md`, verify `git status` contains zero binaries/media/databases, commit with Conventional Commits, and publish via `build-all-release.bat --publish`.
