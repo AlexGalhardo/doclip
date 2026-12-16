@@ -19,8 +19,6 @@
 
 </div>
 
-<br/>
-
 ## Introduction
 
 **Why scatter your memes, reaction clips, and Reels across random cloud websites when one local, cross-platform vault can download, organize, edit, and play everything offline?**
@@ -50,36 +48,7 @@ DoClip is an open-source (MIT), local-first short-video and meme vault built in 
 | `web/` | Full-stack self-hosted web application with HTTP Range video streaming and REST API | Rust (`laravel-rust` + Inertia), React, TypeScript, Tailwind CSS v4, Vite, Bun |
 | `mobile/` | Native Android APK (local SQLite Vault, Android `VideoView`, native `MediaMuxer` trim/60s split, optional LAN bridge) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
 
-## Quick Start
-
-### Pre-built Releases
-
-Download the latest synchronized binaries (`doclip-desktop_*.exe`, `doclip-web_*.exe`, and `doclip-mobile_*.apk`) from [GitHub Releases](https://github.com/AlexGalhardo/doclip/releases).
-
-Default initial credentials: **`alex`** / **`alex123`** (PBKDF2-HMAC-SHA256).
-
-### Building from Source (Windows)
-
-Requirements: **Rust 1.99+**, **[Bun](https://bun.sh)**, **FFmpeg / FFprobe**, and **yt-dlp** (can also be installed automatically from Settings).
-
-```powershell
-# Activate repository Git hooks
-git config core.hooksPath .githooks
-
-# Build Web frontend (React + Inertia + Tailwind CSS v4)
-cmd /c "cd /d web && bun install && bun run build"
-
-# Run tests sequentially with -j 1 (recommended on 8 GB RAM machines)
-cmd /c "cd /d web && cargo test -j 1"
-cmd /c "cd /d desktop && cargo test -j 1"
-cmd /c "cd /d mobile && cargo test -j 1"
-
-# Run full E2E suite (local FFmpeg pipeline + live downloads across all 5 platforms)
-cmd /c "run-e2e-real.bat"
-
-# Build synchronized release (Web + Desktop + Mobile APK)
-cmd /c "build-all-release.bat"
-```
+## Docs
 
 Read the technical documentation in [`docs/`](docs/):
 
