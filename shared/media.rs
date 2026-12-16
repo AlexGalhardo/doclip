@@ -92,12 +92,16 @@ pub struct Split60Request {
 }
 
 fn new_hidden_command(program: &Path) -> Command {
-    let mut cmd = Command::new(program);
     #[cfg(windows)]
     {
+        let mut cmd = Command::new(program);
         cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
     }
-    cmd
+    #[cfg(not(windows))]
+    {
+        Command::new(program)
+    }
 }
 
 /// Returns the user-local `%LOCALAPPDATA%\DoClip\bin` directory for managed tools.
