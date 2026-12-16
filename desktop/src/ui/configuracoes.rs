@@ -10,15 +10,12 @@ use crate::services::backend::reveal_in_explorer;
 use crate::services::updater::{
     self, GITHUB_RELEASE_UPGRADE_ENABLED, GITHUB_REPO, UpdateCheckResult,
 };
-use crate::ui::MemeVaultApp;
+use crate::ui::DoClipApp;
 use crate::ui::common::{
     amber_text, emerald_soft, emerald_text, indigo, indigo_soft, red_soft, red_text,
 };
 
-pub fn render_configuracoes_page(
-    app: &MemeVaultApp,
-    cx: &mut Context<MemeVaultApp>,
-) -> impl IntoElement {
+pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
     let dark = app.dark;
     let lang = app.lang;
@@ -499,7 +496,7 @@ pub fn render_configuracoes_page(
                         ),
                 ),
         )
-        // 4. Default folders (exports/, uploads/) + Shared SQLite (shared/memevault.sqlite)
+        // 4. Default folders (exports/, uploads/) + Shared SQLite (shared/doclip.sqlite)
         .child(
             v_flex()
                 .p_5()
@@ -537,7 +534,7 @@ pub fn render_configuracoes_page(
                     cx,
                 ))
                 .child(render_path_row(
-                    "Shared SQLite Database (shared/memevault.sqlite)",
+                    "Shared SQLite Database (shared/doclip.sqlite)",
                     db_display,
                     db_path,
                     "cfg-open-db",
@@ -722,7 +719,7 @@ fn render_path_row(
     border: Hsla,
     muted: Hsla,
     lang: Lang,
-    cx: &mut Context<MemeVaultApp>,
+    cx: &mut Context<DoClipApp>,
 ) -> impl IntoElement {
     let copy_str = path_display.clone();
     v_flex()

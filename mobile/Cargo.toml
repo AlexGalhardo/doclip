@@ -1,6 +1,6 @@
 [package]
-name = "memevault-android"
-version = "1.4.0"
+name = "doclip-android"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -35,8 +35,8 @@ slint-kit-build = "=0.9.0"
 tempfile = "3"
 
 [package.metadata.android]
-package = "com.alexgalhardo.memevault"
-apk_name = "memevault-android"
+package = "com.alexgalhardo.doclip"
+apk_name = "doclip-android"
 build_targets = ["aarch64-linux-android"]
 java_sources = "android/java"
 resources = "android/res"
@@ -48,12 +48,12 @@ min_sdk_version = 26
 target_sdk_version = 35
 
 [package.metadata.android.application]
-label = "MemeVault"
-icon = "@drawable/memevault"
-theme = "@style/MemeVaultTheme"
+label = "DoClip"
+icon = "@drawable/doclip"
+theme = "@style/DoClipTheme"
 
 [[package.metadata.android.application.activity]]
-name = "com.alexgalhardo.memevault.MemeVaultActivity"
+name = "com.alexgalhardo.doclip.DoClipActivity"
 config_changes = "orientation|keyboardHidden|screenSize|screenLayout"
 exported = true
 window_soft_input_mode = "adjustResize"

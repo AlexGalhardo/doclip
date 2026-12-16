@@ -167,12 +167,12 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     <Link href="/vault" className="flex items-center gap-3">
                         <img
                             src="/logo.png"
-                            alt="MemeVault"
+                            alt="DoClip"
                             className="h-9 w-9 shrink-0 rounded-xl object-contain"
                         />
                         {!sideMin && (
                             <div className="text-base font-bold tracking-tight text-white">
-                                MemeVault
+                                DoClip
                             </div>
                         )}
                     </Link>

@@ -1,6 +1,6 @@
-# MemeVault MCP Server (Model Context Protocol)
+# DoClip MCP Server (Model Context Protocol)
 
-MemeVault Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVersion: "2024-11-05"`) that lets AI agents (Claude Desktop, Cursor, Antigravity, VS Code, etc.) autonomously manage your MemeVault folders, categories, downloads, edits, 60-second Reels splits, audio extractions, and activity history.
+DoClip Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVersion: "2024-11-05"`) that lets AI agents (Claude Desktop, Cursor, Antigravity, VS Code, etc.) autonomously manage your DoClip folders, categories, downloads, edits, 60-second Reels splits, audio extractions, and activity history.
 
 ---
 
@@ -11,9 +11,9 @@ MemeVault Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVers
 ```json
 {
   "mcpServers": {
-    "memevault": {
-      "command": "C:\\dev\\vault\\desktop\\memevault-desktop.exe",
-      "args": ["--mcp", "--db", "C:\\dev\\vault\\shared\\memevault.sqlite"]
+    "doclip": {
+      "command": "C:\\dev\\vault\\desktop\\doclip-desktop.exe",
+      "args": ["--mcp", "--db", "C:\\dev\\vault\\shared\\doclip.sqlite"]
     }
   }
 }
@@ -21,12 +21,12 @@ MemeVault Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVers
 
 ### 2. Local HTTP Transport (`127.0.0.1:7337/mcp`)
 
-Open **MemeVault Desktop -> MCP** in the sidebar and click **Start Local HTTP MCP Server**.
+Open **DoClip Desktop -> MCP** in the sidebar and click **Start Local HTTP MCP Server**.
 
 ```json
 {
   "mcpServers": {
-    "memevault-http": {
+    "doclip-http": {
       "url": "http://127.0.0.1:7337/mcp"
     }
   }
@@ -52,11 +52,11 @@ Open **MemeVault Desktop -> MCP** in the sidebar and click **Start Local HTTP MC
 | `edit_video` | Trim (`start_secs`/`end_secs`) and/or crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`) an existing video asset. |
 | `split_video_60s` | Automatically split a `> 1 min` and `<= 10 min` video asset into 60-second Reels clips. |
 | `rename_or_move_asset` | Rename an asset (`title == disk file_stem`, 4–128 chars) and/or move it across Vaults/Categories. |
-| `get_history` | Read the MemeVault activity history audit log with optional `action` filter and `limit`. |
+| `get_history` | Read the DoClip activity history audit log with optional `action` filter and `limit`. |
 
 ---
 
 ## Available Resources (2)
 
-- `memevault://snapshot` — Complete live JSON snapshot of vaults, categories, and assets.
-- `memevault://history` — Recent activity history audit log (`activity_history` table).
+- `doclip://snapshot` — Complete live JSON snapshot of vaults, categories, and assets.
+- `doclip://history` — Recent activity history audit log (`activity_history` table).

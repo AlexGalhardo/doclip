@@ -1,4 +1,4 @@
-# Domain Rules (`MemeVault`)
+# Domain Rules (`DoClip`)
 
 All core business invariants live in `shared/domain.rs` and `shared/store.rs` and are enforced identically across Desktop, Web, and Mobile.
 

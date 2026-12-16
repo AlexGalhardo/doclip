@@ -1,8 +1,16 @@
 #!/usr/bin/env sh
-# Pre-commit hook do monorepo MemeVault
+# Pre-commit hook do monorepo DoClip
 # Ativado via: git config core.hooksPath .githooks
 
 set -e
+
+# 0. Bloqueia commits diretos na branch main (use uma branch + Pull Request)
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+if [ "$branch" = "main" ]; then
+    echo "[pre-commit] ERRO: Commits diretos na branch 'main' estao bloqueados."
+    echo "  Crie uma branch (ex: git checkout -b release/v0.6.0) e abra um Pull Request."
+    exit 1
+fi
 
 staged_files=$(git diff --cached --name-only --diff-filter=ACM)
 [ -z "$staged_files" ] && exit 0
@@ -34,7 +42,7 @@ done
 
 # 3. Garante que arquivos compartilhados entre desktop/, mobile/ e web/ estao sincronizados
 shared_migrations="
-database/migrations/2026_12_15_000001_create_memevault_tables.rs
+database/migrations/2026_12_15_000001_create_doclip_tables.rs
 database/migrations/2026_12_15_000002_create_activity_history.rs
 "
 

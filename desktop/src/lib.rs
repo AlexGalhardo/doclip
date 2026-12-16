@@ -14,5 +14,5 @@ pub mod store;
 pub mod ui;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const BUILD_TAG: &str = env!("MEMEVAULT_BUILD_TAG");
-pub const BUILD_DISPLAY: &str = env!("MEMEVAULT_BUILD_DISPLAY");
+pub const BUILD_TAG: &str = env!("DOCLIP_BUILD_TAG");
+pub const BUILD_DISPLAY: &str = env!("DOCLIP_BUILD_DISPLAY");

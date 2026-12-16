@@ -1,8 +1,8 @@
 ---
-description: Standard Rust development, review, and verification workflow for MemeVault.
+description: Standard Rust development, review, and verification workflow for DoClip.
 ---
 
-# Workflow: Rust Session (`MemeVault`)
+# Workflow: Rust Session (`DoClip`)
 
 1. **Activate skills:** Read `.agents/skills/rust-best-practices/SKILL.md` and `.agents/skills/rust-review/SKILL.md` at the beginning of the session.
 2. **Implement in `shared/` first:** Put pure domain logic, validation, auth, i18n, SQLite persistence, and media commands in `shared/` before wiring UI in `desktop/`, `web/`, and `mobile/`.

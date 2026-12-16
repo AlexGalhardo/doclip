@@ -1,9 +1,9 @@
 [package]
-name = "memevault-desktop"
-version = "1.4.0"
+name = "doclip-desktop"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
-description = "MemeVault Desktop Windows (Rust + GPUI Kit + Laravel Rust + SQLite)"
+description = "DoClip Desktop Windows (Rust + GPUI Kit + Laravel Rust + SQLite)"
 publish = false
 
 [lib]
@@ -11,7 +11,7 @@ name = "app"
 path = "src/lib.rs"
 
 [[bin]]
-name = "memevault-desktop"
+name = "doclip-desktop"
 path = "src/main.rs"
 
 [dependencies]

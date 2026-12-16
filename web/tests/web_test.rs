@@ -7,7 +7,7 @@ use serde_json::json;
 #[tokio::test]
 async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    let db_path = tmp.path().join("memevault-test.sqlite");
+    let db_path = tmp.path().join("doclip-test.sqlite");
     let vault_root = tmp.path().join("vaults");
     let db_url = store::sqlite_url_for_path(&db_path);
 

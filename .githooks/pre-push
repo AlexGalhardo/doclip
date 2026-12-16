@@ -1,8 +1,16 @@
 #!/usr/bin/env sh
-# Pre-push hook do monorepo MemeVault
+# Pre-push hook do monorepo DoClip
 # Garante consistencia estrutural antes de enviar commits ao GitHub.
 
 set -e
+
+# 0. Bloqueia push direto para a branch main
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+if [ "$branch" = "main" ]; then
+    echo "[pre-push] ERRO: Push direto para a branch 'main' esta bloqueado."
+    echo "  Envie sua branch de feature/release e abra um Pull Request no GitHub."
+    exit 1
+fi
 
 # 1. Verifica que os 3 alvos e a documentacao existem na raiz
 for dir in desktop mobile web shared docs .agents; do
@@ -13,9 +21,9 @@ for dir in desktop mobile web shared docs .agents; do
 done
 
 # 2. Verifica que migracoes e logo estao sincronizados entre os 3 alvos
-d="desktop/database/migrations/2026_12_15_000001_create_memevault_tables.rs"
-m="mobile/database/migrations/2026_12_15_000001_create_memevault_tables.rs"
-w="web/database/migrations/2026_12_15_000001_create_memevault_tables.rs"
+d="desktop/database/migrations/2026_12_15_000001_create_doclip_tables.rs"
+m="mobile/database/migrations/2026_12_15_000001_create_doclip_tables.rs"
+w="web/database/migrations/2026_12_15_000001_create_doclip_tables.rs"
 
 if [ -f "$d" ] && [ -f "$m" ] && ! cmp -s "$d" "$m"; then
     echo "[pre-push] ERRO: Divergencia detectada entre $d e $m."

@@ -1,12 +1,12 @@
 <div align="center">
 
 <h1>
-  <a href="https://github.com/AlexGalhardo/meme-vault" target="_blank" rel="noopener noreferrer">
-    <img src="assets/logo.png" alt="MemeVault" width="160">
+  <a href="https://github.com/AlexGalhardo/doclip" target="_blank" rel="noopener noreferrer">
+    <img src="assets/logo.png" alt="DoClip" width="160">
   </a>
 </h1>
 
-<a href="https://github.com/AlexGalhardo/meme-vault/releases"><img src="https://img.shields.io/github/v/release/AlexGalhardo/meme-vault?include_prereleases&label=version" alt="Version"></a>
+<a href="https://github.com/AlexGalhardo/doclip/releases"><img src="https://img.shields.io/github/v/release/AlexGalhardo/doclip?include_prereleases&label=version" alt="Version"></a>
 <a href="desktop/Cargo.toml"><img src="https://img.shields.io/badge/rust-1.99%2B-orange?logo=rust&logoColor=white" alt="Rust 1.99+"></a>
 <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 
@@ -22,7 +22,7 @@
 
 **Why scatter your memes, reaction clips, and Reels across random cloud websites when one local, cross-platform vault can download, organize, edit, and play everything offline?**
 
-MemeVault is an open-source (MIT), local-first short-video and meme vault built in **Rust** across three synchronized targets sharing a single SQLite database (`shared/memevault.sqlite`) and a unified domain core (`shared/`):
+DoClip is an open-source (MIT), local-first short-video and meme vault built in **Rust** across three synchronized targets sharing a single SQLite database (`shared/doclip.sqlite`) and a unified domain core (`shared/`):
 
 - **All your short videos and audio in one structured vault (`exports/`).**
   - Strict `snake_case` Vault folders inside `exports/` (12 pre-seeded defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`), each organized into `video/` and `audio/`.
@@ -51,7 +51,7 @@ MemeVault is an open-source (MIT), local-first short-video and meme vault built 
 
 ### Pre-built Releases
 
-Download the latest synchronized binaries (`memevault-desktop_*.exe`, `memevault-web_*.exe`, and `memevault-mobile_*.apk`) from [GitHub Releases](https://github.com/AlexGalhardo/meme-vault/releases).
+Download the latest synchronized binaries (`doclip-desktop_*.exe`, `doclip-web_*.exe`, and `doclip-mobile_*.apk`) from [GitHub Releases](https://github.com/AlexGalhardo/doclip/releases).
 
 Default initial credentials: **`alex`** / **`alex123`** (PBKDF2-HMAC-SHA256).
 
@@ -82,14 +82,14 @@ Read the technical documentation in [`docs/`](docs/):
 
 - [Architecture](docs/architecture.md)
 - [Database Schema](docs/database-schema.md)
-- [Domain Rules](docs/domain-memevault.md)
+- [Domain Rules](docs/domain-doclip.md)
 - [Media Tools (`yt-dlp` & FFmpeg)](docs/media-tools.md)
 - [Release Workflow](docs/release-workflow.md)
 - [Testing & Debugging](docs/testing-and-debugging.md)
 
 ## Stability
 
-Versions follow [Semantic Versioning (SemVer)](https://semver.org/). See [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/AlexGalhardo/meme-vault/releases).
+Versions follow [Semantic Versioning (SemVer)](https://semver.org/). See [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/AlexGalhardo/doclip/releases).
 
 ## Contributing
 
@@ -105,4 +105,4 @@ If you discover a security vulnerability, please follow the [Security Policy](SE
 
 ## License
 
-MemeVault is open-source software licensed under the [MIT License](LICENSE.md).
+DoClip is open-source software licensed under the [MIT License](LICENSE.md).

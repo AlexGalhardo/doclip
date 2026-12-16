@@ -195,7 +195,7 @@ pub async fn settings_page(request: Request) -> Response {
     if require_auth(&request).is_none() {
         return Redirect::to("/login").into_response();
     }
-    let db_path = std::env::var("MEMEVAULT_DB_PATH")
+    let db_path = std::env::var("DOCLIP_DB_PATH")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(std::path::PathBuf::from)

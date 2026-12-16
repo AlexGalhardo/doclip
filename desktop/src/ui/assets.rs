@@ -7,7 +7,7 @@ const LOGO_SVG: &[u8] = include_bytes!("../../assets/logo.svg");
 pub const LOGO_ASSET_PATH: &str = "assets/logo.png";
 pub const LOGO_SVG_PATH: &str = "assets/logo.svg";
 
-/// Combined asset source serving the embedded MemeVault logo (SVG + PNG) alongside GPUI Kit's Lucide icons.
+/// Combined asset source serving the embedded DoClip logo (SVG + PNG) alongside GPUI Kit's Lucide icons.
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {

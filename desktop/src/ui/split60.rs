@@ -11,7 +11,7 @@ use gpui_kit::*;
 
 use crate::domain::{MediaAsset, format_bytes, format_duration, plan_60s_splits};
 use crate::i18n::tr;
-use crate::ui::MemeVaultApp;
+use crate::ui::DoClipApp;
 use crate::ui::common::{emerald_text, labeled_field};
 use crate::ui::preview::render_preview_panel;
 
@@ -27,7 +27,7 @@ pub struct Split60UiState {
 }
 
 impl Split60UiState {
-    pub fn new(window: &mut Window, cx: &mut Context<MemeVaultApp>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let base_name_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Nome base dos clipes (ex.: reels_meme)")
         });
@@ -44,7 +44,7 @@ impl Split60UiState {
     }
 }
 
-pub fn render_split60_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> impl IntoElement {
+pub fn render_split60_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let danger = theme.danger;

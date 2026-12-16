@@ -17,11 +17,11 @@ use crate::domain::{
 };
 use crate::i18n::{Lang, tr};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
-use crate::{AssetItemData, CategoryItemData, HistoryItemData, MemeVaultWindow, VaultItemData};
+use crate::{AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, VaultItemData};
 
 /// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
 pub trait PlatformBridge {
-    fn configure(&self, window: Weak<MemeVaultWindow>);
+    fn configure(&self, window: Weak<DoClipWindow>);
     fn play_video(&self, path_or_url: &str, title: &str) -> Result<(), String>;
     fn pick_video(&self, purpose: &str) -> Result<(), String>;
     fn trim_video(
@@ -51,7 +51,7 @@ pub trait PlatformBridge {
 pub struct PreviewBridge;
 
 impl PlatformBridge for PreviewBridge {
-    fn configure(&self, _: Weak<MemeVaultWindow>) {}
+    fn configure(&self, _: Weak<DoClipWindow>) {}
     fn play_video(&self, path: &str, title: &str) -> Result<(), String> {
         let _ = (path, title);
         Ok(())
@@ -297,7 +297,7 @@ impl UiController {
         }
     }
 
-    fn update_download_dest_path(&self, ui: &MemeVaultWindow) {
+    fn update_download_dest_path(&self, ui: &DoClipWindow) {
         let raw_name = ui.get_download_name().to_string();
         let stem = if raw_name.trim().is_empty() {
             "<nome_do_arquivo>".to_string()
@@ -320,7 +320,7 @@ impl UiController {
         ui.set_download_dest_path(full.into());
     }
 
-    fn sync_window(&self, ui: &MemeVaultWindow) {
+    fn sync_window(&self, ui: &DoClipWindow) {
         ui.set_total_size_label(format_bytes(self.snapshot.total_size_bytes).into());
         self.update_download_dest_path(ui);
 
@@ -438,7 +438,7 @@ fn platform_to_tab(p: MediaPlatform) -> i32 {
     }
 }
 
-fn apply_lang_to_window(ui: &MemeVaultWindow, lang: Lang) {
+fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.set_lang(lang.code().into());
     ui.set_lbl_home(tr(lang, "nav.home").into());
     ui.set_lbl_edit_video(tr(lang, "nav.edit_video").into());
@@ -454,9 +454,9 @@ fn apply_lang_to_window(ui: &MemeVaultWindow, lang: Lang) {
     ui.set_lbl_delete(tr(lang, "btn.delete").into());
 }
 
-/// Runs the MemeVault Slint mobile UI backed by SQLite and the platform bridge.
+/// Runs the DoClip Slint mobile UI backed by SQLite and the platform bridge.
 pub fn run(
-    window: MemeVaultWindow,
+    window: DoClipWindow,
     db_path: PathBuf,
     bridge: Rc<dyn PlatformBridge>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1018,7 +1018,7 @@ pub fn run(
         });
     }
 
-    // Start Download (delegates to PC MemeVault LAN server)
+    // Start Download (delegates to PC DoClip LAN server)
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(&bridge);
@@ -1232,7 +1232,7 @@ pub fn run(
 #[cfg(target_os = "android")]
 pub(crate) fn handle_video_picked(
     ctrl_rc: &Rc<RefCell<UiController>>,
-    ui: &MemeVaultWindow,
+    ui: &DoClipWindow,
     purpose: &str,
     path: String,
     name: String,
@@ -1354,7 +1354,7 @@ pub(crate) fn handle_video_picked(
 #[cfg(target_os = "android")]
 pub(crate) fn handle_media_job_finished(
     ctrl_rc: &Rc<RefCell<UiController>>,
-    ui: &MemeVaultWindow,
+    ui: &DoClipWindow,
     kind: &str,
     json_payload: &str,
 ) {
@@ -1464,9 +1464,9 @@ pub(crate) fn handle_media_job_finished(
     }
 }
 
-/// Called by Android JNI when a URL is shared into MemeVault via Android Share sheet.
+/// Called by Android JNI when a URL is shared into DoClip via Android Share sheet.
 #[cfg(target_os = "android")]
-pub(crate) fn handle_shared_link(ui: &MemeVaultWindow, url: &str) {
+pub(crate) fn handle_shared_link(ui: &DoClipWindow, url: &str) {
     if let Some(platform) = MediaPlatform::detect_from_url(url) {
         ui.set_active_tab(platform_to_tab(platform));
         ui.set_download_url(url.into());

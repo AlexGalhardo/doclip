@@ -62,7 +62,7 @@ impl LiveVideoStream {
         let slot_bg = Arc::clone(&slot);
 
         std::thread::Builder::new()
-            .name("memevault-video-decoder".into())
+            .name("doclip-video-decoder".into())
             .spawn(move || {
                 run_decoder_thread(
                     &ffmpeg,

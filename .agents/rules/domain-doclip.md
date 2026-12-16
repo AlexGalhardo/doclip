@@ -1,11 +1,11 @@
 ---
-description: Core product and domain invariants for MemeVault.
+description: Core product and domain invariants for DoClip.
 ---
 
-# Rule: MemeVault Domain Invariants
+# Rule: DoClip Domain Invariants
 
 1. **Default Authentication:** Seeded admin user `alex` / `alex123` (PBKDF2-HMAC-SHA256 via `ring`).
-2. **Shared SQLite Database:** Default database path is `<project>/shared/memevault.sqlite`, shared by Desktop, Web, and local Mobile previews.
+2. **Shared SQLite Database:** Default database path is `<project>/shared/doclip.sqlite`, shared by Desktop, Web, and local Mobile previews.
 3. **Vault Folders (`exports/`):**
     - All vaults live strictly under `exports/` with lowercase ASCII `snake_case` names and `video/` + `audio/` subfolders.
     - 12 pre-seeded defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.

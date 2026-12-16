@@ -15,7 +15,7 @@ pub fn configure_for_sqlite(db_url: &str, db_path: &Path) -> ApplicationBuilder 
     let app_key = Encrypter::generate_key(Cipher::Aes256Cbc);
     let db_path_str = db_path.display().to_string();
     let env = Env::from_iter([
-        ("APP_NAME", "MemeVault"),
+        ("APP_NAME", "DoClip"),
         ("APP_ENV", "production"),
         ("APP_DEBUG", "false"),
         ("APP_KEY", app_key.as_str()),
@@ -28,7 +28,7 @@ pub fn configure_for_sqlite(db_url: &str, db_path: &Path) -> ApplicationBuilder 
         ("MAIL_MAILER", "log"),
         ("LOG_CHANNEL", "stderr"),
         ("LOG_LEVEL", "warn"),
-        ("MEMEVAULT_DB_PATH", db_path_str.as_str()),
+        ("DOCLIP_DB_PATH", db_path_str.as_str()),
     ]);
 
     configure().replace_env(env)

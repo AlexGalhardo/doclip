@@ -21,13 +21,13 @@ pub struct McpToolSpec {
     pub schema: Value,
 }
 
-/// Returns the canonical list of all autonomous MemeVault MCP tools.
+/// Returns the canonical list of all autonomous DoClip MCP tools.
 #[must_use]
 pub fn tool_specs() -> Vec<McpToolSpec> {
     vec![
         McpToolSpec {
             name: "list_vaults",
-            description: "List all MemeVault folders (root exports/ folders and level-2 subfolders) with asset counts and disk sizes.",
+            description: "List all DoClip folders (root exports/ folders and level-2 subfolders) with asset counts and disk sizes.",
             schema: json!({ "type": "object", "properties": {}, "additionalProperties": false }),
         },
         McpToolSpec {
@@ -61,7 +61,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "list_assets",
-            description: "Search and filter saved video (.mp4) and audio (.mp3) assets across MemeVault.",
+            description: "Search and filter saved video (.mp4) and audio (.mp3) assets across DoClip.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -149,7 +149,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "get_history",
-            description: "Read the MemeVault activity history log (creations, downloads, edits, splits, audio extractions, deletions).",
+            description: "Read the DoClip activity history log (creations, downloads, edits, splits, audio extractions, deletions).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -186,7 +186,7 @@ pub fn handle_jsonrpc_request(backend: &DesktopBackend, req: &Value) -> Option<V
                     "resources": { "subscribe": false, "listChanged": false }
                 },
                 "serverInfo": {
-                    "name": "memevault-mcp",
+                    "name": "doclip-mcp",
                     "version": crate::VERSION
                 }
             }
@@ -215,14 +215,14 @@ pub fn handle_jsonrpc_request(backend: &DesktopBackend, req: &Value) -> Option<V
             "result": {
                 "resources": [
                     {
-                        "uri": "memevault://snapshot",
-                        "name": "MemeVault Snapshot",
+                        "uri": "doclip://snapshot",
+                        "name": "DoClip Snapshot",
                         "description": "Current Vault folders, categories, assets, and disk usage totals",
                         "mimeType": "application/json"
                     },
                     {
-                        "uri": "memevault://history",
-                        "name": "MemeVault Activity History",
+                        "uri": "doclip://history",
+                        "name": "DoClip Activity History",
                         "description": "Recent activity log of all user and agent operations",
                         "mimeType": "application/json"
                     }
@@ -232,11 +232,11 @@ pub fn handle_jsonrpc_request(backend: &DesktopBackend, req: &Value) -> Option<V
         "resources/read" => {
             let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
             let text = match uri {
-                "memevault://snapshot" => match backend.load_snapshot() {
+                "doclip://snapshot" => match backend.load_snapshot() {
                     Ok(snap) => serde_json::to_string_pretty(&snap).unwrap_or_default(),
                     Err(e) => format!("{{\"error\": \"{e}\"}}"),
                 },
-                "memevault://history" => match backend.list_history(100, None) {
+                "doclip://history" => match backend.list_history(100, None) {
                     Ok(items) => serde_json::to_string_pretty(&items).unwrap_or_default(),
                     Err(e) => format!("{{\"error\": \"{e}\"}}"),
                 },
@@ -512,7 +512,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
     }
 }
 
-/// Runs the MCP server over standard input/output (`memevault-desktop.exe --mcp`).
+/// Runs the MCP server over standard input/output (`doclip-desktop.exe --mcp`).
 pub fn run_stdio_server(backend: DesktopBackend) {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -558,7 +558,7 @@ impl McpHttpServer {
         let stop_bg = Arc::clone(&stop_flag);
 
         std::thread::Builder::new()
-            .name("memevault-mcp-http".into())
+            .name("doclip-mcp-http".into())
             .spawn(move || {
                 while !stop_bg.load(Ordering::Relaxed) {
                     match listener.accept() {
@@ -630,7 +630,7 @@ fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
     if method == "GET" && path == "/health" {
         let body = json!({
             "status": "ok",
-            "server": "memevault-mcp",
+            "server": "doclip-mcp",
             "version": crate::VERSION,
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "tools": tool_specs().len()

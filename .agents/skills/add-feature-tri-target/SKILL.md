@@ -5,7 +5,7 @@ description: Implements new screens, filters, categories, actions, or SQLite mig
 
 # Skill: Add Feature with Tri-Target Parity
 
-Follow this checklist whenever adding or updating a user-facing feature in MemeVault:
+Follow this checklist whenever adding or updating a user-facing feature in DoClip:
 
 1. **Domain & Store (`shared/`):**
    - Add pure types, validation rules, and unit tests to `shared/domain.rs`.

@@ -5,7 +5,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::ui::MemeVaultApp;
+use crate::ui::DoClipApp;
 use crate::ui::common::{emerald_text, indigo, red_text};
 
 const HISTORY_FILTERS: &[(&str, &str)] = &[
@@ -21,7 +21,7 @@ const HISTORY_FILTERS: &[(&str, &str)] = &[
     ("asset_deleted", "Deletions"),
 ];
 
-pub fn render_history_page(app: &MemeVaultApp, cx: &mut Context<MemeVaultApp>) -> impl IntoElement {
+pub fn render_history_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let dark = app.dark;

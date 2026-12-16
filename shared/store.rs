@@ -74,7 +74,7 @@ fn find_project_root() -> Option<PathBuf> {
     None
 }
 
-/// Resolves the default SQLite path inside `<project>/shared/memevault.sqlite` so desktop, web,
+/// Resolves the default SQLite path inside `<project>/shared/doclip.sqlite` so desktop, web,
 /// and local mobile previews share a single easy-to-find database file.
 #[must_use]
 pub fn resolve_default_db_path() -> PathBuf {
@@ -96,7 +96,7 @@ pub fn resolve_default_db_path() -> PathBuf {
     if let Some(root) = find_project_root() {
         let shared_dir = root.join("shared");
         if std::fs::create_dir_all(&shared_dir).is_ok() {
-            return shared_dir.join("memevault.sqlite");
+            return shared_dir.join("doclip.sqlite");
         }
     }
 
@@ -105,16 +105,16 @@ pub fn resolve_default_db_path() -> PathBuf {
     {
         let shared_sibling = exe_dir.join("shared");
         if shared_sibling.is_dir() {
-            return shared_sibling.join("memevault.sqlite");
+            return shared_sibling.join("doclip.sqlite");
         }
-        return exe_dir.join("memevault.sqlite");
+        return exe_dir.join("doclip.sqlite");
     }
 
-    PathBuf::from("memevault.sqlite")
+    PathBuf::from("doclip.sqlite")
 }
 
 /// Locates the project root (or executable parent) that holds default `uploads/` and `exports/` dirs.
-/// When `db_path` is explicitly rooted (e.g., `<project>/shared/memevault.sqlite` or a test `TempDir`),
+/// When `db_path` is explicitly rooted (e.g., `<project>/shared/doclip.sqlite` or a test `TempDir`),
 /// resolves relative to `db_path` first so isolated databases never leak into the repository `exports/`.
 fn resolve_workspace_root(db_path: &Path) -> Option<PathBuf> {
     if db_path.as_os_str() != ":memory:"
@@ -294,9 +294,9 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         }
     }
 
-    // Remove legacy empty `Videos/MemeVault` folder if it was created by v1.0.0
+    // Remove legacy empty `Videos/DoClip` folder if it was created by v1.0.0
     if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        let old_dir = PathBuf::from(home).join("Videos").join("MemeVault");
+        let old_dir = PathBuf::from(home).join("Videos").join("DoClip");
         if old_dir.is_dir() && compute_directory_size(&old_dir) == 0 {
             let _ = std::fs::remove_dir_all(&old_dir);
         }

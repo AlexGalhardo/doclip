@@ -17,8 +17,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let mut host = std::env::var("MEMEVAULT_HOST").unwrap_or_else(|_| "0.0.0.0".into());
-    let mut port: u16 = std::env::var("MEMEVAULT_PORT")
+    let mut host = std::env::var("DOCLIP_HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let mut port: u16 = std::env::var("DOCLIP_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(8080);
@@ -95,7 +95,7 @@ fn main() -> ExitCode {
             .parse()
             .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], port)));
         println!(
-            "MemeVault Web ({}) ativo em http://127.0.0.1:{port} (LAN: http://{addr})",
+            "DoClip Web ({}) ativo em http://127.0.0.1:{port} (LAN: http://{addr})",
             app::BUILD_TAG
         );
         println!("Banco SQLite: {}", db_path.display());
@@ -108,7 +108,7 @@ fn main() -> ExitCode {
     });
 
     if let Err(err) = result {
-        eprintln!("Erro no servidor MemeVault Web: {err}");
+        eprintln!("Erro no servidor DoClip Web: {err}");
         return ExitCode::FAILURE;
     }
 

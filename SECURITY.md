@@ -1,6 +1,6 @@
 # Security Policy
 
-MemeVault handles user-provided URLs and local video/audio files and passes them to external media
+DoClip handles user-provided URLs and local video/audio files and passes them to external media
 tools (`yt-dlp`, `ffmpeg`, `ffprobe`) as well as a local SQLite database and embedded web server.
 Security issues in URL validation, path sanitization, subprocess execution, authentication, or file
 streaming are treated seriously.
@@ -19,7 +19,7 @@ Please upgrade to the latest release before reporting an issue.
 **Do not open a public GitHub issue for security vulnerabilities.**
 
 Report vulnerabilities privately via GitHub Security Advisories:
-<https://github.com/AlexGalhardo/meme-vault/security/advisories/new>
+<https://github.com/AlexGalhardo/doclip/security/advisories/new>
 
 Please include:
 
@@ -38,7 +38,7 @@ This is an open-source personal project maintained on a best-effort basis with n
 - Arbitrary file read through `/media/{id}` or `/thumb/{id}` streaming endpoints
 - Unsafe handling of `cookies.txt` paths or credentials leakage in logs/UI
 
-## Security Practices in MemeVault
+## Security Practices in DoClip
 
 - All external subprocesses pass arguments directly via `std::process::Command::arg` (never via shell interpolation).
 - Vault folder names are normalized strictly to lowercase ASCII `snake_case` inside `exports/`.

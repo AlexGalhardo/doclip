@@ -1,6 +1,6 @@
 # AGENTS.md — Canonical Guide for AI Agents
 
-This document defines the architecture, mandatory conventions, and maintenance procedures of the **MemeVault** monorepo.
+This document defines the architecture, mandatory conventions, and maintenance procedures of the **DoClip** monorepo.
 
 Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflows/rust-session.md`, and **always activate the `rust-best-practices` and `rust-review` skills** (`.agents/skills/rust-best-practices/SKILL.md` and `.agents/skills/rust-review/SKILL.md`) in every working session, along with the other skills in `.agents/skills/` as relevant to the task.
 
@@ -30,11 +30,11 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
     - The `.githooks/pre-commit` hook blocks commits if migrations or `assets/logo.png` diverge.
 3. **Formatting:** Respect `.editorconfig` (**4 spaces**, UTF-8, LF in source/docs, CRLF in `.bat`).
 4. **Zero warnings & sequential builds on Windows (8 GB RAM):** Run `cargo test` and `cargo clippy` **sequentially** (`web/` -> `desktop/` -> `mobile/`, never in parallel) and use **`-j 1`** to avoid spawning multiple concurrent `link.exe` / linker processes.
-5. **No binaries or media in Git:** Never commit `.exe`, `.apk`, `.sqlite*`, `.mp4`, `.mp3`, `.env`, or `.keystore`. Publish builds via `build-all-release.bat --publish` to **GitHub Releases** sharing the exact same `MEMEVAULT_BUILD_STAMP`.
+5. **No binaries or media in Git:** Never commit `.exe`, `.apk`, `.sqlite*`, `.mp4`, `.mp3`, `.env`, or `.keystore`. Publish builds via `build-all-release.bat --publish` to **GitHub Releases** sharing the exact same `DOCLIP_BUILD_STAMP`.
 6. **Conventional Commits + SemVer + Keep a Changelog:** Every release updates `CHANGELOG.md` and overwrites `STATUS.md` cleanly with a Brasília timestamp (`America/Sao_Paulo`).
-7. **Critical MemeVault domain rules:**
+7. **Critical DoClip domain rules:**
     - Default seeded user: **`alex`** / **`alex123`** (PBKDF2-HMAC-SHA256).
-    - Default SQLite path: **`shared/memevault.sqlite`**.
+    - Default SQLite path: **`shared/doclip.sqlite`**.
     - All Vault folders live strictly under **`exports/`** in lowercase ASCII `snake_case` with `video/` and `audio/` subfolders. Pre-seeded 12 defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
     - Categories are linked 1:1 with Vault folder names, stored strictly in **UPPERCASE alphanumeric** (letters, digits, spaces only — no special characters, no duplicates, max **20** categories).
     - Every asset's `title` and disk `file_stem` are ALWAYS identical (`4` to `128` characters), globally unique across all folders and categories; duplicate `.mp3` audio extraction from the same video is blocked.
@@ -72,7 +72,7 @@ cmd /c "C:\dev\vault\build-all-release.bat --publish"
 
 ## 4. References
 
-- Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-memevault.md`, `.agents/rules/code-style-and-git.md`
+- Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-doclip.md`, `.agents/rules/code-style-and-git.md`
 - Workflow: `.agents/workflows/rust-session.md`
 - Skills: `.agents/skills/rust-best-practices/SKILL.md`, `.agents/skills/rust-review/SKILL.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/media-pipeline/SKILL.md`, `.agents/skills/sync-release/SKILL.md`
-- Documentation: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-memevault.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`
+- Documentation: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-doclip.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`

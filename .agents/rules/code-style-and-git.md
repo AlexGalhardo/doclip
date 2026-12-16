@@ -1,5 +1,5 @@
 ---
-description: Formatting, Git workflow, hooks, and release discipline for MemeVault.
+description: Formatting, Git workflow, hooks, and release discipline for DoClip.
 ---
 
 # Rule: Code Style, Git, and Releases

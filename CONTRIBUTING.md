@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for your interest in contributing to **MemeVault**. This is an open-source, local-first
+Thank you for your interest in contributing to **DoClip**. This is an open-source, local-first
 short-video and meme vault built in Rust with tri-target parity across Desktop (`desktop/`),
 Web (`web/`), and Android (`mobile/`).
 

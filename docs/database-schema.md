@@ -1,12 +1,12 @@
 # Database Schema
 
-MemeVault uses **SQLite** in WAL mode (`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`) managed through `laravel-rust` migrations.
+DoClip uses **SQLite** in WAL mode (`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`) managed through `laravel-rust` migrations.
 
 ## Default Location
 
-- `<workspace>/shared/memevault.sqlite` (shared across Desktop, Web, and local Mobile previews).
-- Standalone executables placed outside the repository resolve `memevault.sqlite` beside the executable.
-- Can be overridden via `DATABASE_URL` or `MEMEVAULT_DB_PATH`.
+- `<workspace>/shared/doclip.sqlite` (shared across Desktop, Web, and local Mobile previews).
+- Standalone executables placed outside the repository resolve `doclip.sqlite` beside the executable.
+- Can be overridden via `DATABASE_URL` or `DOCLIP_DB_PATH`.
 
 ## Migration Synchronization
 

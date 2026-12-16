@@ -6,7 +6,7 @@
 web/public/build/
 web/dist/
 
-# SQLite runtime databases (including shared/memevault.sqlite)
+# SQLite runtime databases (including shared/doclip.sqlite)
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
@@ -40,12 +40,15 @@ thumbnails/
 *.m4a
 *.wav
 
+# FigCraft design explorations (local only)
+design/
+
 # Secrets, backups and OS clutter
 .env
 .env.*
 *.keystore
 *.jks
-memevault-backup-*.json
-desktop/memevault_*.json
+doclip-backup-*.json
+desktop/doclip_*.json
 .DS_Store
 Thumbs.db
