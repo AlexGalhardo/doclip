@@ -66,6 +66,7 @@ jobs:
       - name: Verify packaging shell scripts syntax
         run: |
           bash -n packaging/linux/build-deb.sh
+          bash -n packaging/linux/build-appimage.sh
           bash -n packaging/macos/build-dmg.sh
 
   web-frontend:
@@ -180,7 +181,7 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
-      - name: Smoke-test Debian .deb packaging
+      - name: Smoke-test Debian .deb & Linux AppImage packaging
         run: |
           mkdir -p dist-smoke
           printf '#!/bin/sh\necho smoke\n' > dist-smoke/doclip-desktop
@@ -188,6 +189,8 @@ jobs:
           chmod +x dist-smoke/doclip-desktop dist-smoke/doclip-web
           bash packaging/linux/build-deb.sh 0.7.0 dist-smoke/doclip-desktop dist-smoke/doclip-web dist-smoke
           test -f dist-smoke/doclip_0.7.0_amd64.deb
+          bash packaging/linux/build-appimage.sh 0.7.0 dist-smoke/doclip-desktop dist-smoke/doclip-web dist-smoke x86_64
+          test -x dist-smoke/DoClip-0.7.0-x86_64.AppImage
 
   desktop-macos:
     name: Desktop macOS (fmt, clippy, tests & FFmpeg E2E)

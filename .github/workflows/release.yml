@@ -74,7 +74,7 @@ jobs:
           path: dist/*.exe
 
   build-linux:
-    name: Build Linux x64 (Debian .deb Installer + Portable)
+    name: Build Linux x64 (Debian .deb + AppImage + Portable)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -105,7 +105,7 @@ jobs:
       - name: Build doclip-desktop (Linux x64)
         working-directory: desktop
         run: cargo build --release
-      - name: Package Linux Debian .deb installer & tar.gz archive
+      - name: Package Linux Debian .deb, AppImage & tar.gz archive
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
@@ -118,12 +118,14 @@ jobs:
           cp desktop/target/release/doclip-desktop dist/doclip-desktop-linux-x64
           tar -czf dist/doclip-linux-x64.tar.gz -C dist doclip-desktop-linux-x64 doclip-web-linux-x64
           bash packaging/linux/build-deb.sh "$VERSION" desktop/target/release/doclip-desktop web/target/release/doclip-web dist
-          ls -lh dist/doclip_*.deb dist/doclip-linux-x64.tar.gz
+          bash packaging/linux/build-appimage.sh "$VERSION" desktop/target/release/doclip-desktop web/target/release/doclip-web dist x86_64
+          ls -lh dist/doclip_*.deb dist/DoClip-*-x86_64.AppImage dist/doclip-linux-x64.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: |
             dist/doclip_*_amd64.deb
+            dist/DoClip-*-x86_64.AppImage
             dist/doclip-linux-x64.tar.gz
 
   build-macos:
