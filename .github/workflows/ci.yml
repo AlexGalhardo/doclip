@@ -88,6 +88,20 @@ jobs:
           test -f public/build/assets/app.js
           test -f public/build/assets/app.css
 
+  commercial-site:
+    name: Commercial Site (Astro 7.5 + Tailwind v4)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies & build static site
+        working-directory: site
+        run: |
+          bun install --frozen-lockfile || bun install
+          bun run build
+          test -f dist/index.html
+          test -f dist/images/doclip-home.png
+
   web-rust:
     name: Web Backend (Rust fmt, clippy, unit & API tests)
     runs-on: ubuntu-latest
