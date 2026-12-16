@@ -13,7 +13,7 @@
 <a href="desktop/Cargo.toml"><img src="https://img.shields.io/badge/rust-1.99%2B-orange?logo=rust&logoColor=white" alt="Rust 1.99+"></a>
 <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 
-### Save, edit, and play every short clip locally on Windows, macOS, Linux, and Android
+### Download, save, edit, and play short videos clips from YouTube, TikTok, X.com, Instagram and Reddit on Windows, MacOS, Linux, and Android
 
 **[Website](https://alexgalhardo.github.io/doclip)** · **[Download Latest Release](https://github.com/AlexGalhardo/doclip/releases/latest)** · **[Changelog](CHANGELOG.md)** · **[Documentation](docs/)**
 
