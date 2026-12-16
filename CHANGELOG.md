@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **site:** Add a 100% static Astro 7.5 + Tailwind CSS v4 commercial landing page in `site/` with interactive product-in-action visuals, OS download selector, MCP terminal guide, `gemini-frontend-design` skill, and automated GitHub Pages deployment (`alexgalhardo.github.io/doclip`) ([8267621](https://github.com/AlexGalhardo/doclip/commit/82676214e26784ffdd6f3e4b7f843f19d7e0f7d5))
 - **packaging:** Add native OS installers for Windows via Inno Setup 6 (`packaging/windows/doclip.iss`, `make-ico.ps1`, `build-installer.bat`), Debian/Ubuntu/Mint Linux via `.deb` (`packaging/linux/build-deb.sh`), universal Linux via `.AppImage` (`packaging/linux/build-appimage.sh`), and macOS via signed `DoClip.app` inside `.dmg` (`packaging/macos/build-dmg.sh`) ([f591e53](https://github.com/AlexGalhardo/doclip/commit/f591e53c71c2042fe10c4974e75ca54ec36ca66d), [672388c](https://github.com/AlexGalhardo/doclip/commit/672388c5e29b2a68e9603fc7f28621b7f9fd64fe))
 - **ci:** Automate building all 4 native OS installers (Windows Inno Setup, Linux `.deb` + `.AppImage`, macOS `.dmg`) in `.github/workflows/release.yml` and add cross-platform packaging smoke tests to `.github/workflows/ci.yml` ([b0c94a9](https://github.com/AlexGalhardo/doclip/commit/b0c94a9b15b2661c712dcac3e89eb110e13872ff), [672388c](https://github.com/AlexGalhardo/doclip/commit/672388c5e29b2a68e9603fc7f28621b7f9fd64fe))
 
