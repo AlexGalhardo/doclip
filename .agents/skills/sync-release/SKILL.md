@@ -17,7 +17,8 @@ description: Compiles and publishes synchronized DoClip releases (Desktop Window
 3. **Build & Publish:**
    - Ensure `RUSTC_WRAPPER=sccache` and `rust-lld.exe` are on `PATH` for fast local compilation.
    - Run `build-all-release.bat --publish` (builds Web, Desktop, and Mobile APK with the same `DOCLIP_BUILD_STAMP`, titles the release `"Build DD-MM-YYYY HH:mm"`, and uploads all 3 artifacts via `gh release create`).
-4. **Post-release Verification:**
-   - Smoke-test `desktop/doclip-desktop_<stamp>.exe --version`.
-   - Verify all 3 release assets via `gh release view <tag>`.
+4. **Post-release Verification & Local `.exe` Refresh (Mandatory):**
+   - Refresh local Windows binaries for immediate local testing: update `desktop/doclip-desktop.exe`, `desktop/doclip-desktop-<tag>.exe` (removing obsolete older `desktop/doclip-desktop-v*.exe` files), and `web/doclip-web.exe` from the published GitHub Release (`gh release download <tag>`) or local `--release` build.
+   - Smoke-test `desktop/doclip-desktop.exe --version` and `desktop/doclip-desktop-<tag>.exe --version`.
+   - Verify all release assets via `gh release view <tag>`.
    - Commit and push updated `Cargo.lock` files if modified by the version bump.
