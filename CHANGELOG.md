@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-17
+
+### Added
+
+- **edit:** Make the `Trim Range` bar directly interactive across Desktop, Web, and Mobile with draggable Start/End handles, a draggable center trim window, a live red playhead, one-click `Preview Trim`, and real-time playback looping inside `[start, end]` without needing manual `MM:SS` typing.
+- **edit:** Allow moving an existing visual crop box (drawn freehand or applied via `9:16`, `1:1`, or `16:9` presets) anywhere across the video frame while preserving its exact `width x height` dimensions clamped inside the video bounds across Desktop, Web, and Mobile.
+
+### Changed
+
+- **workflow:** Codify the sequential release-per-PR rule in `AGENTS.md`, `.agents/rules/code-style-and-git.md`, and `.agents/workflows/rust-session.md` so every new PR targeting `main` represents the next sequential SemVer release.
+- **site:** Point direct hero OS installer buttons to the `v0.10.0` release artifacts (`.exe`, `.dmg`, `.deb`, `.apk`).
+- **release:** Bump Desktop, Web, and Mobile crate versions to `0.10.0` and Android `versionCode` to `4`.
+
 ## [0.9.0] - 2026-12-17
 
 ### Added
