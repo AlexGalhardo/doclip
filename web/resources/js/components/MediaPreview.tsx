@@ -37,6 +37,21 @@ export interface CropOverlay {
     height: number;
 }
 
+export interface TrimWindow {
+    start: number;
+    end: number;
+}
+
+export interface SeekRequest {
+    time: number;
+    autoPlay?: boolean;
+    nonce: number;
+}
+
+type CropDragState =
+    | { kind: "create"; originX: number; originY: number }
+    | { kind: "move"; offsetX: number; offsetY: number; boxW: number; boxH: number };
+
 interface MediaPreviewProps {
     asset?: MediaAsset | null;
     remotePreview?: RemotePreviewInfo | null;
@@ -49,6 +64,9 @@ interface MediaPreviewProps {
     cropOverlay?: CropOverlay | null;
     interactiveCrop?: boolean;
     onCropChange?: (crop: CropOverlay) => void;
+    trimRange?: TrimWindow | null;
+    seekRequest?: SeekRequest | null;
+    onPlaybackTime?: (currentTime: number, playing: boolean) => void;
     onTimeCapture?: (kind: "start" | "end", currentTime: number) => void;
     onMetadataLoaded?: (meta: { duration: number; width: number; height: number }) => void;
 }
@@ -65,6 +83,9 @@ export function MediaPreview({
     cropOverlay,
     interactiveCrop = false,
     onCropChange,
+    trimRange,
+    seekRequest,
+    onPlaybackTime,
     onTimeCapture,
     onMetadataLoaded,
 }: MediaPreviewProps) {
@@ -76,7 +97,8 @@ export function MediaPreview({
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const stageRef = useRef<HTMLDivElement | null>(null);
-    const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
+    const cropDragRef = useRef<CropDragState | null>(null);
+    const [movingCrop, setMovingCrop] = useState(false);
 
     const [playing, setPlaying] = useState(false);
     const [speed, setSpeed] = useState<number>(1);
@@ -116,6 +138,19 @@ export function MediaPreview({
             audioRef.current.muted = muted;
         }
     }, [volume, muted, src]);
+
+    useEffect(() => {
+        if (!seekRequest) return;
+        const el = isAudio ? audioRef.current : videoRef.current;
+        if (!el) return;
+        const maxDur = el.duration || duration || 600;
+        const clamped = Math.max(0, Math.min(maxDur, seekRequest.time));
+        el.currentTime = clamped;
+        setCurrentTime(clamped);
+        if (seekRequest.autoPlay) {
+            void el.play().catch(() => {});
+        }
+    }, [seekRequest, isAudio, duration]);
 
     // Stage 1 remote URL preview
     if (remotePreview) {
@@ -170,8 +205,16 @@ export function MediaPreview({
     const togglePlayPause = () => {
         const el = activeMediaEl();
         if (!el) return;
-        if (el.paused) void el.play();
-        else el.pause();
+        if (el.paused) {
+            if (trimRange && trimRange.end > trimRange.start + 0.1) {
+                if (el.currentTime < trimRange.start || el.currentTime >= trimRange.end - 0.05) {
+                    el.currentTime = trimRange.start;
+                }
+            }
+            void el.play();
+        } else {
+            el.pause();
+        }
     };
 
     const seekBy = (delta: number) => {
@@ -240,7 +283,7 @@ export function MediaPreview({
         }
     };
 
-    // Visual mouse-drag crop handlers
+    // Visual mouse-drag crop handlers (click inside existing box to move, outside to draw new)
     const handleCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
         if (!interactiveCrop || !onCropChange || !containerRef.current || width <= 0 || height <= 0)
             return;
@@ -248,7 +291,30 @@ export function MediaPreview({
         const rect = containerRef.current.getBoundingClientRect();
         const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-        dragOriginRef.current = { x: nx, y: ny };
+        const px = nx * width;
+        const py = ny * height;
+
+        if (
+            cropOverlay &&
+            cropOverlay.width >= 16 &&
+            cropOverlay.height >= 16 &&
+            px >= cropOverlay.x &&
+            px <= cropOverlay.x + cropOverlay.width &&
+            py >= cropOverlay.y &&
+            py <= cropOverlay.y + cropOverlay.height
+        ) {
+            cropDragRef.current = {
+                kind: "move",
+                offsetX: px - cropOverlay.x,
+                offsetY: py - cropOverlay.y,
+                boxW: cropOverlay.width,
+                boxH: cropOverlay.height,
+            };
+            setMovingCrop(true);
+        } else {
+            cropDragRef.current = { kind: "create", originX: nx, originY: ny };
+            setMovingCrop(false);
+        }
         e.currentTarget.setPointerCapture(e.pointerId);
     };
 
@@ -256,7 +322,7 @@ export function MediaPreview({
         if (
             !interactiveCrop ||
             !onCropChange ||
-            !dragOriginRef.current ||
+            !cropDragRef.current ||
             !containerRef.current ||
             width <= 0 ||
             height <= 0
@@ -266,8 +332,19 @@ export function MediaPreview({
         const rect = containerRef.current.getBoundingClientRect();
         const cx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const cy = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-        const ox = dragOriginRef.current.x;
-        const oy = dragOriginRef.current.y;
+        const drag = cropDragRef.current;
+
+        if (drag.kind === "move") {
+            const boxW = Math.min(width, drag.boxW);
+            const boxH = Math.min(height, drag.boxH);
+            const nextX = Math.max(0, Math.min(width - boxW, Math.round(cx * width - drag.offsetX)));
+            const nextY = Math.max(0, Math.min(height - boxH, Math.round(cy * height - drag.offsetY)));
+            onCropChange({ x: nextX, y: nextY, width: boxW, height: boxH });
+            return;
+        }
+
+        const ox = drag.originX;
+        const oy = drag.originY;
         const x = Math.round(Math.min(ox, cx) * width);
         const y = Math.round(Math.min(oy, cy) * height);
         let w = Math.max(16, Math.round(Math.abs(cx - ox) * width));
@@ -280,7 +357,8 @@ export function MediaPreview({
     };
 
     const handleCropPointerUp = () => {
-        dragOriginRef.current = null;
+        cropDragRef.current = null;
+        setMovingCrop(false);
     };
 
     const progressPct =
@@ -405,10 +483,39 @@ export function MediaPreview({
                                 playsInline
                                 src={src}
                                 className="max-h-[440px] max-w-full bg-black"
-                                onPlay={() => setPlaying(true)}
-                                onPause={() => setPlaying(false)}
-                                onEnded={() => setPlaying(false)}
-                                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                                onPlay={() => {
+                                    setPlaying(true);
+                                    onPlaybackTime?.(videoRef.current?.currentTime ?? currentTime, true);
+                                }}
+                                onPause={() => {
+                                    setPlaying(false);
+                                    onPlaybackTime?.(videoRef.current?.currentTime ?? currentTime, false);
+                                }}
+                                onEnded={(e) => {
+                                    const el = e.currentTarget;
+                                    if (trimRange && trimRange.end > trimRange.start + 0.1) {
+                                        el.currentTime = trimRange.start;
+                                        void el.play().catch(() => {});
+                                        return;
+                                    }
+                                    setPlaying(false);
+                                    onPlaybackTime?.(el.currentTime, false);
+                                }}
+                                onTimeUpdate={(e) => {
+                                    const el = e.currentTarget;
+                                    let t = el.currentTime;
+                                    if (
+                                        trimRange &&
+                                        trimRange.end > trimRange.start + 0.1 &&
+                                        !el.paused &&
+                                        t >= trimRange.end
+                                    ) {
+                                        el.currentTime = trimRange.start;
+                                        t = trimRange.start;
+                                    }
+                                    setCurrentTime(t);
+                                    onPlaybackTime?.(t, !el.paused);
+                                }}
                                 onLoadedMetadata={(e) => {
                                     const el = e.currentTarget;
                                     el.playbackRate = speed;
@@ -422,11 +529,23 @@ export function MediaPreview({
                                     });
                                 }}
                             />
-                            {overlayStyle && (
+                            {overlayStyle && cropOverlay && (
                                 <div
-                                    className="pointer-events-none absolute border-2 border-white bg-white/15 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+                                    className={`absolute flex items-start justify-center border-2 border-white bg-white/15 pt-1 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] ${
+                                        interactiveCrop
+                                            ? movingCrop
+                                                ? "cursor-grabbing"
+                                                : "cursor-grab"
+                                            : "pointer-events-none"
+                                    }`}
                                     style={overlayStyle}
-                                />
+                                >
+                                    <span className="pointer-events-none rounded bg-black/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                                        {cropOverlay.width}×{cropOverlay.height} · ({cropOverlay.x},
+                                        {cropOverlay.y})
+                                        {interactiveCrop ? " · Drag to move" : ""}
+                                    </span>
+                                </div>
                             )}
                         </div>
 

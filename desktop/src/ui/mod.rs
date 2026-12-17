@@ -42,7 +42,9 @@ use crate::ui::assets::LOGO_ASSET_PATH;
 use crate::ui::common::{PageId, accent_fg, apply_theme_and_zoom, indigo_soft};
 use crate::ui::configuracoes::render_configuracoes_page;
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
-use crate::ui::edit_video::{EditVideoUiState, VisualCropBox, render_edit_video_page};
+use crate::ui::edit_video::{
+    EditVideoUiState, TrimDragMode, VisualCropBox, render_edit_video_page,
+};
 use crate::ui::history::render_history_page;
 use crate::ui::mcp::render_mcp_page;
 use crate::ui::modals::{ActiveModal, ModalInputs, render_active_modal};
@@ -590,7 +592,8 @@ impl DoClipApp {
                 self.edit_ui.local_width = 0;
                 self.edit_ui.local_height = 0;
                 self.edit_ui.crop_box = None;
-                self.edit_ui.dragging_origin = None;
+                self.edit_ui.crop_drag = None;
+                self.edit_ui.trim_drag = None;
             }
             if !self.split_ui.busy {
                 self.split_ui.selected_asset_id = None;
@@ -823,6 +826,14 @@ impl DoClipApp {
                             if let Some(old) = app.preview.live_frame.replace(frame.image) {
                                 let _ = window.drop_image(old);
                             }
+                            if app.active_page == PageId::EditVideo
+                                && app.edit_ui.trim_drag.is_none()
+                                && let Some((trim_start, trim_end)) = app.edit_trim_window(cx)
+                                && app.preview.current_secs >= trim_end
+                            {
+                                app.start_live_video_stream(trim_start, window, cx);
+                                return false;
+                            }
                             cx.notify();
                         }
                         if let Some(err) = err_opt {
@@ -831,6 +842,13 @@ impl DoClipApp {
                             return false;
                         }
                         if ended {
+                            if app.active_page == PageId::EditVideo
+                                && app.edit_ui.trim_drag.is_none()
+                                && let Some((trim_start, _)) = app.edit_trim_window(cx)
+                            {
+                                app.start_live_video_stream(trim_start, window, cx);
+                                return false;
+                            }
                             app.preview.stop_stream();
                             cx.notify();
                             return false;
@@ -1058,6 +1076,60 @@ impl DoClipApp {
         self._download_poll_task = Some(task);
     }
 
+    /// Returns the active `(start_secs, end_secs)` trim window in `EditVideo` when a clip is loaded.
+    #[must_use]
+    pub fn edit_trim_window(&self, cx: &Context<Self>) -> Option<(f64, f64)> {
+        let total_dur = self.edit_ui.local_duration;
+        if total_dur <= 0.1 {
+            return None;
+        }
+        let start_raw = self.edit_ui.start_input.read(cx).value().to_string();
+        let end_raw = self.edit_ui.end_input.read(cx).value().to_string();
+        let start_s = parse_timestamp(&start_raw)
+            .unwrap_or(0.0)
+            .clamp(0.0, total_dur);
+        let end_s = parse_timestamp(&end_raw)
+            .unwrap_or(total_dur)
+            .clamp(start_s, total_dur);
+        (end_s > start_s + 0.1).then_some((start_s, end_s))
+    }
+
+    /// Updates both trim timestamp inputs from the interactive Trim Range bar.
+    pub fn set_edit_trim_range(
+        &mut self,
+        start_secs: f64,
+        end_secs: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let start_str = format_duration(start_secs);
+        let end_str = format_duration(end_secs);
+        self.edit_ui
+            .start_input
+            .update(cx, |s, cx| s.set_value(start_str, window, cx));
+        self.edit_ui
+            .end_input
+            .update(cx, |s, cx| s.set_value(end_str, window, cx));
+        cx.notify();
+    }
+
+    /// Seeks and resumes live video preview inside the freshly adjusted trim window.
+    pub fn sync_live_preview_after_trim(
+        &mut self,
+        mode: TrimDragMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((start_s, end_s)) = self.edit_trim_window(cx) else {
+            return;
+        };
+        let target = match mode {
+            TrimDragMode::Start | TrimDragMode::Window { .. } => start_s,
+            TrimDragMode::End => (end_s - 2.0).max(start_s),
+        };
+        self.start_live_video_stream(target, window, cx);
+    }
+
     pub fn select_edit_vault_asset(
         &mut self,
         asset: MediaAsset,
@@ -1070,8 +1142,13 @@ impl DoClipApp {
         self.edit_ui.local_width = asset.width;
         self.edit_ui.local_height = asset.height;
         self.edit_ui.crop_box = None;
+        self.edit_ui.crop_drag = None;
+        self.edit_ui.trim_drag = None;
         let end_str = format_duration(asset.duration_secs);
         let default_out = format!("{}_edit", asset.title);
+        self.edit_ui
+            .start_input
+            .update(cx, |s, cx| s.set_value("00:00", window, cx));
         self.edit_ui
             .end_input
             .update(cx, |s, cx| s.set_value(end_str, window, cx));
@@ -1132,6 +1209,11 @@ impl DoClipApp {
                     app.edit_ui.local_width = probe.width;
                     app.edit_ui.local_height = probe.height;
                     app.edit_ui.crop_box = None;
+                    app.edit_ui.crop_drag = None;
+                    app.edit_ui.trim_drag = None;
+                    app.edit_ui.start_input.update(cx, |s, cx| {
+                        s.set_value("00:00", window, cx);
+                    });
                     app.edit_ui.end_input.update(cx, |s, cx| {
                         s.set_value(format_duration(probe.duration_secs), window, cx);
                     });
