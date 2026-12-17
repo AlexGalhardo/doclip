@@ -31,7 +31,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 3. **Formatting:** Respect `.editorconfig` (**4 spaces**, UTF-8, LF in source/docs, CRLF in `.bat`).
 4. **Zero warnings & sequential builds on Windows (8 GB RAM):** Run `cargo test` and `cargo clippy` **sequentially** (`web/` -> `desktop/` -> `mobile/`, never in parallel) and use **`-j 1`** to avoid spawning multiple concurrent `link.exe` / linker processes.
 5. **No binaries or media in Git (with mandatory local `.exe` refresh):** Never commit `.exe`, `.apk`, `.sqlite*`, `.mp4`, `.mp3`, `.env`, or `.keystore`. Publish builds to **GitHub Releases**, and **every time a GitHub Release (`vX.Y.Z`) finishes**, always update the local ignored `desktop/doclip-desktop.exe`, `desktop/doclip-desktop-vX.Y.Z.exe` (cleaning obsolete `doclip-desktop-v*.exe`), and `web/doclip-web.exe` so the user can test locally immediately.
-6. **Conventional Commits + SemVer + Keep a Changelog:** Every release updates `CHANGELOG.md` and overwrites `STATUS.md` cleanly with a Brasília timestamp (`America/Sao_Paulo`).
+6. **Sequential Release-per-PR + Conventional Commits + SemVer + Keep a Changelog:** Every new PR targeting `main` must be the next sequential release (`release/vX.Y.Z`, PR title `chore(release): vX.Y.Z`), bumping all targets (`desktop/`, `web/`, `mobile/`, `AndroidManifest.xml`, `build-all-release.bat`, `site/src/pages/index.astro`), updating `CHANGELOG.md`, and cleanly overwriting `STATUS.md` with a Brasília timestamp (`America/Sao_Paulo`).
 7. **Critical DoClip domain rules:**
     - Default seeded user: **`alex`** / **`alex123`** (PBKDF2-HMAC-SHA256).
     - Default SQLite path: **`shared/doclip.sqlite`**.

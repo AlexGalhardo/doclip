@@ -17,7 +17,7 @@ export default function Login({ error }: LoginProps) {
     const [username, setUsername] = useState("alex");
     const [password, setPassword] = useState("");
     const [submitting, setSubmitting] = useState(false);
-    const appVersion = shared.app_version ?? "0.9.0";
+    const appVersion = shared.app_version ?? "0.10.0";
 
     useEffect(() => {
         if (!dark) {
