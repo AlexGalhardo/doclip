@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import { Lock, User, LogIn } from "lucide-react";
+import { Lock, User, LogIn, Sun, Moon } from "lucide-react";
 import { SharedProps } from "../types";
 import { normalizeLang, t } from "../i18n";
 
@@ -17,6 +17,25 @@ export default function Login({ error }: LoginProps) {
     const [username, setUsername] = useState("alex");
     const [password, setPassword] = useState("");
     const [submitting, setSubmitting] = useState(false);
+    const appVersion = shared.app_version ?? "0.9.0";
+
+    useEffect(() => {
+        if (!dark) {
+            document.documentElement.classList.remove("dark");
+        } else {
+            document.documentElement.classList.add("dark");
+        }
+    }, [dark]);
+
+    const toggleTheme = async () => {
+        const nextTheme = dark ? "light" : "dark";
+        await fetch("/api/v1/prefs", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ theme: nextTheme }),
+        });
+        router.reload({ only: ["prefs"] });
+    };
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -33,10 +52,11 @@ export default function Login({ error }: LoginProps) {
     // Tasks 13, 14, 15: Flat login directly on background (no card box, no subtitle, concise submit button)
     return (
         <div
-            className={`flex min-h-screen items-center justify-center px-4 ${
-                dark ? "bg-slate-950 text-slate-100" : "bg-white text-black"
+            className={`flex min-h-screen flex-col items-center justify-between px-4 py-6 ${
+                dark ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
             }`}
         >
+            <div />
             <div className="w-full max-w-xs">
                 <div className="flex flex-col items-center text-center">
                     <img
@@ -98,6 +118,18 @@ export default function Login({ error }: LoginProps) {
                         {submitting ? "..." : t(lang, "login.submit")}
                     </button>
                 </form>
+            </div>
+
+            <div className="flex flex-col items-center gap-1 pt-4">
+                <button
+                    type="button"
+                    onClick={toggleTheme}
+                    className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-400 transition hover:bg-slate-800/40 hover:text-slate-100"
+                >
+                    {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                    <span>{dark ? t(lang, "theme.light") : t(lang, "theme.dark")}</span>
+                </button>
+                <span className="text-xs text-slate-400">Build {appVersion}</span>
             </div>
         </div>
     );

@@ -13,8 +13,10 @@ set "DOCLIP_BUILD_STAMP=%STAMP%"
 set "DESKTOP_DIR=%PROJECT_DIR%..\desktop\"
 if exist "%DESKTOP_DIR%Cargo.toml" (
     copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" >nul
+    copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.svg" "%PROJECT_DIR%assets\logo.svg" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.png" "%PROJECT_DIR%assets\logo.png" >nul
+    copy /Y "%DESKTOP_DIR%assets\logo.png" "%PROJECT_DIR%android\res\drawable\doclip.png" >nul
 )
 
 if not defined JAVA_HOME (

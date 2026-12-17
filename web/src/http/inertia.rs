@@ -84,6 +84,7 @@ impl inertia::Middleware for HandleInertiaRequests {
 
         Ok(props! {
             auth => session_user,
+            app_version => env!("CARGO_PKG_VERSION"),
             build_tag => crate::BUILD_TAG,
             build_display => crate::BUILD_DISPLAY,
             tools => tools,

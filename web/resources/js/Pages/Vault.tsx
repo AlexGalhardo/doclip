@@ -49,7 +49,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
     const [formatFilter, setFormatFilter] = useState<"all" | "mp4" | "mp3">("all");
     const [search, setSearch] = useState("");
-    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(assets[0] ?? null);
+    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
     const [sessionDeleteEnabled, setSessionDeleteEnabledState] = useState<boolean>(
         getSessionDeleteEnabled()
     );

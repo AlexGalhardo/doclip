@@ -57,11 +57,11 @@ component MonoChip inherits Rectangle {
     border-radius: root.chip-radius;
     border-width: 1px;
     border-color: root.danger ? #dc2626 :
-                  root.active ? (root.dark-mode ? #ffffff : #000000) :
-                  (root.dark-mode ? #333333 : #d4d4d4);
+                  root.active ? (root.dark-mode ? #ffffff : #1e293b) :
+                  (root.dark-mode ? #333333 : #e2e6ec);
     background: root.danger ? #dc2626 :
-                root.active ? (root.dark-mode ? #ffffff : #000000) :
-                (root.dark-mode ? #121212 : #f5f5f5);
+                root.active ? (root.dark-mode ? #ffffff : #1e293b) :
+                (root.dark-mode ? #121212 : #ffffff);
 
     TouchArea {
         clicked => { root.clicked(); }
@@ -77,7 +77,7 @@ component MonoChip inherits Rectangle {
             font-weight: (root.active || root.danger) ? 700 : 600;
             color: root.danger ? #ffffff :
                    root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                   (root.dark-mode ? #ffffff : #000000);
+                   (root.dark-mode ? #ffffff : #1e293b);
             vertical-alignment: center;
             horizontal-alignment: center;
         }
@@ -95,7 +95,7 @@ component DrawerRow inherits Rectangle {
 
     height: 40px;
     border-radius: 9px;
-    background: root.active ? (root.dark-mode ? #ffffff : #000000) : transparent;
+    background: root.active ? (root.dark-mode ? #ffffff : #1e293b) : transparent;
 
     TouchArea {
         clicked => { root.clicked(); }
@@ -115,7 +115,7 @@ component DrawerRow inherits Rectangle {
                 font-size: 13px;
                 font-weight: 700;
                 color: root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                       (root.dark-mode ? #a3a3a3 : #525252);
+                       (root.dark-mode ? #a3a3a3 : #64748b);
                 vertical-alignment: center;
                 horizontal-alignment: center;
             }
@@ -124,7 +124,7 @@ component DrawerRow inherits Rectangle {
                 font-size: 13px;
                 font-weight: root.active ? 700 : 500;
                 color: root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                       (root.dark-mode ? #ffffff : #000000);
+                       (root.dark-mode ? #ffffff : #1e293b);
                 vertical-alignment: center;
             }
         }
@@ -134,7 +134,7 @@ component DrawerRow inherits Rectangle {
             font-size: 10px;
             font-weight: 600;
             color: root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                   (root.dark-mode ? #737373 : #737373);
+                   (root.dark-mode ? #737373 : #64748b);
             vertical-alignment: center;
         }
     }
@@ -151,7 +151,7 @@ component BottomNavTab inherits Rectangle {
     height: 46px;
     horizontal-stretch: 1;
     border-radius: 10px;
-    background: root.active ? (root.dark-mode ? #ffffff : #000000) : transparent;
+    background: root.active ? (root.dark-mode ? #ffffff : #1e293b) : transparent;
 
     TouchArea {
         clicked => { root.clicked(); }
@@ -165,7 +165,7 @@ component BottomNavTab inherits Rectangle {
             font-size: 13px;
             font-weight: 800;
             color: root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                   (root.dark-mode ? #a3a3a3 : #525252);
+                   (root.dark-mode ? #a3a3a3 : #64748b);
             horizontal-alignment: center;
         }
         Text {
@@ -173,7 +173,7 @@ component BottomNavTab inherits Rectangle {
             font-size: 10px;
             font-weight: root.active ? 700 : 500;
             color: root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                   (root.dark-mode ? #737373 : #525252);
+                   (root.dark-mode ? #737373 : #64748b);
             horizontal-alignment: center;
         }
     }
@@ -192,19 +192,19 @@ export component DoClipWindow inherits Window {
     in-out property <bool> dark-mode: true;
     property <KitTheme> theme: root.dark-mode ? KitThemes.dark : KitThemes.light;
 
-    // DoClip v0.8.0 Pure Monochrome Black & White Theme
-    property <color> bg-canvas: root.dark-mode ? #000000 : #ffffff;
-    property <color> bg-surface: root.dark-mode ? #0a0a0a : #f5f5f5;
-    property <color> bg-surface-2: root.dark-mode ? #121212 : #ebebeb;
-    property <color> bg-nav: root.dark-mode ? #050505 : #fafafa;
-    property <color> border-subtle: root.dark-mode ? #1f1f1f : #e5e5e5;
-    property <color> border-line: root.dark-mode ? #262626 : #d4d4d4;
-    property <color> border-strong: root.dark-mode ? #333333 : #a3a3a3;
-    property <color> accent-mono: root.dark-mode ? #ffffff : #000000;
+    // DoClip Theme: Pure Black in Dark mode; soft, airy gray-toned palette in Light mode
+    property <color> bg-canvas: root.dark-mode ? #000000 : #f8f9fb;
+    property <color> bg-surface: root.dark-mode ? #0a0a0a : #ffffff;
+    property <color> bg-surface-2: root.dark-mode ? #121212 : #f1f4f8;
+    property <color> bg-nav: root.dark-mode ? #050505 : #ffffff;
+    property <color> border-subtle: root.dark-mode ? #1f1f1f : #eceff4;
+    property <color> border-line: root.dark-mode ? #262626 : #e2e6ec;
+    property <color> border-strong: root.dark-mode ? #333333 : #cbd5e1;
+    property <color> accent-mono: root.dark-mode ? #ffffff : #1e293b;
     property <color> accent-fg: root.dark-mode ? #000000 : #ffffff;
-    property <color> fg-text: root.dark-mode ? #ffffff : #000000;
-    property <color> fg-sec: root.dark-mode ? #a3a3a3 : #404040;
-    property <color> fg-muted: root.dark-mode ? #737373 : #525252;
+    property <color> fg-text: root.dark-mode ? #ffffff : #1e293b;
+    property <color> fg-sec: root.dark-mode ? #a3a3a3 : #475569;
+    property <color> fg-muted: root.dark-mode ? #737373 : #64748b;
 
     // Language (i18n: "en" default, "pt", "es")
     in-out property <string> lang: "en";
@@ -227,7 +227,8 @@ export component DoClipWindow inherits Window {
     in-out property <string> login-username: "alex";
     in-out property <string> login-password: "";
     in-out property <string> login-error: "";
-    in-out property <string> build-display: "v0.8.0";
+    in-out property <string> build-display: "v0.9.0";
+    in-out property <string> app-version: "0.9.0";
 
     // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History
     in-out property <int> active-tab: 0;
@@ -459,6 +460,33 @@ export component DoClipWindow inherits Window {
                             chip-radius: 10px;
                             chip-font-size: 14px;
                             clicked => { root.login-submit(); }
+                        }
+                    }
+
+                    // Bottom theme toggle + Build version
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        padding-bottom: 4px;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            MonoChip {
+                                label: root.dark-mode ? "Light Theme" : "Dark Theme";
+                                active: false;
+                                dark-mode: root.dark-mode;
+                                chip-height: 30px;
+                                chip-radius: 8px;
+                                chip-font-size: 11px;
+                                clicked => { root.toggle-theme(); }
+                            }
+                        }
+
+                        Text {
+                            text: "Build " + root.app-version;
+                            font-size: 11px;
+                            color: root.fg-muted;
+                            horizontal-alignment: center;
                         }
                     }
                 }
@@ -2092,6 +2120,13 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.menu-open = false; root.logout(); }
                                     }
                                 }
+                            }
+
+                            Text {
+                                text: "Build " + root.app-version;
+                                font-size: 11px;
+                                color: root.fg-muted;
+                                horizontal-alignment: center;
                             }
                         }
                     }

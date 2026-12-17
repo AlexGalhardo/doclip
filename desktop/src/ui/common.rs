@@ -72,7 +72,7 @@ impl PageId {
     }
 }
 
-/// Applies pure monochrome Black & White theme (Dark = #000000 bg / #FFFFFF text; Light = #FFFFFF bg / #000000 text)
+/// Applies the DoClip theme (high-contrast monochrome Dark mode; soft, airy gray-toned Light mode)
 /// and sets UI zoom consistently across Desktop.
 pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: &mut App) {
     Theme::change(
@@ -117,25 +117,28 @@ pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: 
             theme.primary_active = Hsla::from(rgb(0xd4d4d4));
             theme.primary_foreground = pure_black;
         } else {
-            let surface = Hsla::from(rgb(0xfafafa));
-            let border = Hsla::from(rgb(0x262626));
-            let muted = Hsla::from(rgb(0x171717));
-            theme.background = pure_white;
+            let canvas = pure_white;
+            let surface = Hsla::from(rgb(0xf8f9fb));
+            let border = Hsla::from(rgb(0xe2e6ec));
+            let input_border = Hsla::from(rgb(0xd5dbe3));
+            let ink = Hsla::from(rgb(0x1e293b));
+            let muted = Hsla::from(rgb(0x64748b));
+            theme.background = canvas;
             theme.secondary = surface;
-            theme.sidebar = pure_white;
+            theme.sidebar = surface;
             theme.popover = pure_white;
             theme.border = border;
-            theme.input = border;
-            theme.foreground = pure_black;
+            theme.input = input_border;
+            theme.foreground = ink;
             theme.muted_foreground = muted;
-            theme.secondary_foreground = pure_black;
-            theme.accent_foreground = pure_black;
-            theme.popover_foreground = pure_black;
-            theme.sidebar_foreground = pure_black;
-            theme.info_foreground = pure_black;
-            theme.primary = pure_black;
-            theme.primary_hover = Hsla::from(rgb(0x1f1f1f));
-            theme.primary_active = Hsla::from(rgb(0x333333));
+            theme.secondary_foreground = ink;
+            theme.accent_foreground = ink;
+            theme.popover_foreground = ink;
+            theme.sidebar_foreground = ink;
+            theme.info_foreground = ink;
+            theme.primary = ink;
+            theme.primary_hover = Hsla::from(rgb(0x334155));
+            theme.primary_active = Hsla::from(rgb(0x475569));
             theme.primary_foreground = pure_white;
         }
     }
@@ -143,20 +146,20 @@ pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: 
     window.refresh();
 }
 
-/// Primary foreground/accent color for Pure Black & White theme.
+/// Primary foreground/accent color (white in dark mode; soft slate-800 in light mode).
 #[must_use]
 pub fn accent_fg(dark: bool) -> Hsla {
     if dark {
         gpui_kit::white()
     } else {
-        gpui_kit::black()
+        Hsla::from(rgb(0x1e293b))
     }
 }
 
-/// Monochrome high-contrast accent (white in dark mode / black in light mode).
+/// Neutral muted accent for subtle highlights.
 #[must_use]
 pub fn indigo() -> Hsla {
-    Hsla::from(rgb(0x737373))
+    Hsla::from(rgb(0x94a3b8))
 }
 
 #[must_use]
@@ -164,7 +167,7 @@ pub fn indigo_soft(dark: bool) -> Hsla {
     if dark {
         Hsla::from(rgb(0x1a1a1a))
     } else {
-        Hsla::from(rgb(0xebebeb))
+        Hsla::from(rgb(0xeef2f6))
     }
 }
 
@@ -173,7 +176,7 @@ pub fn emerald_text(dark: bool) -> Hsla {
     if dark {
         gpui_kit::white()
     } else {
-        gpui_kit::black()
+        Hsla::from(rgb(0x047857))
     }
 }
 
@@ -182,7 +185,7 @@ pub fn emerald_soft(dark: bool) -> Hsla {
     if dark {
         Hsla::from(rgb(0x171717))
     } else {
-        Hsla::from(rgb(0xededed))
+        Hsla::from(rgb(0xecfdf5))
     }
 }
 
@@ -191,18 +194,18 @@ pub fn amber_text(dark: bool) -> Hsla {
     if dark {
         gpui_kit::white()
     } else {
-        gpui_kit::black()
+        Hsla::from(rgb(0xb45309))
     }
 }
 
 #[must_use]
 pub fn red_danger() -> Hsla {
-    Hsla::from(rgb(0x111111))
+    Hsla::from(rgb(0xdc2626))
 }
 
 #[must_use]
 pub fn red_danger_hover() -> Hsla {
-    Hsla::from(rgb(0x2b2b2b))
+    Hsla::from(rgb(0xb91c1c))
 }
 
 #[must_use]
@@ -210,7 +213,7 @@ pub fn red_soft(dark: bool) -> Hsla {
     if dark {
         Hsla::from(rgb(0x1c1c1c))
     } else {
-        Hsla::from(rgb(0xe5e5e5))
+        Hsla::from(rgb(0xfef2f2))
     }
 }
 
@@ -219,7 +222,7 @@ pub fn red_text(dark: bool) -> Hsla {
     if dark {
         gpui_kit::white()
     } else {
-        gpui_kit::black()
+        Hsla::from(rgb(0xdc2626))
     }
 }
 
