@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-17
+
+### Added
+
+- **ui:** Display `Build 0.9.0` below the Light/Dark theme toggle on the Login screen and below the signed-in user card in the sidebar/drawer across Desktop, Web, and Mobile.
+
+### Changed
+
+- **theme:** Soften the Light Theme across Desktop, Web, and Mobile with airy gray surfaces (`#f8f9fb`/`#ffffff`), subtle gray borders (`#e2e6ec`/`#d5dbe3`), and balanced slate typography (`#1e293b`/`#64748b`) instead of heavy pure-black outlines.
+- **deps:** Upgrade `laravel-rust` from `0.3.0` to `0.4.0` across Desktop, Web, and Mobile.
+- **site:** Point direct hero OS installer buttons to the `v0.9.0` release artifacts (`.exe`, `.dmg`, `.deb`, `.apk`).
+- **release:** Bump Desktop, Web, and Mobile crate versions to `0.9.0` and Android `versionCode` to `3`.
+
+### Fixed
+
+- **preview:** Stop active video/audio streams and reset the video preview context whenever switching screens via the sidebar/drawer across Desktop, Web, and Mobile so clips never bleed across pages.
+- **mobile:** Fix Android Galaxy S20 FE non-fullscreen safe-area inset measurement in `DoClipActivity`, replace non-CP1252 UTF-8 glyphs with ASCII Unicode escapes for Windows `javac` compatibility, sync `android/res/drawable/doclip.png` automatically in `mobile/build-apk.bat`, and clean the Login screen logo/header.
+- **login:** Remove password placeholder dots across Desktop, Web, and Mobile Login screens.
+
 ## [0.8.0] - 2026-12-16
 
 ### Changed

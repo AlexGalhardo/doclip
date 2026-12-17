@@ -1,6 +1,6 @@
 [package]
 name = "doclip-web"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.99"
 description = "DoClip Web App (Laravel Rust + React + Inertia.js + Tailwind CSS v4 + SQLite)"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 axum = "0.8"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 http = "1"
-laravel-rust = { version = "0.3.0", features = ["database-sqlite", "inertia", "minijinja"] }
+laravel-rust = { version = "0.4.0", features = ["database-sqlite", "inertia", "minijinja"] }
 ring = "0.17.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

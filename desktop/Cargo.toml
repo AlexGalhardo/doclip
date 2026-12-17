@@ -1,6 +1,6 @@
 [package]
 name = "doclip-desktop"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.99"
 description = "DoClip Desktop Windows (Rust + GPUI Kit + Laravel Rust + SQLite)"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 gpui-kit = "1.0.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-laravel-rust = { version = "0.3.0", default-features = false, features = ["database-sqlite"] }
+laravel-rust = { version = "0.4.0", default-features = false, features = ["database-sqlite"] }
 rfd = "0.18.0"
 ring = "0.17.14"
 serde = { version = "1", features = ["derive"] }
