@@ -576,6 +576,35 @@ impl DoClipApp {
         .detach();
     }
 
+    /// Switches to another sidebar section, stopping active media streams and clearing
+    /// the current video/audio preview context so clips do not bleed across screens.
+    pub fn navigate_to(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_page != page {
+            self.stop_video_player(window, cx);
+            self.preview.clear();
+            self.vault_ui.open_dropdown = None;
+            if !self.edit_ui.busy {
+                self.edit_ui.selected_asset_id = None;
+                self.edit_ui.local_file = None;
+                self.edit_ui.local_duration = 0.0;
+                self.edit_ui.local_width = 0;
+                self.edit_ui.local_height = 0;
+                self.edit_ui.crop_box = None;
+                self.edit_ui.dragging_origin = None;
+            }
+            if !self.split_ui.busy {
+                self.split_ui.selected_asset_id = None;
+                self.split_ui.local_file = None;
+                self.split_ui.local_duration = 0.0;
+            }
+            self.active_page = page;
+        }
+        if page == PageId::History {
+            self.refresh_history();
+        }
+        cx.notify();
+    }
+
     /// Stops any live video or audio decoder stream and frees cached GPU textures.
     pub fn stop_video_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._video_pump_task = None;
@@ -1516,13 +1545,11 @@ impl Render for DoClipApp {
                                                         indigo_soft(dark)
                                                     })
                                                 })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.active_page = p;
-                                                    if p == PageId::History {
-                                                        this.refresh_history();
-                                                    }
-                                                    cx.notify();
-                                                }))
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.navigate_to(p, window, cx);
+                                                    },
+                                                ))
                                                 .child(Icon::new(icon.clone()))
                                                 .when(!side_min, |el| {
                                                     el.child(
@@ -1573,9 +1600,8 @@ impl Render for DoClipApp {
                                                     indigo_soft(dark)
                                                 })
                                             })
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.active_page = PageId::Configuracoes;
-                                                cx.notify();
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.navigate_to(PageId::Configuracoes, window, cx);
                                             }))
                                             .child(Icon::new(IconName::Settings))
                                             .when(!side_min, |el| {
@@ -1672,7 +1698,11 @@ impl Render for DoClipApp {
                                                             .icon(IconName::ArrowLeft)
                                                             .label(tr(lang, "auth.logout"))
                                                             .on_click(cx.listener(
-                                                                |_, _, _, cx| {
+                                                                |this, _, window, cx| {
+                                                                    this.stop_video_player(
+                                                                        window, cx,
+                                                                    );
+                                                                    this.preview.clear();
                                                                     cx.emit(LogoutRequested);
                                                                 },
                                                             )),
@@ -1687,12 +1717,28 @@ impl Render for DoClipApp {
                                                     .outline()
                                                     .xsmall()
                                                     .icon(IconName::ArrowLeft)
-                                                    .on_click(cx.listener(|_, _, _, cx| {
-                                                        cx.emit(LogoutRequested);
-                                                    })),
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.stop_video_player(window, cx);
+                                                            this.preview.clear();
+                                                            cx.emit(LogoutRequested);
+                                                        },
+                                                    )),
                                             ),
                                         )
-                                    }),
+                                    })
+                                    .child(
+                                        div()
+                                            .pt_1()
+                                            .text_center()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(if side_min {
+                                                format!("v{}", env!("CARGO_PKG_VERSION"))
+                                            } else {
+                                                format!("Build {}", env!("CARGO_PKG_VERSION"))
+                                            }),
+                                    ),
                             ),
                     )
                     // Main workspace area (NO fixed status/error banners — floating top-right Toasts only!)

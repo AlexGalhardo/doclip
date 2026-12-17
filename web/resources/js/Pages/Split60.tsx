@@ -34,9 +34,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
     const [sourceMode, setSourceMode] = useState<"upload" | "vault">(
         eligibleVaultVideos.length > 0 ? "vault" : "upload"
     );
-    const [selectedAssetId, setSelectedAssetId] = useState<number>(
-        eligibleVaultVideos[0]?.id ?? 0
-    );
+    const [selectedAssetId, setSelectedAssetId] = useState<number>(0);
     const [uploadedFile, setUploadedFile] = useState<File | null>(null);
     const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
     const [localDuration, setLocalDuration] = useState(0);

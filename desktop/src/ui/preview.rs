@@ -85,14 +85,21 @@ impl Default for PreviewState {
 }
 
 impl PreviewState {
+    /// Stops active streams and clears all asset, local, and remote preview state.
     pub fn clear(&mut self) {
         self.stop_stream();
         self.asset = None;
         self.local_path = None;
+        self.local_title.clear();
+        self.local_duration = 0.0;
+        self.local_size = 0;
+        self.local_width = 0;
+        self.local_height = 0;
         self.remote_preview = None;
         self.frame_image = None;
         self.live_frame = None;
         self.current_secs = 0.0;
+        self.extracting_mp3 = false;
     }
 
     pub fn stop_stream(&mut self) {
@@ -350,7 +357,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
     let badge_bg = if dark {
         gpui_kit::white()
     } else {
-        gpui_kit::black()
+        Hsla::from(rgb(0x1e293b))
     };
     let badge_fg = if dark {
         gpui_kit::black()
@@ -949,4 +956,45 @@ fn yt_ctrl_chip(id: &'static str, text: &str) -> Stateful<Div> {
         .text_color(gpui_kit::white())
         .cursor_pointer()
         .child(text.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{LocalPreview, PreviewState};
+
+    #[test]
+    fn clear_resets_all_preview_context_fields() {
+        let mut preview = PreviewState::default();
+        preview.set_local(LocalPreview {
+            path: PathBuf::from("sample.mp4"),
+            title: "Sample Clip".into(),
+            duration: 42.5,
+            size: 12_345,
+            width: 1920,
+            height: 1080,
+            frame: Some(PathBuf::from("thumb.jpg")),
+        });
+        preview.current_secs = 15.0;
+        preview.playing = true;
+        preview.extracting_mp3 = true;
+
+        preview.clear();
+
+        assert!(preview.asset.is_none());
+        assert!(preview.local_path.is_none());
+        assert!(preview.local_title.is_empty());
+        assert_eq!(preview.local_duration, 0.0);
+        assert_eq!(preview.local_size, 0);
+        assert_eq!(preview.local_width, 0);
+        assert_eq!(preview.local_height, 0);
+        assert!(preview.remote_preview.is_none());
+        assert!(preview.frame_image.is_none());
+        assert!(preview.live_frame.is_none());
+        assert_eq!(preview.current_secs, 0.0);
+        assert!(!preview.playing);
+        assert!(!preview.extracting_mp3);
+        assert!(preview.active_path().is_none());
+    }
 }

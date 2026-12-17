@@ -42,7 +42,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
     );
 
     const [sourceMode, setSourceMode] = useState<"vault" | "upload">("vault");
-    const [selectedAssetId, setSelectedAssetId] = useState<number>(videoAssets[0]?.id ?? 0);
+    const [selectedAssetId, setSelectedAssetId] = useState<number>(0);
     const [uploadedFile, setUploadedFile] = useState<File | null>(null);
     const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
     const [localMeta, setLocalMeta] = useState({ duration: 0, width: 0, height: 0 });

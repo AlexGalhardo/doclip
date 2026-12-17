@@ -88,6 +88,7 @@ export interface SharedProps {
         username: string;
         is_admin: boolean;
     } | null;
+    app_version?: string;
     build_tag: string;
     build_display: string;
     tools: ToolsStatus;

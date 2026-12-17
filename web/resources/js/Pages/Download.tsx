@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
     Download as DownloadIcon,
@@ -59,12 +59,22 @@ export default function Download({
     const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
     const [stage, setStage] = useState<DownloadStage>({ kind: "idle" });
     const [remotePreview, setRemotePreview] = useState<RemotePreviewInfo | null>(null);
-    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(recent_assets[0] ?? null);
+    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
     const [cookiesFile, setCookiesFile] = useState<string>(shared.prefs?.yt_dlp_cookies_file ?? "");
     const [cookiesBrowser, setCookiesBrowser] = useState<string>(
         shared.prefs?.yt_dlp_cookies_browser ?? ""
     );
     const [showCookies, setShowCookies] = useState<boolean>(platform === "reddit");
+
+    // Reset video preview and form context whenever switching sidebar platform links.
+    useEffect(() => {
+        setPreviewAsset(null);
+        setRemotePreview(null);
+        setUrl("");
+        setCustomName("");
+        setStage({ kind: "idle" });
+        setShowCookies(platform === "reddit");
+    }, [platform]);
 
     const saveCookiesPrefs = async (browser: string, file: string) => {
         setCookiesBrowser(browser);

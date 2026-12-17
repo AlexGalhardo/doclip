@@ -293,6 +293,11 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                             <LogOut className="h-4 w-4" />
                         </button>
                     )}
+                    <div className="pt-1 text-center text-[11px] text-slate-400">
+                        {sideMin
+                            ? `v${shared.app_version ?? "0.9.0"}`
+                            : `Build ${shared.app_version ?? "0.9.0"}`}
+                    </div>
                 </div>
             </aside>
 

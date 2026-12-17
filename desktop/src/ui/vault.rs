@@ -121,7 +121,7 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
     let inv_bg = if dark {
         gpui_kit::white()
     } else {
-        gpui_kit::black()
+        Hsla::from(rgb(0x1e293b))
     };
     let inv_fg = if dark {
         gpui_kit::black()
@@ -131,7 +131,7 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
     let inv_muted = if dark {
         Hsla::from(rgb(0x262626))
     } else {
-        Hsla::from(rgb(0xd4d4d4))
+        Hsla::from(rgb(0xe2e8f0))
     };
 
     v_flex()

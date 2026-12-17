@@ -324,6 +324,28 @@ impl UiController {
         ui.set_download_dest_path(full.into());
     }
 
+    fn reset_media_preview_context(&mut self, ui: &DoClipWindow) {
+        if !ui.get_edit_busy() {
+            self.edit_source = None;
+            ui.set_edit_source_label("No video selected".into());
+            ui.set_edit_output_name("".into());
+        }
+        if !ui.get_split_busy() {
+            self.split_source = None;
+            ui.set_split_source_label("Pick a video > 1 min (max 10 min)".into());
+            ui.set_split_plan_summary("".into());
+            ui.set_split_base_name("".into());
+            ui.set_split_parts(ModelRc::new(VecModel::from(Vec::new())));
+        }
+        if ui.get_download_stage() == 0 {
+            ui.set_download_url("".into());
+            ui.set_download_name("".into());
+            ui.set_download_progress(0);
+            ui.set_download_progress_label("".into());
+            self.update_download_dest_path(ui);
+        }
+    }
+
     fn sync_window(&self, ui: &DoClipWindow) {
         ui.set_total_size_label(format_bytes(self.snapshot.total_size_bytes).into());
         self.update_download_dest_path(ui);
@@ -511,6 +533,7 @@ pub fn run(
 
     bridge.configure(window.as_weak());
     window.set_build_display(crate::BUILD_DISPLAY.into());
+    window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_dark_mode(prefs.theme != "light");
     apply_lang_to_window(&window, Lang::from_code(&prefs.lang));
     window.set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
@@ -662,6 +685,10 @@ pub fn run(
         let weak = window.as_weak();
         window.on_select_tab(move |tab| {
             if let Some(ui) = weak.upgrade() {
+                let prev_tab = ui.get_active_tab();
+                if prev_tab != tab {
+                    st.borrow_mut().reset_media_preview_context(&ui);
+                }
                 ui.set_active_tab(tab);
                 ui.set_status_message("".into());
                 if tab == 9 {
@@ -1261,6 +1288,7 @@ pub fn run(
 
     // Back key
     {
+        let st = Rc::clone(&state);
         let weak = window.as_weak();
         window.on_back(move || {
             if let Some(ui) = weak.upgrade() {
@@ -1269,6 +1297,7 @@ pub fn run(
                 } else if ui.get_menu_open() {
                     ui.set_menu_open(false);
                 } else if ui.get_active_tab() != 0 {
+                    st.borrow_mut().reset_media_preview_context(&ui);
                     ui.set_active_tab(0);
                 } else {
                     let _ = ui.hide();

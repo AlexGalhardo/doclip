@@ -296,20 +296,30 @@ impl Render for DesktopRoot {
                     ),
             )
             .child(
-                v_flex().items_center().pb_5().child(
-                    Button::new("login-theme")
-                        .ghost()
-                        .small()
-                        .icon(if dark { IconName::Sun } else { IconName::Moon })
-                        .label(if dark {
-                            tr(lang, "theme.light")
-                        } else {
-                            tr(lang, "theme.dark")
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_theme(window, cx);
-                        })),
-                ),
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .pb_5()
+                    .child(
+                        Button::new("login-theme")
+                            .ghost()
+                            .small()
+                            .icon(if dark { IconName::Sun } else { IconName::Moon })
+                            .label(if dark {
+                                tr(lang, "theme.light")
+                            } else {
+                                tr(lang, "theme.dark")
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_theme(window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!("Build {}", env!("CARGO_PKG_VERSION"))),
+                    ),
             )
             .into_any_element()
     }
