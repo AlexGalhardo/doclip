@@ -328,6 +328,12 @@ impl UiController {
         if !ui.get_edit_busy() {
             self.edit_source = None;
             ui.set_edit_source_label("No video selected".into());
+            ui.set_edit_start("00:00".into());
+            ui.set_edit_end("00:30".into());
+            ui.set_edit_trim_start_frac(0.0);
+            ui.set_edit_trim_end_frac(1.0);
+            ui.set_edit_crop_pos_x(0.5);
+            ui.set_edit_crop_pos_y(0.5);
             ui.set_edit_output_name("".into());
         }
         if !ui.get_split_busy() {
@@ -1163,6 +1169,40 @@ pub fn run(
         });
     }
 
+    // Interactive Trim Range bar + Live Preview on Mobile Edit Video
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_edit_trim_changed(move |start_frac, end_frac| {
+            let Some(ui) = weak.upgrade() else { return };
+            let dur = st
+                .borrow()
+                .edit_source
+                .as_ref()
+                .map_or(30.0, |src| src.duration_secs.max(1.0));
+            let s = f64::from(start_frac.clamp(0.0, 0.95)) * dur;
+            let e = f64::from(end_frac.clamp(0.05, 1.0)) * dur;
+            ui.set_edit_start(format_duration(s).into());
+            ui.set_edit_end(format_duration(e.max(s + 0.5).min(dur)).into());
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_preview_edit_video(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let Some(path) = st.borrow().edit_source.as_ref().map(|src| src.path.clone()) else {
+                return;
+            };
+            let title = ui.get_edit_source_label().to_string();
+            if let Err(err) = br.play_video(&path, &title) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
     // Start Edit Video (Native Android MediaMuxer trim!)
     {
         let st = Rc::clone(&state);
@@ -1350,7 +1390,12 @@ pub(crate) fn handle_video_picked(
                 )
                 .into(),
             );
+            ui.set_edit_start("00:00".into());
             ui.set_edit_end(format_duration(duration_secs).into());
+            ui.set_edit_trim_start_frac(0.0);
+            ui.set_edit_trim_end_frac(1.0);
+            ui.set_edit_crop_pos_x(0.5);
+            ui.set_edit_crop_pos_y(0.5);
             ui.set_edit_output_name(format!("{stem}_edit").into());
             ctrl_rc.borrow_mut().edit_source = Some(PickedVideo {
                 path,

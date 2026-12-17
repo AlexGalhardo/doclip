@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import { Scissors, Upload, Crop, CheckCircle2, Loader2, RotateCcw } from "lucide-react";
+import { Scissors, Upload, Crop, CheckCircle2, Loader2, RotateCcw, Play } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
-import { CropOverlay, MediaPreview } from "../components/MediaPreview";
+import { CropOverlay, MediaPreview, SeekRequest } from "../components/MediaPreview";
 import {
     Category,
     MediaAsset,
@@ -50,6 +50,15 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
     const [startTime, setStartTime] = useState("00:00");
     const [endTime, setEndTime] = useState("");
     const [cropRect, setCropRect] = useState<CropOverlay | null>(null);
+    const [playbackTime, setPlaybackTime] = useState(0);
+    const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
+    const trimTrackRef = useRef<HTMLDivElement | null>(null);
+    const trimDragRef = useRef<
+        | { kind: "start" }
+        | { kind: "end" }
+        | { kind: "window"; anchorFrac: number; origStartFrac: number; widthFrac: number }
+        | null
+    >(null);
 
     const [outputName, setOutputName] = useState("");
     const [targetVaultId, setTargetVaultId] = useState<number>(vaults[0]?.id ?? 0);
@@ -91,6 +100,86 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
             selectedSecs,
         };
     }, [startTime, endTime, activeDuration]);
+
+    const applyTrimFrac = (frac: number, autoPlay: boolean) => {
+        const drag = trimDragRef.current;
+        if (!drag || activeDuration <= 0.1) return;
+        const minGap = Math.max(0.1, Math.min(0.5, activeDuration * 0.25));
+        const f = Math.max(0, Math.min(1, frac));
+        let nextStart = trimVisual.startSecs;
+        let nextEnd = trimVisual.endSecs;
+
+        if (drag.kind === "start") {
+            const maxStart = Math.max(0, nextEnd - minGap);
+            nextStart = Math.max(0, Math.min(maxStart, f * activeDuration));
+        } else if (drag.kind === "end") {
+            const minEnd = Math.min(activeDuration, nextStart + minGap);
+            nextEnd = Math.max(minEnd, Math.min(activeDuration, f * activeDuration));
+        } else {
+            const w = Math.max(minGap / activeDuration, Math.min(1, drag.widthFrac));
+            const maxStartFrac = Math.max(0, 1 - w);
+            const nextStartFrac = Math.max(
+                0,
+                Math.min(maxStartFrac, drag.origStartFrac + (f - drag.anchorFrac))
+            );
+            nextStart = nextStartFrac * activeDuration;
+            nextEnd = Math.min(activeDuration, (nextStartFrac + w) * activeDuration);
+        }
+
+        setStartTime(formatDuration(nextStart));
+        setEndTime(formatDuration(nextEnd));
+        const scrubTarget =
+            drag.kind === "end"
+                ? autoPlay
+                    ? Math.max(nextStart, nextEnd - 2)
+                    : nextEnd
+                : nextStart;
+        setSeekRequest({ time: scrubTarget, autoPlay, nonce: Date.now() + Math.random() });
+    };
+
+    const handleTrimPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (activeDuration <= 0.1 || !trimTrackRef.current) return;
+        e.preventDefault();
+        const rect = trimTrackRef.current.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const sFrac = Math.max(0, Math.min(1, trimVisual.startSecs / activeDuration));
+        const eFrac = Math.max(0, Math.min(1, trimVisual.endSecs / activeDuration));
+        const handleTol = Math.max(0.025, Math.min(0.075, 16 / Math.max(1, rect.width)));
+
+        if (Math.abs(frac - sFrac) <= handleTol) {
+            trimDragRef.current = { kind: "start" };
+        } else if (Math.abs(frac - eFrac) <= handleTol) {
+            trimDragRef.current = { kind: "end" };
+        } else if (frac > sFrac && frac < eFrac) {
+            trimDragRef.current = {
+                kind: "window",
+                anchorFrac: frac,
+                origStartFrac: sFrac,
+                widthFrac: eFrac - sFrac,
+            };
+        } else if (frac < sFrac) {
+            trimDragRef.current = { kind: "start" };
+        } else {
+            trimDragRef.current = { kind: "end" };
+        }
+        e.currentTarget.setPointerCapture(e.pointerId);
+        applyTrimFrac(frac, false);
+    };
+
+    const handleTrimPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!trimDragRef.current || !trimTrackRef.current) return;
+        const rect = trimTrackRef.current.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        applyTrimFrac(frac, false);
+    };
+
+    const handleTrimPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!trimDragRef.current || !trimTrackRef.current) return;
+        const rect = trimTrackRef.current.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        applyTrimFrac(frac, true);
+        trimDragRef.current = null;
+    };
 
     const applyPreset = (ratioW: number, ratioH: number) => {
         if (activeWidth <= 0 || activeHeight <= 0) {
@@ -251,6 +340,13 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                             cropOverlay={cropRect}
                             interactiveCrop={true}
                             onCropChange={(next) => setCropRect(next)}
+                            trimRange={
+                                activeDuration > 0.1
+                                    ? { start: trimVisual.startSecs, end: trimVisual.endSecs }
+                                    : null
+                            }
+                            seekRequest={seekRequest}
+                            onPlaybackTime={(time) => setPlaybackTime(time)}
                             onMetadataLoaded={(meta) => {
                                 setLocalMeta(meta);
                                 if (!endTime && meta.duration > 0) {
@@ -264,28 +360,81 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                             }}
                         />
 
-                        {/* Visual Trim Range Bar */}
+                        {/* Interactive Visual Trim Range Bar (drag handles or whole window; loops live preview!) */}
                         <div className="space-y-2 border-t border-slate-800 pt-4">
-                            <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-white">Trim Range</span>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="flex items-center gap-2">
+                                    <span className="font-bold text-white">Trim Range</span>
+                                    {activeDuration > 0.1 && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setSeekRequest({
+                                                    time: trimVisual.startSecs,
+                                                    autoPlay: true,
+                                                    nonce: Date.now() + Math.random(),
+                                                })
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-800"
+                                        >
+                                            <Play className="h-3 w-3" />
+                                            Preview Trim
+                                        </button>
+                                    )}
+                                </div>
                                 <span className="font-mono text-slate-300">
                                     {activeDuration > 0
-                                        ? `${formatDuration(trimVisual.startSecs)} -> ${formatDuration(trimVisual.endSecs)} (${trimVisual.selectedSecs.toFixed(1)}s selected)`
-                                        : "Select a clip to preview trim range"}
+                                        ? `${formatDuration(trimVisual.startSecs)} -> ${formatDuration(trimVisual.endSecs)} (${trimVisual.selectedSecs.toFixed(1)}s · drag handles or window)`
+                                        : "Select a clip to drag and preview trim range"}
                                 </span>
                             </div>
-                            <div className="relative h-11 w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+                            <div
+                                ref={trimTrackRef}
+                                onPointerDown={handleTrimPointerDown}
+                                onPointerMove={handleTrimPointerMove}
+                                onPointerUp={handleTrimPointerUp}
+                                className="relative h-12 w-full cursor-pointer touch-none select-none overflow-hidden rounded-xl border border-slate-800 bg-slate-950"
+                            >
+                                {/* Dimmed outside regions */}
                                 <div
-                                    className="absolute inset-y-0 flex items-center justify-center border-x-2 border-white bg-white/10 font-mono text-xs font-semibold text-white"
+                                    className="pointer-events-none absolute inset-y-0 left-0 bg-black/45"
+                                    style={{ width: `${trimVisual.leftPct}%` }}
+                                />
+                                <div
+                                    className="pointer-events-none absolute inset-y-0 right-0 bg-black/45"
+                                    style={{
+                                        width: `${Math.max(0, 100 - (trimVisual.leftPct + trimVisual.widthPct))}%`,
+                                    }}
+                                />
+                                {/* Active Draggable Window + Start/End Handles */}
+                                <div
+                                    className="absolute inset-y-0 flex cursor-grab items-center justify-between border-y-2 border-white bg-white/15 font-mono text-xs font-semibold text-white"
                                     style={{
                                         left: `${trimVisual.leftPct}%`,
                                         width: `${trimVisual.widthPct}%`,
                                     }}
                                 >
-                                    {activeDuration > 0
-                                        ? `${trimVisual.selectedSecs.toFixed(1)}s window`
-                                        : "Full duration"}
+                                    <div className="flex h-full w-3 shrink-0 cursor-ew-resize items-center justify-center bg-white">
+                                        <span className="h-4 w-0.5 rounded-full bg-black" />
+                                    </div>
+                                    <span className="truncate px-1">
+                                        {activeDuration > 0
+                                            ? `${trimVisual.selectedSecs.toFixed(1)}s window`
+                                            : "Full duration"}
+                                    </span>
+                                    <div className="flex h-full w-3 shrink-0 cursor-ew-resize items-center justify-center bg-white">
+                                        <span className="h-4 w-0.5 rounded-full bg-black" />
+                                    </div>
                                 </div>
+                                {/* Live Playhead */}
+                                {activeDuration > 0.1 && (
+                                    <div
+                                        className="pointer-events-none absolute inset-y-0 w-0.5 bg-red-500"
+                                        style={{
+                                            left: `${Math.max(0, Math.min(100, (playbackTime / activeDuration) * 100))}%`,
+                                        }}
+                                    />
+                                )}
                             </div>
                         </div>
 
@@ -382,15 +531,24 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                 <select
                                     value={selectedAssetId}
                                     onChange={(e) => {
-                                        setSelectedAssetId(Number(e.target.value));
+                                        const nextId = Number(e.target.value);
+                                        setSelectedAssetId(nextId);
                                         setResultAsset(null);
                                         setCropRect(null);
+                                        setStartTime("00:00");
+                                        const found = videoAssets.find((a) => a.id === nextId);
+                                        setEndTime(
+                                            found ? formatDuration(found.duration_secs) : ""
+                                        );
+                                        setPlaybackTime(0);
                                     }}
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-xs text-white"
                                 >
-                                    {videoAssets.length === 0 && (
-                                        <option value={0}>No videos yet</option>
-                                    )}
+                                    <option value={0}>
+                                        {videoAssets.length === 0
+                                            ? "No videos yet"
+                                            : "Select a video..."}
+                                    </option>
                                     {videoAssets.map((a) => (
                                         <option key={a.id} value={a.id}>
                                             {a.file_name} ({formatDuration(a.duration_secs)})

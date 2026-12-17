@@ -276,11 +276,15 @@ export component DoClipWindow inherits Window {
     in-out property <int> download-progress: 0;
     in-out property <string> download-progress-label: "";
 
-    // Edit Video form (visual crop presets — no manual numeric X/Y/W/H inputs!)
+    // Edit Video form (visual movable crop + interactive trim bar — no manual X/Y/W/H!)
     in-out property <string> edit-source-label: "No video selected";
     in-out property <string> edit-start: "00:00";
     in-out property <string> edit-end: "00:30";
+    in-out property <float> edit-trim-start-frac: 0.0;
+    in-out property <float> edit-trim-end-frac: 1.0;
     in-out property <string> edit-crop-preset: "9:16";
+    in-out property <float> edit-crop-pos-x: 0.5;
+    in-out property <float> edit-crop-pos-y: 0.5;
     in-out property <string> edit-output-name: "";
     in-out property <bool> edit-busy: false;
 
@@ -321,6 +325,8 @@ export component DoClipWindow inherits Window {
     callback download-inputs-changed();
     callback start-download();
     callback start-edit();
+    callback edit-trim-changed(float, float);
+    callback preview-edit-video();
     callback start-split60();
     callback save-server-url(string);
     callback back();
@@ -1174,88 +1180,170 @@ export component DoClipWindow inherits Window {
                                 alignment: start;
                                 spacing: 12px;
 
-                                // Interactive Visual Crop Preview Stage
+                                // Interactive Movable Visual Crop Preview Stage
                                 Rectangle {
                                     height: 196px;
                                     border-radius: 12px;
                                     border-width: 1px;
                                     border-color: root.border-strong;
-                                    background: root.dark-mode ? #070707 : #efefef;
+                                    background: root.dark-mode ? #070707 : #eef1f6;
                                     clip: true;
 
-                                    HorizontalLayout {
-                                        alignment: center;
-                                        padding: 10px;
+                                    property <length> crop-w: root.edit-crop-preset == "9:16" ? 104px :
+                                                              root.edit-crop-preset == "1:1" ? 156px : parent.width - 20px;
+                                    property <length> crop-h: root.edit-crop-preset == "9:16" ? 168px :
+                                                              root.edit-crop-preset == "1:1" ? 156px : 172px;
 
-                                        Rectangle {
-                                            width: root.edit-crop-preset == "9:16" ? 104px :
-                                                   root.edit-crop-preset == "1:1" ? 174px : 280px;
-                                            height: 174px;
-                                            border-radius: 6px;
-                                            border-width: 1.5px;
-                                            border-color: root.accent-mono;
-                                            background: root.bg-surface-2;
+                                    TouchArea {
+                                        moved => {
+                                            if (self.pressed && parent.width > 1px && parent.height > 1px) {
+                                                root.edit-crop-pos-x = clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                root.edit-crop-pos-y = clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                            }
+                                        }
+                                        clicked => { root.preview-edit-video(); }
+                                    }
 
-                                            VerticalLayout {
-                                                padding: 8px;
-                                                alignment: space-between;
+                                    Rectangle {
+                                        width: parent.crop-w;
+                                        height: parent.crop-h;
+                                        x: 10px + max(0px, parent.width - 20px - self.width) * root.edit-crop-pos-x;
+                                        y: 10px + max(0px, parent.height - 20px - self.height) * root.edit-crop-pos-y;
+                                        border-radius: 6px;
+                                        border-width: 1.5px;
+                                        border-color: root.accent-mono;
+                                        background: root.bg-surface-2;
 
-                                                Rectangle {
-                                                    height: 22px;
-                                                    border-radius: 6px;
-                                                    border-width: 1px;
-                                                    border-color: root.border-strong;
-                                                    background: root.bg-canvas;
-                                                    Text {
-                                                        text: root.edit-crop-preset == "9:16" ? "9:16 Reels" :
-                                                              root.edit-crop-preset == "1:1" ? "1:1 Square" : "16:9 Original";
-                                                        font-size: 10px;
-                                                        font-weight: 700;
-                                                        color: root.fg-text;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
-                                                    }
-                                                }
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            alignment: space-between;
 
+                                            Rectangle {
+                                                height: 22px;
+                                                border-radius: 6px;
+                                                border-width: 1px;
+                                                border-color: root.border-strong;
+                                                background: root.bg-canvas;
                                                 Text {
-                                                    text: "▶";
-                                                    font-size: 20px;
+                                                    text: root.edit-crop-preset == "9:16" ? "9:16 · Drag to move" :
+                                                          root.edit-crop-preset == "1:1" ? "1:1 · Drag to move" : "16:9 Original";
+                                                    font-size: 10px;
+                                                    font-weight: 700;
                                                     color: root.fg-text;
                                                     horizontal-alignment: center;
+                                                    vertical-alignment: center;
                                                 }
+                                            }
 
-                                                Text {
-                                                    text: root.edit-source-label;
-                                                    font-size: 10px;
-                                                    color: root.fg-sec;
-                                                    horizontal-alignment: center;
-                                                    wrap: word-wrap;
-                                                }
+                                            Text {
+                                                text: "▶";
+                                                font-size: 20px;
+                                                color: root.fg-text;
+                                                horizontal-alignment: center;
+                                            }
+
+                                            Text {
+                                                text: root.edit-source-label;
+                                                font-size: 10px;
+                                                color: root.fg-sec;
+                                                horizontal-alignment: center;
+                                                wrap: word-wrap;
                                             }
                                         }
                                     }
                                 }
 
-                                // Trim Range Indicator Bar
+                                // Interactive Trim Range Bar (touch/drag handles — auto-updates Start/End)
                                 Rectangle {
                                     border-radius: 9px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
-                                    HorizontalLayout {
+                                    VerticalLayout {
                                         padding: 10px;
-                                        alignment: space-between;
-                                        Text {
-                                            text: "Trim Range";
-                                            font-size: 11px;
-                                            font-weight: 700;
-                                            color: root.fg-text;
+                                        spacing: 8px;
+
+                                        HorizontalLayout {
+                                            alignment: space-between;
+                                            Text {
+                                                text: "Trim Range (drag bar)";
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                color: root.fg-text;
+                                            }
+                                            Text {
+                                                text: root.edit-start + " → " + root.edit-end;
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                color: root.fg-sec;
+                                            }
                                         }
-                                        Text {
-                                            text: root.edit-start + " → " + root.edit-end;
-                                            font-size: 11px;
-                                            font-weight: 700;
-                                            color: root.fg-sec;
+
+                                        Rectangle {
+                                            height: 36px;
+                                            border-radius: 8px;
+                                            border-width: 1px;
+                                            border-color: root.border-line;
+                                            background: root.bg-canvas;
+                                            clip: true;
+
+                                            property <int> drag-target: 0; // 1 = start, 2 = end
+
+                                            TouchArea {
+                                                pointer-event(ev) => {
+                                                    if (ev.kind == PointerEventKind.down && parent.width > 1px) {
+                                                        let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                        let ds = abs(frac - root.edit-trim-start-frac);
+                                                        let de = abs(frac - root.edit-trim-end-frac);
+                                                        parent.drag-target = ds <= de ? 1 : 2;
+                                                        if (parent.drag-target == 1) {
+                                                            root.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, root.edit-trim-end-frac - 0.05));
+                                                        } else {
+                                                            root.edit-trim-end-frac = clamp(frac, min(1.0, root.edit-trim-start-frac + 0.05), 1.0);
+                                                        }
+                                                        root.edit-trim-changed(root.edit-trim-start-frac, root.edit-trim-end-frac);
+                                                    } else if (ev.kind == PointerEventKind.up) {
+                                                        parent.drag-target = 0;
+                                                    }
+                                                }
+                                                moved => {
+                                                    if (self.pressed && parent.width > 1px) {
+                                                        let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                        if (parent.drag-target == 1) {
+                                                            root.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, root.edit-trim-end-frac - 0.05));
+                                                        } else if (parent.drag-target == 2) {
+                                                            root.edit-trim-end-frac = clamp(frac, min(1.0, root.edit-trim-start-frac + 0.05), 1.0);
+                                                        }
+                                                        root.edit-trim-changed(root.edit-trim-start-frac, root.edit-trim-end-frac);
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                x: parent.width * root.edit-trim-start-frac;
+                                                y: 0px;
+                                                width: max(20px, parent.width * (root.edit-trim-end-frac - root.edit-trim-start-frac));
+                                                height: 100%;
+                                                background: root.dark-mode ? #ffffff22 : #1e293b20;
+                                                border-width: 1.5px;
+                                                border-color: root.accent-mono;
+                                                border-radius: 6px;
+
+                                                Rectangle {
+                                                    x: 0px;
+                                                    y: 0px;
+                                                    width: 8px;
+                                                    height: 100%;
+                                                    background: root.accent-mono;
+                                                }
+                                                Rectangle {
+                                                    x: parent.width - 8px;
+                                                    y: 0px;
+                                                    width: 8px;
+                                                    height: 100%;
+                                                    background: root.accent-mono;
+                                                }
+                                            }
                                         }
                                     }
                                 }
