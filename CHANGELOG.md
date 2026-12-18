@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **home:** Replace horizontal wrapping filter strips on the Home (`Vault`) screen with clean web-style vertical dropdown menus (`Popover` + `dropdown_caret` on Desktop, native `<select>` on Web, and vertical dropdown lists on Mobile) for **Folder**, **Category**, and **Format** filters, matching the 5 platform Download screens.
+- **home:** Replace horizontal wrapping filter strips and remove the redundant horizontal folder tabs strip (`All Folders (...)` / per-folder pill buttons) on the Home (`Vault`) screen across Desktop, Web, and Mobile, keeping asset counts and disk usage cleanly inside the vertical Folder dropdown (`Popover` + `dropdown_caret` on Desktop, native `<select>` on Web, and vertical dropdown lists on Mobile) for **Folder**, **Category**, and **Format** filters, matching the 5 platform Download screens.
 - **site:** Point direct hero OS installer buttons to the `v0.11.0` release artifacts (`.exe`, `.dmg`, `.deb`, `.apk`).
 - **release:** Bump Desktop, Web, and Mobile crate versions to `0.11.0` and Android `versionCode` to `5`.
 

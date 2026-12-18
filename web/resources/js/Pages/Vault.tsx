@@ -357,10 +357,13 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                         }
                         className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
                     >
-                        <option value="all">{t(lang, "vault.all_folders")}</option>
+                        <option value="all">
+                            {t(lang, "vault.all_folders")} ({assets.length}) ·{" "}
+                            {formatBytes(totalVaultBytes)}
+                        </option>
                         {vaults.map((v) => (
                             <option key={v.id} value={v.id}>
-                                {v.name}
+                                exports/{v.name}/ ({v.asset_count}) · {formatBytes(v.size_bytes)}
                             </option>
                         ))}
                     </select>
@@ -394,43 +397,10 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 </div>
             </section>
 
-            {/* Option 3: Split Inspector Layout (Left: Folder Tabs + Dense Asset Table | Right: Sticky YouTube Inspector) */}
+            {/* Option 3: Split Inspector Layout (Left: Dense Asset Table | Right: Sticky YouTube Inspector) */}
             <div className="grid items-start gap-5 xl:grid-cols-12">
-                {/* LEFT PANE: Compact Folder Tabs + Optional Folder Actions + High-Density Asset Table */}
+                {/* LEFT PANE: Optional Folder Actions + High-Density Asset Table */}
                 <div className="min-w-0 space-y-3 xl:col-span-7">
-                    {/* Compact Folder Tabs Strip */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                            type="button"
-                            onClick={() => setSelectedVaultId("all")}
-                            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                                selectedVaultId === "all"
-                                    ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
-                                    : "border-neutral-300 bg-white text-black hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-900"
-                            }`}
-                        >
-                            {t(lang, "vault.all_folders")} ({assets.length}) ·{" "}
-                            {formatBytes(totalVaultBytes)}
-                        </button>
-                        {vaults.map((vault) => {
-                            const active = selectedVaultId === vault.id;
-                            return (
-                                <button
-                                    key={vault.id}
-                                    type="button"
-                                    onClick={() => setSelectedVaultId(vault.id)}
-                                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                                        active
-                                            ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
-                                            : "border-neutral-300 bg-white text-black hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-900"
-                                    }`}
-                                >
-                                    {vault.name} ({vault.asset_count})
-                                </button>
-                            );
-                        })}
-                    </div>
-
                     {/* Selected Folder Inline Context Bar */}
                     {selectedVaultId !== "all" &&
                         (() => {

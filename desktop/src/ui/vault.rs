@@ -60,7 +60,7 @@ impl VaultUiState {
 
 /// Home page — Option 3: Split Inspector (Linear/Finder layout):
 /// - Top Command Filter Bar: asset-name-only Search + 3 Dropdowns (Folder, Category, Format)
-/// - Left Pane: Compact Folder Tabs strip + inline folder actions + High-density scannable Asset Table
+/// - Left Pane: Inline selected-folder actions + High-density scannable Asset Table
 /// - Right Pane: Sticky YouTube-style Video/Audio Inspector + Inspector metadata & 2x2 action grid
 /// - Delete buttons remain strictly hidden when `session_delete_enabled == false`.
 pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
@@ -206,7 +206,7 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                 .label(active_folder_label),
                         )
                         .p_1p5()
-                        .w(px(280.))
+                        .w(px(320.))
                         .child(
                             v_flex()
                                 .w_full()
@@ -252,9 +252,10 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                                 .font_semibold()
                                                 .truncate()
                                                 .child(format!(
-                                                    "{} ({})",
+                                                    "{} ({}) · {}",
                                                     tr(lang, "vault.all_folders"),
-                                                    snap.assets.len()
+                                                    snap.assets.len(),
+                                                    format_bytes(snap.total_size_bytes)
                                                 )),
                                         )
                                         .when(folder_all_active, |row| {
@@ -298,8 +299,10 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                                 .font_medium()
                                                 .truncate()
                                                 .child(format!(
-                                                    "exports/{}/ ({})",
-                                                    v.name, v.asset_count
+                                                    "exports/{}/ ({}) · {}",
+                                                    v.name,
+                                                    v.asset_count,
+                                                    format_bytes(v.size_bytes)
                                                 )),
                                         )
                                         .when(active, |row| {
@@ -588,59 +591,18 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                         ),
                 ),
         )
-        // 2. Split Inspector Main Area (Left: Folder Tabs + Dense Table | Right: Sticky Inspector)
+        // 2. Split Inspector Main Area (Left: Dense Table | Right: Sticky Inspector)
         .child(
             h_flex()
                 .w_full()
                 .items_start()
                 .gap_4()
-                // LEFT PANE: Folder Tabs + Optional Selected Folder Action Strip + Dense Asset Table
+                // LEFT PANE: Optional Selected Folder Action Strip + Dense Asset Table
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_3()
-                        // Compact Folder Tabs Strip
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    Button::new("tab-vault-all")
-                                        .small()
-                                        .when(
-                                            app.vault_ui.selected_vault_id.is_none(),
-                                            ButtonVariants::primary,
-                                        )
-                                        .when(app.vault_ui.selected_vault_id.is_some(), |b| {
-                                            b.outline()
-                                        })
-                                        .label(format!(
-                                            "{} ({}) · {}",
-                                            tr(lang, "vault.all_folders"),
-                                            snap.assets.len(),
-                                            format_bytes(snap.total_size_bytes)
-                                        ))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.vault_ui.selected_vault_id = None;
-                                            cx.notify();
-                                        })),
-                                )
-                                .children(snap.vaults.iter().map(|v| {
-                                    let vid = v.id;
-                                    let active = app.vault_ui.selected_vault_id == Some(vid);
-                                    Button::new(format!("tab-vault-{vid}"))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(format!("{} ({})", v.name, v.asset_count))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.vault_ui.selected_vault_id = Some(vid);
-                                            cx.notify();
-                                        }))
-                                })),
-                        )
                         // Active Folder Inline Context Bar (Copy Path, Scan, Edit, Delete)
                         .when_some(selected_vault, |col, vault| {
                             let vid = vault.id;

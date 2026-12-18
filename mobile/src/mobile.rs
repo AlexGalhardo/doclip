@@ -369,11 +369,12 @@ impl UiController {
         ui.set_total_size_label(format_bytes(self.snapshot.total_size_bytes).into());
         self.update_download_dest_path(ui);
 
+        let lang = Lang::from_code(ui.get_lang().as_str());
         let mut vault_items = vec![VaultItemData {
             id: 0,
-            name: "Todas as Pastas".into(),
+            name: tr(lang, "vault.all_folders").into(),
             path: String::new().into(),
-            count_label: format!("{} itens", self.snapshot.assets.len()).into(),
+            count_label: self.snapshot.assets.len().to_string().into(),
             size_label: format_bytes(self.snapshot.total_size_bytes).into(),
             selected: self.selected_vault_id == 0,
         }];
@@ -382,7 +383,7 @@ impl UiController {
                 id: i32::try_from(v.id).unwrap_or(0),
                 name: v.name.clone().into(),
                 path: v.folder_path.clone().into(),
-                count_label: format!("{} vídeos/áudios", v.asset_count).into(),
+                count_label: v.asset_count.to_string().into(),
                 size_label: format_bytes(v.size_bytes).into(),
                 selected: self.selected_vault_id == v.id,
             });
@@ -446,27 +447,19 @@ impl UiController {
 
         ui.set_selected_vault_id(i32::try_from(self.selected_vault_id).unwrap_or(0));
         ui.set_selected_category_id(i32::try_from(self.selected_category_id).unwrap_or(0));
-        let vault_filter_label = if self.selected_vault_id > 0 {
-            self.snapshot
-                .vaults
-                .iter()
-                .find(|v| v.id == self.selected_vault_id)
-                .map(|v| v.name.clone())
-                .unwrap_or_else(|| "All Folders".into())
-        } else {
-            "All Folders".into()
-        };
+        let vault_filter_label = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id)
+            .map_or_else(|| tr(lang, "vault.all_folders"), |v| v.name.as_str());
         ui.set_vault_folder_filter_label(vault_filter_label.into());
-        let cat_filter_label = if self.selected_category_id > 0 {
-            self.snapshot
-                .categories
-                .iter()
-                .find(|c| c.id == self.selected_category_id)
-                .map(|c| c.name.clone())
-                .unwrap_or_else(|| "All Categories".into())
-        } else {
-            "All Categories".into()
-        };
+        let cat_filter_label = self
+            .snapshot
+            .categories
+            .iter()
+            .find(|c| self.selected_category_id > 0 && c.id == self.selected_category_id)
+            .map_or_else(|| tr(lang, "vault.all_categories"), |c| c.name.as_str());
         ui.set_vault_category_filter_label(cat_filter_label.into());
 
         let active_vault_label = self
@@ -699,6 +692,7 @@ pub fn run(
             let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
             prefs.lang = lang.code().to_string();
             let _ = st.borrow().backend.save_prefs(&prefs);
+            st.borrow().sync_window(&ui);
             ui.set_status_is_error(false);
             ui.set_status_is_warning(false);
             ui.set_status_message(format!("Language: {}", lang.label()).into());

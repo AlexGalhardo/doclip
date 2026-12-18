@@ -936,7 +936,7 @@ export component DoClipWindow inherits Window {
                                                     padding-right: 10px;
                                                     alignment: space-between;
                                                     Text {
-                                                        text: v.id == 0 ? v.name + " (" + v.size-label + ")" : "exports/" + v.name + "/ (" + v.size-label + ")";
+                                                        text: v.id == 0 ? v.name + " (" + v.count-label + ") · " + v.size-label : "exports/" + v.name + "/ (" + v.count-label + ") · " + v.size-label;
                                                         font-size: 12px;
                                                         font-weight: v.selected ? 700 : 500;
                                                         color: v.selected ? root.accent-fg : root.fg-text;
