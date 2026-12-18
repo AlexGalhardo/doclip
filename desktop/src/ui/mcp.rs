@@ -8,6 +8,14 @@ use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION};
 use crate::ui::DoClipApp;
 use crate::ui::common::{emerald_soft, emerald_text, indigo, indigo_soft};
 
+// MCP screen typography scaled +50% relative to standard GPUI sizes at 100% zoom:
+// text_xs (0.75rem = 12px) -> 1.125rem (18px)
+// text_sm (0.875rem = 14px) -> 1.3125rem (21px)
+// text_base (1.0rem = 16px) -> 1.5rem (24px)
+const MCP_TEXT_BODY: f32 = 1.125;
+const MCP_TEXT_SUBHEADING: f32 = 1.3125;
+const MCP_TEXT_HEADING: f32 = 1.5;
+
 pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
@@ -41,47 +49,53 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
 
     v_flex()
         .w_full()
-        .max_w(px(1080.))
-        .gap_5()
+        .max_w(px(1280.))
+        .gap_6()
         // 1. Live Local HTTP MCP Server Control
         .child(
             v_flex()
-                .p_5()
-                .gap_3()
+                .p_6()
+                .gap_4()
                 .rounded_xl()
                 .border_1()
                 .border_color(border)
                 .bg(theme.secondary)
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .justify_between()
                         .items_center()
                         .gap_3()
                         .child(
                             v_flex()
-                                .gap_0p5()
+                                .gap_1()
                                 .child(
                                     div()
-                                        .text_base()
+                                        .text_size(rems(MCP_TEXT_HEADING))
                                         .font_bold()
                                         .child("DoClip MCP Server (JSON-RPC 2.0)"),
                                 )
-                                .child(div().text_xs().text_color(muted).child(format!(
-                                    "Protocol {MCP_PROTOCOL_VERSION} · {} autonomous tools + 2 live resources · stdio & local HTTP",
-                                    tools.len()
-                                ))),
+                                .child(
+                                    div()
+                                        .text_size(rems(MCP_TEXT_BODY))
+                                        .text_color(muted)
+                                        .child(format!(
+                                            "Protocol {MCP_PROTOCOL_VERSION} · {} autonomous tools + 2 live resources · stdio & local HTTP",
+                                            tools.len()
+                                        )),
+                                ),
                         )
                         .child(
                             div()
-                                .px_3()
-                                .py_1()
+                                .px_4()
+                                .py_1p5()
                                 .rounded_full()
                                 .bg(if running {
                                     emerald_soft(dark)
                                 } else {
                                     indigo_soft(dark)
                                 })
-                                .text_xs()
+                                .text_size(rems(MCP_TEXT_BODY))
                                 .font_semibold()
                                 .text_color(if running {
                                     emerald_text(dark)
@@ -99,10 +113,12 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                     h_flex()
                         .flex_wrap()
                         .items_center()
-                        .gap_2()
+                        .gap_3()
                         .child(
                             Button::new("mcp-toggle-http")
                                 .primary()
+                                .large()
+                                .text_size(rems(MCP_TEXT_BODY))
                                 .icon(if running {
                                     IconName::SquareTerminal
                                 } else {
@@ -120,6 +136,8 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                         .child(
                             Button::new("mcp-copy-endpoint")
                                 .outline()
+                                .large()
+                                .text_size(rems(MCP_TEXT_BODY))
                                 .icon(IconName::Copy)
                                 .label("Copy HTTP Endpoint")
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -132,36 +150,38 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                 )
                 .child(
                     div()
-                        .px_3()
-                        .py_2()
+                        .px_4()
+                        .py_3()
                         .rounded_md()
                         .bg(theme.background)
                         .border_1()
                         .border_color(border)
-                        .text_xs()
+                        .text_size(rems(MCP_TEXT_BODY))
                         .text_color(muted)
-                        .child(format!("POST {endpoint}  |  GET http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/health")),
+                        .child(format!(
+                            "POST {endpoint}  |  GET http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/health"
+                        )),
                 ),
         )
         // 2. Step-by-Step Setup Tutorial for AI Agents (Claude Desktop, Cursor, Antigravity, VS Code)
         .child(
             v_flex()
-                .p_5()
-                .gap_3()
+                .p_6()
+                .gap_4()
                 .rounded_xl()
                 .border_1()
                 .border_color(border)
                 .bg(theme.secondary)
                 .child(
                     div()
-                        .text_base()
+                        .text_size(rems(MCP_TEXT_HEADING))
                         .font_bold()
                         .child("Step-by-Step Guide: Connect an AI Agent to DoClip"),
                 )
                 .child(
                     v_flex()
-                        .gap_1()
-                        .text_xs()
+                        .gap_2()
+                        .text_size(rems(MCP_TEXT_BODY))
                         .text_color(muted)
                         .child("1. Choose your transport: stdio (`--mcp`, works even when the Desktop window is closed) or local HTTP (`127.0.0.1:7337/mcp`, click Start above).")
                         .child("2. Copy one of the ready-to-use JSON configurations below using the Copy button.")
@@ -169,14 +189,12 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                         .child("4. Restart your AI agent and ask e.g.: \"List my DoClip folders, create exports/games/gta6, and download this YouTube short into it.\""),
                 )
                 .child(
-                    h_flex()
+                    v_flex()
                         .w_full()
-                        .items_start()
                         .gap_4()
                         .child(
                             v_flex()
-                                .flex_1()
-                                .min_w_0()
+                                .w_full()
                                 .gap_2()
                                 .child(
                                     h_flex()
@@ -184,7 +202,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                         .items_center()
                                         .child(
                                             div()
-                                                .text_xs()
+                                                .text_size(rems(MCP_TEXT_BODY))
                                                 .font_bold()
                                                 .text_color(indigo())
                                                 .child("Option A: stdio Transport (Recommended)"),
@@ -192,7 +210,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                         .child(
                                             Button::new("mcp-copy-stdio")
                                                 .outline()
-                                                .small()
+                                                .text_size(rems(MCP_TEXT_BODY))
                                                 .icon(IconName::Copy)
                                                 .label("Copy stdio JSON")
                                                 .on_click(cx.listener(
@@ -213,19 +231,18 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                 )
                                 .child(
                                     div()
-                                        .p_3()
+                                        .p_4()
                                         .rounded_lg()
                                         .bg(theme.background)
                                         .border_1()
                                         .border_color(border)
-                                        .text_xs()
+                                        .text_size(rems(MCP_TEXT_BODY))
                                         .child(stdio_json),
                                 ),
                         )
                         .child(
                             v_flex()
-                                .flex_1()
-                                .min_w_0()
+                                .w_full()
                                 .gap_2()
                                 .child(
                                     h_flex()
@@ -233,7 +250,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                         .items_center()
                                         .child(
                                             div()
-                                                .text_xs()
+                                                .text_size(rems(MCP_TEXT_BODY))
                                                 .font_bold()
                                                 .text_color(indigo())
                                                 .child("Option B: Local HTTP Transport"),
@@ -241,7 +258,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                         .child(
                                             Button::new("mcp-copy-http")
                                                 .outline()
-                                                .small()
+                                                .text_size(rems(MCP_TEXT_BODY))
                                                 .icon(IconName::Copy)
                                                 .label("Copy HTTP JSON")
                                                 .on_click(cx.listener(
@@ -262,12 +279,12 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                 )
                                 .child(
                                     div()
-                                        .p_3()
+                                        .p_4()
                                         .rounded_lg()
                                         .bg(theme.background)
                                         .border_1()
                                         .border_color(border)
-                                        .text_xs()
+                                        .text_size(rems(MCP_TEXT_BODY))
                                         .child(http_json),
                                 ),
                         ),
@@ -276,44 +293,49 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
         // 3. Complete MCP Tools & Resources Reference
         .child(
             v_flex()
-                .p_5()
-                .gap_3()
+                .p_6()
+                .gap_4()
                 .rounded_xl()
                 .border_1()
                 .border_color(border)
                 .bg(theme.secondary)
                 .child(
                     div()
-                        .text_base()
+                        .text_size(rems(MCP_TEXT_HEADING))
                         .font_bold()
                         .child(format!("Available MCP Tools ({}) & Resources (2)", tools.len())),
                 )
                 .child(
-                    v_flex().gap_2().children(tools.into_iter().map(|spec| {
+                    v_flex().gap_3().children(tools.into_iter().map(|spec| {
                         v_flex()
-                            .p_3()
-                            .gap_1()
+                            .p_4()
+                            .gap_1p5()
                             .rounded_lg()
                             .bg(theme.background)
                             .border_1()
                             .border_color(border)
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_size(rems(MCP_TEXT_SUBHEADING))
                                     .font_bold()
                                     .text_color(indigo())
                                     .child(spec.name),
                             )
-                            .child(div().text_xs().text_color(muted).child(spec.description))
+                            .child(
+                                div()
+                                    .text_size(rems(MCP_TEXT_BODY))
+                                    .text_color(muted)
+                                    .child(spec.description),
+                            )
                     })),
                 )
                 .child(
                     v_flex()
-                        .pt_2()
+                        .pt_3()
                         .border_t_1()
                         .border_color(border)
                         .gap_1()
-                        .text_xs()
+                        .text_size(rems(MCP_TEXT_BODY))
                         .text_color(muted)
                         .child("Resources: `doclip://snapshot` (full live Vault JSON) · `doclip://history` (activity audit log)"),
                 ),

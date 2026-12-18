@@ -34,3 +34,7 @@ DoClip supports two official `yt-dlp` authentication modes configurable directly
 - **MP4 → MP3 Extraction:** Runs `ffmpeg -vn -c:a libmp3lame -q:a 2` into `exports/<vault>/audio/<stem>_audio.mp3`, blocking duplicate extractions.
 - **60 Seconds Split:** Splits videos `> 60s` and `<= 600s` into sequential 60-second `.mp4` parts (`<base>_parte01.mp4`, `<base>_parte02.mp4`, ...).
 - **Encoder Selection:** Automatically probes `ffmpeg -encoders` and selects `libx264`, `libopenh264`, `h264_mf`, or `mpeg4`.
+
+## Mobile Standalone On-Device Runtime (Android ARM64)
+
+On Android (`mobile/`), DoClip bundles ARM64 CPython 3.12, QuickJS, FFmpeg/FFprobe, and the official `yt-dlp` zipapp directly inside the APK so downloads work standalone with zero PC configuration (plus OTA `yt-dlp` updates from Settings). See [`docs/mobile-ytdlp-architecture.md`](./mobile-ytdlp-architecture.md) for the complete architecture, SELinux W^X design, and APK packaging workflow.

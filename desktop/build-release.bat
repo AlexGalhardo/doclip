@@ -30,12 +30,14 @@ echo ===========================================================================
 if exist "%MOBILE_DIR%Cargo.toml" (
     copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" "%MOBILE_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" >nul
     copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" "%MOBILE_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" >nul
+    copy /Y "%PROJECT_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" "%MOBILE_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" >nul
     copy /Y "%PROJECT_DIR%assets\logo.svg" "%MOBILE_DIR%assets\logo.svg" >nul
     copy /Y "%PROJECT_DIR%assets\logo.png" "%MOBILE_DIR%assets\logo.png" >nul
 )
 if exist "%WEB_DIR%Cargo.toml" (
     copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" "%WEB_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" >nul
     copy /Y "%PROJECT_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" "%WEB_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" >nul
+    copy /Y "%PROJECT_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" "%WEB_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" >nul
     copy /Y "%PROJECT_DIR%assets\logo.svg" "%WEB_DIR%public\logo.svg" >nul
     copy /Y "%PROJECT_DIR%assets\logo.png" "%WEB_DIR%public\logo.png" >nul
 )

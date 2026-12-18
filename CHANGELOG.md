@@ -7,15 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.10.0] - 2026-12-17
+## [0.10.0] - 2026-12-18
 
 ### Added
 
 - **edit:** Make the `Trim Range` bar directly interactive across Desktop, Web, and Mobile with draggable Start/End handles, a draggable center trim window, a live red playhead, one-click `Preview Trim`, and real-time playback looping inside `[start, end]` without needing manual `MM:SS` typing.
 - **edit:** Allow moving an existing visual crop box (drawn freehand or applied via `9:16`, `1:1`, or `16:9` presets) anywhere across the video frame while preserving its exact `width x height` dimensions clamped inside the video bounds across Desktop, Web, and Mobile.
+- **history:** Persist the original download URL (`source_url`), `asset_id`, and `file_path` in `activity_history` via synchronized SQLite migration `2026_12_18_000003_add_history_source_and_asset.rs`, adding a **Copy Link** action for downloads plus live **Play** and **View in Folder** (and OS Explorer reveal on Desktop) buttons shown only when the asset still exists on disk across Desktop, Web, and Mobile.
+- **mobile:** Embed a standalone on-device `yt-dlp` + CPython 3.12 ARM64 + QuickJS + FFmpeg/FFprobe engine inside the Android APK (`LocalYtDlpEngine.java`, `extractNativeLibs="true"`, `mobile/scripts/bundle-ytdlp-apk.ps1`) with zero-config default downloads, one-tap OTA `yt-dlp` updates in Settings, optional PC LAN override, and full English documentation in `docs/mobile-ytdlp-architecture.md`.
 
 ### Changed
 
+- **download:** Reorder all 5 platform download screens (YouTube, X.com, Reddit, Instagram, TikTok) across Desktop, Web, and Mobile so file-saving fields (clean `File Name` label with rules tooltip, format, web-style vertical dropdowns for Destination Folder and Category, and resolved destination path) appear directly below the link input, with the video preview placed last at the bottom.
+- **mcp:** Scale all typography on the Desktop MCP screen by +50% at 100% normal zoom (`1.125rem` body, `1.3125rem` subheadings, `1.5rem` headings, `1.6875rem` page title) and stack JSON configuration cards vertically for effortless readability.
 - **workflow:** Codify the sequential release-per-PR rule in `AGENTS.md`, `.agents/rules/code-style-and-git.md`, and `.agents/workflows/rust-session.md` so every new PR targeting `main` represents the next sequential SemVer release.
 - **site:** Point direct hero OS installer buttons to the `v0.10.0` release artifacts (`.exe`, `.dmg`, `.deb`, `.apk`).
 - **release:** Bump Desktop, Web, and Mobile crate versions to `0.10.0` and Android `versionCode` to `4`.

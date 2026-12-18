@@ -1,28 +1,12 @@
 # Tarefas
 
-1. Corrija esse novo bug -> C:\dev\vault\erro_reddit_denovo.png -> mesmo selecionando o brave que é o meu navegador padrão que eu uso no reddit e estou logado -> da esse erro novo
-    - um detalhe, que depois que eu fui para as outras abas baixar links do youtube e do x.com, também continua dando o mesmo erro, e não consigo mais baixar videos de outras plataformas -> verifique e corrija isso
+- [x] 1. Nas telas de download das 5 plataformas:
+    - [x] a. Coloque os dados para salvar o arquivo (nome com título limpo `File Name` + tooltip de regras, pasta, categorias, e o path onde o arquivo vai ser salvo) direto abaixo do input do link, e deixe o vídeo por último em baixo.
+    - [x] b. Use o dropdown comum da web (clica e abre para baixo, na vertical) para o usuário selecionar pasta e categoria do asset vídeo, para deixar a tela mais clean e sem informação.
 
-2. Caso seja necessário ações manuais do usuário -> crie um tutorial bem passo a passo e didática, colocando passos 1. faça x, 2. faça y etc e também use tooltips nos inputs principais da aplicação explicando os detalhes daquele input
+- [x] 2. Na tela de histórico:
+    - [x] a. Salve também o link que o usuário usou para baixar aquele vídeo (quando for histórico de download), com um botão para copiar o link, e coloque também os botões para dar play e ver aquele asset dentro da pasta, caso ele ainda exista e esteja lá e não foi deletado.
 
-3. Implemente player de .mp3 completo nos preview também, para que seja possivel ouvir a musica, mecher no player, etc, igual spotify etc.
+- [x] 3. Na tela de MCP, aumente o tamanho da fonte das letras em 50% no zoom normal.
 
-4. Coloque aquele icone girando sinalizando que o processo esta acontecendo quando eu edito ou corto os videos em formato reels de 60 segundos nas 2 telas também, para ficar mais explicito que esta processando em background...
-
-5. No modal de 'Criar Pasta' na tela Inicio, coloque opção de criar subpasta também, dentro das pastas principais na pasta raiz exports/
-    - A hierarquia deve ser de apenas 2
-        - 0. exports/
-        - 1. exemplo: exports/games/
-        - 2. exports/games/gta6/ -> criação máxima de subpasta
-
-6. No botão 'Upload/Pick video' na edição e reels 60 segundos -> esta crashando o software desktop aqui e fechando a aplicação -> verifique e corrija também
-
-7. No filtro principal ali da tela Inicio, faça a alteração:
-    a. O input principal vai pesquisar apenas pela descrição do asset/video;
-    b. Coloque 2 filtros dropdown para o usuário selecionar o nome da pasta já criadas e pela categoria (já pré-criadas e filradas automaticamente) além do dropdown do tipo mp4, mp3 ou todos também -> retire os checks ali das categorias
-
-8. Mude o texto dos download de 'Pasta vault de destino (exports/)' para 'Pasta de Destino' apenas
-
-9. Crie uma aba histórico para o usuário conseguir ver o histórico de ações, criações, downloads, exclusão, edições etc que ele fez na aplicação;
-
-10. Coloque um servidor MCP completo e sua documentação em uma nova tela/link na sidebar chamado 'MCP', para agentes de I.A conseguirem usar o software desktop principalmente (pode ignorar mcp na versão web e mobile) de forma autonoma também;
+- [x] 4. Mobile Android standalone: embutir `yt-dlp` + Python ARM64 + QuickJS + FFmpeg dentro do próprio APK (zero PC Server URL) e documentar a arquitetura em inglês em `docs/mobile-ytdlp-architecture.md`.

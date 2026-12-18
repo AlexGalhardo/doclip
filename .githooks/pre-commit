@@ -44,6 +44,7 @@ done
 shared_migrations="
 database/migrations/2026_12_15_000001_create_doclip_tables.rs
 database/migrations/2026_12_15_000002_create_activity_history.rs
+database/migrations/2026_12_18_000003_add_history_source_and_asset.rs
 "
 
 for rel in $shared_migrations; do

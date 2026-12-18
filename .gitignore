@@ -50,6 +50,10 @@ thumbnails/
 # FigCraft design explorations (local only)
 design/
 
+# Local notes & Android yt-dlp runtime download cache
+MOBILE_YTDLP.md
+mobile/.android-runtime-cache/
+
 # Secrets, backups and OS clutter
 .env
 .env.*

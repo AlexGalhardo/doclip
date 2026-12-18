@@ -75,6 +75,31 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
 
     useEffect(() => subscribeSessionDelete(setSessionDeleteEnabledState), []);
 
+    // Deep-link support from History ("View in Folder"): /vault?vault_id=<id>&asset_id=<id>
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const vidParam = params.get("vault_id");
+        const aidParam = params.get("asset_id");
+        if (vidParam) {
+            const vid = Number(vidParam);
+            if (Number.isFinite(vid) && vaults.some((v) => v.id === vid)) {
+                setSelectedVaultId(vid);
+                setSelectedCategoryId("all");
+                setFormatFilter("all");
+                setSearch("");
+            }
+        }
+        if (aidParam) {
+            const aid = Number(aidParam);
+            if (Number.isFinite(aid)) {
+                const found = assets.find((a) => a.id === aid);
+                if (found) {
+                    setPreviewAsset(found);
+                }
+            }
+        }
+    }, [vaults, assets]);
+
     const filteredAssets = useMemo(() => {
         const q = search.trim().toLowerCase();
         return assets.filter((asset) => {

@@ -1,21 +1,23 @@
 # STATUS — DoClip
 
-**Updated at:** 17/12/2026 14:07 BRT (`America/Sao_Paulo`)
+**Updated at:** 18/12/2026 09:20 BRT (`America/Sao_Paulo`)
 **Version:** `v0.10.0` (PR #5 -> `main`)
 **Repository:** `https://github.com/AlexGalhardo/doclip` (public, `main` protected)
 
 ## Release Summary (`v0.10.0` — PR #5)
 
-- **Interactive Trim Range Bar & Live Loop Preview (Tri-Target):** Made the `Edit Video` Trim Range bar directly draggable via Start/End handles and a movable center window across Desktop, Web, and Mobile, with a live red playhead, one-click `Preview Trim`, and real-time looping inside `[start, end]` without requiring manual `MM:SS` input.
-- **Movable Visual Crop Box (Tri-Target):** Enabled dragging any existing visual crop area (freehand or preset `9:16` / `1:1` / `16:9`) to reposition it freely across the video frame while preserving exact `width x height` dimensions clamped inside video bounds.
-- **Sequential Release-per-PR Workflow (`.agents/`, `AGENTS.md`):** Documented the permanent workflow rule that every new PR targeting `main` represents the next sequential release (`v0.9.0` -> `v0.10.0` -> ...).
-- **Synchronized `v0.10.0` Metadata:** Bumped Desktop, Web, and Mobile crates to `0.10.0`, Android `versionCode` to `4` (`versionName="0.10.0"`), `build-all-release.bat` to `v0.10.0`, and `site/` direct installer links to `v0.10.0`.
+- **Download Workbench Layout & Web-Style Vertical Dropdowns (Tri-Target):** Reordered all 5 platform download screens (`YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`) across Desktop, Web, and Mobile so file-saving metadata (clean `File Name` title with rules tooltip, format, vertical dropdown selectors for Destination Folder and Category, and resolved destination path) appears directly below the URL input, with the video preview placed last at the bottom.
+- **History Download Link + Live Asset Actions (Tri-Target):** Added synchronized SQLite migration `2026_12_18_000003_add_history_source_and_asset.rs` across `desktop/`, `web/`, and `mobile/` to store `source_url`, `asset_id`, and `file_path` in `activity_history`. Download history entries now show the original link with a **Copy Link** button, and existing non-deleted assets display **Play** and **View in Folder** (plus OS Explorer reveal on Desktop) buttons that automatically disappear once an asset is deleted.
+- **Desktop MCP Typography (+50% at 100% Zoom):** Scaled all headings, subheadings, body copy, JSON snippets, buttons, and MCP page header typography by +50% at normal zoom and stacked stdio/HTTP config panels vertically for clean readability.
+- **Standalone On-Device Mobile `yt-dlp` Engine (Android ARM64):** Implemented `LocalYtDlpEngine.java`, `android:extractNativeLibs="true"`, and `mobile/scripts/bundle-ytdlp-apk.ps1` to embed CPython 3.12, QuickJS, FFmpeg/FFprobe, and `yt-dlp` inside the APK for zero-config standalone downloads without requiring a PC Server URL, plus one-tap OTA `yt-dlp` updates in Mobile Settings and complete English documentation in `docs/mobile-ytdlp-architecture.md`.
+- **Interactive Trim Range Bar & Movable Visual Crop Box (Tri-Target):** Draggable Start/End handles, movable trim window, live red playhead, real-time `[start, end]` looping, and freely repositionable crop boxes across Desktop, Web, and Mobile.
+- **Synchronized `v0.10.0` Metadata & CI Guards:** Bumped all 3 targets to `0.10.0` (`versionCode="4"`), updated `CHANGELOG.md`, `.githooks/pre-commit`, `.github/workflows/ci.yml`, `desktop/build-release.bat`, and `mobile/build-apk.bat`.
 
 ## Quality & Tests Verified
 
 | Target / Suite | Verification | Result |
 | :--- | :--- | :--- |
-| `site/` (Astro 7.5) | `bun run build` | OK |
-| `web/` (frontend + Rust) | `bunx tsc --noEmit` + `bun run build` + `cargo fmt --check` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` + `--release` | OK (0 warnings, 9 tests) |
-| `desktop/` (Rust GPUI) | `cargo fmt --check` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` + `--release` | OK (0 warnings, 21 tests) |
-| `mobile/` (Rust Slint + Android) | `cargo fmt --check` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 9 tests) |
+| `web/` (frontend + Rust) | `bunx tsc --noEmit` + `bun run build` + `cargo fmt --check` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` | OK (0 warnings, 9 tests) |
+| `desktop/` (Rust GPUI) | `cargo fmt --check` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` (incl. MCP + FFmpeg E2E) | OK (0 warnings, 21 tests) |
+| `mobile/` (Rust Slint + Android Java) | `cargo fmt --check` + `cargo clippy -j 1 --all-targets -- -D warnings` + `cargo test -j 1` + `javac` (`android-35`) | OK (0 warnings, 9 tests) |
+| Hygiene | Migration byte-parity (3 migrations), `.bat` CRLF check, zero binaries/media in Git | OK |

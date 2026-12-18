@@ -585,6 +585,7 @@ impl DoClipApp {
             self.stop_video_player(window, cx);
             self.preview.clear();
             self.vault_ui.open_dropdown = None;
+            self.download_ui.open_dropdown = None;
             if !self.edit_ui.busy {
                 self.edit_ui.selected_asset_id = None;
                 self.edit_ui.local_file = None;
@@ -603,8 +604,79 @@ impl DoClipApp {
             self.active_page = page;
         }
         if page == PageId::History {
-            self.refresh_history();
+            self.reload_snapshot();
         }
+        cx.notify();
+    }
+
+    /// Plays an existing asset referenced by a History row directly inside the History screen.
+    pub fn play_history_asset(
+        &mut self,
+        asset_id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut found = self
+            .snapshot
+            .assets
+            .iter()
+            .find(|a| a.id == asset_id)
+            .cloned();
+        if found.is_none() {
+            self.reload_snapshot();
+            found = self
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| a.id == asset_id)
+                .cloned();
+        }
+        let Some(asset) = found else {
+            self.refresh_history();
+            self.toast_warning("Asset was deleted or is no longer available.", window, cx);
+            return;
+        };
+        if !std::path::Path::new(&asset.file_path).is_file() {
+            self.refresh_history();
+            self.toast_warning("Media file no longer exists on disk.", window, cx);
+            return;
+        }
+        self.select_and_play_asset(asset, window, cx);
+    }
+
+    /// Navigates to the Home/Vault screen filtered to the asset's folder and selects that asset.
+    pub fn view_history_asset_in_folder(
+        &mut self,
+        asset_id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.reload_snapshot();
+        let Some(asset) = self
+            .snapshot
+            .assets
+            .iter()
+            .find(|a| a.id == asset_id)
+            .cloned()
+        else {
+            self.toast_warning("Asset was deleted or is no longer available.", window, cx);
+            return;
+        };
+        if !std::path::Path::new(&asset.file_path).is_file() {
+            self.toast_warning("Media file no longer exists on disk.", window, cx);
+            return;
+        }
+        self.stop_video_player(window, cx);
+        self.vault_ui.open_dropdown = None;
+        self.download_ui.open_dropdown = None;
+        self.vault_ui.selected_vault_id = Some(asset.vault_id);
+        self.vault_ui.selected_category_id = None;
+        self.vault_ui.format_filter = "all".into();
+        self.vault_ui
+            .search_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        self.active_page = PageId::Vault;
+        self.preview.set_asset(asset);
         cx.notify();
     }
 
@@ -1841,13 +1913,23 @@ impl Render for DoClipApp {
                                         v_flex()
                                             .child(
                                                 div()
-                                                    .text_lg()
+                                                    .when(active_page == PageId::Mcp, |d| {
+                                                        d.text_size(rems(1.6875))
+                                                    })
+                                                    .when(active_page != PageId::Mcp, |d| {
+                                                        d.text_lg()
+                                                    })
                                                     .font_bold()
                                                     .child(active_page.label_for(lang)),
                                             )
                                             .child(
                                                 div()
-                                                    .text_xs()
+                                                    .when(active_page == PageId::Mcp, |d| {
+                                                        d.text_size(rems(1.125))
+                                                    })
+                                                    .when(active_page != PageId::Mcp, |d| {
+                                                        d.text_xs()
+                                                    })
                                                     .text_color(muted)
                                                     .child(active_page.subtitle_for(lang)),
                                             ),

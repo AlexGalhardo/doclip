@@ -3,6 +3,9 @@ package com.alexgalhardo.doclip;
 import android.app.Activity;
 import android.app.Dialog;
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -618,6 +621,56 @@ public final class DoClipActivity extends NativeActivity {
     }
 
     /**
+     * Standalone on-device 2-stage download using embedded CPython ARM64 + QuickJS + FFmpeg + yt-dlp.
+     */
+    public void localDownload(String requestJson, String outputDir) {
+        new Thread(() -> LocalYtDlpEngine.downloadLocal(
+                this,
+                requestJson,
+                outputDir,
+                new LocalYtDlpEngine.ProgressSink() {
+                    @Override
+                    public void onProgress(int stage, int percent, String label) {
+                        onDownloadProgress(stage, percent, label);
+                    }
+
+                    @Override
+                    public void onStatus(String message, boolean isError) {
+                        onStatusMessage(message, isError);
+                    }
+
+                    @Override
+                    public void onDownloadComplete(String assetJson) {
+                        onMediaJobFinished("download", assetJson);
+                    }
+                }
+        ), "DoClip-LocalYtDlp").start();
+    }
+
+    /**
+     * Updates the on-device yt-dlp zipapp directly from official GitHub Releases without rebuilding the APK.
+     */
+    public void updateLocalYtDlp() {
+        new Thread(() -> LocalYtDlpEngine.updateYtDlp(
+                this,
+                new LocalYtDlpEngine.ProgressSink() {
+                    @Override
+                    public void onProgress(int stage, int percent, String label) {
+                        onDownloadProgress(stage, percent, label);
+                    }
+
+                    @Override
+                    public void onStatus(String message, boolean isError) {
+                        onStatusMessage(message, isError);
+                    }
+
+                    @Override
+                    public void onDownloadComplete(String assetJson) {}
+                }
+        ), "DoClip-UpdateYtDlp").start();
+    }
+
+    /**
      * 2-Stage download via PC DoClip LAN server:
      * Stage 1: POST /api/v1/downloads/probe (fetches video preview metadata)
      * Stage 2: POST /api/v1/downloads/start + poll GET /api/v1/downloads/jobs/{id} (0..100%)
@@ -790,6 +843,16 @@ public final class DoClipActivity extends NativeActivity {
             muxer.release();
             extractor.release();
         }
+    }
+
+    public void copyToClipboard(String text) {
+        final String safeText = text == null ? "" : text;
+        runOnUiThread(() -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("DoClip Link", safeText));
+            }
+        });
     }
 
     private static String readAllUtf8(InputStream in) throws IOException {
