@@ -45,6 +45,11 @@ export interface HistoryEntry {
     entity_type: string;
     title: string;
     details: string;
+    source_url: string;
+    asset_id: number | null;
+    vault_id: number | null;
+    file_path: string;
+    asset_exists: boolean;
     created_at: string;
 }
 

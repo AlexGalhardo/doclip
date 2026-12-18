@@ -614,6 +614,16 @@ pub struct HistoryEntry {
     pub entity_type: String,
     pub title: String,
     pub details: String,
+    #[serde(default)]
+    pub source_url: String,
+    #[serde(default)]
+    pub asset_id: Option<i64>,
+    #[serde(default)]
+    pub vault_id: Option<i64>,
+    #[serde(default)]
+    pub file_path: String,
+    #[serde(default)]
+    pub asset_exists: bool,
     pub created_at: String,
 }
 

@@ -10,6 +10,7 @@ import {
     Copy,
     Calendar,
     KeyRound,
+    Info,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { MediaPreview } from "../components/MediaPreview";
@@ -292,42 +293,32 @@ export default function Download({
 
                 {/* Main 2-Column Split Workbench */}
                 <div className="grid gap-5 xl:grid-cols-12">
-                    {/* Left Workbench: Media Preview + 2x2 Settings Grid + Progress */}
+                    {/* Left Workbench: Save Metadata (Name, Format, Vertical Dropdowns, Path) FIRST -> Video Preview LAST */}
                     <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 xl:col-span-7">
-                        <MediaPreview asset={previewAsset} remotePreview={remotePreview} />
-
                         {/* 2x2 Structured Form Grid */}
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                                    {t(lang, "dl.name_label")} (title = file_stem)
-                                </label>
+                                <div className="mb-1.5 flex items-center gap-1.5">
+                                    <label className="block text-xs font-medium text-slate-400">
+                                        {t(lang, "dl.name_label")}
+                                    </label>
+                                    <span
+                                        title={t(lang, "dl.name_tooltip")}
+                                        aria-label={t(lang, "dl.name_tooltip")}
+                                        className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-200"
+                                    >
+                                        <Info className="h-3.5 w-3.5" />
+                                    </span>
+                                </div>
                                 <input
                                     type="text"
                                     required
                                     value={customName}
-                                    title="Unique name (4-128 chars) used as both asset title and file name on disk"
+                                    title={t(lang, "dl.name_tooltip")}
                                     onChange={(e) => setCustomName(e.target.value)}
                                     placeholder="gta6_trailer_reaction"
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
                                 />
-                            </div>
-
-                            <div>
-                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                                    {t(lang, "dl.vault_label")}
-                                </label>
-                                <select
-                                    value={vaultId}
-                                    onChange={(e) => setVaultId(Number(e.target.value))}
-                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
-                                >
-                                    {vaults.map((v) => (
-                                        <option key={v.id} value={v.id}>
-                                            exports/{v.name}/
-                                        </option>
-                                    ))}
-                                </select>
                             </div>
 
                             <div>
@@ -358,6 +349,23 @@ export default function Download({
                                         MP3 Audio
                                     </button>
                                 </div>
+                            </div>
+
+                            <div>
+                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                                    {t(lang, "dl.vault_label")}
+                                </label>
+                                <select
+                                    value={vaultId}
+                                    onChange={(e) => setVaultId(Number(e.target.value))}
+                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
+                                >
+                                    {vaults.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                            exports/{v.name}/
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
 
                             <div>
@@ -468,6 +476,9 @@ export default function Download({
                                 </p>
                             </div>
                         )}
+
+                        {/* Video Preview LAST (at the bottom below save metadata and destination path) */}
+                        <MediaPreview asset={previewAsset} remotePreview={remotePreview} />
                     </div>
 
                     {/* Right Column: Recent Multi-Platform Saves Feed */}

@@ -268,4 +268,55 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             .iter()
             .any(|e| e["action"] == "vault_created" && e["title"] == "games/gta6")
     );
+
+    // 9. History preserves download source_url and accurately tracks live asset existence
+    let dl_url = "https://www.youtube.com/shorts/abc12345678";
+    let dl_asset_id = application
+        .scope(async || {
+            let sub_vault = store::find_vault(sub_id).await?.expect("sub vault");
+            let video_dir = std::path::Path::new(&sub_vault.folder_path).join("video");
+            std::fs::create_dir_all(&video_dir).expect("create video dir");
+            let media_file = video_dir.join("hist_clip_test.mp4");
+            std::fs::write(&media_file, vec![0u8; 2048]).expect("write test clip");
+            let aid = store::create_asset(&NewAssetRecord {
+                vault_id: sub_id,
+                category_id: None,
+                title: "hist_clip_test".into(),
+                file_name: "hist_clip_test.mp4".into(),
+                file_path: media_file.to_string_lossy().to_string(),
+                format: "mp4".into(),
+                platform: "youtube".into(),
+                source_url: dl_url.into(),
+                duration_secs: 15.0,
+                width: 1080,
+                height: 1920,
+                size_bytes: 2048,
+                thumbnail_path: String::new(),
+            })
+            .await?;
+
+            let before_del = store::list_history(50, Some("download_completed")).await?;
+            let dl_entry = before_del
+                .iter()
+                .find(|h| h.title == "hist_clip_test.mp4")
+                .expect("download history entry");
+            assert_eq!(dl_entry.source_url, dl_url);
+            assert_eq!(dl_entry.asset_id, Some(aid));
+            assert_eq!(dl_entry.vault_id, Some(sub_id));
+            assert!(dl_entry.asset_exists);
+
+            store::delete_asset(aid).await?;
+
+            let after_del = store::list_history(50, Some("download_completed")).await?;
+            let dl_entry_after = after_del
+                .iter()
+                .find(|h| h.title == "hist_clip_test.mp4")
+                .expect("download history entry remains after delete");
+            assert_eq!(dl_entry_after.source_url, dl_url);
+            assert!(!dl_entry_after.asset_exists);
+            Ok::<i64, laravel::Error>(aid)
+        })
+        .await
+        .expect("history source_url & existence checks");
+    assert!(dl_asset_id > 0);
 }

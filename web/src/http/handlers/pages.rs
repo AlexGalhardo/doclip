@@ -182,10 +182,12 @@ pub async fn history_page(request: Request) -> Response {
         return Redirect::to("/login").into_response();
     }
     let entries = store::list_history(200, None).await.unwrap_or_default();
+    let snap = store::load_snapshot().await.unwrap_or_default();
     inertia::render(
         "History",
         props! {
             entries => entries,
+            assets => snap.assets,
         },
     )
     .into_response()

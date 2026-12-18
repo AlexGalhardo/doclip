@@ -641,6 +641,27 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     })
 }
 
+fn is_http_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.starts_with("http://") || trimmed.starts_with("https://")
+}
+
+fn extract_details_path(details: &str) -> Option<&str> {
+    if let Some((_, rest)) = details.split_once("path=") {
+        let p = rest.trim();
+        if !p.is_empty() {
+            return Some(p);
+        }
+    }
+    if let Some(rest) = details.strip_prefix("moved to ") {
+        let p = rest.trim();
+        if !p.is_empty() {
+            return Some(p);
+        }
+    }
+    None
+}
+
 /// Records an entry in `activity_history` (best-effort audit log).
 pub async fn record_history(
     action: &str,
@@ -648,17 +669,37 @@ pub async fn record_history(
     title: &str,
     details: &str,
 ) -> laravel::Result<()> {
+    record_history_with_meta(action, entity_type, title, details, "", None, "").await
+}
+
+/// Records an entry in `activity_history` with optional download `source_url`, `asset_id`, and `file_path`.
+pub async fn record_history_with_meta(
+    action: &str,
+    entity_type: &str,
+    title: &str,
+    details: &str,
+    source_url: &str,
+    asset_id: Option<i64>,
+    file_path: &str,
+) -> laravel::Result<()> {
     let now = now_timestamp();
     let _ = db::query!(
-        "INSERT INTO activity_history (action, entity_type, title, details, created_at)
-         VALUES ({action}, {entity_type}, {title}, {details}, {now})"
+        "INSERT INTO activity_history (action, entity_type, title, details, source_url, asset_id, file_path, created_at)
+         VALUES ({action}, {entity_type}, {title}, {details}, {source_url}, {asset_id}, {file_path}, {now})"
     )
     .insert()
     .await;
     Ok(())
 }
 
-/// Lists recent activity history entries, optionally filtered by `action`.
+struct LiveAssetMeta {
+    id: i64,
+    vault_id: i64,
+    file_path: String,
+    source_url: String,
+}
+
+/// Lists recent activity history entries, optionally filtered by `action`, enriched with live asset existence.
 pub async fn list_history(
     limit: usize,
     action_filter: Option<&str>,
@@ -669,7 +710,7 @@ pub async fn list_history(
         .filter(|s| !s.is_empty() && *s != "all")
     {
         db::query!(
-            "SELECT id, action, entity_type, title, details, created_at
+            "SELECT id, action, entity_type, title, details, source_url, asset_id, file_path, created_at
                FROM activity_history
               WHERE action = {act}
               ORDER BY id DESC
@@ -679,7 +720,7 @@ pub async fn list_history(
         .await?
     } else {
         db::query!(
-            "SELECT id, action, entity_type, title, details, created_at
+            "SELECT id, action, entity_type, title, details, source_url, asset_id, file_path, created_at
                FROM activity_history
               ORDER BY id DESC
               LIMIT {lim}"
@@ -688,14 +729,101 @@ pub async fn list_history(
         .await?
     };
 
+    let live_rows = db::query!(
+        "SELECT id, vault_id, file_name, file_path, source_url
+           FROM assets"
+    )
+    .select()
+    .await?;
+
+    let mut by_id: HashMap<i64, LiveAssetMeta> = HashMap::with_capacity(live_rows.len());
+    let mut by_name: HashMap<String, i64> = HashMap::with_capacity(live_rows.len());
+    let mut by_path: HashMap<String, i64> = HashMap::with_capacity(live_rows.len());
+
+    for arow in live_rows {
+        let aid: i64 = arow.try_get("id")?;
+        let vid: i64 = arow.try_get("vault_id")?;
+        let fname: String = arow.try_get("file_name")?;
+        let fpath: String = arow.try_get("file_path")?;
+        let surl: String = arow.try_get("source_url")?;
+        by_name.insert(fname.to_ascii_lowercase(), aid);
+        by_path.insert(fpath.to_ascii_lowercase(), aid);
+        by_id.insert(
+            aid,
+            LiveAssetMeta {
+                id: aid,
+                vault_id: vid,
+                file_path: fpath,
+                source_url: surl,
+            },
+        );
+    }
+
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
+        let action: String = row.try_get("action")?;
+        let entity_type: String = row.try_get("entity_type")?;
+        let title: String = row.try_get("title")?;
+        let details: String = row.try_get("details")?;
+        let mut source_url: String = row.try_get("source_url").unwrap_or_default();
+        let stored_asset_id: Option<i64> = row.try_get("asset_id").unwrap_or(None);
+        let stored_file_path: String = row.try_get("file_path").unwrap_or_default();
+
+        let live_meta = if entity_type == "asset" && action != "asset_deleted" {
+            stored_asset_id
+                .and_then(|aid| by_id.get(&aid))
+                .or_else(|| {
+                    if !stored_file_path.is_empty() {
+                        by_path
+                            .get(&stored_file_path.to_ascii_lowercase())
+                            .and_then(|aid| by_id.get(aid))
+                    } else {
+                        None
+                    }
+                })
+                .or_else(|| {
+                    extract_details_path(&details)
+                        .and_then(|p| by_path.get(&p.to_ascii_lowercase()))
+                        .and_then(|aid| by_id.get(aid))
+                })
+                .or_else(|| {
+                    by_name
+                        .get(&title.to_ascii_lowercase())
+                        .and_then(|aid| by_id.get(aid))
+                })
+        } else {
+            None
+        };
+
+        let (asset_id, vault_id, file_path, asset_exists) = if let Some(live) = live_meta {
+            if source_url.is_empty()
+                && action == "download_completed"
+                && is_http_url(&live.source_url)
+            {
+                source_url = live.source_url.clone();
+            }
+            let exists_on_disk = !live.file_path.is_empty() && Path::new(&live.file_path).is_file();
+            (
+                Some(live.id),
+                Some(live.vault_id),
+                live.file_path.clone(),
+                exists_on_disk,
+            )
+        } else {
+            (stored_asset_id, None, stored_file_path, false)
+        };
+
         out.push(HistoryEntry {
             id: row.try_get("id")?,
-            action: row.try_get("action")?,
-            entity_type: row.try_get("entity_type")?,
-            title: row.try_get("title")?,
-            details: row.try_get("details")?,
+            action,
+            entity_type,
+            title,
+            details,
+            source_url,
+            asset_id,
+            vault_id,
+            file_path,
+            asset_exists,
             created_at: row.try_get("created_at")?,
         });
     }
@@ -947,11 +1075,19 @@ pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
     } else {
         "download_completed"
     };
-    let _ = record_history(
+    let saved_url = if action == "download_completed" && is_http_url(&rec.source_url) {
+        rec.source_url.trim()
+    } else {
+        ""
+    };
+    let _ = record_history_with_meta(
         action,
         "asset",
         &unified_file_name,
         &format!("platform={} · path={}", rec.platform, rec.file_path),
+        saved_url,
+        Some(id),
+        &rec.file_path,
     )
     .await;
 
@@ -1008,11 +1144,14 @@ pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<
     .update()
     .await?;
 
-    let _ = record_history(
+    let _ = record_history_with_meta(
         "asset_moved",
         "asset",
         &new_file_name,
         &format!("moved to {new_file_path}"),
+        "",
+        Some(asset_id),
+        &new_file_path,
     )
     .await;
 
@@ -1121,11 +1260,14 @@ pub async fn edit_asset_full(
     .update()
     .await?;
 
-    let _ = record_history(
+    let _ = record_history_with_meta(
         "asset_renamed",
         "asset",
         &file_name,
         &format!("path={file_path}"),
+        "",
+        Some(asset_id),
+        &file_path,
     )
     .await;
 
@@ -1157,10 +1299,13 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     if !thumb_path.is_empty() {
         let _ = std::fs::remove_file(&thumb_path);
     }
-    let _ = record_history(
+    let _ = record_history_with_meta(
         "asset_deleted",
         "asset",
         if fname.is_empty() { &title } else { &fname },
+        &file_path,
+        "",
+        None,
         &file_path,
     )
     .await;

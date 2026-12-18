@@ -33,6 +33,10 @@ export struct HistoryItemData {
     action: string,
     title: string,
     details: string,
+    source-url: string,
+    asset-id: int,
+    vault-id: int,
+    asset-exists: bool,
     created-at: string,
 }
 
@@ -267,11 +271,15 @@ export component DoClipWindow inherits Window {
     in-out property <int> selected-vault-id: 0;
     in-out property <int> selected-category-id: 0;
 
-    // Download form + target vault + 2-stage bar + destination path
+    // Download form + target vault/category vertical dropdowns + 2-stage bar + destination path
     in-out property <string> download-url: "";
     in-out property <string> download-name: "";
     in-out property <bool> download-is-mp3: false;
     in-out property <string> download-dest-path: "";
+    in-out property <string> download-open-dropdown: "";
+    in-out property <string> download-vault-label: "Select folder";
+    in-out property <string> download-category-label: "Select category";
+    in-out property <[AssetItemData]> download-recent-assets;
     in-out property <int> download-stage: 0;
     in-out property <int> download-progress: 0;
     in-out property <string> download-progress-label: "";
@@ -312,6 +320,8 @@ export component DoClipWindow inherits Window {
     callback create-vault-in-parent(string, bool);
     callback create-category(string);
     callback refresh-history();
+    callback copy-history-link(string);
+    callback view-history-asset-in-folder(int, int);
     callback request-delete-vault(int);
     callback confirm-delete-vault(int);
     callback import-local-video(string);
@@ -329,6 +339,7 @@ export component DoClipWindow inherits Window {
     callback preview-edit-video();
     callback start-split60();
     callback save-server-url(string);
+    callback update-ytdlp();
     callback back();
 
     background: #000000;
@@ -570,7 +581,7 @@ export component DoClipWindow inherits Window {
                                         }
                                         Text {
                                             text: root.active-tab == 0 ? root.total-size-label + " · " + root.assets.length + " clips · Max 10m" :
-                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? "LAN yt-dlp bridge · Max 10 min" :
+                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? (root.server-url == "" ? "Built-in yt-dlp · Zero config · Max 10 min" : "PC LAN bridge · Max 10 min") :
                                                   root.active-tab == 6 ? "Trim & Visual Crop · Max 10 min" :
                                                   root.active-tab == 7 ? "Auto-split Reels (>1m, ≤10m)" :
                                                   root.active-tab == 9 ? "Local SQLite activity audit log" :
@@ -1020,12 +1031,47 @@ export component DoClipWindow inherits Window {
                                     edited(_) => { root.download-inputs-changed(); }
                                 }
 
-                                KitTextField {
-                                    theme: root.theme;
-                                    label: "Unified Clip Name * (title = file_stem, 4–128 chars)";
-                                    placeholder: "funny_clip";
-                                    text <=> root.download-name;
-                                    edited(_) => { root.download-inputs-changed(); }
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: start;
+                                        Text {
+                                            text: "File Name";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: root.fg-sec;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            width: 18px;
+                                            height: 18px;
+                                            border-radius: 9px;
+                                            border-width: 1px;
+                                            border-color: root.border-strong;
+                                            background: root.bg-surface;
+                                            TouchArea {
+                                                clicked => {
+                                                    root.status-is-error = false;
+                                                    root.status-message = "File Name: 4–128 chars, without extension, unique across all folders (used as title & filename).";
+                                                }
+                                            }
+                                            Text {
+                                                text: "?";
+                                                font-size: 10px;
+                                                font-weight: 700;
+                                                color: root.fg-muted;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    KitTextField {
+                                        theme: root.theme;
+                                        placeholder: "funny_clip";
+                                        text <=> root.download-name;
+                                        edited(_) => { root.download-inputs-changed(); }
+                                    }
                                 }
 
                                 Text {
@@ -1066,27 +1112,171 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 Text {
-                                    text: "Destination Folder (exports/)";
+                                    text: "Destination Folder";
                                     font-size: 11px;
                                     font-weight: 600;
                                     color: root.fg-sec;
                                 }
 
-                                ScrollView {
-                                    height: 40px;
-                                    vertical-scrollbar-policy: always-off;
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        for v in root.vaults: Rectangle {
-                                            if v.id > 0: MonoChip {
-                                                label: v.name;
-                                                active: v.selected;
-                                                dark-mode: root.dark-mode;
-                                                chip-height: 32px;
-                                                chip-radius: 16px;
-                                                clicked => {
-                                                    root.select-vault(v.id);
-                                                    root.download-inputs-changed();
+                                // Web-style vertical dropdown for Destination Folder
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Rectangle {
+                                        height: 40px;
+                                        border-radius: 9px;
+                                        border-width: 1px;
+                                        border-color: root.download-open-dropdown == "folder" ? root.accent-mono : root.border-strong;
+                                        background: root.bg-surface;
+                                        TouchArea {
+                                            clicked => {
+                                                root.download-open-dropdown = root.download-open-dropdown == "folder" ? "" : "folder";
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            alignment: space-between;
+                                            Text {
+                                                text: root.download-vault-label;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                color: root.fg-text;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: root.download-open-dropdown == "folder" ? "▴" : "▾";
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                color: root.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    if root.download-open-dropdown == "folder": Rectangle {
+                                        border-radius: 9px;
+                                        border-width: 1px;
+                                        border-color: root.accent-mono;
+                                        background: root.bg-surface;
+                                        VerticalLayout {
+                                            padding: 4px;
+                                            spacing: 2px;
+                                            for v in root.vaults: Rectangle {
+                                                if v.id > 0: Rectangle {
+                                                    height: 36px;
+                                                    border-radius: 7px;
+                                                    background: v.selected ? root.accent-mono : transparent;
+                                                    TouchArea {
+                                                        clicked => {
+                                                            root.select-vault(v.id);
+                                                            root.download-open-dropdown = "";
+                                                            root.download-inputs-changed();
+                                                        }
+                                                    }
+                                                    HorizontalLayout {
+                                                        padding-left: 10px;
+                                                        padding-right: 10px;
+                                                        alignment: space-between;
+                                                        Text {
+                                                            text: "exports/" + v.name + "/";
+                                                            font-size: 12px;
+                                                            font-weight: v.selected ? 700 : 500;
+                                                            color: v.selected ? root.accent-fg : root.fg-text;
+                                                            vertical-alignment: center;
+                                                        }
+                                                        if v.selected: Text {
+                                                            text: "✓";
+                                                            font-size: 12px;
+                                                            font-weight: 700;
+                                                            color: root.accent-fg;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: "Category";
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: root.fg-sec;
+                                }
+
+                                // Web-style vertical dropdown for Category
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Rectangle {
+                                        height: 40px;
+                                        border-radius: 9px;
+                                        border-width: 1px;
+                                        border-color: root.download-open-dropdown == "category" ? root.accent-mono : root.border-strong;
+                                        background: root.bg-surface;
+                                        TouchArea {
+                                            clicked => {
+                                                root.download-open-dropdown = root.download-open-dropdown == "category" ? "" : "category";
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            alignment: space-between;
+                                            Text {
+                                                text: root.download-category-label;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                color: root.fg-text;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: root.download-open-dropdown == "category" ? "▴" : "▾";
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                color: root.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    if root.download-open-dropdown == "category": Rectangle {
+                                        border-radius: 9px;
+                                        border-width: 1px;
+                                        border-color: root.accent-mono;
+                                        background: root.bg-surface;
+                                        VerticalLayout {
+                                            padding: 4px;
+                                            spacing: 2px;
+                                            for c in root.categories: Rectangle {
+                                                if c.id > 0: Rectangle {
+                                                    height: 36px;
+                                                    border-radius: 7px;
+                                                    background: c.selected ? root.accent-mono : transparent;
+                                                    TouchArea {
+                                                        clicked => {
+                                                            root.select-category(c.id);
+                                                            root.download-open-dropdown = "";
+                                                            root.download-inputs-changed();
+                                                        }
+                                                    }
+                                                    HorizontalLayout {
+                                                        padding-left: 10px;
+                                                        padding-right: 10px;
+                                                        alignment: space-between;
+                                                        Text {
+                                                            text: c.name;
+                                                            font-size: 12px;
+                                                            font-weight: c.selected ? 700 : 500;
+                                                            color: c.selected ? root.accent-fg : root.fg-text;
+                                                            vertical-alignment: center;
+                                                        }
+                                                        if c.selected: Text {
+                                                            text: "✓";
+                                                            font-size: 12px;
+                                                            font-weight: 700;
+                                                            color: root.accent-fg;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1170,6 +1360,52 @@ export component DoClipWindow inherits Window {
                                           root.download-stage == 2 ? "Stage 2/2: Downloading (" + root.download-progress + "%)..." :
                                           "Download to Vault";
                                     activated => { root.start-download(); }
+                                }
+
+                                // Recent Platform Videos LAST (at the bottom below save metadata)
+                                if root.download-recent-assets.length > 0: VerticalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: "RECENT VIDEOS (" + root.download-recent-assets.length + ")";
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                        color: root.fg-muted;
+                                    }
+                                    for item in root.download-recent-assets: Rectangle {
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: root.border-line;
+                                        background: root.bg-surface;
+                                        HorizontalLayout {
+                                            padding: 10px;
+                                            spacing: 8px;
+                                            alignment: space-between;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: item.subtitle;
+                                                    font-size: 12px;
+                                                    font-weight: 700;
+                                                    color: root.fg-text;
+                                                    wrap: word-wrap;
+                                                }
+                                                Text {
+                                                    text: item.vault-name + " · " + item.duration-label + " · " + item.size-label;
+                                                    font-size: 10px;
+                                                    color: root.fg-muted;
+                                                }
+                                            }
+                                            MonoChip {
+                                                label: "▶ " + root.lbl-watch;
+                                                active: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 30px;
+                                                chip-radius: 8px;
+                                                clicked => { root.play-asset(item.id); }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -1690,6 +1926,57 @@ export component DoClipWindow inherits Window {
                                             color: root.fg-muted;
                                             wrap: word-wrap;
                                         }
+                                        if h.source-url != "": Rectangle {
+                                            border-radius: 8px;
+                                            border-width: 1px;
+                                            border-color: root.border-line;
+                                            background: root.bg-surface-2;
+                                            HorizontalLayout {
+                                                padding: 8px;
+                                                spacing: 8px;
+                                                alignment: space-between;
+                                                Text {
+                                                    horizontal-stretch: 1;
+                                                    text: h.source-url;
+                                                    font-size: 10px;
+                                                    color: root.fg-sec;
+                                                    wrap: word-wrap;
+                                                    vertical-alignment: center;
+                                                }
+                                                MonoChip {
+                                                    label: "Copy Link";
+                                                    active: false;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 28px;
+                                                    chip-radius: 7px;
+                                                    chip-font-size: 10px;
+                                                    clicked => { root.copy-history-link(h.source-url); }
+                                                }
+                                            }
+                                        }
+                                        if h.asset-exists: HorizontalLayout {
+                                            spacing: 6px;
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "▶ Play";
+                                                active: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 30px;
+                                                chip-radius: 8px;
+                                                chip-font-size: 11px;
+                                                clicked => { root.play-asset(h.asset-id); }
+                                            }
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "View in Folder";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 30px;
+                                                chip-radius: 8px;
+                                                chip-font-size: 11px;
+                                                clicked => { root.view-history-asset-in-folder(h.vault-id, h.asset-id); }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1879,7 +2166,7 @@ export component DoClipWindow inherits Window {
                                     }
                                 }
 
-                                // 5. PC LAN Server URL
+                                // 5. Built-in On-Device yt-dlp Engine (Standalone APK)
                                 Rectangle {
                                     border-radius: 12px;
                                     border-width: 1px;
@@ -1889,20 +2176,57 @@ export component DoClipWindow inherits Window {
                                         padding: 14px;
                                         spacing: 8px;
                                         Text {
-                                            text: "PC LAN Server (yt-dlp Bridge)";
+                                            text: "Built-in yt-dlp Engine (On-Device)";
                                             font-size: 14px;
                                             font-weight: 700;
                                             color: root.fg-text;
                                         }
-                                        KitTextField {
-                                            theme: root.theme;
-                                            label: "PC Server URL";
-                                            placeholder: "http://192.168.1.10:8080";
-                                            text <=> root.server-url;
+                                        Text {
+                                            text: "Embedded CPython 3.12 + QuickJS + FFmpeg + yt-dlp ARM64. Downloads work standalone on Wi-Fi or 4G/5G without any PC server.";
+                                            font-size: 11px;
+                                            color: root.fg-muted;
+                                            wrap: word-wrap;
                                         }
                                         KitButton {
                                             theme: root.theme;
                                             intent: ButtonIntent.primary;
+                                            control-width: ControlWidth.fill;
+                                            text: "Update Built-in yt-dlp";
+                                            activated => { root.update-ytdlp(); }
+                                        }
+                                    }
+                                }
+
+                                // 6. Optional PC LAN Server URL (Override)
+                                Rectangle {
+                                    border-radius: 12px;
+                                    border-width: 1px;
+                                    border-color: root.border-line;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Optional PC LAN Bridge (Override)";
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: root.fg-text;
+                                        }
+                                        Text {
+                                            text: "Leave empty to use the built-in on-device yt-dlp engine automatically.";
+                                            font-size: 11px;
+                                            color: root.fg-muted;
+                                            wrap: word-wrap;
+                                        }
+                                        KitTextField {
+                                            theme: root.theme;
+                                            label: "PC Server URL (optional)";
+                                            placeholder: "Leave blank for standalone mode";
+                                            text <=> root.server-url;
+                                        }
+                                        KitButton {
+                                            theme: root.theme;
+                                            intent: ButtonIntent.secondary;
                                             control-width: ControlWidth.fill;
                                             text: "Save Server URL";
                                             activated => { root.save-server-url(root.server-url); }

@@ -2,8 +2,12 @@ use std::path::Path;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -14,8 +18,15 @@ use crate::domain::{
 };
 use crate::i18n::tr;
 use crate::ui::DoClipApp;
-use crate::ui::common::labeled_field;
+use crate::ui::common::{accent_fg, indigo_soft, labeled_field};
 use crate::ui::preview::render_preview_panel;
+
+/// Active vertical dropdown menu on the Download page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadDropdown {
+    Folder,
+    Category,
+}
 
 /// Two-stage download loading indicator.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +46,7 @@ pub struct DownloadUiState {
     pub format: DownloadFormat,
     pub target_vault_id: Option<i64>,
     pub target_category_id: Option<i64>,
+    pub open_dropdown: Option<DownloadDropdown>,
     pub stage: DownloadStage,
 }
 
@@ -48,6 +60,7 @@ impl DownloadUiState {
             format: DownloadFormat::Mp4,
             target_vault_id: None,
             target_category_id: None,
+            open_dropdown: None,
             stage: DownloadStage::Idle,
         }
     }
@@ -56,6 +69,12 @@ impl DownloadUiState {
     pub fn is_busy(&self) -> bool {
         !matches!(self.stage, DownloadStage::Idle)
     }
+}
+
+fn full_width_trigger_style() -> StyleRefinement {
+    let mut style = StyleRefinement::default();
+    style.size.width = Some(relative(1.0).into());
+    style
 }
 
 pub fn render_download_page(
@@ -68,6 +87,7 @@ pub fn render_download_page(
     let bg_primary = cx.theme().background;
     let fg = cx.theme().foreground;
     let muted = cx.theme().muted_foreground;
+    let dark = app.dark;
     let lang = app.lang;
     let snap = &app.snapshot;
     let selected_vault = app
@@ -80,6 +100,8 @@ pub fn render_download_page(
         .download_ui
         .target_category_id
         .or_else(|| snap.categories.first().map(|c| c.id));
+    let selected_cat_obj =
+        selected_cat.and_then(|cid| snap.categories.iter().find(|c| c.id == cid));
     let recent: Vec<_> = snap
         .assets
         .iter()
@@ -109,11 +131,29 @@ pub fn render_download_page(
 
     let stage = app.download_ui.stage.clone();
     let busy = app.download_ui.is_busy();
+    let open_dd = app.download_ui.open_dropdown;
+
+    let vault_trigger_label = selected_vault_obj
+        .map(|v| format!("exports/{}/", v.name))
+        .unwrap_or_else(|| tr(lang, "dl.select_folder").to_string());
+    let category_trigger_label = selected_cat_obj
+        .map(|c| c.name.clone())
+        .unwrap_or_else(|| tr(lang, "dl.select_category").to_string());
+
+    let view_for_folder = cx.entity();
+    let view_for_cat = cx.entity();
+    let active_row_bg = accent_fg(dark);
+    let active_row_fg = if dark {
+        gpui_kit::black()
+    } else {
+        gpui_kit::white()
+    };
+    let hover_row_bg = indigo_soft(dark);
 
     v_flex()
         .w_full()
         .gap_4()
-        // Top Header Bar (Clean Split Workbench v0.7.0)
+        // Top Header Bar
         .child(
             h_flex()
                 .w_full()
@@ -215,7 +255,7 @@ pub fn render_download_page(
                 .w_full()
                 .items_start()
                 .gap_5()
-                // Left Column: Media Preview + Structured 2x2 Settings + Progress
+                // Left Column: Save Form (Name, Format, Vertical Dropdowns, Path) FIRST -> Video Preview LAST
                 .child(
                     v_flex()
                         .flex_1()
@@ -226,24 +266,58 @@ pub fn render_download_page(
                         .border_1()
                         .border_color(border)
                         .bg(bg_secondary)
-                        .child(render_preview_panel(app, cx))
-                        // 2-Column Metadata Form Row
+                        // Row 1: File Name + Output Format
                         .child(
                             h_flex()
                                 .w_full()
                                 .gap_3()
                                 .items_end()
-                                .child(
-                                    labeled_field(
-                                        &format!(
-                                            "{} (title = file_stem)",
-                                            tr(lang, "dl.name_label")
-                                        ),
-                                        Input::new(&app.download_ui.name_input),
-                                        muted,
-                                    )
-                                    .flex_1(),
-                                )
+                                .child({
+                                    let name_tip = tr(lang, "dl.name_tooltip");
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_1()
+                                        .child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_semibold()
+                                                        .text_color(muted)
+                                                        .child(tr(lang, "dl.name_label")),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id("dl-name-rules-tip")
+                                                        .px_1p5()
+                                                        .rounded_full()
+                                                        .border_1()
+                                                        .border_color(border)
+                                                        .bg(bg_primary)
+                                                        .text_xs()
+                                                        .font_semibold()
+                                                        .text_color(muted)
+                                                        .cursor_pointer()
+                                                        .child("?")
+                                                        .tooltip(move |window, cx| {
+                                                            Tooltip::new(name_tip)
+                                                                .build(window, cx)
+                                                        }),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("dl-name-input-wrap")
+                                                .w_full()
+                                                .tooltip(move |window, cx| {
+                                                    Tooltip::new(name_tip).build(window, cx)
+                                                })
+                                                .child(Input::new(&app.download_ui.name_input)),
+                                        )
+                                })
                                 .child(labeled_field(
                                     tr(lang, "dl.format_label"),
                                     h_flex()
@@ -283,49 +357,196 @@ pub fn render_download_page(
                                     muted,
                                 )),
                         )
-                        // Destination Folder Pills
-                        .child(labeled_field(
-                            tr(lang, "dl.vault_label"),
+                        // Row 2: Clean Web-Style Vertical Dropdowns for Folder & Category
+                        .child(
                             h_flex()
-                                .flex_wrap()
-                                .gap_1p5()
-                                .children(snap.vaults.iter().map(|v| {
-                                    let vid = v.id;
-                                    let active = selected_vault == Some(vid);
-                                    Button::new(format!("dl-vault-{vid}"))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(v.name.clone())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.download_ui.target_vault_id = Some(vid);
-                                            cx.notify();
-                                        }))
-                                })),
-                            muted,
-                        ))
-                        // Linked Category Pills
-                        .child(labeled_field(
-                            tr(lang, "dl.category_label"),
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1p5()
-                                .children(snap.categories.iter().map(|c| {
-                                    let cid = c.id;
-                                    let active = selected_cat == Some(cid);
-                                    Button::new(format!("dl-cat-{cid}"))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(c.name.clone())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.download_ui.target_category_id = Some(cid);
-                                            cx.notify();
-                                        }))
-                                })),
-                            muted,
-                        ))
-                        // Compact Resolved Destination Strip
+                                .w_full()
+                                .gap_3()
+                                .items_start()
+                                .child(
+                                    labeled_field(
+                                        tr(lang, "dl.vault_label"),
+                                        Popover::new("dl-vault-popover")
+                                            .anchor(Anchor::TopLeft)
+                                            .trigger_style(full_width_trigger_style())
+                                            .open(open_dd == Some(DownloadDropdown::Folder))
+                                            .on_open_change(move |open, _, cx| {
+                                                let next = (*open)
+                                                    .then_some(DownloadDropdown::Folder);
+                                                view_for_folder.update(cx, |this, cx| {
+                                                    this.download_ui.open_dropdown = next;
+                                                    cx.notify();
+                                                });
+                                            })
+                                            .trigger(
+                                                Button::new("dl-vault-trigger")
+                                                    .outline()
+                                                    .w_full()
+                                                    .dropdown_caret(true)
+                                                    .icon(IconName::FolderOpen)
+                                                    .label(vault_trigger_label),
+                                            )
+                                            .p_1p5()
+                                            .w(px(300.))
+                                            .child(
+                                                v_flex()
+                                                    .w_full()
+                                                    .max_h(px(260.))
+                                                    .overflow_y_scrollbar()
+                                                    .gap_0p5()
+                                                    .children(snap.vaults.iter().map(|v| {
+                                                        let vid = v.id;
+                                                        let active = selected_vault == Some(vid);
+                                                        h_flex()
+                                                            .id(format!("dl-vault-opt-{vid}"))
+                                                            .w_full()
+                                                            .justify_between()
+                                                            .items_center()
+                                                            .gap_2()
+                                                            .px_2p5()
+                                                            .py_1p5()
+                                                            .rounded_md()
+                                                            .cursor_pointer()
+                                                            .bg(if active {
+                                                                active_row_bg
+                                                            } else {
+                                                                gpui_kit::transparent_black()
+                                                            })
+                                                            .text_color(if active {
+                                                                active_row_fg
+                                                            } else {
+                                                                fg
+                                                            })
+                                                            .hover(move |s| {
+                                                                s.bg(if active {
+                                                                    active_row_bg
+                                                                } else {
+                                                                    hover_row_bg
+                                                                })
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    this.download_ui
+                                                                        .target_vault_id =
+                                                                        Some(vid);
+                                                                    this.download_ui
+                                                                        .open_dropdown = None;
+                                                                    cx.notify();
+                                                                },
+                                                            ))
+                                                            .child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .font_medium()
+                                                                    .truncate()
+                                                                    .child(format!(
+                                                                        "exports/{}/",
+                                                                        v.name
+                                                                    )),
+                                                            )
+                                                            .when(active, |row| {
+                                                                row.child(
+                                                                    Icon::new(IconName::Check)
+                                                                        .xsmall(),
+                                                                )
+                                                            })
+                                                    })),
+                                            ),
+                                        muted,
+                                    )
+                                    .flex_1(),
+                                )
+                                .child(
+                                    labeled_field(
+                                        tr(lang, "dl.category_label"),
+                                        Popover::new("dl-category-popover")
+                                            .anchor(Anchor::TopLeft)
+                                            .trigger_style(full_width_trigger_style())
+                                            .open(open_dd == Some(DownloadDropdown::Category))
+                                            .on_open_change(move |open, _, cx| {
+                                                let next = (*open)
+                                                    .then_some(DownloadDropdown::Category);
+                                                view_for_cat.update(cx, |this, cx| {
+                                                    this.download_ui.open_dropdown = next;
+                                                    cx.notify();
+                                                });
+                                            })
+                                            .trigger(
+                                                Button::new("dl-category-trigger")
+                                                    .outline()
+                                                    .w_full()
+                                                    .dropdown_caret(true)
+                                                    .label(category_trigger_label),
+                                            )
+                                            .p_1p5()
+                                            .w(px(260.))
+                                            .child(
+                                                v_flex()
+                                                    .w_full()
+                                                    .max_h(px(260.))
+                                                    .overflow_y_scrollbar()
+                                                    .gap_0p5()
+                                                    .children(snap.categories.iter().map(|c| {
+                                                        let cid = c.id;
+                                                        let active = selected_cat == Some(cid);
+                                                        h_flex()
+                                                            .id(format!("dl-cat-opt-{cid}"))
+                                                            .w_full()
+                                                            .justify_between()
+                                                            .items_center()
+                                                            .gap_2()
+                                                            .px_2p5()
+                                                            .py_1p5()
+                                                            .rounded_md()
+                                                            .cursor_pointer()
+                                                            .bg(if active {
+                                                                active_row_bg
+                                                            } else {
+                                                                gpui_kit::transparent_black()
+                                                            })
+                                                            .text_color(if active {
+                                                                active_row_fg
+                                                            } else {
+                                                                fg
+                                                            })
+                                                            .hover(move |s| {
+                                                                s.bg(if active {
+                                                                    active_row_bg
+                                                                } else {
+                                                                    hover_row_bg
+                                                                })
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    this.download_ui
+                                                                        .target_category_id =
+                                                                        Some(cid);
+                                                                    this.download_ui
+                                                                        .open_dropdown = None;
+                                                                    cx.notify();
+                                                                },
+                                                            ))
+                                                            .child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .font_semibold()
+                                                                    .truncate()
+                                                                    .child(c.name.clone()),
+                                                            )
+                                                            .when(active, |row| {
+                                                                row.child(
+                                                                    Icon::new(IconName::Check)
+                                                                        .xsmall(),
+                                                                )
+                                                            })
+                                                    })),
+                                            ),
+                                        muted,
+                                    )
+                                    .flex_1(),
+                                ),
+                        )
+                        // Row 3: Compact Resolved Destination Path Strip
                         .child(
                             h_flex()
                                 .w_full()
@@ -529,7 +750,9 @@ pub fn render_download_page(
                                     )
                                     .child(div().text_xs().text_color(muted).child(label_text)),
                             )
-                        }),
+                        })
+                        // Video Preview LAST (below save settings and destination path)
+                        .child(render_preview_panel(app, cx)),
                 )
                 // Right Column: Recent Multi-Platform Saves Feed
                 .child(

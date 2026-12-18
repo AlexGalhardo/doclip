@@ -92,6 +92,14 @@ impl PlatformBridge for AndroidBridge {
         )
     }
 
+    fn local_download(&self, request_json: &str, output_dir: &str) -> Result<(), String> {
+        self.call("localDownload", &[request_json, output_dir])
+    }
+
+    fn update_ytdlp(&self) -> Result<(), String> {
+        self.call("updateLocalYtDlp", &[])
+    }
+
     fn remote_download(
         &self,
         server_url: &str,
@@ -107,6 +115,10 @@ impl PlatformBridge for AndroidBridge {
 
     fn query_safe_insets(&self) {
         let _ = self.call("querySafeInsets", &[]);
+    }
+
+    fn copy_to_clipboard(&self, text: &str) -> Result<(), String> {
+        self.call("copyToClipboard", &[text])
     }
 }
 

@@ -14,6 +14,7 @@ set "DESKTOP_DIR=%PROJECT_DIR%..\desktop\"
 if exist "%DESKTOP_DIR%Cargo.toml" (
     copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" >nul
     copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" >nul
+    copy /Y "%DESKTOP_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" "%PROJECT_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.svg" "%PROJECT_DIR%assets\logo.svg" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.png" "%PROJECT_DIR%assets\logo.png" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.png" "%PROJECT_DIR%android\res\drawable\doclip.png" >nul
@@ -76,7 +77,16 @@ if errorlevel 1 (
     exit /b %errorlevel%
 )
 
-copy /Y "%SRC_APK%" "%PROJECT_DIR%doclip-mobile.apk" >nul 2>&1
+if /I not "%DOCLIP_SKIP_EMBED_YTDLP%"=="1" (
+    echo Embutindo runtime yt-dlp + Python ARM64 + QuickJS + FFmpeg no APK...
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%scripts\bundle-ytdlp-apk.ps1" -ApkPath "%PROJECT_DIR%%APK_NAME%" -AndroidHome "%ANDROID_HOME%"
+    if errorlevel 1 (
+        popd
+        exit /b %errorlevel%
+    )
+)
+
+copy /Y "%PROJECT_DIR%%APK_NAME%" "%PROJECT_DIR%doclip-mobile.apk" >nul 2>&1
 for %%f in ("%PROJECT_DIR%doclip-mobile_*.apk") do (
     if /I not "%%~nxf"=="%APK_NAME%" del /F /Q "%%~f" >nul 2>&1
 )

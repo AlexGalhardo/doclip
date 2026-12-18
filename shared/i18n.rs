@@ -323,6 +323,30 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "btn.open_folder") => "Abrir Pasta",
         (Lang::Es, "btn.open_folder") => "Abrir Carpeta",
 
+        (Lang::En, "btn.copy_link") => "Copy Link",
+        (Lang::Pt, "btn.copy_link") => "Copiar Link",
+        (Lang::Es, "btn.copy_link") => "Copiar Enlace",
+
+        (Lang::En, "btn.view_in_folder") => "View in Folder",
+        (Lang::Pt, "btn.view_in_folder") => "Ver na Pasta",
+        (Lang::Es, "btn.view_in_folder") => "Ver en Carpeta",
+
+        (Lang::En, "history.source_link") => "Download link",
+        (Lang::Pt, "history.source_link") => "Link do download",
+        (Lang::Es, "history.source_link") => "Enlace de descarga",
+
+        (Lang::En, "history.link_copied") => "Download link copied.",
+        (Lang::Pt, "history.link_copied") => "Link do download copiado.",
+        (Lang::Es, "history.link_copied") => "Enlace de descarga copiado.",
+
+        (Lang::En, "dl.select_folder") => "Select folder",
+        (Lang::Pt, "dl.select_folder") => "Selecionar pasta",
+        (Lang::Es, "dl.select_folder") => "Seleccionar carpeta",
+
+        (Lang::En, "dl.select_category") => "Select category",
+        (Lang::Pt, "dl.select_category") => "Selecionar categoria",
+        (Lang::Es, "dl.select_category") => "Seleccionar categoría",
+
         (Lang::En, "btn.extract_mp3") => "Save Audio (.mp3)",
         (Lang::Pt, "btn.extract_mp3") => "Salvar Áudio (.mp3)",
         (Lang::Es, "btn.extract_mp3") => "Guardar Audio (.mp3)",
@@ -391,9 +415,19 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "dl.link_label") => "Link do Vídeo * (obrigatório)",
         (Lang::Es, "dl.link_label") => "Enlace del Video * (obligatorio)",
 
-        (Lang::En, "dl.name_label") => "File Name * (required, without extension)",
-        (Lang::Pt, "dl.name_label") => "Nome do Arquivo * (obrigatório, sem extensão)",
-        (Lang::Es, "dl.name_label") => "Nombre del Archivo * (obligatorio, sin extensión)",
+        (Lang::En, "dl.name_label") => "File Name",
+        (Lang::Pt, "dl.name_label") => "Nome do Arquivo",
+        (Lang::Es, "dl.name_label") => "Nombre del Archivo",
+
+        (Lang::En, "dl.name_tooltip") => {
+            "Required (4–128 chars, without extension). Used as both title and disk filename; must be unique across all folders."
+        }
+        (Lang::Pt, "dl.name_tooltip") => {
+            "Obrigatório (4–128 caracteres, sem extensão). Usado como título e nome do arquivo no disco; único em todas as pastas."
+        }
+        (Lang::Es, "dl.name_tooltip") => {
+            "Obligatorio (4–128 caracteres, sin extensión). Usado como título y nombre de archivo en disco; único en todas las carpetas."
+        }
 
         (Lang::En, "dl.format_label") => "Format",
         (Lang::Pt, "dl.format_label") => "Formato",

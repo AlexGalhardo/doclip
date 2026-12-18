@@ -40,6 +40,8 @@ pub trait PlatformBridge {
         base_name: &str,
         total_duration_secs: f64,
     ) -> Result<(), String>;
+    fn local_download(&self, request_json: &str, output_dir: &str) -> Result<(), String>;
+    fn update_ytdlp(&self) -> Result<(), String>;
     fn remote_download(
         &self,
         server_url: &str,
@@ -48,6 +50,9 @@ pub trait PlatformBridge {
     ) -> Result<(), String>;
     fn check_pending_share(&self) {}
     fn query_safe_insets(&self) {}
+    fn copy_to_clipboard(&self, _text: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Host preview stub when running `cargo run` on Windows/Linux.
@@ -67,6 +72,12 @@ impl PlatformBridge for PreviewBridge {
     }
     fn split_video_60(&self, _: &str, _: &str, _: &str, _: f64) -> Result<(), String> {
         Err("Split 60s nativo via MediaMuxer disponível no Android.".into())
+    }
+    fn local_download(&self, _: &str, _: &str) -> Result<(), String> {
+        Err("Motor yt-dlp embutido disponível no APK Android.".into())
+    }
+    fn update_ytdlp(&self) -> Result<(), String> {
+        Err("Atualização do yt-dlp embutido disponível no APK Android.".into())
     }
     fn remote_download(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
         Err("Bridge HTTP Android disponível no dispositivo Android.".into())
@@ -346,6 +357,7 @@ impl UiController {
         if ui.get_download_stage() == 0 {
             ui.set_download_url("".into());
             ui.set_download_name("".into());
+            ui.set_download_open_dropdown("".into());
             ui.set_download_progress(0);
             ui.set_download_progress_label("".into());
             self.update_download_dest_path(ui);
@@ -431,6 +443,49 @@ impl UiController {
             .collect();
         ui.set_assets(ModelRc::new(VecModel::from(asset_items)));
 
+        let active_vault_label = self
+            .active_target_vault()
+            .and_then(|(vid, _)| self.snapshot.vaults.iter().find(|v| v.id == vid))
+            .map(|v| format!("exports/{}/", v.name))
+            .unwrap_or_else(|| "Select folder".into());
+        ui.set_download_vault_label(active_vault_label.into());
+
+        let active_cat_label = self
+            .active_target_category()
+            .and_then(|cid| self.snapshot.categories.iter().find(|c| c.id == cid))
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "Select category".into());
+        ui.set_download_category_label(active_cat_label.into());
+
+        let active_tab = ui.get_active_tab();
+        let active_platform_slug = if (1..=5).contains(&active_tab) {
+            Some(tab_to_platform(active_tab).as_str())
+        } else {
+            None
+        };
+        let recent_dl_items: Vec<AssetItemData> = active_platform_slug
+            .map(|slug| {
+                self.snapshot
+                    .assets
+                    .iter()
+                    .filter(|a| a.platform.eq_ignore_ascii_case(slug))
+                    .take(8)
+                    .map(|a| AssetItemData {
+                        id: i32::try_from(a.id).unwrap_or(0),
+                        title: a.title.clone().into(),
+                        subtitle: a.file_name.clone().into(),
+                        vault_name: a.vault_name.clone().into(),
+                        category_name: a.category_name.clone().into(),
+                        size_label: format_bytes(a.size_bytes).into(),
+                        duration_label: format_duration(a.duration_secs).into(),
+                        created_at: a.created_at.clone().into(),
+                        format: a.format.clone().into(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        ui.set_download_recent_assets(ModelRc::new(VecModel::from(recent_dl_items)));
+
         let hist_items: Vec<HistoryItemData> = self
             .history
             .iter()
@@ -440,6 +495,10 @@ impl UiController {
                 action: h.action.clone().into(),
                 title: h.title.clone().into(),
                 details: h.details.clone().into(),
+                source_url: h.source_url.clone().into(),
+                asset_id: h.asset_id.and_then(|v| i32::try_from(v).ok()).unwrap_or(0),
+                vault_id: h.vault_id.and_then(|v| i32::try_from(v).ok()).unwrap_or(0),
+                asset_exists: h.asset_exists,
                 created_at: h.created_at.clone().into(),
             })
             .collect();
@@ -699,8 +758,8 @@ pub fn run(
                 ui.set_status_message("".into());
                 if tab == 9 {
                     st.borrow_mut().reload();
-                    st.borrow().sync_window(&ui);
                 }
+                st.borrow().sync_window(&ui);
             }
         });
     }
@@ -711,6 +770,48 @@ pub fn run(
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().reload();
             st.borrow().sync_window(&ui);
+        });
+    }
+    {
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_copy_history_link(move |url| {
+            let Some(ui) = weak.upgrade() else { return };
+            match br.copy_to_clipboard(url.as_str()) {
+                Ok(()) => {
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("Download link copied.".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_view_history_asset_in_folder(move |vid, _aid| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut ctrl = st.borrow_mut();
+            ctrl.reload();
+            ctrl.selected_vault_id = i64::from(vid);
+            ctrl.selected_category_id = 0;
+            ctrl.format_filter = "all".into();
+            ctrl.search.clear();
+            ui.set_search_query("".into());
+            ui.set_active_tab(0);
+            ctrl.sync_window(&ui);
+            let folder_name = ctrl
+                .snapshot
+                .vaults
+                .iter()
+                .find(|v| v.id == i64::from(vid))
+                .map(|v| v.name.clone())
+                .unwrap_or_else(|| "Vault".into());
+            ui.set_status_is_error(false);
+            ui.set_status_message(format!("Showing folder: exports/{folder_name}/").into());
         });
     }
     {
@@ -1105,7 +1206,7 @@ pub fn run(
         });
     }
 
-    // Start Download (delegates to PC DoClip LAN server)
+    // Start Download (standalone on-device yt-dlp by default; optional PC LAN override when server_url is set)
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(&bridge);
@@ -1123,15 +1224,6 @@ pub fn run(
             if let Err(err) = validate_asset_name(&custom_name) {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
-                return;
-            }
-            let server_url = ui.get_server_url().to_string();
-            if server_url.trim().is_empty() {
-                ui.set_status_is_error(true);
-                ui.set_status_message(
-                    "Configure o endereço do servidor PC LAN (Menu → Configurações) para baixar via yt-dlp."
-                        .into(),
-                );
                 return;
             }
             let Some((vault_id, folder_path)) = st.borrow().active_target_vault() else {
@@ -1154,15 +1246,53 @@ pub fn run(
             })
             .to_string();
 
+            let server_url = ui.get_server_url().to_string();
+            let use_lan = !server_url.trim().is_empty();
+
             ui.set_download_stage(1);
             ui.set_download_progress(15);
-            ui.set_download_progress_label("Etapa 1/2: Buscando vídeo e preview...".into());
+            ui.set_download_progress_label(
+                if use_lan {
+                    "Stage 1/2: Inspecting URL via PC LAN server..."
+                } else {
+                    "Stage 1/2: Inspecting URL on device (built-in yt-dlp)..."
+                }
+                .into(),
+            );
             ui.set_status_is_error(false);
-            ui.set_status_message("Iniciando download em 2 etapas pelo servidor PC LAN...".into());
+            ui.set_status_message(
+                if use_lan {
+                    "Starting 2-stage download via PC LAN server..."
+                } else {
+                    "Starting standalone on-device download (yt-dlp + Python + FFmpeg)..."
+                }
+                .into(),
+            );
             let target_dir = vault_media_subdir(Path::new(&folder_path), format.extension());
             let _ = std::fs::create_dir_all(&target_dir);
             let target_dir_str = target_dir.to_string_lossy().to_string();
-            if let Err(err) = br.remote_download(&server_url, &payload, &target_dir_str) {
+            let res = if use_lan {
+                br.remote_download(&server_url, &payload, &target_dir_str)
+            } else {
+                br.local_download(&payload, &target_dir_str)
+            };
+            if let Err(err) = res {
+                ui.set_download_stage(0);
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
+    // Update built-in on-device yt-dlp zipapp from GitHub Releases
+    {
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_update_ytdlp(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_status_is_error(false);
+            ui.set_status_message("Updating built-in yt-dlp from GitHub Releases...".into());
+            if let Err(err) = br.update_ytdlp() {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
             }
