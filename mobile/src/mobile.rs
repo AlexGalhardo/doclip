@@ -354,6 +354,7 @@ impl UiController {
             ui.set_split_base_name("".into());
             ui.set_split_parts(ModelRc::new(VecModel::from(Vec::new())));
         }
+        ui.set_vault_open_dropdown("".into());
         if ui.get_download_stage() == 0 {
             ui.set_download_url("".into());
             ui.set_download_name("".into());
@@ -442,6 +443,31 @@ impl UiController {
             })
             .collect();
         ui.set_assets(ModelRc::new(VecModel::from(asset_items)));
+
+        ui.set_selected_vault_id(i32::try_from(self.selected_vault_id).unwrap_or(0));
+        ui.set_selected_category_id(i32::try_from(self.selected_category_id).unwrap_or(0));
+        let vault_filter_label = if self.selected_vault_id > 0 {
+            self.snapshot
+                .vaults
+                .iter()
+                .find(|v| v.id == self.selected_vault_id)
+                .map(|v| v.name.clone())
+                .unwrap_or_else(|| "All Folders".into())
+        } else {
+            "All Folders".into()
+        };
+        ui.set_vault_folder_filter_label(vault_filter_label.into());
+        let cat_filter_label = if self.selected_category_id > 0 {
+            self.snapshot
+                .categories
+                .iter()
+                .find(|c| c.id == self.selected_category_id)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "All Categories".into())
+        } else {
+            "All Categories".into()
+        };
+        ui.set_vault_category_filter_label(cat_filter_label.into());
 
         let active_vault_label = self
             .active_target_vault()

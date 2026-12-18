@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-18
+
+### Changed
+
+- **home:** Replace horizontal wrapping filter strips on the Home (`Vault`) screen with clean web-style vertical dropdown menus (`Popover` + `dropdown_caret` on Desktop, native `<select>` on Web, and vertical dropdown lists on Mobile) for **Folder**, **Category**, and **Format** filters, matching the 5 platform Download screens.
+- **site:** Point direct hero OS installer buttons to the `v0.11.0` release artifacts (`.exe`, `.dmg`, `.deb`, `.apk`).
+- **release:** Bump Desktop, Web, and Mobile crate versions to `0.11.0` and Android `versionCode` to `5`.
+
+### Fixed
+
+- **mobile:** Fix `$PSScriptRoot` default-parameter resolution in `mobile/scripts/bundle-ytdlp-apk.ps1` on Windows PowerShell 5.1 so `mobile/build-apk.bat` embeds the standalone `yt-dlp` + CPython + QuickJS + FFmpeg runtime into the APK automatically without extra arguments.
+
 ## [0.10.0] - 2026-12-18
 
 ### Added

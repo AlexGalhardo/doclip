@@ -1,11 +1,15 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$ApkPath,
-    [string]$CacheDir = (Join-Path (Split-Path $PSScriptRoot -Parent) ".android-runtime-cache"),
+    [string]$CacheDir = "",
     [string]$AndroidHome = $env:ANDROID_HOME
 )
 
 $ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($CacheDir)) {
+    $CacheDir = Join-Path (Split-Path $PSScriptRoot -Parent) ".android-runtime-cache"
+}
 
 $Version = "0.18.1"
 $LibAarUrl = "https://repo1.maven.org/maven2/io/github/junkfood02/youtubedl-android/library/$Version/library-$Version.aar"
