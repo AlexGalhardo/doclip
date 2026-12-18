@@ -5,7 +5,7 @@ set "ROOT_DIR=%~dp0"
 set "PUBLISH_GH=%DOCLIP_PUBLISH_GITHUB%"
 if /I "%~1"=="--publish" set "PUBLISH_GH=1"
 
-if not defined DOCLIP_RELEASE_TAG set "DOCLIP_RELEASE_TAG=v0.10.0"
+if not defined DOCLIP_RELEASE_TAG set "DOCLIP_RELEASE_TAG=v0.11.0"
 
 if not defined DOCLIP_BUILD_STAMP (
     for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format dd-MM-yyyy_HH-mm"') do set "DOCLIP_BUILD_STAMP=%%i"

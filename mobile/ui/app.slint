@@ -231,8 +231,8 @@ export component DoClipWindow inherits Window {
     in-out property <string> login-username: "alex";
     in-out property <string> login-password: "";
     in-out property <string> login-error: "";
-    in-out property <string> build-display: "v0.10.0";
-    in-out property <string> app-version: "0.10.0";
+    in-out property <string> build-display: "v0.11.0";
+    in-out property <string> app-version: "0.11.0";
 
     // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History
     in-out property <int> active-tab: 0;
@@ -270,6 +270,9 @@ export component DoClipWindow inherits Window {
     in-out property <string> new-category-name: "";
     in-out property <int> selected-vault-id: 0;
     in-out property <int> selected-category-id: 0;
+    in-out property <string> vault-open-dropdown: "";
+    in-out property <string> vault-folder-filter-label: "All Folders";
+    in-out property <string> vault-category-filter-label: "All Categories";
 
     // Download form + target vault/category vertical dropdowns + 2-stage bar + destination path
     in-out property <string> download-url: "";
@@ -690,101 +693,313 @@ export component DoClipWindow inherits Window {
                                     }
                                 }
 
-                                // Format segmented filter + "+ Category" button
+                                // Format + "+ Category" row
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    MonoChip {
+                                    // Web-style vertical Format dropdown
+                                    Rectangle {
                                         horizontal-stretch: 1;
-                                        label: "All";
-                                        active: root.format-filter == "all";
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 32px;
-                                        chip-radius: 8px;
-                                        clicked => { root.select-format-filter("all"); }
-                                    }
-                                    MonoChip {
-                                        horizontal-stretch: 1;
-                                        label: ".mp4";
-                                        active: root.format-filter == "mp4";
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 32px;
-                                        chip-radius: 8px;
-                                        clicked => { root.select-format-filter("mp4"); }
-                                    }
-                                    MonoChip {
-                                        horizontal-stretch: 1;
-                                        label: ".mp3";
-                                        active: root.format-filter == "mp3";
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 32px;
-                                        chip-radius: 8px;
-                                        clicked => { root.select-format-filter("mp3"); }
+                                        height: 36px;
+                                        border-radius: 9px;
+                                        border-width: 1px;
+                                        border-color: (root.vault-open-dropdown == "format" || root.format-filter != "all") ? root.accent-mono : root.border-strong;
+                                        background: root.bg-surface;
+                                        TouchArea {
+                                            clicked => {
+                                                root.vault-open-dropdown = root.vault-open-dropdown == "format" ? "" : "format";
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            alignment: space-between;
+                                            Text {
+                                                text: root.format-filter == "mp4" ? "Format: .mp4" :
+                                                      root.format-filter == "mp3" ? "Format: .mp3" : "Format: All";
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: root.fg-text;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: root.vault-open-dropdown == "format" ? "▴" : "▾";
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                color: root.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
                                     }
                                     MonoChip {
                                         label: "+ Category";
                                         active: false;
                                         dark-mode: root.dark-mode;
-                                        chip-height: 32px;
-                                        chip-radius: 8px;
+                                        chip-height: 36px;
+                                        chip-radius: 9px;
                                         clicked => { root.modal-kind = "create-category"; }
                                     }
                                 }
 
-                                // Vault Folders Horizontal Scrollable Strip
-                                Text {
-                                    text: "VAULT FOLDERS (EXPORTS/)";
-                                    font-size: 10px;
-                                    font-weight: 700;
-                                    color: root.fg-muted;
+                                if root.vault-open-dropdown == "format": Rectangle {
+                                    border-radius: 9px;
+                                    border-width: 1px;
+                                    border-color: root.accent-mono;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 2px;
+                                        Rectangle {
+                                            height: 34px;
+                                            border-radius: 7px;
+                                            background: root.format-filter == "all" ? root.accent-mono : transparent;
+                                            TouchArea {
+                                                clicked => {
+                                                    root.select-format-filter("all");
+                                                    root.vault-open-dropdown = "";
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: space-between;
+                                                Text {
+                                                    text: "All (MP4 + MP3)";
+                                                    font-size: 12px;
+                                                    font-weight: root.format-filter == "all" ? 700 : 500;
+                                                    color: root.format-filter == "all" ? root.accent-fg : root.fg-text;
+                                                    vertical-alignment: center;
+                                                }
+                                                if root.format-filter == "all": Text {
+                                                    text: "✓";
+                                                    font-size: 12px;
+                                                    font-weight: 700;
+                                                    color: root.accent-fg;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            height: 34px;
+                                            border-radius: 7px;
+                                            background: root.format-filter == "mp4" ? root.accent-mono : transparent;
+                                            TouchArea {
+                                                clicked => {
+                                                    root.select-format-filter("mp4");
+                                                    root.vault-open-dropdown = "";
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: space-between;
+                                                Text {
+                                                    text: ".mp4";
+                                                    font-size: 12px;
+                                                    font-weight: root.format-filter == "mp4" ? 700 : 500;
+                                                    color: root.format-filter == "mp4" ? root.accent-fg : root.fg-text;
+                                                    vertical-alignment: center;
+                                                }
+                                                if root.format-filter == "mp4": Text {
+                                                    text: "✓";
+                                                    font-size: 12px;
+                                                    font-weight: 700;
+                                                    color: root.accent-fg;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            height: 34px;
+                                            border-radius: 7px;
+                                            background: root.format-filter == "mp3" ? root.accent-mono : transparent;
+                                            TouchArea {
+                                                clicked => {
+                                                    root.select-format-filter("mp3");
+                                                    root.vault-open-dropdown = "";
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: space-between;
+                                                Text {
+                                                    text: ".mp3";
+                                                    font-size: 12px;
+                                                    font-weight: root.format-filter == "mp3" ? 700 : 500;
+                                                    color: root.format-filter == "mp3" ? root.accent-fg : root.fg-text;
+                                                    vertical-alignment: center;
+                                                }
+                                                if root.format-filter == "mp3": Text {
+                                                    text: "✓";
+                                                    font-size: 12px;
+                                                    font-weight: 700;
+                                                    color: root.accent-fg;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
-                                ScrollView {
-                                    height: 38px;
-                                    vertical-stretch: 0;
-                                    vertical-scrollbar-policy: always-off;
-                                    HorizontalLayout {
-                                        alignment: start;
-                                        spacing: 6px;
-                                        padding-top: 2px;
-                                        padding-bottom: 2px;
+                                // Web-style vertical dropdowns for Folder and Category
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 38px;
+                                        border-radius: 9px;
+                                        border-width: 1px;
+                                        border-color: (root.vault-open-dropdown == "folder" || root.selected-vault-id > 0) ? root.accent-mono : root.border-strong;
+                                        background: root.bg-surface;
+                                        TouchArea {
+                                            clicked => {
+                                                root.vault-open-dropdown = root.vault-open-dropdown == "folder" ? "" : "folder";
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            alignment: space-between;
+                                            Text {
+                                                text: "Folder: " + root.vault-folder-filter-label;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: root.fg-text;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: root.vault-open-dropdown == "folder" ? "▴" : "▾";
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                color: root.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 38px;
+                                        border-radius: 9px;
+                                        border-width: 1px;
+                                        border-color: (root.vault-open-dropdown == "category" || root.selected-category-id > 0) ? root.accent-mono : root.border-strong;
+                                        background: root.bg-surface;
+                                        TouchArea {
+                                            clicked => {
+                                                root.vault-open-dropdown = root.vault-open-dropdown == "category" ? "" : "category";
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            alignment: space-between;
+                                            Text {
+                                                text: "Category: " + root.vault-category-filter-label;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: root.fg-text;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: root.vault-open-dropdown == "category" ? "▴" : "▾";
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                color: root.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.vault-open-dropdown == "folder": Rectangle {
+                                    border-radius: 9px;
+                                    border-width: 1px;
+                                    border-color: root.accent-mono;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 2px;
                                         for v in root.vaults: HorizontalLayout {
                                             spacing: 4px;
-                                            MonoChip {
-                                                label: v.name + " (" + v.size-label + ")";
-                                                active: v.selected;
-                                                dark-mode: root.dark-mode;
-                                                chip-height: 32px;
-                                                chip-radius: 16px;
-                                                clicked => { root.select-vault(v.id); }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                height: 36px;
+                                                border-radius: 7px;
+                                                background: v.selected ? root.accent-mono : transparent;
+                                                TouchArea {
+                                                    clicked => {
+                                                        root.select-vault(v.id);
+                                                        root.vault-open-dropdown = "";
+                                                    }
+                                                }
+                                                HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 10px;
+                                                    alignment: space-between;
+                                                    Text {
+                                                        text: v.id == 0 ? v.name + " (" + v.count-label + ") · " + v.size-label : "exports/" + v.name + "/ (" + v.count-label + ") · " + v.size-label;
+                                                        font-size: 12px;
+                                                        font-weight: v.selected ? 700 : 500;
+                                                        color: v.selected ? root.accent-fg : root.fg-text;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    if v.selected: Text {
+                                                        text: "✓";
+                                                        font-size: 12px;
+                                                        font-weight: 700;
+                                                        color: root.accent-fg;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
                                             }
                                             if v.id > 0 && root.session-delete-enabled: MonoChip {
                                                 label: "✕";
                                                 danger: true;
                                                 dark-mode: root.dark-mode;
-                                                chip-height: 32px;
-                                                chip-radius: 16px;
+                                                chip-height: 36px;
+                                                chip-radius: 7px;
                                                 clicked => { root.request-delete-vault(v.id); }
                                             }
                                         }
                                     }
                                 }
 
-                                // Categories Horizontal Scrollable Chips
-                                ScrollView {
-                                    height: 30px;
-                                    vertical-stretch: 0;
-                                    vertical-scrollbar-policy: always-off;
-                                    HorizontalLayout {
-                                        alignment: start;
-                                        spacing: 6px;
-                                        for c in root.categories: MonoChip {
-                                            label: c.name;
-                                            active: c.selected;
-                                            dark-mode: root.dark-mode;
-                                            chip-height: 26px;
-                                            chip-radius: 6px;
-                                            chip-font-size: 10px;
-                                            clicked => { root.select-category(c.id); }
+                                if root.vault-open-dropdown == "category": Rectangle {
+                                    border-radius: 9px;
+                                    border-width: 1px;
+                                    border-color: root.accent-mono;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 2px;
+                                        for c in root.categories: Rectangle {
+                                            height: 36px;
+                                            border-radius: 7px;
+                                            background: c.selected ? root.accent-mono : transparent;
+                                            TouchArea {
+                                                clicked => {
+                                                    root.select-category(c.id);
+                                                    root.vault-open-dropdown = "";
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: space-between;
+                                                Text {
+                                                    text: c.name;
+                                                    font-size: 12px;
+                                                    font-weight: c.selected ? 700 : 500;
+                                                    color: c.selected ? root.accent-fg : root.fg-text;
+                                                    vertical-alignment: center;
+                                                }
+                                                if c.selected: Text {
+                                                    text: "✓";
+                                                    font-size: 12px;
+                                                    font-weight: 700;
+                                                    color: root.accent-fg;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
                                         }
                                     }
                                 }

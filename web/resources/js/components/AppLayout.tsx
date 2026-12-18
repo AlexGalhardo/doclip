@@ -295,8 +295,8 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     )}
                     <div className="pt-1 text-center text-[11px] text-slate-400">
                         {sideMin
-                            ? `v${shared.app_version ?? "0.10.0"}`
-                            : `Build ${shared.app_version ?? "0.10.0"}`}
+                            ? `v${shared.app_version ?? "0.11.0"}`
+                            : `Build ${shared.app_version ?? "0.11.0"}`}
                     </div>
                 </div>
             </aside>
