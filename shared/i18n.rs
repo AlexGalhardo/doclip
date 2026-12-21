@@ -53,6 +53,10 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "nav.home") => "Início",
         (Lang::Es, "nav.home") => "Inicio",
 
+        (Lang::En, "nav.library") => "Library",
+        (Lang::Pt, "nav.library") => "Biblioteca",
+        (Lang::Es, "nav.library") => "Biblioteca",
+
         (Lang::En, "nav.edit_video") => "Edit Video",
         (Lang::Pt, "nav.edit_video") => "Editar Vídeo",
         (Lang::Es, "nav.edit_video") => "Editar Video",
@@ -82,6 +86,16 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         }
         (Lang::Es, "sub.home") => {
             "Gestiona carpetas en exports/, renombra o mueve archivos y reproduce vistas previas."
+        }
+
+        (Lang::En, "sub.library") => {
+            "Spotify-style playlists from exports/ folders for .mp4 videos and .mp3 audios."
+        }
+        (Lang::Pt, "sub.library") => {
+            "Playlists no estilo Spotify das pastas em exports/ para vídeos .mp4 e áudios .mp3."
+        }
+        (Lang::Es, "sub.library") => {
+            "Listas estilo Spotify desde carpetas de exports/ para videos .mp4 y audios .mp3."
         }
 
         (Lang::En, "sub.download") => {
@@ -567,6 +581,49 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         }
         (Lang::Es, "player.timeline_hint") => {
             "Haz clic en la barra de tiempo para saltar al punto exacto"
+        }
+
+        // Library (Spotify-style Playlists) & Manage Modal
+        (Lang::En, "lib.playlists") => "Playlists",
+        (Lang::Pt, "lib.playlists") => "Playlists",
+        (Lang::Es, "lib.playlists") => "Playlists",
+
+        (Lang::En, "lib.all_playlists") => "All Playlists",
+        (Lang::Pt, "lib.all_playlists") => "Todas as Playlists",
+        (Lang::Es, "lib.all_playlists") => "Todas las Listas",
+
+        (Lang::En, "lib.videos_only") => "Videos (.mp4)",
+        (Lang::Pt, "lib.videos_only") => "Vídeos (.mp4)",
+        (Lang::Es, "lib.videos_only") => "Videos (.mp4)",
+
+        (Lang::En, "lib.audios_only") => "Audios (.mp3)",
+        (Lang::Pt, "lib.audios_only") => "Áudios (.mp3)",
+        (Lang::Es, "lib.audios_only") => "Audios (.mp3)",
+
+        (Lang::En, "lib.manage_btn") => "Manage Playlists & Categories",
+        (Lang::Pt, "lib.manage_btn") => "Gerenciar Pastas & Categorias",
+        (Lang::Es, "lib.manage_btn") => "Gestionar Listas y Categorías",
+
+        (Lang::En, "lib.manage_title") => "Manage Playlists (Folders) & Categories",
+        (Lang::Pt, "lib.manage_title") => "Gerenciar Playlists (Pastas) & Categorias",
+        (Lang::Es, "lib.manage_title") => "Gestionar Playlists (Carpetas) y Categorías",
+
+        (Lang::En, "lib.move_items_btn") => "Move Items Now",
+        (Lang::Pt, "lib.move_items_btn") => "Mover Itens Agora",
+        (Lang::Es, "lib.move_items_btn") => "Mover Elementos Ahora",
+
+        (Lang::En, "lib.move_and_delete") => "Move Items & Delete",
+        (Lang::Pt, "lib.move_and_delete") => "Mover Itens & Excluir",
+        (Lang::Es, "lib.move_and_delete") => "Mover Elementos y Eliminar",
+
+        (Lang::En, "lib.delete_locked_hint") => {
+            "Deletion is locked for this session. Enable 'Allow deleting items in this session' in Settings to unlock delete controls."
+        }
+        (Lang::Pt, "lib.delete_locked_hint") => {
+            "Exclusão bloqueada nesta sessão. Ative 'Deletar itens nessa sessão?' em Configurações para liberar os botões de exclusão."
+        }
+        (Lang::Es, "lib.delete_locked_hint") => {
+            "Eliminación bloqueada en esta sesión. Activa '¿Permitir eliminar elementos en esta sesión?' en Configuración."
         }
 
         _ => "",

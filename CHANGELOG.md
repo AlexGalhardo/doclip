@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-21
+
+### Added
+
+- **library (Spotify-style `Biblioteca`):** Added a new **Library / Biblioteca** sidebar destination across Desktop (`desktop/src/ui/library.rs`), Web (`/biblioteca` in `web/resources/js/Pages/Library.tsx`), and Mobile (`active-tab == 10` in `mobile/ui/app.slint` & `mobile/src/mobile.rs`), mapping existing `exports/.../` folders directly into Spotify-style **Playlists** for `.mp4` videos and `.mp3` audios with cover tiles, playlist hero banner, format pills (`All` / `Videos .mp4` / `Audios .mp3`), category filter pills, tracklist table, inline player toggle, and sticky bottom Now Playing bar.
+- **manage playlists & categories modal:** Added a unified **Manage Playlists & Categories** modal across Desktop (`ActiveModal::ManageLibrary`), Web (`ManageLibraryModal.tsx`), and Mobile (`modal-kind == "manage-library"`) to rename playlists (`exports/` folders), rename categories (`UPPERCASE`), bulk-move all items between playlists or categories, and transfer all items to another playlist/category before deleting (respecting the session delete guard).
+- **shared store & REST API:** Added `update_category`, `move_all_assets_between_vaults`, `move_all_assets_between_categories`, `delete_vault_with_transfer`, and `delete_category` in `shared/store.rs`, exposed via `DesktopBackend`, `MobileBackend`, and Web REST endpoints (`POST /api/v1/vaults/{id}/move-all`, `PUT /api/v1/categories/{id}`, `POST /api/v1/categories/{id}/move-all`, `DELETE /api/v1/categories/{id}`, and `DELETE /api/v1/vaults/{id}?target_vault_id=...`).
+- **design (`design/`):** Reorganized FigCraft design assets into structured subfolders (`design/desktop/`, `design/mobile/`, and `design/library/`), created new Light and Dark Spotify-style Library & Manage Modal screens with `figcraft-cli`, and tracked `design/` in Git.
+
+### Changed
+
+- **store:** Preserved Level-2 subfolder parent prefixes (e.g., `exports/games/gta6/`) when renaming nested Vault folders in `shared/store.rs::update_vault` and added duplicate folder name validation.
+- **site:** Point direct hero OS installer buttons to `v0.12.0` release artifacts (`.exe`, `.dmg`, `.deb`, `.apk`).
+- **release:** Bump Desktop, Web, and Mobile crate versions to `0.12.0` and Android `versionCode` to `6`.
+
 ## [0.11.0] - 2026-12-18
 
 ### Changed

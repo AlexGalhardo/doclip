@@ -14,9 +14,11 @@ import {
     Music,
     Copy,
     Calendar,
+    Settings2,
     X,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
+import { ManageLibraryModal } from "../components/ManageLibraryModal";
 import { MediaPreview } from "../components/MediaPreview";
 import {
     Category,
@@ -62,6 +64,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
 
     const [categoryModalOpen, setCategoryModalOpen] = useState(false);
     const [categoryName, setCategoryName] = useState("");
+    const [manageModalOpen, setManageModalOpen] = useState(false);
 
     const [editingAsset, setEditingAsset] = useState<MediaAsset | null>(null);
     const [assetName, setAssetName] = useState("");
@@ -307,6 +310,14 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     // Task 4a: 'Create Folder' + 'Create Category' buttons on far right of the Home header row
     const headerActions = (
         <>
+            <button
+                type="button"
+                onClick={() => setManageModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-800"
+            >
+                <Settings2 className="h-4 w-4" />
+                {t(lang, "lib.manage_btn")}
+            </button>
             <button
                 type="button"
                 onClick={openCreateFolder}
@@ -893,6 +904,27 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                     </div>
                 </div>
             )}
+            <ManageLibraryModal
+                open={manageModalOpen}
+                initialVaultId={selectedVaultId === "all" ? null : selectedVaultId}
+                initialCategoryId={selectedCategoryId === "all" ? null : selectedCategoryId}
+                vaults={vaults}
+                categories={categories}
+                assets={assets}
+                lang={lang}
+                canDelete={sessionDeleteEnabled}
+                onClose={() => setManageModalOpen(false)}
+                onAfterVaultDeleted={(deletedId, fallbackId) => {
+                    if (selectedVaultId === deletedId) {
+                        setSelectedVaultId(fallbackId ?? "all");
+                    }
+                }}
+                onAfterCategoryDeleted={(deletedId, fallbackId) => {
+                    if (selectedCategoryId === deletedId) {
+                        setSelectedCategoryId(fallbackId ?? "all");
+                    }
+                }}
+            />
         </AppLayout>
     );
 }

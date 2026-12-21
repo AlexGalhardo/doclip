@@ -268,6 +268,41 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
+    pub fn update_category(&self, category_id: i64, new_name: &str) -> Result<Category, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::update_category(category_id, new_name).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn move_all_assets_between_categories(
+        &self,
+        source_category_id: i64,
+        target_category_id: Option<i64>,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::move_all_assets_between_categories(source_category_id, target_category_id)
+                    .await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_category(
+        &self,
+        category_id: i64,
+        target_category_id: Option<i64>,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::delete_category(category_id, target_category_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
     pub fn create_vault(
         &self,
         name: &str,
@@ -331,6 +366,31 @@ impl DesktopBackend {
                 self.app
                     .scope(async || store::delete_vault(vault_id, mode).await),
             )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn move_all_assets_between_vaults(
+        &self,
+        source_vault_id: i64,
+        target_vault_id: i64,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::move_all_assets_between_vaults(source_vault_id, target_vault_id).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_vault_with_transfer(
+        &self,
+        vault_id: i64,
+        target_vault_id: Option<i64>,
+        mode: VaultDeleteMode,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::delete_vault_with_transfer(vault_id, target_vault_id, mode).await
+            }))
             .map_err(|err| err.to_string())
     }
 

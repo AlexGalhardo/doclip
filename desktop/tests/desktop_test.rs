@@ -306,3 +306,119 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn desktop_library_playlist_and_category_rename_move_and_transfer_delete() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let db_path = tmp.path().join("library-transfer-test.sqlite");
+    let backend = DesktopBackend::boot(db_path).expect("boot backend");
+
+    // 1. Create two playlists (vaults) and two custom categories
+    let pl_a = backend
+        .create_vault("playlist_alpha", None, "Alpha playlist")
+        .expect("create playlist alpha");
+    let pl_b = backend
+        .create_vault("playlist_beta", None, "Beta playlist")
+        .expect("create playlist beta");
+    let cat_a = backend
+        .create_category("clips alpha")
+        .expect("create category alpha");
+    let cat_b = backend
+        .create_category("clips beta")
+        .expect("create category beta");
+    assert_eq!(cat_a.name, "CLIPS ALPHA");
+    assert_eq!(cat_b.name, "CLIPS BETA");
+
+    // 2. Rename playlist_alpha -> playlist_alpha_v2 and rename category CLIPS ALPHA -> CLIPS ALPHA V2
+    backend
+        .update_vault(pl_a.id, "playlist_alpha_v2", None, "Renamed alpha")
+        .expect("rename playlist");
+    let renamed_cat = backend
+        .update_category(cat_a.id, "clips alpha v2")
+        .expect("rename category");
+    assert_eq!(renamed_cat.name, "CLIPS ALPHA V2");
+
+    let snap_after_rename = backend.load_snapshot().expect("snapshot after rename");
+    let pl_a_renamed = snap_after_rename
+        .vaults
+        .iter()
+        .find(|v| v.id == pl_a.id)
+        .expect("renamed playlist");
+    assert_eq!(pl_a_renamed.name, "playlist_alpha_v2");
+
+    // 3. Seed a real MP3 file inside playlist_alpha_v2/audio/ and scan it in
+    let tools = backend.discover_tools();
+    if let Some(ffmpeg) = &tools.ffmpeg {
+        let sample_mp3 = std::path::Path::new(&pl_a_renamed.folder_path)
+            .join("audio")
+            .join("track_alpha_one.mp3");
+        let status = Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-c:a",
+                "libmp3lame",
+            ])
+            .arg(&sample_mp3)
+            .status()
+            .expect("generate sample mp3");
+        assert!(status.success(), "ffmpeg mp3 generation failed");
+
+        let scanned = backend
+            .scan_vault_folder(pl_a.id, Some(cat_a.id))
+            .expect("scan playlist_alpha_v2");
+        assert_eq!(scanned, 1);
+
+        // 4. Delete category CLIPS ALPHA V2 while transferring its item to CLIPS BETA
+        let moved_cat = backend
+            .delete_category(cat_a.id, Some(cat_b.id))
+            .expect("transfer & delete category");
+        assert_eq!(moved_cat, 1);
+
+        // 5. Delete playlist_alpha_v2 while transferring its item to playlist_beta
+        let moved_pl = backend
+            .delete_vault_with_transfer(
+                pl_a.id,
+                Some(pl_b.id),
+                VaultDeleteMode::AlsoRemoveDiskFiles,
+            )
+            .expect("transfer & delete playlist");
+        assert_eq!(moved_pl, 1);
+
+        let final_snap = backend.load_snapshot().expect("final snapshot");
+        assert!(
+            !final_snap.vaults.iter().any(|v| v.id == pl_a.id),
+            "source playlist must be deleted"
+        );
+        assert!(
+            !final_snap.categories.iter().any(|c| c.id == cat_a.id),
+            "source category must be deleted"
+        );
+        let transferred = final_snap
+            .assets
+            .iter()
+            .find(|a| a.title == "track_alpha_one")
+            .expect("transferred track must survive deletion");
+        assert_eq!(transferred.vault_id, pl_b.id);
+        assert_eq!(transferred.category_id, Some(cat_b.id));
+        assert!(
+            std::path::Path::new(&transferred.file_path).is_file(),
+            "transferred file must physically exist in destination playlist audio/ dir"
+        );
+    } else {
+        // Without ffmpeg, still verify transfer-delete works cleanly on empty playlist/category
+        backend
+            .delete_category(cat_a.id, Some(cat_b.id))
+            .expect("delete empty category");
+        backend
+            .delete_vault_with_transfer(
+                pl_a.id,
+                Some(pl_b.id),
+                VaultDeleteMode::AlsoRemoveDiskFiles,
+            )
+            .expect("delete empty playlist");
+    }
+}

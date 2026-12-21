@@ -17,6 +17,7 @@ pub fn routes(route: &mut Router) {
     route.post("/logout", pages::logout);
 
     route.get("/vault", pages::vault_page);
+    route.get("/biblioteca", pages::library_page);
     route.get("/download/{platform}", pages::download_page);
     route.get("/edit-video", pages::edit_video_page);
     route.get("/split-60s", pages::split60_page);

@@ -4,6 +4,7 @@ pub mod configuracoes;
 pub mod download;
 pub mod edit_video;
 pub mod history;
+pub mod library;
 pub mod login;
 pub mod mcp;
 pub mod modals;
@@ -46,14 +47,16 @@ use crate::ui::edit_video::{
     EditVideoUiState, TrimDragMode, VisualCropBox, render_edit_video_page,
 };
 use crate::ui::history::render_history_page;
+use crate::ui::library::{LibraryUiState, render_library_page};
 use crate::ui::mcp::render_mcp_page;
-use crate::ui::modals::{ActiveModal, ModalInputs, render_active_modal};
+use crate::ui::modals::{ActiveModal, ManageTab, ModalInputs, render_active_modal};
 use crate::ui::preview::{LocalPreview, PreviewState};
 use crate::ui::split60::{Split60UiState, render_split60_page};
 use crate::ui::vault::{VaultUiState, render_vault_page};
 
 const SIDEBAR_MAIN_ITEMS: &[(PageId, IconName)] = &[
     (PageId::Vault, IconName::FolderOpen),
+    (PageId::Library, IconName::BookOpen),
     (PageId::YouTube, IconName::Play),
     (PageId::X, IconName::Globe),
     (PageId::Reddit, IconName::Inbox),
@@ -89,6 +92,7 @@ pub struct DoClipApp {
 
     pub preview: PreviewState,
     pub vault_ui: VaultUiState,
+    pub library_ui: LibraryUiState,
     pub download_ui: DownloadUiState,
     pub edit_ui: EditVideoUiState,
     pub split_ui: Split60UiState,
@@ -99,6 +103,7 @@ pub struct DoClipApp {
     pub mcp_server: Option<McpHttpServer>,
 
     _cat_input_sub: Subscription,
+    _manage_cat_input_sub: Subscription,
     _video_pump_task: Option<Task<()>>,
     _audio_pump_task: Option<Task<()>>,
     _download_poll_task: Option<Task<()>>,
@@ -136,6 +141,7 @@ impl DoClipApp {
         }
 
         let vault_ui = VaultUiState::new(window, cx);
+        let library_ui = LibraryUiState::new(window, cx);
         let download_ui = DownloadUiState::new(window, cx);
         let edit_ui = EditVideoUiState::new(window, cx);
         let split_ui = Split60UiState::new(window, cx);
@@ -144,6 +150,49 @@ impl DoClipApp {
         // Live UPPERCASE + alphanumeric-only enforcement while typing category name
         let cat_input_sub = cx.subscribe_in(
             &modal_inputs.category_name_input,
+            window,
+            |this, input, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let cur = input.read(cx).value().to_string();
+                    let filtered: String =
+                        cur.chars()
+                            .filter_map(|ch| {
+                                if ch.is_ascii_alphanumeric() || ch == ' ' {
+                                    Some(ch.to_ascii_uppercase())
+                                } else {
+                                    match ch {
+                                        'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã'
+                                        | 'Ä' => Some('A'),
+                                        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => {
+                                            Some('E')
+                                        }
+                                        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => {
+                                            Some('I')
+                                        }
+                                        'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ'
+                                        | 'Ö' => Some('O'),
+                                        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => {
+                                            Some('U')
+                                        }
+                                        'ç' | 'Ç' => Some('C'),
+                                        'ñ' | 'Ñ' => Some('N'),
+                                        _ => None,
+                                    }
+                                }
+                            })
+                            .take(48)
+                            .collect();
+                    if filtered != cur {
+                        input.update(cx, |state, cx| state.set_value(filtered, window, cx));
+                    }
+                    let _ = this;
+                    cx.notify();
+                }
+            },
+        );
+
+        let manage_cat_input_sub = cx.subscribe_in(
+            &modal_inputs.manage_category_name_input,
             window,
             |this, input, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -204,6 +253,7 @@ impl DoClipApp {
             installing_yt_dlp: false,
             preview,
             vault_ui,
+            library_ui,
             download_ui,
             edit_ui,
             split_ui,
@@ -213,6 +263,7 @@ impl DoClipApp {
             history_filter: "all".into(),
             mcp_server: None,
             _cat_input_sub: cat_input_sub,
+            _manage_cat_input_sub: manage_cat_input_sub,
             _video_pump_task: None,
             _audio_pump_task: None,
             _download_poll_task: None,
@@ -324,6 +375,70 @@ impl DoClipApp {
             .category_name_input
             .update(cx, |s, cx| s.set_value("", window, cx));
         self.active_modal = Some(ActiveModal::CategoryForm);
+        cx.notify();
+    }
+
+    pub fn open_manage_library_modal(
+        &mut self,
+        tab: ManageTab,
+        preselect_vault: Option<i64>,
+        preselect_category: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected_vault_id =
+            preselect_vault.or_else(|| self.snapshot.vaults.first().map(|v| v.id));
+        let target_vault_id = selected_vault_id.and_then(|sv| {
+            self.snapshot
+                .vaults
+                .iter()
+                .find(|v| v.id != sv)
+                .map(|v| v.id)
+        });
+        if let Some(vault) =
+            selected_vault_id.and_then(|vid| self.snapshot.vaults.iter().find(|v| v.id == vid))
+        {
+            let leaf = vault
+                .name
+                .rsplit('/')
+                .next()
+                .unwrap_or(&vault.name)
+                .to_string();
+            let desc = vault.description.clone();
+            self.modal_inputs
+                .manage_vault_name_input
+                .update(cx, |s, cx| s.set_value(leaf, window, cx));
+            self.modal_inputs
+                .manage_vault_desc_input
+                .update(cx, |s, cx| s.set_value(desc, window, cx));
+        }
+
+        let selected_category_id =
+            preselect_category.or_else(|| self.snapshot.categories.first().map(|c| c.id));
+        let target_category_id = selected_category_id.and_then(|sc| {
+            self.snapshot
+                .categories
+                .iter()
+                .find(|c| c.id != sc)
+                .map(|c| c.id)
+        });
+        if let Some(cat) = selected_category_id
+            .and_then(|cid| self.snapshot.categories.iter().find(|c| c.id == cid))
+        {
+            let cname = cat.name.clone();
+            self.modal_inputs
+                .manage_category_name_input
+                .update(cx, |s, cx| s.set_value(cname, window, cx));
+        }
+
+        self.active_modal = Some(ActiveModal::ManageLibrary {
+            tab,
+            selected_vault_id,
+            target_vault_id,
+            also_delete_disk: false,
+            selected_category_id,
+            target_category_id,
+        });
         cx.notify();
     }
 
@@ -1938,61 +2053,96 @@ impl Render for DoClipApp {
                                         h_flex()
                                             .gap_2()
                                             .items_center()
-                                            // Task 4a: On Home header row far right -> 'Create Folder' + 'Create Category'
-                                            .when(active_page == PageId::Vault, |hdr| {
-                                                hdr.child(
-                                                    Button::new("hdr-btn-create-folder")
-                                                        .primary()
-                                                        .small()
-                                                        .icon(IconName::Plus)
-                                                        .label(tr(lang, "btn.create_folder"))
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.open_create_vault_modal(
-                                                                    window, cx,
-                                                                );
-                                                            },
-                                                        )),
-                                                )
-                                                .child(
-                                                    Button::new("hdr-btn-create-category")
-                                                        .outline()
-                                                        .small()
-                                                        .icon(IconName::Plus)
-                                                        .label(tr(lang, "btn.create_category"))
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.open_create_category_modal(
-                                                                    window, cx,
-                                                                );
-                                                            },
-                                                        )),
-                                                )
-                                            })
-                                            .when(active_page != PageId::Vault, |hdr| {
-                                                hdr.child(
-                                                    div()
-                                                        .px_3()
-                                                        .py_1()
-                                                        .rounded_full()
-                                                        .border_1()
-                                                        .border_color(border)
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .child(format!("Zoom: {}%", self.zoom_pct)),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .px_3()
-                                                        .py_1()
-                                                        .rounded_full()
-                                                        .border_1()
-                                                        .border_color(border)
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .child(tr(lang, "header.limit")),
-                                                )
-                                            }),
+                                            // Home & Library header actions -> Manage Playlists & Categories + Create Folder + Create Category
+                                            .when(
+                                                active_page == PageId::Vault
+                                                    || active_page == PageId::Library,
+                                                |hdr| {
+                                                    let cur_vid = if active_page == PageId::Library
+                                                    {
+                                                        self.library_ui.selected_vault_id
+                                                    } else {
+                                                        self.vault_ui.selected_vault_id
+                                                    };
+                                                    hdr.child(
+                                                        Button::new("hdr-btn-manage-library")
+                                                            .outline()
+                                                            .small()
+                                                            .icon(IconName::Settings2)
+                                                            .label(tr(lang, "lib.manage_btn"))
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    this.open_manage_library_modal(
+                                                                        ManageTab::Playlists,
+                                                                        cur_vid,
+                                                                        None,
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                    .child(
+                                                        Button::new("hdr-btn-create-folder")
+                                                            .primary()
+                                                            .small()
+                                                            .icon(IconName::Plus)
+                                                            .label(tr(lang, "btn.create_folder"))
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.open_create_vault_modal(
+                                                                        window, cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                    .child(
+                                                        Button::new("hdr-btn-create-category")
+                                                            .outline()
+                                                            .small()
+                                                            .icon(IconName::Plus)
+                                                            .label(tr(lang, "btn.create_category"))
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.open_create_category_modal(
+                                                                        window, cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                },
+                                            )
+                                            .when(
+                                                active_page != PageId::Vault
+                                                    && active_page != PageId::Library,
+                                                |hdr| {
+                                                    hdr.child(
+                                                        div()
+                                                            .px_3()
+                                                            .py_1()
+                                                            .rounded_full()
+                                                            .border_1()
+                                                            .border_color(border)
+                                                            .text_xs()
+                                                            .text_color(muted)
+                                                            .child(format!(
+                                                                "Zoom: {}%",
+                                                                self.zoom_pct
+                                                            )),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .px_3()
+                                                            .py_1()
+                                                            .rounded_full()
+                                                            .border_1()
+                                                            .border_color(border)
+                                                            .text_xs()
+                                                            .text_color(muted)
+                                                            .child(tr(lang, "header.limit")),
+                                                    )
+                                                },
+                                            ),
                                     ),
                             )
                             .child(
@@ -2000,6 +2150,9 @@ impl Render for DoClipApp {
                                     v_flex().w_full().gap_4().child(match active_page {
                                         PageId::Vault => {
                                             render_vault_page(self, cx).into_any_element()
+                                        }
+                                        PageId::Library => {
+                                            render_library_page(self, cx).into_any_element()
                                         }
                                         PageId::YouTube => {
                                             render_download_page(self, MediaPlatform::YouTube, cx)

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, router, usePage } from "@inertiajs/react";
 import {
     FolderKanban,
+    Library,
     Youtube,
     Twitter,
     MessageSquare,
@@ -68,6 +69,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
 
     const navLinks = [
         { id: "vault", label: t(lang, "nav.home"), href: "/vault", icon: FolderKanban },
+        { id: "library", label: t(lang, "nav.library"), href: "/biblioteca", icon: Library },
         { id: "youtube", label: "YouTube", href: "/download/youtube", icon: Youtube },
         { id: "x", label: "X.com", href: "/download/x", icon: Twitter },
         { id: "reddit", label: "Reddit", href: "/download/reddit", icon: MessageSquare },

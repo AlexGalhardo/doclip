@@ -66,3 +66,101 @@ fn mobile_history_filters_and_60s_split_rows_match_domain_rules() {
     assert_eq!(rows[4].index_label.as_str(), "5/5");
     assert!(build_split_part_rows("too_short", 45.0).is_empty());
 }
+
+#[test]
+fn mobile_library_playlist_and_category_rename_move_and_transfer_delete() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let db_path = tmp.path().join("mobile-library-test.sqlite");
+    let backend = MobileBackend::boot(db_path).expect("mobile backend boot");
+
+    backend.create_vault("pl_one").expect("create pl_one");
+    backend.create_vault("pl_two").expect("create pl_two");
+    let cat1 = backend.create_category("mob cat one").expect("cat1");
+    let cat2 = backend.create_category("mob cat two").expect("cat2");
+    assert_eq!(cat1, "MOB CAT ONE");
+    assert_eq!(cat2, "MOB CAT TWO");
+
+    let snap = backend.load_snapshot().expect("snap");
+    let v1 = snap
+        .vaults
+        .iter()
+        .find(|v| v.name == "pl_one")
+        .expect("pl_one")
+        .clone();
+    let v2 = snap
+        .vaults
+        .iter()
+        .find(|v| v.name == "pl_two")
+        .expect("pl_two")
+        .clone();
+    let c1 = snap
+        .categories
+        .iter()
+        .find(|c| c.name == "MOB CAT ONE")
+        .expect("c1")
+        .clone();
+    let c2 = snap
+        .categories
+        .iter()
+        .find(|c| c.name == "MOB CAT TWO")
+        .expect("c2")
+        .clone();
+
+    backend
+        .update_vault(v1.id, "pl_one_renamed", "Playlist renomeada")
+        .expect("rename playlist");
+    let renamed_c = backend
+        .update_category(c1.id, "mob cat renamed")
+        .expect("rename category");
+    assert_eq!(renamed_c, "MOB CAT RENAMED");
+
+    let snap2 = backend.load_snapshot().expect("snap2");
+    let v1_after = snap2
+        .vaults
+        .iter()
+        .find(|v| v.id == v1.id)
+        .expect("v1_after");
+    assert_eq!(v1_after.name, "pl_one_renamed");
+
+    let mp3 = std::path::Path::new(&v1_after.folder_path)
+        .join("audio")
+        .join("mobile_song_test.mp3");
+    std::fs::write(&mp3, vec![0u8; 512]).expect("write mp3");
+    let aid = backend
+        .create_asset(&app::store::NewAssetRecord {
+            vault_id: v1.id,
+            category_id: Some(c1.id),
+            title: "mobile_song_test".into(),
+            file_name: "mobile_song_test.mp3".into(),
+            file_path: mp3.to_string_lossy().to_string(),
+            format: "mp3".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 18.0,
+            width: 0,
+            height: 0,
+            size_bytes: 512,
+            thumbnail_path: String::new(),
+        })
+        .expect("create mobile asset");
+
+    let moved_c = backend
+        .delete_category(c1.id, Some(c2.id))
+        .expect("transfer & delete category");
+    assert_eq!(moved_c, 1);
+
+    let moved_v = backend
+        .delete_vault_with_transfer(v1.id, Some(v2.id))
+        .expect("transfer & delete playlist");
+    assert_eq!(moved_v, 1);
+
+    let final_snap = backend.load_snapshot().expect("final_snap");
+    let asset = final_snap
+        .assets
+        .iter()
+        .find(|a| a.id == aid)
+        .expect("asset survived");
+    assert_eq!(asset.vault_id, v2.id);
+    assert_eq!(asset.category_id, Some(c2.id));
+    assert!(std::path::Path::new(&asset.file_path).is_file());
+}
