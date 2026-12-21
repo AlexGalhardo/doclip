@@ -107,7 +107,7 @@ Read the full reference in [`docs/mcp-server.md`](docs/mcp-server.md).
 Read the technical documentation in [`docs/`](docs/):
 
 - [Architecture](docs/architecture.md)
-- [Design System & FigCraft Screens](design/) (`design/desktop/`, `design/mobile/`, `design/library/`)
+- [Design System & FigCraft Screens](design/) (`design/desktop/`, `design/mobile/`, `design/library/`, `design/monitors/`)
 - [Database Schema](docs/database-schema.md)
 - [Domain Rules](docs/domain-doclip.md)
 - [Media Tools (`yt-dlp` & FFmpeg)](docs/media-tools.md)
