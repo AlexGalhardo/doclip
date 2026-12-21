@@ -1,6 +1,6 @@
 # DoClip MCP Server (Model Context Protocol)
 
-DoClip Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVersion: "2024-11-05"`) that lets AI agents (Claude Desktop, Cursor, Antigravity, VS Code, etc.) autonomously manage your DoClip folders, categories, downloads, edits, 60-second Reels splits, audio extractions, and activity history.
+DoClip Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVersion: "2024-11-05"`) that lets AI agents (Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex, VS Code) autonomously manage playlists, covers, categories, local uploads, FFmpeg compression, multi-platform downloads, visual crop/trim, 60-second Reels splits, MP3 extraction, settings, and activity history.
 
 ---
 
@@ -38,25 +38,58 @@ Open **DoClip Desktop -> MCP** in the sidebar and click **Start Local HTTP MCP S
 
 ---
 
-## Available Tools (11)
+## Available Tools (25)
+
+### Playlists & Vault Folders
 
 | Tool | Description |
 | :--- | :--- |
-| `list_vaults` | List all Vault folders and Level-2 subfolders inside `exports/` with counts and byte sizes. |
-| `create_vault` | Create a new `snake_case` Vault folder or Level-2 subfolder (`parent_vault_id`, max depth 2). |
+| `list_vaults` | List all Library playlists/folders (`exports/` and level-2 subfolders) with counts, covers, and byte sizes. |
+| `create_vault` | Create a new `snake_case` playlist/folder or level-2 subfolder (`parent_vault_id`, max depth 2). |
+| `rename_vault` | Rename a playlist/folder (preserving level-2 parent prefix and cover) and/or update its description. |
+| `move_all_assets_between_vaults` | Bulk-move all `.mp4` and `.mp3` assets from one playlist/folder to another. |
+| `delete_vault` | Delete a playlist/folder with optional `transfer_to_vault_id` and `remove_disk_files` (defaults to `false`). |
+| `set_playlist_cover` | Import a square cover image (`PNG`/`JPEG`/`WebP`, `256–4096px`, `<= 5 MB`, ratio `<= 1.5:1`) for a playlist. |
+| `clear_playlist_cover` | Remove a playlist's custom cover and revert to its default monogram tile. |
+
+### Categories
+
+| Tool | Description |
+| :--- | :--- |
 | `list_categories` | List all UPPERCASE categories (max 20). |
 | `create_category` | Create a new UPPERCASE alphanumeric category. |
-| `list_assets` | List media assets with optional `vault_id`, `category_id`, `format` (`mp4`/`mp3`), and `search` (title only). |
-| `download_media` | Download `.mp4` or `.mp3` from YouTube, X.com, Reddit, Instagram, or TikTok (max 10 min) into a Vault. |
-| `extract_audio_mp3` | Extract `.mp3` audio from an existing video asset into `<vault>/audio/` (duplicate-guarded). |
-| `edit_video` | Trim (`start_secs`/`end_secs`) and/or crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`) an existing video asset. |
-| `split_video_60s` | Automatically split a `> 1 min` and `<= 10 min` video asset into 60-second Reels clips. |
-| `rename_or_move_asset` | Rename an asset (`title == disk file_stem`, 4–128 chars) and/or move it across Vaults/Categories. |
-| `get_history` | Read the DoClip activity history audit log with optional `action` filter and `limit`. |
+| `rename_category` | Rename an existing UPPERCASE category (rejecting duplicates/special chars). |
+| `move_all_assets_between_categories` | Bulk-reassign all assets from one category to another (or clear category). |
+| `delete_category` | Delete a category with optional `transfer_to_category_id`. |
+
+### Media Library, Uploads, Compression & Editing
+
+| Tool | Description |
+| :--- | :--- |
+| `list_assets` | Filter assets by `query` (title/file/category), `vault_id`, `category_id`, `format` (`mp4`/`mp3`), and `compressed` (`true`/`false`). |
+| `upload_local_media` | Import and auto-compress a local video or audio file into a playlist (or lazily into `exports/outros/`), enforcing `<= 10 min`. |
+| `compress_media` | Batch-compress uncompressed `.mp4`/`.mp3` items in a playlist or the full library, skipping already-compressed (`✓`) items. |
+| `probe_media_url` | Inspect a public YouTube/X/Reddit/Instagram/TikTok URL (title, duration, resolution, 10-min limit) before downloading. |
+| `download_media` | Download and auto-compress `.mp4` or `.mp3` from YouTube, X.com, Reddit, Instagram, or TikTok (`<= 10 min`). |
+| `extract_audio_mp3` | Extract standalone `.mp3` audio from a video asset into `<vault>/audio/` (duplicate-guarded). |
+| `edit_video` | Trim (`start_secs`/`end_secs`) and/or crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`) an existing video asset via FFmpeg. |
+| `split_video_60s` | Automatically split a `> 1 min` (`<= 10 min`) video asset into numbered 60-second Reels clips. |
+| `rename_or_move_asset` | Rename an asset (`title == disk file_stem`, 4–128 chars) and/or move it across playlists/categories. |
+| `delete_asset` | Permanently delete a saved media asset (requires explicit `confirm: true`). |
+
+### Activity, Settings & System
+
+| Tool | Description |
+| :--- | :--- |
+| `get_history` | Read the DoClip activity audit log with optional `action` filter and `limit`. |
+| `get_settings` | Read user preferences (`lang`, `theme`, `zoom_pct`, `auto_upgrade`, `auto_logout_mins`), detected monitor `display_profile`, and tool paths. |
+| `update_settings` | Update preferences (`lang`, `theme`, `zoom_pct`, `auto_upgrade`, `auto_logout_mins`). |
 
 ---
 
-## Available Resources (2)
+## Available Resources (4)
 
-- `doclip://snapshot` — Complete live JSON snapshot of vaults, categories, and assets.
+- `doclip://snapshot` — Complete live JSON snapshot of playlists, covers, categories, assets, and total bytes.
 - `doclip://history` — Recent activity history audit log (`activity_history` table).
+- `doclip://settings` — Preferences, auto-detected monitor `display_profile`, and installed media tools (`yt-dlp`, `ffmpeg`, `ffprobe`).
+- `doclip://stats` — Library summary counters (playlists, covers, categories, MP4 videos, MP3 audios, compressed vs uncompressed, total duration, and disk size).

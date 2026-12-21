@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-21
+
+### Added
+
+- **MCP Server full feature parity (25 tools + 4 live resources):** Expanded `desktop/src/services/mcp.rs` from 11 tools / 2 resources to **25 autonomous JSON-RPC 2.0 tools** and **4 live resources** covering every `v0.12.0` and `v0.13.0` capability:
+  - **Playlists & Covers:** `rename_vault`, `move_all_assets_between_vaults`, `delete_vault` (with optional `transfer_to_vault_id` and safe `remove_disk_files: false` default), `set_playlist_cover`, and `clear_playlist_cover`.
+  - **Categories:** `rename_category`, `move_all_assets_between_categories`, and `delete_category` (with optional `transfer_to_category_id`).
+  - **Local Uploads, Compression & Probing:** `upload_local_media` (auto-compressed into a chosen playlist or lazily into `exports/outros/`), `compress_media` (batch FFmpeg compression skipping already-compressed `✓` assets), `probe_media_url` (pre-download inspection + 10-min check), `delete_asset` (explicit `confirm: true` guard), and enhanced `list_assets` with optional `compressed` filter and filename/category search.
+  - **Settings & System:** `get_settings` and `update_settings` (`lang`, `theme`, `zoom_pct`, `auto_upgrade`, `auto_logout_mins`), exposing auto-detected monitor `display_profile` and installed tool paths (`yt-dlp`, `ffmpeg`, `ffprobe`).
+  - **New Live Resources:** `doclip://settings` (preferences + detected monitor profile + tools) and `doclip://stats` (library counts, compression coverage, duration, and disk usage).
+
+### Changed
+
+- **MCP UI, docs & site:** Updated `desktop/src/ui/mcp.rs`, `docs/mcp-server.md`, and `site/src/pages/index.astro` to reflect all 25 MCP tools and 4 live resources, and bumped all targets to `0.14.0` (Android `versionCode="8"`).
+
 ## [0.13.0] - 2026-12-21
 
 ### Fixed

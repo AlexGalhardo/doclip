@@ -46,7 +46,7 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
     const [localError, setLocalError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
-    const appVersion = shared.app_version ?? "0.13.0";
+    const appVersion = shared.app_version ?? "0.14.0";
     const error = localError ?? serverError ?? null;
     const pwChecks = evaluatePasswordStrength(password);
     const usernameValid =

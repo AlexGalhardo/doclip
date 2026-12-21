@@ -270,7 +270,26 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert!(tools.len() >= 11);
+    assert_eq!(tools.len(), 25, "expected all 25 MCP tools");
+
+    let res_list = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "resources/list",
+            "params": {}
+        }),
+    )
+    .expect("resources/list response");
+    assert_eq!(
+        res_list["result"]["resources"]
+            .as_array()
+            .expect("resources array")
+            .len(),
+        4,
+        "expected 4 live MCP resources"
+    );
 
     let call_create_cat = app::services::mcp::handle_jsonrpc_request(
         &backend,
@@ -286,6 +305,163 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
     )
     .expect("create_category call");
     assert_eq!(call_create_cat["result"]["isError"], false);
+    let created_cat_json: serde_json::Value = serde_json::from_str(
+        call_create_cat["result"]["content"][0]["text"]
+            .as_str()
+            .expect("cat text"),
+    )
+    .expect("parse cat json");
+    let created_cat_id = created_cat_json["category"]["id"]
+        .as_i64()
+        .expect("created category id");
+
+    // Rename category & create second vault + rename + set/clear cover via MCP
+    let call_rename_cat = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 31,
+            "method": "tools/call",
+            "params": {
+                "name": "rename_category",
+                "arguments": { "category_id": created_cat_id, "new_name": "MCP RENAMED" }
+            }
+        }),
+    )
+    .expect("rename_category call");
+    assert_eq!(call_rename_cat["result"]["isError"], false);
+
+    let call_create_v2 = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 32,
+            "method": "tools/call",
+            "params": {
+                "name": "create_vault",
+                "arguments": { "name": "mcp_playlist", "description": "Created by MCP" }
+            }
+        }),
+    )
+    .expect("create_vault call");
+    assert_eq!(call_create_v2["result"]["isError"], false);
+    let v2_json: serde_json::Value = serde_json::from_str(
+        call_create_v2["result"]["content"][0]["text"]
+            .as_str()
+            .expect("v2 text"),
+    )
+    .expect("parse v2 json");
+    let v2_id = v2_json["vault"]["id"].as_i64().expect("v2 id");
+
+    let call_rename_v2 = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 33,
+            "method": "tools/call",
+            "params": {
+                "name": "rename_vault",
+                "arguments": { "vault_id": v2_id, "new_name": "mcp_playlist_v2", "description": "Updated by MCP" }
+            }
+        }),
+    )
+    .expect("rename_vault call");
+    assert_eq!(call_rename_v2["result"]["isError"], false);
+
+    // Settings read + update + auto_logout_mins persistence via MCP
+    let call_upd_cfg = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 34,
+            "method": "tools/call",
+            "params": {
+                "name": "update_settings",
+                "arguments": { "lang": "pt", "theme": "light", "auto_logout_mins": 15, "zoom_pct": 110 }
+            }
+        }),
+    )
+    .expect("update_settings call");
+    assert_eq!(call_upd_cfg["result"]["isError"], false);
+    let cfg_res = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 35,
+            "method": "resources/read",
+            "params": { "uri": "doclip://settings" }
+        }),
+    )
+    .expect("read doclip://settings");
+    let cfg_text = cfg_res["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("settings text");
+    assert!(cfg_text.contains("\"auto_logout_mins\": 15"));
+    assert!(cfg_text.contains("\"display_profile\""));
+
+    // Read doclip://stats live resource
+    let stats_res = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 36,
+            "method": "resources/read",
+            "params": { "uri": "doclip://stats" }
+        }),
+    )
+    .expect("read doclip://stats");
+    let stats_text = stats_res["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("stats text");
+    assert!(stats_text.contains("\"playlists_count\""));
+    assert!(stats_text.contains("\"compressed_count\""));
+
+    // Delete asset guard must reject when confirm != true
+    let blocked_del = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 37,
+            "method": "tools/call",
+            "params": {
+                "name": "delete_asset",
+                "arguments": { "asset_id": 999, "confirm": false }
+            }
+        }),
+    )
+    .expect("delete_asset blocked call");
+    assert_eq!(blocked_del["result"]["isError"], true);
+
+    // Delete vault & category via MCP
+    let del_v2 = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 38,
+            "method": "tools/call",
+            "params": {
+                "name": "delete_vault",
+                "arguments": { "vault_id": v2_id, "transfer_to_vault_id": games.id, "remove_disk_files": true }
+            }
+        }),
+    )
+    .expect("delete_vault call");
+    assert_eq!(del_v2["result"]["isError"], false);
+
+    let del_cat = app::services::mcp::handle_jsonrpc_request(
+        &backend,
+        &serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 39,
+            "method": "tools/call",
+            "params": {
+                "name": "delete_category",
+                "arguments": { "category_id": created_cat_id }
+            }
+        }),
+    )
+    .expect("delete_category call");
+    assert_eq!(del_cat["result"]["isError"], false);
 
     let call_hist = app::services::mcp::handle_jsonrpc_request(
         &backend,

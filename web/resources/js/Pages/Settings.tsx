@@ -350,7 +350,7 @@ export default function Settings({
                                     } else {
                                         pushToast(
                                             "success",
-                                            `Up to date (v${data.current_version ?? shared.app_version ?? "0.13.0"}).`
+                                            `Up to date (v${data.current_version ?? shared.app_version ?? "0.14.0"}).`
                                         );
                                     }
                                 } catch {
