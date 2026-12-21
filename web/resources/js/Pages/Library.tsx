@@ -85,7 +85,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     // Playback state
     const [activeAsset, setActiveAsset] = useState<MediaAsset | null>(assets[0] ?? null);
     const [isPlaying, setIsPlaying] = useState(false);
-    const [showVideoStage, setShowVideoStage] = useState(true);
     const [playbackRate, setPlaybackRate] = useState<number>(1);
     const [curTime, setCurTime] = useState(0);
     const [durTime, setDurTime] = useState(0);
@@ -180,9 +179,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     }, [playlistScope, selectedCategoryId, formatFilter, search]);
 
     const playTrack = (asset: MediaAsset) => {
-        const isVideo = asset.format.toLowerCase() !== "mp3";
         setActiveAsset(asset);
-        if (isVideo) setShowVideoStage(true);
         setCurTime(0);
         setDurTime(asset.duration_secs);
         setTimeout(() => {
@@ -655,9 +652,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
                 {/* CENTER STAGE: Spotify Playlist Hero + Search + Tracklist */}
                 <section
-                    className={`min-w-0 space-y-4 ${
-                        showVideoStage ? "xl:col-span-5" : "xl:col-span-9"
-                    }`}
+                    className="min-w-0 space-y-4 xl:col-span-5"
                 >
                     {/* Spotify Hero Card */}
                     <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
@@ -789,44 +784,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                             </div>
                         </div>
                     </div>
-
-                    {/* Hidden media element fallback ONLY when right Video Preview panel is collapsed */}
-                    {!showVideoStage && activeAsset && activeIsMp4 && (
-                        <video
-                            key={activeAsset.id}
-                            ref={(el) => {
-                                if (activeIsMp4) mediaRef.current = el;
-                            }}
-                            src={`/media/${activeAsset.id}`}
-                            className="hidden"
-                            onPlay={() => setIsPlaying(true)}
-                            onPause={() => setIsPlaying(false)}
-                            onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime)}
-                            onLoadedMetadata={(e) => {
-                                e.currentTarget.playbackRate = playbackRate;
-                                setDurTime(e.currentTarget.duration || activeAsset.duration_secs);
-                            }}
-                            onEnded={() => stepTrack(1)}
-                        />
-                    )}
-                    {!showVideoStage && activeAsset && !activeIsMp4 && (
-                        <audio
-                            key={activeAsset.id}
-                            ref={(el) => {
-                                if (!activeIsMp4) mediaRef.current = el;
-                            }}
-                            src={`/media/${activeAsset.id}`}
-                            className="hidden"
-                            onPlay={() => setIsPlaying(true)}
-                            onPause={() => setIsPlaying(false)}
-                            onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime)}
-                            onLoadedMetadata={(e) => {
-                                e.currentTarget.playbackRate = playbackRate;
-                                setDurTime(e.currentTarget.duration || activeAsset.duration_secs);
-                            }}
-                            onEnded={() => stepTrack(1)}
-                        />
-                    )}
 
                     {/* Search Bar */}
                     <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900/70">
@@ -1007,105 +964,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                         </div>
                     </div>
 
-                    {/* Sticky Spotify Now Playing Bar */}
-                    {activeAsset && (
-                        <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500 bg-white/95 px-4 py-3 shadow-xl backdrop-blur dark:bg-slate-950/95">
-                            <div className="flex min-w-0 items-center gap-3 sm:w-64">
-                                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
-                                    {activeIsMp4 ? (
-                                        <Film className="h-5 w-5" />
-                                    ) : (
-                                        <Music className="h-5 w-5" />
-                                    )}
-                                </div>
-                                <div className="min-w-0">
-                                    <div className="truncate text-xs font-bold">
-                                        {activeAsset.file_name}
-                                    </div>
-                                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                                        Playlist: {activeAsset.vault_name} ·{" "}
-                                        {activeAsset.category_name}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-1 flex-col items-center gap-1.5">
-                                <div className="flex items-center gap-3">
-                                    <button
-                                        type="button"
-                                        onClick={() => stepTrack(-1)}
-                                        className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 hover:text-black dark:hover:bg-slate-800 dark:hover:text-white"
-                                    >
-                                        <SkipBack className="h-4 w-4" />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={togglePlayPause}
-                                        className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600 text-white shadow hover:bg-emerald-500"
-                                    >
-                                        {isPlaying ? (
-                                            <Pause className="h-4 w-4" />
-                                        ) : (
-                                            <Play className="h-4 w-4" />
-                                        )}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => stepTrack(1)}
-                                        className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 hover:text-black dark:hover:bg-slate-800 dark:hover:text-white"
-                                    >
-                                        <SkipForward className="h-4 w-4" />
-                                    </button>
-                                </div>
-                                <div className="flex w-full max-w-md items-center gap-2 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                    <span>{formatDuration(curTime)}</span>
-                                    <input
-                                        type="range"
-                                        min={0}
-                                        max={Math.max(durTime, activeAsset.duration_secs, 1)}
-                                        step={0.1}
-                                        value={curTime}
-                                        onChange={(e) => {
-                                            const v = Number(e.target.value);
-                                            setCurTime(v);
-                                            if (mediaRef.current) mediaRef.current.currentTime = v;
-                                        }}
-                                        className="h-1.5 flex-1 accent-emerald-600"
-                                    />
-                                    <span>
-                                        {formatDuration(
-                                            Math.max(durTime, activeAsset.duration_secs)
-                                        )}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                                <select
-                                    value={playbackRate}
-                                    onChange={(e) => setPlaybackRate(Number(e.target.value))}
-                                    className="rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-bold text-black dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                                >
-                                    {PLAYBACK_SPEEDS.map((spd) => (
-                                        <option key={spd} value={spd}>
-                                            {spd}x
-                                        </option>
-                                    ))}
-                                </select>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowVideoStage((s) => !s)}
-                                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                                >
-                                    {showVideoStage ? "Video Preview: ON" : "Video Preview: OFF"}
-                                </button>
-                            </div>
-                        </div>
-                    )}
                 </section>
 
                 {/* RIGHT STICKY PANEL: Live Video Preview (.mp4) & Audio Player */}
-                {showVideoStage && (
+                {(
                     <aside className="space-y-4 rounded-2xl border border-emerald-500/40 bg-white p-4 shadow-sm xl:sticky xl:top-5 xl:col-span-4 dark:border-emerald-500/30 dark:bg-slate-900/80">
                         <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -1115,13 +977,27 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                         : "NOW PLAYING · AUDIO (.MP3)"
                                     : "NOW PLAYING · VIDEO PREVIEW"}
                             </span>
-                            <button
-                                type="button"
-                                onClick={() => setShowVideoStage(false)}
-                                className="rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-                            >
-                                Hide
-                            </button>
+                            <span className="inline-flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => stepTrack(-1)}
+                                    aria-label="Previous track"
+                                    className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                                >
+                                    <SkipBack className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => stepTrack(1)}
+                                    aria-label="Next track"
+                                    className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                                >
+                                    <SkipForward className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                                    {t(lang, "lib.preview_always_on")}
+                                </span>
+                            </span>
                         </div>
 
                         {activeAsset ? (

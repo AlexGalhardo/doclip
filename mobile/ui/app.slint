@@ -157,7 +157,7 @@ component BottomNavTab inherits Rectangle {
 
     height: 46px;
     horizontal-stretch: 1;
-    border-radius: 10px;
+    border-radius: 5px;
     background: root.active ? (root.dark-mode ? #ffffff : #1e293b) : transparent;
 
     TouchArea {
@@ -267,8 +267,8 @@ export component DoClipWindow inherits Window {
     in-out property <bool> pw-has-digit: false;
     in-out property <bool> pw-has-special: false;
     in-out property <[string]> generated-backup-codes;
-    in-out property <string> build-display: "v0.12.0";
-    in-out property <string> app-version: "0.12.0";
+    in-out property <string> build-display: "v0.13.0";
+    in-out property <string> app-version: "0.13.0";
 
     // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History, 10 Library
     in-out property <int> active-tab: 0;
@@ -631,7 +631,7 @@ export component DoClipWindow inherits Window {
 
                                 // Live Strong Password Checklist
                                 Rectangle {
-                                    border-radius: 10px;
+                                    border-radius: 5px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -702,7 +702,7 @@ export component DoClipWindow inherits Window {
                             }
 
                             if root.auth-mode == "backup-codes": Rectangle {
-                                border-radius: 12px;
+                                border-radius: 6px;
                                 border-width: 1px;
                                 border-color: #10b981;
                                 background: root.bg-surface;
@@ -804,7 +804,7 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 Rectangle {
-                                    border-radius: 10px;
+                                    border-radius: 5px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -1416,7 +1416,7 @@ export component DoClipWindow inherits Window {
 
                                 // Empty state
                                 if root.assets.length == 0: Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -1442,7 +1442,7 @@ export component DoClipWindow inherits Window {
 
                                 // High-density Monochrome Media Cards
                                 for a in root.assets: Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: a.id == root.library-active-id ? root.accent-green : root.border-line;
                                     background: a.id == root.library-active-id ? root.hero-green-bg : root.bg-surface;
@@ -1891,7 +1891,7 @@ export component DoClipWindow inherits Window {
 
                                 // Destination Path Preview Card
                                 Rectangle {
-                                    border-radius: 10px;
+                                    border-radius: 5px;
                                     border-width: 1px;
                                     border-color: root.border-strong;
                                     background: root.bg-surface;
@@ -1916,7 +1916,7 @@ export component DoClipWindow inherits Window {
 
                                 // 2-Stage Monochrome Progress Card
                                 if root.download-stage > 0: Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.accent-mono;
                                     background: root.bg-surface;
@@ -1978,7 +1978,7 @@ export component DoClipWindow inherits Window {
                                         color: root.fg-muted;
                                     }
                                     for item in root.download-recent-assets: Rectangle {
-                                        border-radius: 10px;
+                                        border-radius: 5px;
                                         border-width: 1px;
                                         border-color: root.border-line;
                                         background: root.bg-surface;
@@ -2025,7 +2025,7 @@ export component DoClipWindow inherits Window {
                                 // Interactive Movable Visual Crop Preview Stage
                                 Rectangle {
                                     height: 196px;
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-strong;
                                     background: root.dark-mode ? #070707 : #eef1f6;
@@ -2278,7 +2278,7 @@ export component DoClipWindow inherits Window {
 
                                 // Source Summary Card
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-strong;
                                     background: root.bg-surface;
@@ -2336,7 +2336,7 @@ export component DoClipWindow inherits Window {
                                     }
 
                                     for p in root.split-parts: Rectangle {
-                                        border-radius: 10px;
+                                        border-radius: 5px;
                                         border-width: 1px;
                                         border-color: root.border-line;
                                         background: root.bg-surface;
@@ -2466,7 +2466,7 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 if root.history-entries.length == 0: Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2482,7 +2482,7 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 for h in root.history-entries: Rectangle {
-                                    border-radius: 11px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2596,7 +2596,7 @@ export component DoClipWindow inherits Window {
 
                                 // 1. Language (i18n)
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2644,7 +2644,7 @@ export component DoClipWindow inherits Window {
 
                                 // 1b. Auto-logout inactivity timer dropdown
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2753,7 +2753,7 @@ export component DoClipWindow inherits Window {
 
                                 // 2. Session Delete Guard
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2786,7 +2786,7 @@ export component DoClipWindow inherits Window {
 
                                 // 3. Appearance & UI Scale
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2847,7 +2847,7 @@ export component DoClipWindow inherits Window {
 
                                 // 4. Auto-Upgrade
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2883,7 +2883,7 @@ export component DoClipWindow inherits Window {
 
                                 // 5. Built-in On-Device yt-dlp Engine (Standalone APK)
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2914,7 +2914,7 @@ export component DoClipWindow inherits Window {
 
                                 // 6. Optional PC LAN Server URL (Override)
                                 Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -2984,7 +2984,7 @@ export component DoClipWindow inherits Window {
                                     spacing: 6px;
                                     for v in root.vaults: Rectangle {
                                         height: 50px;
-                                        border-radius: 11px;
+                                        border-radius: 6px;
                                         border-width: 1px;
                                         border-color: v.selected ? root.accent-green : root.border-line;
                                         background: v.selected ? root.hero-green-bg : root.bg-surface;
@@ -3066,7 +3066,7 @@ export component DoClipWindow inherits Window {
                                             Rectangle {
                                                 width: 56px;
                                                 height: 56px;
-                                                border-radius: 12px;
+                                                border-radius: 6px;
                                                 clip: true;
                                                 background: root.accent-green;
                                                 if root.library-hero-has-cover: Image {
@@ -3205,7 +3205,7 @@ export component DoClipWindow inherits Window {
 
                                         if root.library-active-is-mp4: Rectangle {
                                             height: 126px;
-                                            border-radius: 10px;
+                                            border-radius: 5px;
                                             border-width: 1px;
                                             border-color: #1f2937;
                                             background: #111827;
@@ -3290,7 +3290,7 @@ export component DoClipWindow inherits Window {
 
                                 // Tracklist
                                 if root.assets.length == 0: Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
@@ -3307,7 +3307,7 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 for a in root.assets: Rectangle {
-                                    border-radius: 12px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: a.id == root.library-active-id ? root.accent-green : root.border-line;
                                     background: a.id == root.library-active-id ? root.hero-green-bg : root.bg-surface;
@@ -3479,7 +3479,7 @@ export component DoClipWindow inherits Window {
                     Rectangle {
                         x: 0;
                         y: 0;
-                        width: min(parent.width - 56px, 310px);
+                        width: min(parent.width - 56px, 250px);
                         height: 100%;
                         background: root.bg-canvas;
                         border-width: 1px;
@@ -3643,7 +3643,7 @@ export component DoClipWindow inherits Window {
 
                             // Vibrant Orange GitHub Releases Update Alert inside Sidebar Drawer
                             if root.remote-update-available: Rectangle {
-                                border-radius: 12px;
+                                border-radius: 6px;
                                 border-width: 2px;
                                 border-color: #f97316;
                                 background: root.dark-mode ? #2c1404 : #fff7ed;
@@ -3730,7 +3730,7 @@ export component DoClipWindow inherits Window {
 
                             // Signed-in User + Logout Card (strictly above safe-inset-bottom)
                             Rectangle {
-                                border-radius: 11px;
+                                border-radius: 6px;
                                 border-width: 1px;
                                 border-color: root.border-strong;
                                 background: root.bg-surface;
@@ -3780,7 +3780,7 @@ export component DoClipWindow inherits Window {
                     x: 14px;
                     y: 10px;
                     width: parent.width - 28px;
-                    border-radius: 11px;
+                    border-radius: 6px;
                     border-width: 1px;
                     border-color: root.status-is-error ? #dc2626 : root.accent-mono;
                     background: root.dark-mode ? #111111 : #000000;

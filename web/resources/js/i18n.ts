@@ -251,6 +251,21 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Cada código pode ser usado uma vez para redefinir sua senha caso você esqueça. Guarde em local seguro.",
         es: "Cada código se puede usar una vez para restablecer tu contraseña. Guárdalos en un lugar seguro.",
     },
+    "cfg.display_profile": {
+        en: "Auto Display Profile",
+        pt: "Perfil Automático de Tela",
+        es: "Perfil Automático de Pantalla",
+    },
+    "cfg.display_profile_desc": {
+        en: "Automatically detects your monitor resolution in the background and adapts sidebar, columns, and typography.",
+        pt: "Detecta automaticamente a resolução do seu monitor em segundo plano e adapta sidebar, colunas e fontes.",
+        es: "Detecta automáticamente la resolución de tu monitor en segundo plano y adapta barra lateral, columnas y fuentes.",
+    },
+    "lib.preview_always_on": {
+        en: "PREVIEW · ALWAYS ON",
+        pt: "PREVIEW · SEMPRE ATIVO",
+        es: "VISTA PREVIA · SIEMPRE ACTIVA",
+    },
 };
 
 export function t(lang: Lang, key: string): string {

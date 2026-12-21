@@ -249,10 +249,14 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
         )
     };
 
-    // Visual crop preview dimensions respecting source aspect ratio
+    // Visual crop preview dimensions respecting source aspect ratio and active monitor tier
+    let dp = app.display_profile;
     let (canvas_w, canvas_h) = if app.edit_ui.local_width > 0 && app.edit_ui.local_height > 0 {
-        let max_w = 600.0_f32;
-        let max_h = 350.0_f32;
+        let (max_w, max_h) = if dp.is_compact() {
+            (480.0_f32, 270.0_f32)
+        } else {
+            (600.0_f32, 350.0_f32)
+        };
         let ratio = (app.edit_ui.local_width as f32) / (app.edit_ui.local_height as f32);
         let mut w = max_w;
         let mut h = w / ratio;
@@ -261,6 +265,8 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
             w = h * ratio;
         }
         (w.max(140.0), h.max(140.0))
+    } else if dp.is_compact() {
+        (460.0, 258.0)
     } else {
         (560.0, 315.0)
     };
@@ -409,7 +415,7 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                         .min_w_0()
                         .p_5()
                         .gap_4()
-                        .rounded_xl()
+                        .rounded_md()
                         .border_1()
                         .border_color(border)
                         .bg(bg_secondary)
@@ -420,7 +426,7 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                                 .py_4()
                                 .flex()
                                 .justify_center()
-                                .rounded_xl()
+                                .rounded_md()
                                 .border_1()
                                 .border_color(border)
                                 .bg(gpui_kit::black())
@@ -670,7 +676,7 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                                         .relative()
                                         .w_full()
                                         .h(px(46.))
-                                        .rounded_lg()
+                                        .rounded_sm()
                                         .border_1()
                                         .border_color(border)
                                         .bg(bg_primary)
@@ -952,11 +958,11 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                 // Right Column: Sticky Inspector Panel
                 .child(
                     v_flex()
-                        .w(px(390.))
+                        .w(px(dp.side_panel_w))
                         .flex_shrink_0()
                         .p_5()
                         .gap_4()
-                        .rounded_xl()
+                        .rounded_md()
                         .border_1()
                         .border_color(border)
                         .bg(bg_secondary)
@@ -1011,7 +1017,7 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                                 .child(
                                     div()
                                         .p_2p5()
-                                        .rounded_lg()
+                                        .rounded_sm()
                                         .border_1()
                                         .border_color(border)
                                         .bg(bg_primary)
@@ -1067,7 +1073,7 @@ pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                                     .p_3()
                                     .gap_2p5()
                                     .items_center()
-                                    .rounded_lg()
+                                    .rounded_sm()
                                     .border_1()
                                     .border_color(fg)
                                     .bg(bg_primary)

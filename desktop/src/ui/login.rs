@@ -131,7 +131,8 @@ impl DesktopRoot {
         let prefs = backend.load_prefs().unwrap_or_default();
         let dark = prefs.theme != "light";
         let lang = Lang::from_code(&prefs.lang);
-        apply_theme_and_zoom(dark, prefs.zoom_pct, window, cx);
+        let display = crate::services::display::detect_primary_monitor().to_display_profile();
+        apply_theme_and_zoom(dark, prefs.zoom_pct, display, window, cx);
         if prefs.fullscreen && !window.is_fullscreen() {
             window.toggle_fullscreen();
         }
@@ -259,7 +260,8 @@ impl DesktopRoot {
         };
         form.dark = !form.dark;
         let mut prefs = form.backend.load_prefs().unwrap_or_default();
-        apply_theme_and_zoom(form.dark, prefs.zoom_pct, window, cx);
+        let display = crate::services::display::detect_primary_monitor().to_display_profile();
+        apply_theme_and_zoom(form.dark, prefs.zoom_pct, display, window, cx);
         prefs.theme = if form.dark {
             "dark".into()
         } else {
@@ -397,7 +399,7 @@ impl Render for DesktopRoot {
                             .child(
                                 img(LOGO_ASSET_PATH)
                                     .size(px(72.))
-                                    .rounded_xl()
+                                    .rounded_md()
                                     .object_fit(ObjectFit::Contain),
                             )
                             .child(div().text_xl().font_bold().child("DoClip"))
@@ -425,7 +427,7 @@ impl Render for DesktopRoot {
                                 .w(px(LOGIN_FORM_WIDTH + 40.0))
                                 .p_4()
                                 .gap_3()
-                                .rounded_xl()
+                                .rounded_md()
                                 .border_1()
                                 .border_color(spotify_green(dark))
                                 .bg(sec_bg)
@@ -441,7 +443,7 @@ impl Render for DesktopRoot {
                                             .px_3()
                                             .py_1p5()
                                             .justify_between()
-                                            .rounded_lg()
+                                            .rounded_sm()
                                             .border_1()
                                             .border_color(border)
                                             .bg(theme.background)
@@ -623,7 +625,7 @@ impl Render for DesktopRoot {
                                 v_flex()
                                     .p_2p5()
                                     .gap_1()
-                                    .rounded_lg()
+                                    .rounded_sm()
                                     .border_1()
                                     .border_color(border)
                                     .bg(sec_bg)
@@ -716,7 +718,7 @@ impl Render for DesktopRoot {
                                 v_flex()
                                     .p_2p5()
                                     .gap_1()
-                                    .rounded_lg()
+                                    .rounded_sm()
                                     .border_1()
                                     .border_color(border)
                                     .bg(sec_bg)

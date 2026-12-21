@@ -2,7 +2,7 @@ use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, px, rgb};
 
-use crate::domain::{MediaPlatform, normalize_zoom_pct};
+use crate::domain::{DisplayProfile, MediaPlatform, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
 
 /// All sidebar destinations (Home, Library + 5 download platforms + Edit Video + 60s + History + MCP + Settings).
@@ -76,9 +76,15 @@ impl PageId {
     }
 }
 
-/// Applies the DoClip theme (high-contrast monochrome Dark mode; soft, airy gray-toned Light mode)
-/// and sets UI zoom consistently across Desktop.
-pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: &mut App) {
+/// Applies the DoClip theme (high-contrast monochrome Dark mode; soft, airy gray-toned Light mode),
+/// subtle architectural border radii (`4px` / `6px`), and monitor-adaptive UI typography + zoom.
+pub fn apply_theme_and_zoom(
+    dark: bool,
+    zoom_pct: u16,
+    display: DisplayProfile,
+    window: &mut Window,
+    cx: &mut App,
+) {
     Theme::change(
         if dark {
             ThemeMode::Dark
@@ -91,12 +97,15 @@ pub fn apply_theme_and_zoom(dark: bool, zoom_pct: u16, window: &mut Window, cx: 
 
     let pct = normalize_zoom_pct(zoom_pct);
     let scale = f32::from(pct) / 100.0;
-    let base_rem = px(16.0 * scale);
-    let mono_rem = px(13.0 * scale);
+    let base_rem = px(display.base_font_px * scale);
+    let mono_rem = px(display.mono_font_px * scale);
     {
         let theme = Theme::global_mut(cx);
         theme.font_size = base_rem;
         theme.mono_font_size = mono_rem;
+        // Subtle, crisp corner radii across buttons, inputs, cards, and popovers
+        theme.radius = px(4.0);
+        theme.radius_lg = px(6.0);
         let pure_black = gpui_kit::black();
         let pure_white = gpui_kit::white();
         if dark {

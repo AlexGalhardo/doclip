@@ -923,6 +923,274 @@ impl AuthSession {
     }
 }
 
+/// Global PC monitor resolution preset (StatCounter + Steam Hardware Survey top 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorSpec {
+    pub code: &'static str,
+    pub label: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub tier: DisplayTier,
+}
+
+/// Adaptive desktop display tier derived automatically from monitor / viewport dimensions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DisplayTier {
+    /// `<= 1366px` wide (e.g. `1280×720`, `1366×768`).
+    Compact,
+    /// `1367..=1680px` wide (e.g. `1440×900`, `1536×864`, `1600×900`).
+    Standard,
+    /// `1681..=2200px` wide (e.g. `1920×1080`).
+    FullHd,
+    /// `2201..=3000px` wide (e.g. `2560×1440`, `2560×1600`).
+    Qhd,
+    /// `> 3000px` wide (e.g. `3440×1440`, `3840×2160`).
+    UltraWide4k,
+}
+
+impl DisplayTier {
+    /// Classifies a desktop display or viewport width into one of 5 harmonic UI tiers.
+    #[must_use]
+    pub const fn from_width(width: u32) -> Self {
+        if width <= 1366 {
+            Self::Compact
+        } else if width <= 1680 {
+            Self::Standard
+        } else if width <= 2200 {
+            Self::FullHd
+        } else if width <= 3000 {
+            Self::Qhd
+        } else {
+            Self::UltraWide4k
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Compact => "Compact",
+            Self::Standard => "Standard",
+            Self::FullHd => "Full HD",
+            Self::Qhd => "QHD",
+            Self::UltraWide4k => "4K / Ultra-Wide",
+        }
+    }
+}
+
+/// Top 10 worldwide PC monitor resolutions supported by DoClip's responsive layout engine.
+pub const TOP_10_MONITOR_SPECS: &[MonitorSpec] = &[
+    MonitorSpec {
+        code: "1920x1080",
+        label: "1920×1080 Full HD (16:9)",
+        width: 1920,
+        height: 1080,
+        tier: DisplayTier::FullHd,
+    },
+    MonitorSpec {
+        code: "1536x864",
+        label: "1536×864 HiDPI 125% (16:9)",
+        width: 1536,
+        height: 864,
+        tier: DisplayTier::Standard,
+    },
+    MonitorSpec {
+        code: "1366x768",
+        label: "1366×768 WXGA (16:9)",
+        width: 1366,
+        height: 768,
+        tier: DisplayTier::Compact,
+    },
+    MonitorSpec {
+        code: "2560x1440",
+        label: "2560×1440 QHD (16:9)",
+        width: 2560,
+        height: 1440,
+        tier: DisplayTier::Qhd,
+    },
+    MonitorSpec {
+        code: "1280x720",
+        label: "1280×720 HD (16:9)",
+        width: 1280,
+        height: 720,
+        tier: DisplayTier::Compact,
+    },
+    MonitorSpec {
+        code: "1440x900",
+        label: "1440×900 WXGA+ (16:10)",
+        width: 1440,
+        height: 900,
+        tier: DisplayTier::Standard,
+    },
+    MonitorSpec {
+        code: "1600x900",
+        label: "1600×900 HD+ (16:9)",
+        width: 1600,
+        height: 900,
+        tier: DisplayTier::Standard,
+    },
+    MonitorSpec {
+        code: "2560x1600",
+        label: "2560×1600 WQXGA (16:10)",
+        width: 2560,
+        height: 1600,
+        tier: DisplayTier::Qhd,
+    },
+    MonitorSpec {
+        code: "3840x2160",
+        label: "3840×2160 4K UHD (16:9)",
+        width: 3840,
+        height: 2160,
+        tier: DisplayTier::UltraWide4k,
+    },
+    MonitorSpec {
+        code: "3440x1440",
+        label: "3440×1440 UWQHD (21:9)",
+        width: 3440,
+        height: 1440,
+        tier: DisplayTier::UltraWide4k,
+    },
+];
+
+/// Computed responsive layout dimensions and typography scale for a detected monitor / viewport.
+/// Sidebar width is ~20% narrower than earlier releases across every tier.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DisplayProfile {
+    pub width: u32,
+    pub height: u32,
+    pub tier: DisplayTier,
+    pub base_font_px: f32,
+    pub mono_font_px: f32,
+    pub sidebar_w: f32,
+    pub sidebar_min_w: f32,
+    pub library_rail_w: f32,
+    pub library_preview_w: f32,
+    pub side_panel_w: f32,
+    pub video_stage_h: f32,
+    pub audio_stage_h: f32,
+    pub page_pad_px: f32,
+    pub content_max_w: f32,
+}
+
+impl DisplayProfile {
+    /// Computes harmonic layout tokens and typography scale for the given screen/viewport size.
+    #[must_use]
+    pub fn for_resolution(width: u32, height: u32) -> Self {
+        let w = width.max(800);
+        let h = height.max(600);
+        let tier = DisplayTier::from_width(w);
+        let short_height = h <= 780;
+
+        match tier {
+            DisplayTier::Compact => {
+                let extra_compact = w <= 1290 || h <= 730;
+                Self {
+                    width: w,
+                    height: h,
+                    tier,
+                    base_font_px: if extra_compact { 13.0 } else { 13.5 },
+                    mono_font_px: if extra_compact { 11.0 } else { 11.5 },
+                    sidebar_w: if extra_compact { 168.0 } else { 172.0 },
+                    sidebar_min_w: 54.0,
+                    library_rail_w: if extra_compact { 184.0 } else { 192.0 },
+                    library_preview_w: if extra_compact { 304.0 } else { 316.0 },
+                    side_panel_w: if extra_compact { 324.0 } else { 340.0 },
+                    video_stage_h: if extra_compact { 205.0 } else { 225.0 },
+                    audio_stage_h: if extra_compact { 142.0 } else { 156.0 },
+                    page_pad_px: 12.0,
+                    content_max_w: 920.0,
+                }
+            }
+            DisplayTier::Standard => Self {
+                width: w,
+                height: h,
+                tier,
+                base_font_px: 14.5,
+                mono_font_px: 12.0,
+                sidebar_w: 182.0,
+                sidebar_min_w: 56.0,
+                library_rail_w: 208.0,
+                library_preview_w: 348.0,
+                side_panel_w: 380.0,
+                video_stage_h: if short_height { 240.0 } else { 270.0 },
+                audio_stage_h: if short_height { 160.0 } else { 178.0 },
+                page_pad_px: 16.0,
+                content_max_w: 960.0,
+            },
+            DisplayTier::FullHd => Self {
+                width: w,
+                height: h,
+                tier,
+                base_font_px: 15.5,
+                mono_font_px: 12.5,
+                sidebar_w: 190.0,
+                sidebar_min_w: 58.0,
+                library_rail_w: 228.0,
+                library_preview_w: 392.0,
+                side_panel_w: 430.0,
+                video_stage_h: 310.0,
+                audio_stage_h: 196.0,
+                page_pad_px: 20.0,
+                content_max_w: 1040.0,
+            },
+            DisplayTier::Qhd => Self {
+                width: w,
+                height: h,
+                tier,
+                base_font_px: 16.5,
+                mono_font_px: 13.5,
+                sidebar_w: 204.0,
+                sidebar_min_w: 62.0,
+                library_rail_w: 252.0,
+                library_preview_w: 448.0,
+                side_panel_w: 480.0,
+                video_stage_h: 345.0,
+                audio_stage_h: 215.0,
+                page_pad_px: 24.0,
+                content_max_w: 1120.0,
+            },
+            DisplayTier::UltraWide4k => Self {
+                width: w,
+                height: h,
+                tier,
+                base_font_px: 17.5,
+                mono_font_px: 14.5,
+                sidebar_w: 216.0,
+                sidebar_min_w: 66.0,
+                library_rail_w: 272.0,
+                library_preview_w: 500.0,
+                side_panel_w: 540.0,
+                video_stage_h: 380.0,
+                audio_stage_h: 230.0,
+                page_pad_px: 24.0,
+                content_max_w: 1220.0,
+            },
+        }
+    }
+
+    /// Computes an ideal centered initial window size that fits inside the detected work area.
+    #[must_use]
+    pub fn initial_window_size(work_w: u32, work_h: u32) -> (f32, f32) {
+        let max_w = work_w.saturating_sub(24).max(960);
+        let max_h = work_h.saturating_sub(24).max(620);
+        let target_w = ((work_w as f32) * 0.96).round() as u32;
+        let target_h = ((work_h as f32) * 0.96).round() as u32;
+        let w = target_w.min(max_w).clamp(960, 1920);
+        let h = target_h.min(max_h).clamp(620, 1140);
+        (w as f32, h as f32)
+    }
+
+    #[must_use]
+    pub fn is_compact(self) -> bool {
+        self.tier == DisplayTier::Compact
+    }
+}
+
+impl Default for DisplayProfile {
+    fn default() -> Self {
+        Self::for_resolution(1366, 768)
+    }
+}
+
 /// Supported YouTube-style video playback speeds (up to 2x).
 pub const PLAYBACK_SPEEDS: &[f32] = &[0.5, 1.0, 1.25, 1.5, 2.0];
 
@@ -1659,5 +1927,30 @@ mod tests {
             DownloadFormat::Mp3
         );
         assert!(detect_upload_format(Path::new("malware.exe")).is_err());
+    }
+
+    #[test]
+    fn computes_responsive_display_profiles_for_top_10_monitors() {
+        assert_eq!(TOP_10_MONITOR_SPECS.len(), 10);
+
+        let p_1366 = DisplayProfile::for_resolution(1366, 768);
+        assert_eq!(p_1366.tier, DisplayTier::Compact);
+        assert!(p_1366.sidebar_w <= 176.0);
+        assert!(p_1366.base_font_px < 15.0);
+
+        let p_1920 = DisplayProfile::for_resolution(1920, 1080);
+        assert_eq!(p_1920.tier, DisplayTier::FullHd);
+        assert!(p_1920.sidebar_w < 200.0);
+        assert!(p_1920.base_font_px > p_1366.base_font_px);
+
+        let p_4k = DisplayProfile::for_resolution(3840, 2160);
+        assert_eq!(p_4k.tier, DisplayTier::UltraWide4k);
+        assert!(p_4k.base_font_px > p_1920.base_font_px);
+        assert!(p_4k.library_preview_w > p_1920.library_preview_w);
+
+        // Initial window on 1366x728 work area fits cleanly without overflowing taskbar
+        let (win_w, win_h) = DisplayProfile::initial_window_size(1366, 728);
+        assert!(win_w <= 1366.0);
+        assert!(win_h <= 728.0);
     }
 }

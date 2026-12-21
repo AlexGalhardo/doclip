@@ -34,6 +34,7 @@ import {
     subscribeToasts,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { useDisplayProfile } from "../display";
 
 interface AppLayoutProps {
     active: string;
@@ -76,6 +77,8 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
         }
     };
 
+    // Automatic background monitor/viewport detection -> adaptive typography + layout tokens.
+    const display = useDisplayProfile();
     const zoomPct = shared.prefs?.zoom_pct ?? 100;
     const theme = shared.prefs?.theme ?? "dark";
     const lang = normalizeLang(shared.prefs?.lang);
@@ -192,14 +195,15 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
     }, [shared.flash?.success, shared.flash?.error]);
 
     useEffect(() => {
-        const pxSize = (16 * zoomPct) / 100;
+        const pxSize = (display.baseFontPx * zoomPct) / 100;
         document.documentElement.style.fontSize = `${pxSize}px`;
+        document.documentElement.dataset.displayTier = display.tier;
         if (!dark) {
             document.documentElement.classList.remove("dark");
         } else {
             document.documentElement.classList.add("dark");
         }
-    }, [zoomPct, dark]);
+    }, [zoomPct, dark, display.baseFontPx, display.tier]);
 
     const handleLogout = () => {
         router.post("/logout");
@@ -261,9 +265,8 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
             <aside
                 className={`${
                     mobileMenuOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden lg:flex"
-                } ${
-                    sideMin ? "w-[74px]" : "w-64"
                 } shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/95 text-slate-100 backdrop-blur transition-all duration-150`}
+                style={{ width: sideMin ? display.sidebarMinPx : display.sidebarPx }}
             >
                 <div
                     className={`flex items-center border-b border-slate-800 px-3 py-4 ${
@@ -482,7 +485,12 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     )}
                 </header>
 
-                <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 lg:p-6">{children}</main>
+                <main
+                    className="mx-auto w-full flex-1"
+                    style={{ maxWidth: display.contentMaxPx, padding: display.pagePadPx }}
+                >
+                    {children}
+                </main>
             </div>
         </div>
     );

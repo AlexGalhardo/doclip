@@ -77,7 +77,12 @@ fn main() -> ExitCode {
         .with_assets(AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            let bounds = Bounds::centered(None, size(px(1360.), px(860.)), cx);
+            let monitor = app::services::display::detect_primary_monitor();
+            let (win_w, win_h) = app::domain::DisplayProfile::initial_window_size(
+                monitor.work_width,
+                monitor.work_height,
+            );
+            let bounds = Bounds::centered(None, size(px(win_w), px(win_h)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..WindowOptions::default()

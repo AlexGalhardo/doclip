@@ -67,13 +67,13 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
 
     v_flex()
         .w_full()
-        .max_w(px(920.))
+        .max_w(px(app.display_profile.content_max_w))
         .gap_5()
         // 0. Language (i18n): English (default), Português, Español
         .child(
             v_flex()
                 .p_5()
-                .rounded_xl()
+                .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
@@ -117,11 +117,63 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                         ),
                 ),
         )
+        // 0a. Auto Display Profile (background monitor detection)
+        .child(
+            v_flex()
+                .p_5()
+                .rounded_md()
+                .bg(card_bg)
+                .border_1()
+                .border_color(border)
+                .gap_3()
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_base()
+                                        .font_semibold()
+                                        .child(tr(lang, "cfg.display_profile")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "cfg.display_profile_desc")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .rounded_sm()
+                                .bg(subtle_bg)
+                                .border_1()
+                                .border_color(border)
+                                .text_xs()
+                                .font_semibold()
+                                .child(format!(
+                                    "{}×{} · {} · {:.1}px · sidebar {:.0}px",
+                                    app.display_profile.width,
+                                    app.display_profile.height,
+                                    app.display_profile.tier.label(),
+                                    app.display_profile.base_font_px,
+                                    app.display_profile.sidebar_w,
+                                )),
+                        ),
+                ),
+        )
         // 0b. Auto-logout inactivity timer dropdown (Nunca, 5m, 15m, 30m default, 1h)
         .child(
             v_flex()
                 .p_5()
-                .rounded_xl()
+                .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
@@ -171,7 +223,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                         .gap_2()
                                         .px_3()
                                         .py_2()
-                                        .rounded_lg()
+                                        .rounded_sm()
                                         .bg(subtle_bg)
                                         .border_1()
                                         .border_color(if auto_logout_open {
@@ -203,7 +255,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                         v_flex()
                                             .w_full()
                                             .p_1()
-                                            .rounded_lg()
+                                            .rounded_sm()
                                             .bg(subtle_bg)
                                             .border_1()
                                             .border_color(border)
@@ -258,7 +310,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .child(
             v_flex()
                 .p_5()
-                .rounded_xl()
+                .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
@@ -354,7 +406,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .child(
             v_flex()
                 .p_5()
-                .rounded_xl()
+                .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
@@ -476,7 +528,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                     card.child(
                         h_flex()
                             .p_3()
-                            .rounded_lg()
+                            .rounded_sm()
                             .bg(orange_bg)
                             .border_2()
                             .border_color(orange)
@@ -515,7 +567,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                     .py_1p5()
                                     .gap_1p5()
                                     .items_center()
-                                    .rounded_lg()
+                                    .rounded_sm()
                                     .bg(orange)
                                     .text_color(gpui_kit::white())
                                     .text_xs()
@@ -538,7 +590,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                         card.child(
                             h_flex()
                                 .p_3()
-                                .rounded_lg()
+                                .rounded_sm()
                                 .bg(indigo_soft(dark))
                                 .border_1()
                                 .border_color(indigo())
@@ -598,7 +650,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .child(
             v_flex()
                 .p_5()
-                .rounded_xl()
+                .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
@@ -741,7 +793,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .child(
             v_flex()
                 .p_5()
-                .rounded_xl()
+                .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
@@ -790,7 +842,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .child(
             v_flex()
                 .p_5()
-                .rounded_xl()
+                .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)

@@ -23,7 +23,7 @@
 
 ## Spotify-Style Library (`Biblioteca`) & Playlist Manager
 
-Organize `.mp4` videos and `.mp3` audios in a Spotify-inspired **Library** screen where every `exports/.../` folder appears as a playlist with cover tiles, format filters (`All`, `Videos .mp4`, `Audios .mp3`), category pills, a dedicated live **Video Preview (`.mp4`)** panel (so videos play with real visuals and synced audio instead of audio-only mode), `.mp3` playback controls, and a bottom Now Playing bar.
+Organize `.mp4` videos and `.mp3` audios in a Spotify-inspired **Library** screen where every `exports/.../` folder appears as a playlist with cover tiles, format filters (`All`, `Videos .mp4`, `Audios .mp3`), category pills, a dedicated live **Video Preview (`.mp4`)** panel (so videos play with real visuals and synced audio instead of audio-only mode), `.mp3` playback controls, and an always-on preview (no bottom player card).
 
 <p align="center">
   <img src="site/public/images/doclip-library.png" alt="DoClip Spotify-style Library screen displaying exports folders as playlists with a live MP4 Video Preview panel" width="100%">
@@ -31,6 +31,7 @@ Organize `.mp4` videos and `.mp3` audios in a Spotify-inspired **Library** scree
 
 - **Manage Playlists & Categories modal & Custom Playlist Covers:** rename any playlist (`exports/` folder) or `UPPERCASE` category, import custom square playlist cover/logo images (`PNG/JPG/WebP`, `256×256` to `4096×4096 px`, ideal `512×512` `1:1`, max `5 MB`, ratio `≤ 1.5:1`), bulk-move all items to another folder or category in one click, and safely transfer items out before deleting a folder or category (respecting the session delete guard).
 - **Local Video/Audio Upload & Smart Compression:** upload `.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, `.mp3`, `.wav`, `.m4a`, `.ogg`, or `.flac` directly into any playlist (or without a playlist, saving to `exports/outros/`). Downloads and uploads are automatically compressed via FFmpeg to save disk space, and the **Compress Videos** button batch-compresses any remaining files while marking every optimized `.mp4` and `.mp3` with a green `✓` check badge so already-compressed items are skipped.
+- **Adaptive UI for every monitor:** Desktop and Web automatically detect your screen resolution in the background and tune font size, sidebar width (about 20% slimmer than before), and panel widths for the 10 most used PC monitor sizes (`1920×1080`, `1536×864`, `1366×768`, `2560×1440`, `1280×720`, `1440×900`, `1600×900`, `2560×1600`, `3840×2160`, `3440×1440`). FigCraft designs for every screen at every size live in `design/monitors/`.
 - **Automatic GitHub Releases (`latest`) update alerts:** when Auto-Upgrade is enabled in Settings, DoClip checks `AlexGalhardo/doclip` `/releases/latest` at session start and every 1 hour, surfacing a vibrant orange sidebar alert with an **Update** CTA button whenever a newer release is published.
 
 <p align="center">

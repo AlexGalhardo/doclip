@@ -726,6 +726,24 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Cada código se puede usar una vez para restablecer tu contraseña. Guárdalos en un lugar seguro."
         }
 
+        (Lang::En, "cfg.display_profile") => "Auto Display Profile",
+        (Lang::Pt, "cfg.display_profile") => "Perfil Automático de Tela",
+        (Lang::Es, "cfg.display_profile") => "Perfil Automático de Pantalla",
+
+        (Lang::En, "cfg.display_profile_desc") => {
+            "Automatically detects your monitor resolution in the background and adapts sidebar, columns, and typography."
+        }
+        (Lang::Pt, "cfg.display_profile_desc") => {
+            "Detecta automaticamente a resolução do seu monitor em segundo plano e adapta sidebar, colunas e fontes."
+        }
+        (Lang::Es, "cfg.display_profile_desc") => {
+            "Detecta automáticamente la resolución de tu monitor en segundo plano y adapta barra lateral, columnas y fuentes."
+        }
+
+        (Lang::En, "lib.preview_always_on") => "PREVIEW · ALWAYS ON",
+        (Lang::Pt, "lib.preview_always_on") => "PREVIEW · SEMPRE ATIVO",
+        (Lang::Es, "lib.preview_always_on") => "VISTA PREVIA · SIEMPRE ACTIVA",
+
         _ => "",
     }
 }
