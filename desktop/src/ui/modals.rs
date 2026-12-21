@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -8,8 +10,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    MAX_CATEGORIES, format_bytes, sanitize_category_name, sanitize_vault_folder_name, vault_depth,
-    vault_folder_to_category_name,
+    MAX_CATEGORIES, PLAYLIST_COVER_RECOMMENDATION, format_bytes, sanitize_category_name,
+    sanitize_vault_folder_name, vault_depth, vault_folder_to_category_name,
 };
 use crate::i18n::tr;
 use crate::store::VaultDeleteMode;
@@ -17,6 +19,7 @@ use crate::ui::DoClipApp;
 use crate::ui::common::{
     indigo, labeled_field, parse_hex_color, red_danger, red_danger_hover, spotify_green,
 };
+use crate::ui::library::{clear_playlist_cover, pick_and_import_playlist_cover};
 
 /// Active tab inside the Manage Playlists & Categories modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -545,6 +548,11 @@ pub fn render_active_modal(
                         let src_name = sel_vault
                             .map(|v| v.name.clone())
                             .unwrap_or_else(|| "-".into());
+                        let src_cover_path = sel_vault
+                            .filter(|v| !v.cover_image_path.is_empty())
+                            .map(|v| PathBuf::from(&v.cover_image_path))
+                            .filter(|p| p.is_file());
+                        let src_has_cover = src_cover_path.is_some();
 
                         modal
                             // 1. Source Playlist Selector
@@ -681,6 +689,111 @@ pub fn render_active_modal(
                                                             }
                                                         },
                                                     )),
+                                            ),
+                                    ),
+                            )
+                            // 2b. Playlist Cover / Logo Artwork
+                            .child(
+                                h_flex()
+                                    .p_3p5()
+                                    .gap_3p5()
+                                    .items_center()
+                                    .rounded_xl()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.secondary)
+                                    .child(
+                                        div()
+                                            .w(px(64.))
+                                            .h(px(64.))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_xl()
+                                            .overflow_hidden()
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .bg(accent)
+                                            .text_sm()
+                                            .font_bold()
+                                            .text_color(accent_fg)
+                                            .child(if let Some(cp) = src_cover_path {
+                                                img(cp)
+                                                    .w_full()
+                                                    .h_full()
+                                                    .object_fit(ObjectFit::Cover)
+                                                    .into_any_element()
+                                            } else {
+                                                src_name
+                                                    .chars()
+                                                    .filter(|c| c.is_ascii_alphanumeric())
+                                                    .take(2)
+                                                    .collect::<String>()
+                                                    .to_ascii_uppercase()
+                                                    .into_any_element()
+                                            }),
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_bold()
+                                                    .text_color(muted)
+                                                    .child("PLAYLIST COVER / LOGO ARTWORK"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .child(PLAYLIST_COVER_RECOMMENDATION),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .gap_2()
+                                                    .pt_0p5()
+                                                    .child(
+                                                        Button::new("manage-import-cover")
+                                                            .primary()
+                                                            .small()
+                                                            .disabled(cur_vid.is_none())
+                                                            .icon(IconName::FolderOpen)
+                                                            .label(tr(lang, "lib.cover_import"))
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    if let Some(vid) = cur_vid {
+                                                                        pick_and_import_playlist_cover(
+                                                                            this, vid, window, cx,
+                                                                        );
+                                                                    }
+                                                                },
+                                                            )),
+                                                    )
+                                                    .when(src_has_cover, |row| {
+                                                        row.child(
+                                                            Button::new("manage-clear-cover")
+                                                                .outline()
+                                                                .small()
+                                                                .label(tr(
+                                                                    lang,
+                                                                    "lib.cover_remove",
+                                                                ))
+                                                                .on_click(cx.listener(
+                                                                    move |this, _, window, cx| {
+                                                                        if let Some(vid) = cur_vid {
+                                                                            clear_playlist_cover(
+                                                                                this, vid, window,
+                                                                                cx,
+                                                                            );
+                                                                        }
+                                                                    },
+                                                                )),
+                                                        )
+                                                    }),
                                             ),
                                     ),
                             )

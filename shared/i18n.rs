@@ -626,6 +626,106 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Eliminación bloqueada en esta sesión. Activa '¿Permitir eliminar elementos en esta sesión?' en Configuración."
         }
 
+        (Lang::En, "lib.cover_import") => "Import Cover",
+        (Lang::Pt, "lib.cover_import") => "Importar Capa",
+        (Lang::Es, "lib.cover_import") => "Importar Portada",
+
+        (Lang::En, "lib.cover_remove") => "Remove Cover",
+        (Lang::Pt, "lib.cover_remove") => "Remover Capa",
+        (Lang::Es, "lib.cover_remove") => "Quitar Portada",
+
+        (Lang::En, "lib.cover_hint") => {
+            "Recommended: square 1:1 (512×512 or 1024×1024 px), PNG/JPG/WebP, 256–4096 px, max 5 MB, ratio ≤ 1.5:1."
+        }
+        (Lang::Pt, "lib.cover_hint") => {
+            "Recomendado: quadrado 1:1 (512×512 ou 1024×1024 px), PNG/JPG/WebP, 256–4096 px, máx. 5 MB, proporção ≤ 1.5:1."
+        }
+        (Lang::Es, "lib.cover_hint") => {
+            "Recomendado: cuadrado 1:1 (512×512 o 1024×1024 px), PNG/JPG/WebP, 256–4096 px, máx. 5 MB, relación ≤ 1.5:1."
+        }
+
+        (Lang::En, "upd.available_title") => "Update Available",
+        (Lang::Pt, "upd.available_title") => "Atualização disponível",
+        (Lang::Es, "upd.available_title") => "Actualización disponible",
+
+        (Lang::En, "upd.available_body") => "A new DoClip release is ready on GitHub.",
+        (Lang::Pt, "upd.available_body") => "Uma nova versão do DoClip está pronta no GitHub.",
+        (Lang::Es, "upd.available_body") => "Hay una nueva versión de DoClip en GitHub.",
+
+        (Lang::En, "upd.cta") => "Update",
+        (Lang::Pt, "upd.cta") => "Atualizar",
+        (Lang::Es, "upd.cta") => "Actualizar",
+
+        (Lang::En, "btn.upload_media") => "Upload Video/Audio",
+        (Lang::Pt, "btn.upload_media") => "Upload Vídeo/Áudio",
+        (Lang::Es, "btn.upload_media") => "Subir Video/Audio",
+
+        (Lang::En, "btn.compress_media") => "Compress Videos",
+        (Lang::Pt, "btn.compress_media") => "Comprimir Vídeos",
+        (Lang::Es, "btn.compress_media") => "Comprimir Videos",
+
+        (Lang::En, "lbl.compressed") => "Compressed",
+        (Lang::Pt, "lbl.compressed") => "Comprimido",
+        (Lang::Es, "lbl.compressed") => "Comprimido",
+
+        (Lang::En, "lbl.no_playlist") => "No playlist (exports/outros/)",
+        (Lang::Pt, "lbl.no_playlist") => "Sem playlist (exports/outros/)",
+        (Lang::Es, "lbl.no_playlist") => "Sin playlist (exports/outros/)",
+
+        (Lang::En, "cfg.auto_logout_title") => "Auto-logout",
+        (Lang::Pt, "cfg.auto_logout_title") => "Auto-logout",
+        (Lang::Es, "cfg.auto_logout_title") => "Cierre automático",
+
+        (Lang::En, "cfg.auto_logout_never") => "Never",
+        (Lang::Pt, "cfg.auto_logout_never") => "Nunca",
+        (Lang::Es, "cfg.auto_logout_never") => "Nunca",
+
+        (Lang::En, "cfg.auto_logout_5m") => "5 minutes",
+        (Lang::Pt, "cfg.auto_logout_5m") => "5 minutos",
+        (Lang::Es, "cfg.auto_logout_5m") => "5 minutos",
+
+        (Lang::En, "cfg.auto_logout_15m") => "15 minutes",
+        (Lang::Pt, "cfg.auto_logout_15m") => "15 minutos",
+        (Lang::Es, "cfg.auto_logout_15m") => "15 minutos",
+
+        (Lang::En, "cfg.auto_logout_30m") => "30 minutes",
+        (Lang::Pt, "cfg.auto_logout_30m") => "30 minutos",
+        (Lang::Es, "cfg.auto_logout_30m") => "30 minutos",
+
+        (Lang::En, "cfg.auto_logout_60m") => "1 hour",
+        (Lang::Pt, "cfg.auto_logout_60m") => "1 hora",
+        (Lang::Es, "cfg.auto_logout_60m") => "1 hora",
+
+        (Lang::En, "auth.create_account") => "Create Account",
+        (Lang::Pt, "auth.create_account") => "Criar Conta",
+        (Lang::Es, "auth.create_account") => "Crear Cuenta",
+
+        (Lang::En, "auth.setup_title") => "First-Time Setup",
+        (Lang::Pt, "auth.setup_title") => "Configuração Inicial",
+        (Lang::Es, "auth.setup_title") => "Configuración Inicial",
+
+        (Lang::En, "auth.back_to_login") => "Sign In to Existing Account",
+        (Lang::Pt, "auth.back_to_login") => "Ir para Login",
+        (Lang::Es, "auth.back_to_login") => "Ir a Iniciar Sesión",
+
+        (Lang::En, "auth.forgot_backup") => "Recover with Backup Code",
+        (Lang::Pt, "auth.forgot_backup") => "Recuperar com Código de Backup",
+        (Lang::Es, "auth.forgot_backup") => "Recuperar con Código de Respaldo",
+
+        (Lang::En, "auth.backup_codes_title") => "Save Your 5 Backup Codes",
+        (Lang::Pt, "auth.backup_codes_title") => "Salve seus 5 Códigos de Backup",
+        (Lang::Es, "auth.backup_codes_title") => "Guarda tus 5 Códigos de Respaldo",
+
+        (Lang::En, "auth.backup_codes_hint") => {
+            "Each code can be used once to reset your password if you forget it. Store them safely."
+        }
+        (Lang::Pt, "auth.backup_codes_hint") => {
+            "Cada código pode ser usado uma vez para redefinir sua senha caso você esqueça. Guarde em local seguro."
+        }
+        (Lang::Es, "auth.backup_codes_hint") => {
+            "Cada código se puede usar una vez para restablecer tu contraseña. Guárdalos en un lugar seguro."
+        }
+
         _ => "",
     }
 }

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -38,7 +40,7 @@ impl LibraryUiState {
             selected_vault_id: None,
             selected_category_id: None,
             format_filter: "all".into(),
-            show_video_stage: false,
+            show_video_stage: true,
         }
     }
 }
@@ -70,9 +72,177 @@ fn playlist_accent_hex<'a>(
         .unwrap_or_else(|| CATEGORY_COLOR_PALETTE[idx % CATEGORY_COLOR_PALETTE.len()])
 }
 
+/// Opens a native image picker and imports a validated cover/logo image for the given playlist.
+pub fn pick_and_import_playlist_cover(
+    app: &mut DoClipApp,
+    vault_id: i64,
+    window: &mut Window,
+    cx: &mut Context<DoClipApp>,
+) {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Import Playlist Cover (PNG / JPG / WebP · ideal 512×512 square)")
+        .add_filter("Playlist Cover Image", &["png", "jpg", "jpeg", "webp"])
+        .pick_file()
+    else {
+        return;
+    };
+    match app.backend.set_vault_cover_from_file(vault_id, &path) {
+        Ok((vault, info)) => {
+            app.reload_snapshot();
+            app.toast_success(
+                format!(
+                    "Cover updated for '{}': {}×{} .{}",
+                    vault.name,
+                    info.width,
+                    info.height,
+                    info.format.extension()
+                ),
+                window,
+                cx,
+            );
+        }
+        Err(err) => app.toast_error(err, window, cx),
+    }
+}
+
+/// Opens a native media picker to upload local videos (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...)
+/// or audios (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into the active playlist (or `exports/outros/`
+/// when no playlist is selected), enforcing <= 10 min and auto-compressing via FFmpeg.
+pub fn pick_and_upload_media(
+    app: &mut DoClipApp,
+    vault_id: Option<i64>,
+    window: &mut Window,
+    cx: &mut Context<DoClipApp>,
+) {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Upload Video or Audio (max 10 min · auto-compressed)")
+        .add_filter(
+            "Videos & Audios",
+            &[
+                "mp4", "mov", "mkv", "webm", "avi", "m4v", "flv", "wmv", "mp3", "wav", "m4a",
+                "ogg", "flac", "aac", "opus",
+            ],
+        )
+        .pick_file()
+    else {
+        return;
+    };
+
+    match app.backend.import_local_media(&path, None, vault_id, None) {
+        Ok(asset) => {
+            app.reload_snapshot();
+            app.toast_success(
+                format!(
+                    "Uploaded '{}' to exports/{}/ ({}{}).",
+                    asset.file_name,
+                    asset.vault_name,
+                    format_bytes(asset.size_bytes),
+                    if asset.compressed {
+                        " · ✓ Compressed"
+                    } else {
+                        ""
+                    }
+                ),
+                window,
+                cx,
+            );
+            app.select_and_play_asset(asset, window, cx);
+        }
+        Err(err) => app.toast_error(err, window, cx),
+    }
+}
+
+/// Runs batch FFmpeg compression on all uncompressed `.mp4` and `.mp3` items in the selected playlist
+/// (or entire library when `None`), skipping already-compressed assets.
+pub fn run_batch_compress_media(
+    app: &mut DoClipApp,
+    vault_id: Option<i64>,
+    window: &mut Window,
+    cx: &mut Context<DoClipApp>,
+) {
+    if app.compressing_media {
+        app.toast_warning("Compression is already running...", window, cx);
+        return;
+    }
+    let pending = app
+        .snapshot
+        .assets
+        .iter()
+        .filter(|a| vault_id.is_none_or(|vid| a.vault_id == vid) && !a.compressed)
+        .count();
+    if pending == 0 {
+        app.toast_success(
+            "All videos and .mp3 audios here are already compressed ✓",
+            window,
+            cx,
+        );
+        return;
+    }
+
+    app.compressing_media = true;
+    app.toast_success(
+        format!("Compressing {pending} uncompressed file(s) with FFmpeg..."),
+        window,
+        cx,
+    );
+    let backend = app.backend.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let res = backend.compress_uncompressed_assets(vault_id);
+        let _ = tx.send(res);
+    });
+
+    cx.spawn_in(window, async move |this, cx| {
+        loop {
+            if let Ok(result) = rx.try_recv() {
+                let _ = this.update_in(cx, |app, window, cx| {
+                    app.compressing_media = false;
+                    app.reload_snapshot();
+                    match result {
+                        Ok(s) => app.toast_success(
+                            format!(
+                                "Compressed {} item(s) · Saved {} (skipped {} already ✓).",
+                                s.compressed_count,
+                                format_bytes(s.saved_bytes),
+                                s.skipped_already_compressed
+                            ),
+                            window,
+                            cx,
+                        ),
+                        Err(err) => app.toast_error(err, window, cx),
+                    }
+                    cx.notify();
+                });
+                break;
+            }
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(200))
+                .await;
+        }
+    })
+    .detach();
+}
+
+/// Removes a playlist's custom cover image and reverts to the default monogram tile.
+pub fn clear_playlist_cover(
+    app: &mut DoClipApp,
+    vault_id: i64,
+    window: &mut Window,
+    cx: &mut Context<DoClipApp>,
+) {
+    match app.backend.clear_vault_cover(vault_id) {
+        Ok(()) => {
+            app.reload_snapshot();
+            app.toast_success("Playlist cover reverted to default.", window, cx);
+        }
+        Err(err) => app.toast_error(err, window, cx),
+    }
+}
+
 /// Spotify-style Library (`Biblioteca`) screen:
 /// - Left Playlist Rail: `exports/.../` folders presented as Playlists with cover tiles, `.mp4`/`.mp3` counts & disk usage + Categories summary.
-/// - Right Playlist Stage: Hero cover banner with Play/Pause + `.mp4`/`.mp3` format pills + Edit/Manage button, optional inline live Video/Audio Player, tracklist table, and sticky bottom Now Playing bar.
+/// - Center Playlist Stage: Hero cover banner with Play/Pause + `.mp4`/`.mp3` format pills + Manage button, search bar, and tracklist table.
+/// - Right Video Preview Panel: Live `.mp4` video player with synced audio (`render_preview_panel`) or `.mp3` audio controls, metadata, and quick actions, paired with the sticky bottom Now Playing bar.
 #[allow(clippy::too_many_lines)]
 pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
@@ -158,6 +328,10 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
         .collect();
 
     let scope_total = playlist_scope_assets.len();
+    let scope_uncompressed = playlist_scope_assets
+        .iter()
+        .filter(|a| !a.compressed)
+        .count();
     let scope_mp4_count = playlist_scope_assets
         .iter()
         .filter(|a| !a.format.eq_ignore_ascii_case("mp3"))
@@ -238,6 +412,11 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
     let hero_mono = selected_vault
         .as_ref()
         .map_or_else(|| "ALL".to_string(), |v| playlist_monogram(&v.name));
+    let hero_cover_path = selected_vault
+        .as_ref()
+        .filter(|v| !v.cover_image_path.is_empty())
+        .map(|v| PathBuf::from(&v.cover_image_path))
+        .filter(|p| p.is_file());
     let selected_vid_for_edit = selected_vault.as_ref().map(|v| v.id);
     let cur_fmt = app.library_ui.format_filter.clone();
     let show_video_stage = app.library_ui.show_video_stage;
@@ -245,7 +424,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
     v_flex()
         .w_full()
         .gap_4()
-        // Main 2-column Spotify Split: Left Playlist Rail | Right Playlist Stage
+        // Main 3-column Spotify Split: Left Playlist Rail | Center Playlist & Tracklist | Right Live Video Preview Panel
         .child(
             h_flex()
                 .w_full()
@@ -254,7 +433,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                 // LEFT RAIL: Your Library Playlists (exports/ folders) + Categories
                 .child(
                     v_flex()
-                        .w(px(290.))
+                        .w(px(248.))
                         .flex_shrink_0()
                         .p_3()
                         .gap_2p5()
@@ -387,6 +566,9 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                         &snap.categories,
                                     ));
                                     let mono = playlist_monogram(&vault.name);
+                                    let cover_path = (!vault.cover_image_path.is_empty())
+                                        .then(|| PathBuf::from(&vault.cover_image_path))
+                                        .filter(|p| p.is_file());
 
                                     h_flex()
                                         .id(format!("lib-pl-{vid}"))
@@ -423,11 +605,20 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                 .items_center()
                                                 .justify_center()
                                                 .rounded_lg()
+                                                .overflow_hidden()
                                                 .bg(tile_col)
                                                 .text_xs()
                                                 .font_bold()
                                                 .text_color(gpui_kit::white())
-                                                .child(mono),
+                                                .child(if let Some(cp) = cover_path {
+                                                    img(cp)
+                                                        .w_full()
+                                                        .h_full()
+                                                        .object_fit(ObjectFit::Cover)
+                                                        .into_any_element()
+                                                } else {
+                                                    mono.into_any_element()
+                                                }),
                                         )
                                         .child(
                                             v_flex()
@@ -580,7 +771,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                 ),
                         ),
                 )
-                // RIGHT MAIN STAGE: Spotify Playlist Hero + Optional Live Player + Tracklist
+                // CENTER STAGE: Spotify Playlist Hero + Search + Tracklist
                 .child(
                     v_flex()
                         .flex_1()
@@ -590,8 +781,8 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                         .child(
                             h_flex()
                                 .w_full()
-                                .p_5()
-                                .gap_5()
+                                .p_4()
+                                .gap_4()
                                 .items_center()
                                 .rounded_2xl()
                                 .border_1()
@@ -599,29 +790,43 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                 .bg(hero_bg)
                                 .child(
                                     v_flex()
-                                        .w(px(124.))
-                                        .h(px(124.))
+                                        .w(px(96.))
+                                        .h(px(96.))
                                         .flex_shrink_0()
                                         .items_center()
                                         .justify_center()
                                         .gap_1()
                                         .rounded_2xl()
+                                        .overflow_hidden()
                                         .bg(hero_color)
                                         .shadow_md()
-                                        .child(
-                                            div()
-                                                .text_3xl()
-                                                .font_bold()
-                                                .text_color(gpui_kit::white())
-                                                .child(hero_mono),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(gpui_kit::white())
-                                                .child("MP4 + MP3"),
-                                        ),
+                                        .child(if let Some(cp) = hero_cover_path {
+                                            img(cp)
+                                                .w_full()
+                                                .h_full()
+                                                .object_fit(ObjectFit::Cover)
+                                                .into_any_element()
+                                        } else {
+                                            v_flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .text_2xl()
+                                                        .font_bold()
+                                                        .text_color(gpui_kit::white())
+                                                        .child(hero_mono),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_bold()
+                                                        .text_color(gpui_kit::white())
+                                                        .child("MP4 + MP3"),
+                                                )
+                                                .into_any_element()
+                                        }),
                                 )
                                 .child(
                                     v_flex()
@@ -637,7 +842,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                         )
                                         .child(
                                             div()
-                                                .text_3xl()
+                                                .text_2xl()
                                                 .font_bold()
                                                 .truncate()
                                                 .child(hero_title),
@@ -691,11 +896,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                                     first_track.clone()
                                                                 {
                                                                     this.library_ui
-                                                                        .show_video_stage = !track
-                                                                        .format
-                                                                        .eq_ignore_ascii_case(
-                                                                            "mp3",
-                                                                        );
+                                                                        .show_video_stage = true;
                                                                     this.select_and_play_asset(
                                                                         track, window, cx,
                                                                     );
@@ -765,6 +966,74 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                             cx.notify();
                                                         })),
                                                 )
+                                                .when_some(selected_vid_for_edit, |row, vid| {
+                                                    row.child(
+                                                        Button::new("lib-hero-cover")
+                                                            .small()
+                                                            .outline()
+                                                            .icon(IconName::FolderOpen)
+                                                            .label(tr(lang, "lib.cover_import"))
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    pick_and_import_playlist_cover(
+                                                                        this, vid, window, cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                })
+                                                .child(
+                                                    Button::new("lib-hero-upload")
+                                                        .small()
+                                                        .outline()
+                                                        .icon(IconName::Plus)
+                                                        .label(tr(lang, "btn.upload_media"))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                pick_and_upload_media(
+                                                                    this,
+                                                                    selected_vid_for_edit,
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                )
+                                                .child(
+                                                    Button::new("lib-hero-compress")
+                                                        .small()
+                                                        .when(
+                                                            scope_uncompressed > 0,
+                                                            ButtonVariants::primary,
+                                                        )
+                                                        .when(scope_uncompressed == 0, |b| {
+                                                            b.outline()
+                                                        })
+                                                        .icon(IconName::Check)
+                                                        .label(if app.compressing_media {
+                                                            "Compressing...".to_string()
+                                                        } else if scope_uncompressed > 0 {
+                                                            format!(
+                                                                "{} ({scope_uncompressed})",
+                                                                tr(lang, "btn.compress_media")
+                                                            )
+                                                        } else {
+                                                            format!(
+                                                                "✓ {}",
+                                                                tr(lang, "lbl.compressed")
+                                                            )
+                                                        })
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                run_batch_compress_media(
+                                                                    this,
+                                                                    selected_vid_for_edit,
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                )
                                                 .child(
                                                     Button::new("lib-hero-manage")
                                                         .small()
@@ -793,9 +1062,9 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                         .when(!show_video_stage, |b| b.outline())
                                                         .icon(IconName::Play)
                                                         .label(if show_video_stage {
-                                                            "Hide Player"
+                                                            "Preview: ON"
                                                         } else {
-                                                            "Show Player"
+                                                            "Preview: OFF"
                                                         })
                                                         .on_click(cx.listener(|this, _, _, cx| {
                                                             this.library_ui.show_video_stage =
@@ -806,10 +1075,6 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                         ),
                                 ),
                         )
-                        // Optional Inline Live Video/Audio Player Stage
-                        .when(show_video_stage, |col| {
-                            col.child(render_preview_panel(app, cx))
-                        })
                         // 2. Playlist Search & Info Bar
                         .child(
                             h_flex()
@@ -850,13 +1115,12 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                         .text_xs()
                                         .font_bold()
                                         .text_color(muted)
-                                        .child(div().w(px(28.)).child("#"))
+                                        .child(div().w(px(24.)).child("#"))
                                         .child(div().flex_1().child("TITLE"))
-                                        .child(div().w(px(64.)).child("FORMAT"))
-                                        .child(div().w(px(120.)).child("CATEGORY"))
-                                        .child(div().w(px(56.)).child("TIME"))
-                                        .child(div().w(px(74.)).child("SIZE"))
-                                        .child(div().w(px(150.)).child("ACTIONS")),
+                                        .child(div().w(px(58.)).child("FORMAT"))
+                                        .child(div().w(px(50.)).child("TIME"))
+                                        .child(div().w(px(64.)).child("SIZE"))
+                                        .child(div().w(px(136.)).child("ACTIONS")),
                                 )
                                 .when(filtered_tracks.is_empty(), |tbl| {
                                     tbl.child(
@@ -916,7 +1180,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                             // # Track number / playing indicator
                                             .child(
                                                 div()
-                                                    .w(px(28.))
+                                                    .w(px(24.))
                                                     .text_xs()
                                                     .font_bold()
                                                     .text_color(if is_active {
@@ -930,7 +1194,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                         (idx + 1).to_string()
                                                     }),
                                             )
-                                            // Title + Format Icon Tile + Path
+                                            // Title + Format Icon Tile + Path + Category
                                             .child(
                                                 h_flex()
                                                     .flex_1()
@@ -975,70 +1239,79 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                                     ),
                                                             )
                                                             .child(
-                                                                div()
-                                                                    .text_xs()
-                                                                    .text_color(muted)
-                                                                    .truncate()
-                                                                    .child(format!(
-                                                                        "exports/{}/{}/",
-                                                                        asset.vault_name,
-                                                                        if is_mp4 {
-                                                                            "video"
-                                                                        } else {
-                                                                            "audio"
-                                                                        }
-                                                                    )),
+                                                                h_flex()
+                                                                    .items_center()
+                                                                    .gap_1p5()
+                                                                    .min_w_0()
+                                                                    .child(
+                                                                        div()
+                                                                            .w(px(6.))
+                                                                            .h(px(6.))
+                                                                            .flex_shrink_0()
+                                                                            .rounded_full()
+                                                                            .bg(cat_dot),
+                                                                    )
+                                                                    .child(
+                                                                        div()
+                                                                            .text_xs()
+                                                                            .text_color(muted)
+                                                                            .truncate()
+                                                                            .child(format!(
+                                                                                "{} · exports/{}/{}/",
+                                                                                asset.category_name,
+                                                                                asset.vault_name,
+                                                                                if is_mp4 {
+                                                                                    "video"
+                                                                                } else {
+                                                                                    "audio"
+                                                                                }
+                                                                            )),
+                                                                    ),
                                                             ),
                                                     ),
                                             )
-                                            // Format badge
-                                            .child(
-                                                div().w(px(64.)).child(
-                                                    div()
-                                                        .px_2()
-                                                        .py_0p5()
-                                                        .rounded_full()
-                                                        .bg(if is_mp4 { mp4_bg } else { mp3_bg })
-                                                        .text_xs()
-                                                        .font_bold()
-                                                        .text_color(if is_mp4 {
-                                                            mp4_fg
-                                                        } else {
-                                                            mp3_fg
-                                                        })
-                                                        .child(format!(
-                                                            ".{}",
-                                                            asset.format.to_uppercase()
-                                                        )),
-                                                ),
-                                            )
-                                            // Category badge
+                                            // Format badge + green ✓ compressed check indicator
                                             .child(
                                                 h_flex()
-                                                    .w(px(120.))
+                                                    .w(px(74.))
                                                     .items_center()
-                                                    .gap_1p5()
-                                                    .min_w_0()
+                                                    .gap_1()
                                                     .child(
                                                         div()
-                                                            .w(px(7.))
-                                                            .h(px(7.))
-                                                            .flex_shrink_0()
+                                                            .px_1p5()
+                                                            .py_0p5()
                                                             .rounded_full()
-                                                            .bg(cat_dot),
-                                                    )
-                                                    .child(
-                                                        div()
+                                                            .bg(if is_mp4 { mp4_bg } else { mp3_bg })
                                                             .text_xs()
-                                                            .font_semibold()
-                                                            .truncate()
-                                                            .child(asset.category_name.clone()),
-                                                    ),
+                                                            .font_bold()
+                                                            .text_color(if is_mp4 {
+                                                                mp4_fg
+                                                            } else {
+                                                                mp3_fg
+                                                            })
+                                                            .child(format!(
+                                                                ".{}",
+                                                                asset.format.to_uppercase()
+                                                            )),
+                                                    )
+                                                    .when(asset.compressed, |row| {
+                                                        row.child(
+                                                            div()
+                                                                .px_1()
+                                                                .py_0p5()
+                                                                .rounded_full()
+                                                                .bg(accent)
+                                                                .text_xs()
+                                                                .font_bold()
+                                                                .text_color(accent_fg)
+                                                                .child("✓"),
+                                                        )
+                                                    }),
                                             )
                                             // Duration
                                             .child(
                                                 div()
-                                                    .w(px(56.))
+                                                    .w(px(50.))
                                                     .text_xs()
                                                     .text_color(muted)
                                                     .child(format_duration(asset.duration_secs)),
@@ -1046,7 +1319,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                             // Size
                                             .child(
                                                 div()
-                                                    .w(px(74.))
+                                                    .w(px(64.))
                                                     .text_xs()
                                                     .font_semibold()
                                                     .child(format_bytes(asset.size_bytes)),
@@ -1054,7 +1327,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                             // Quick Row Actions (Rename/Move, Extract MP3, Session-guarded Delete)
                                             .child(
                                                 h_flex()
-                                                    .w(px(150.))
+                                                    .w(px(136.))
                                                     .gap_1()
                                                     .items_center()
                                                     .child(
@@ -1117,7 +1390,58 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                     },
                                 )),
                         ),
-                ),
+                )
+                // RIGHT PANEL: Dedicated Live Video Preview (.mp4) & Audio Player Panel
+                .when(show_video_stage, |row| {
+                    let active_is_mp4 = active_asset
+                        .as_ref()
+                        .is_some_and(|a| !a.format.eq_ignore_ascii_case("mp3"));
+                    row.child(
+                        v_flex()
+                            .w(px(380.))
+                            .flex_shrink_0()
+                            .p_3()
+                            .gap_3()
+                            .rounded_2xl()
+                            .border_1()
+                            .border_color(if active_is_mp4 { accent } else { border_col })
+                            .bg(sec_bg)
+                            .child(
+                                h_flex()
+                                    .justify_between()
+                                    .items_center()
+                                    .px_1()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_bold()
+                                            .text_color(if active_is_mp4 {
+                                                accent
+                                            } else {
+                                                muted
+                                            })
+                                            .child(if active_asset.is_none() {
+                                                "NOW PLAYING · VIDEO PREVIEW"
+                                            } else if active_is_mp4 {
+                                                "NOW PLAYING · VIDEO PREVIEW (.MP4)"
+                                            } else {
+                                                "NOW PLAYING · AUDIO (.MP3)"
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("lib-preview-hide")
+                                            .ghost()
+                                            .xsmall()
+                                            .label("Hide")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.library_ui.show_video_stage = false;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(render_preview_panel(app, cx)),
+                    )
+                }),
         )
         // Sticky Spotify Bottom Now Playing Bar
         .when_some(active_asset, |page, np| {
@@ -1200,6 +1524,9 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                             .icon(IconName::ChevronLeft)
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 if let Some(prev) = prev_track.clone() {
+                                                    if !prev.format.eq_ignore_ascii_case("mp3") {
+                                                        this.library_ui.show_video_stage = true;
+                                                    }
                                                     this.select_and_play_asset(prev, window, cx);
                                                 }
                                             })),
@@ -1235,6 +1562,9 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                             .icon(IconName::ChevronRight)
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 if let Some(next) = next_track.clone() {
+                                                    if !next.format.eq_ignore_ascii_case("mp3") {
+                                                        this.library_ui.show_video_stage = true;
+                                                    }
                                                     this.select_and_play_asset(next, window, cx);
                                                 }
                                             })),
@@ -1296,9 +1626,9 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                     .outline()
                                     .small()
                                     .label(if show_video_stage {
-                                        "Hide Player"
+                                        "Video Preview: ON"
                                     } else {
-                                        "Open Player"
+                                        "Video Preview: OFF"
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.library_ui.show_video_stage =

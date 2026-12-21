@@ -509,6 +509,14 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                                                 <span className="truncate text-sm">
                                                     {asset.file_name}
                                                 </span>
+                                                {asset.compressed && (
+                                                    <span
+                                                        title={t(lang, "lbl.compressed")}
+                                                        className="inline-flex shrink-0 items-center rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white"
+                                                    >
+                                                        ✓
+                                                    </span>
+                                                )}
                                             </div>
                                             <div className="col-span-2 truncate opacity-80">
                                                 {asset.vault_name}

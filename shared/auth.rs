@@ -8,10 +8,169 @@ use crate::domain::{AuthSession, UserAccount};
 pub const DEFAULT_USERNAME: &str = "alex";
 pub const DEFAULT_PASSWORD: &str = "alex123";
 pub const USER_PASSWORD_ITERATIONS: u32 = 100_000;
-pub const USERNAME_MIN_LEN: usize = 3;
-pub const USERNAME_MAX_LEN: usize = 32;
+pub const USERNAME_MIN_LEN: usize = 4;
+pub const USERNAME_MAX_LEN: usize = 16;
 pub const PASSWORD_MIN_LEN: usize = 6;
+pub const STRONG_PASSWORD_MIN_LEN: usize = 8;
 pub const PASSWORD_MAX_LEN: usize = 64;
+pub const BACKUP_CODE_COUNT: usize = 5;
+
+const BACKUP_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// Live checklist of strong password requirements for user registration and recovery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PasswordStrengthChecks {
+    pub min_len: bool,
+    pub has_upper: bool,
+    pub has_lower: bool,
+    pub has_digit: bool,
+    pub has_special: bool,
+}
+
+impl PasswordStrengthChecks {
+    /// Returns `true` only when every single strong-password requirement is satisfied.
+    #[must_use]
+    pub const fn is_strong(self) -> bool {
+        self.min_len && self.has_upper && self.has_lower && self.has_digit && self.has_special
+    }
+}
+
+/// Evaluates each strong-password rule independently so UIs can show live per-rule checks.
+#[must_use]
+pub fn evaluate_password_strength(password: &str) -> PasswordStrengthChecks {
+    let mut has_upper = false;
+    let mut has_lower = false;
+    let mut has_digit = false;
+    let mut has_special = false;
+    for ch in password.chars() {
+        if ch.is_ascii_uppercase() {
+            has_upper = true;
+        } else if ch.is_ascii_lowercase() {
+            has_lower = true;
+        } else if ch.is_ascii_digit() {
+            has_digit = true;
+        } else if !ch.is_whitespace() {
+            has_special = true;
+        }
+    }
+    PasswordStrengthChecks {
+        min_len: password.chars().count() >= STRONG_PASSWORD_MIN_LEN,
+        has_upper,
+        has_lower,
+        has_digit,
+        has_special,
+    }
+}
+
+/// Validates a strong password (`8..=64` chars, >= 1 uppercase, >= 1 lowercase, >= 1 digit, >= 1 special char).
+///
+/// # Errors
+/// Returns a clear message listing what is missing when the password is not strong enough.
+pub fn validate_strong_password(password: &str) -> Result<(), String> {
+    let len = password.chars().count();
+    if len > PASSWORD_MAX_LEN {
+        return Err(format!(
+            "Password must be at most {PASSWORD_MAX_LEN} characters."
+        ));
+    }
+    let c = evaluate_password_strength(password);
+    if !c.min_len {
+        return Err(format!(
+            "Password must be at least {STRONG_PASSWORD_MIN_LEN} characters."
+        ));
+    }
+    if !c.has_upper {
+        return Err("Password must contain at least 1 uppercase letter (A-Z).".into());
+    }
+    if !c.has_lower {
+        return Err("Password must contain at least 1 lowercase letter (a-z).".into());
+    }
+    if !c.has_digit {
+        return Err("Password must contain at least 1 number (0-9).".into());
+    }
+    if !c.has_special {
+        return Err("Password must contain at least 1 special character (!@#$...).".into());
+    }
+    Ok(())
+}
+
+/// Hashes a strong password after enforcing all strong-password requirements.
+///
+/// # Errors
+/// Returns an error if any strong-password rule fails or OS CSPRNG fails.
+pub fn hash_strong_password(password: &str) -> Result<(u32, Vec<u8>, Vec<u8>), String> {
+    validate_strong_password(password)?;
+    hash_password(password)
+}
+
+/// Normalizes a backup code entered by the user (uppercase, stripping spaces and dashes).
+#[must_use]
+pub fn normalize_backup_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// Generates 5 cryptographically random backup recovery codes formatted as `XXXX-XXXX`.
+///
+/// # Errors
+/// Returns an error if the OS CSPRNG fails.
+pub fn generate_backup_codes() -> Result<Vec<String>, String> {
+    let rng = SystemRandom::new();
+    let mut codes = Vec::with_capacity(BACKUP_CODE_COUNT);
+    for _ in 0..BACKUP_CODE_COUNT {
+        let mut raw = [0u8; 8];
+        rng.fill(&mut raw)
+            .map_err(|_| "Failed to generate cryptographic backup codes.".to_string())?;
+        let mut s = String::with_capacity(9);
+        for (idx, b) in raw.iter().enumerate() {
+            if idx == 4 {
+                s.push('-');
+            }
+            let ch = BACKUP_ALPHABET[usize::from(*b) % BACKUP_ALPHABET.len()] as char;
+            s.push(ch);
+        }
+        codes.push(s);
+    }
+    Ok(codes)
+}
+
+/// Hashes a single backup code with PBKDF2-HMAC-SHA256 for secure at-rest storage in SQLite.
+///
+/// # Errors
+/// Returns an error if the code is empty or OS CSPRNG fails.
+pub fn hash_backup_code(raw_code: &str) -> Result<(u32, Vec<u8>, Vec<u8>), String> {
+    let normalized = normalize_backup_code(raw_code);
+    if normalized.len() < 6 {
+        return Err("Backup code is invalid.".into());
+    }
+    let rng = SystemRandom::new();
+    let mut salt = [0u8; 16];
+    rng.fill(&mut salt)
+        .map_err(|_| "Failed to generate salt for backup code.".to_string())?;
+    let mut digest = [0u8; 32];
+    let iterations =
+        NonZeroU32::new(USER_PASSWORD_ITERATIONS).ok_or("Invalid PBKDF2 iterations")?;
+    pbkdf2::derive(
+        pbkdf2::PBKDF2_HMAC_SHA256,
+        iterations,
+        &salt,
+        normalized.as_bytes(),
+        &mut digest,
+    );
+    Ok((USER_PASSWORD_ITERATIONS, salt.to_vec(), digest.to_vec()))
+}
+
+/// Verifies a user-supplied backup code against a stored PBKDF2 hash.
+#[must_use]
+pub fn verify_backup_code(iterations: u32, salt: &[u8], digest: &[u8], raw_code: &str) -> bool {
+    let normalized = normalize_backup_code(raw_code);
+    if normalized.is_empty() {
+        return false;
+    }
+    verify_pbkdf2(iterations, salt, digest, &normalized)
+}
 
 /// Returns `true` unless the build explicitly opted into `AUTH_ENABLED=false`.
 #[must_use]
@@ -198,5 +357,35 @@ mod tests {
         let hex = encode_hex(&raw);
         assert_eq!(hex, "00abcdff");
         assert_eq!(decode_hex(&hex).unwrap(), raw);
+    }
+
+    #[test]
+    fn validates_username_strong_password_and_five_backup_codes() {
+        assert_eq!(sanitize_username_input("Alex_123!"), "alex_123");
+        assert!(validate_username("abc").is_err()); // < 4
+        assert!(validate_username("a_very_long_username_17").is_err()); // > 16
+        assert_eq!(validate_username("Alex_99").unwrap(), "alex_99");
+
+        let weak = evaluate_password_strength("abc123");
+        assert!(!weak.is_strong());
+        assert!(!weak.has_upper);
+        assert!(!weak.has_special);
+        assert!(validate_strong_password("weakpass1").is_err());
+
+        let strong = evaluate_password_strength("DoClip#2026");
+        assert!(strong.is_strong());
+        assert!(validate_strong_password("DoClip#2026").is_ok());
+
+        let codes = generate_backup_codes().expect("generate 5 codes");
+        assert_eq!(codes.len(), 5);
+        let (iters, salt, digest) = hash_backup_code(&codes[0]).expect("hash backup code");
+        assert!(verify_backup_code(iters, &salt, &digest, &codes[0]));
+        assert!(verify_backup_code(
+            iters,
+            &salt,
+            &digest,
+            &codes[0].to_ascii_lowercase().replace('-', "")
+        ));
+        assert!(!verify_backup_code(iters, &salt, &digest, "WRONG-CODE"));
     }
 }

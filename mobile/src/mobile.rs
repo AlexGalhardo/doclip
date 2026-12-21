@@ -2,18 +2,19 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
-use slint::{ComponentHandle as _, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel, Weak};
 
 use crate::auth;
 #[cfg(target_os = "android")]
 use crate::domain::validate_duration;
 use crate::domain::{
-    AppPrefs, DownloadFormat, HistoryEntry, MediaPlatform, TrimRange, VaultSnapshot, format_bytes,
-    format_duration, normalize_zoom_pct, parse_timestamp, plan_60s_splits, sanitize_filename,
-    validate_asset_name, vault_media_subdir,
+    AppPrefs, CreatedAccount, DownloadFormat, HistoryEntry, MediaPlatform, TrimRange,
+    VaultSnapshot, format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct,
+    parse_timestamp, plan_60s_splits, sanitize_filename, validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
@@ -26,6 +27,10 @@ pub trait PlatformBridge {
     fn configure(&self, window: Weak<DoClipWindow>);
     fn play_video(&self, path_or_url: &str, title: &str) -> Result<(), String>;
     fn pick_video(&self, purpose: &str) -> Result<(), String>;
+    fn pick_image(&self, vault_id: i64) -> Result<(), String> {
+        let _ = vault_id;
+        Err("Seletor de imagem disponível apenas no Android.".into())
+    }
     fn trim_video(
         &self,
         input_path: &str,
@@ -51,6 +56,10 @@ pub trait PlatformBridge {
     fn check_pending_share(&self) {}
     fn query_safe_insets(&self) {}
     fn copy_to_clipboard(&self, _text: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn check_github_release(&self) {}
+    fn open_url(&self, _url: &str) -> Result<(), String> {
         Ok(())
     }
 }
@@ -152,6 +161,38 @@ impl MobileBackend {
             .map_err(|err| err.to_string())
     }
 
+    pub fn mark_setup_completed(&self) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(store::mark_setup_completed))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn register_user_account(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<CreatedAccount, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::register_user_account(username, password).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn reset_password_with_backup_code(
+        &self,
+        username: &str,
+        backup_code: &str,
+        new_password: &str,
+    ) -> Result<crate::domain::AuthSession, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::reset_password_with_backup_code(username, backup_code, new_password).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
     pub fn load_prefs(&self) -> Result<AppPrefs, String> {
         self.rt
             .block_on(self.app.scope(store::load_prefs))
@@ -250,6 +291,41 @@ impl MobileBackend {
             .map_err(|err| err.to_string())
     }
 
+    pub fn set_vault_cover_from_file(
+        &self,
+        vault_id: i64,
+        source_path: &Path,
+    ) -> Result<(crate::domain::VaultFolder, crate::domain::PlaylistCoverInfo), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::set_vault_cover_from_file(vault_id, source_path).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn set_vault_cover_from_bytes(
+        &self,
+        vault_id: i64,
+        bytes: &[u8],
+    ) -> Result<(crate::domain::VaultFolder, crate::domain::PlaylistCoverInfo), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::set_vault_cover_from_bytes(vault_id, bytes).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn clear_vault_cover(&self, vault_id: i64) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::clear_vault_cover(vault_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
     pub fn move_all_assets_between_vaults(
         &self,
         source_vault_id: i64,
@@ -291,6 +367,107 @@ impl MobileBackend {
         self.rt
             .block_on(self.app.scope(async || store::create_asset(rec).await))
             .map_err(|err| err.to_string())
+    }
+
+    pub fn create_asset_with_compressed(
+        &self,
+        rec: &NewAssetRecord,
+        compressed: bool,
+    ) -> Result<i64, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::create_asset_with_compressed(rec, compressed).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn resolve_upload_target_vault(
+        &self,
+        requested_vault_id: Option<i64>,
+    ) -> Result<crate::domain::VaultFolder, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::resolve_upload_target_vault(requested_vault_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn mark_asset_compressed(
+        &self,
+        asset_id: i64,
+        new_size_bytes: u64,
+        width: u32,
+        height: u32,
+        saved_bytes: u64,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::mark_asset_compressed(asset_id, new_size_bytes, width, height, saved_bytes)
+                    .await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    /// Compresses all uncompressed `.mp4` and `.mp3` assets in `vault_id` (or entire library when `None`),
+    /// skipping any already-compressed items (`compressed == true`).
+    pub fn compress_uncompressed_assets(
+        &self,
+        vault_id: Option<i64>,
+    ) -> Result<crate::media::CompressionBatchSummary, String> {
+        let snap = self.load_snapshot()?;
+        let prefs = self.load_prefs().unwrap_or_default();
+        let tools = crate::media::discover_tools(
+            &prefs.yt_dlp_path,
+            &prefs.ffmpeg_path,
+            &prefs.ffprobe_path,
+        );
+        let mut summary = crate::media::CompressionBatchSummary::default();
+        for asset in snap
+            .assets
+            .into_iter()
+            .filter(|a| vault_id.is_none_or(|vid| a.vault_id == vid))
+        {
+            if asset.compressed {
+                summary.skipped_already_compressed += 1;
+                continue;
+            }
+            let fmt = if asset.format.eq_ignore_ascii_case("mp3") {
+                DownloadFormat::Mp3
+            } else {
+                DownloadFormat::Mp4
+            };
+            if tools.ffmpeg.is_some() {
+                match crate::media::compress_media_in_place(
+                    &tools,
+                    Path::new(&asset.file_path),
+                    fmt,
+                ) {
+                    Ok(res) => {
+                        let _ = self.mark_asset_compressed(
+                            asset.id,
+                            res.final_bytes,
+                            res.width,
+                            res.height,
+                            res.saved_bytes,
+                        );
+                        summary.compressed_count += 1;
+                        summary.saved_bytes = summary.saved_bytes.saturating_add(res.saved_bytes);
+                    }
+                    Err(_) => {
+                        summary.failed_count += 1;
+                    }
+                }
+            } else {
+                let sz = std::fs::metadata(&asset.file_path)
+                    .map(|m| m.len())
+                    .unwrap_or(asset.size_bytes);
+                let _ = self.mark_asset_compressed(asset.id, sz, asset.width, asset.height, 0);
+                summary.compressed_count += 1;
+            }
+        }
+        Ok(summary)
     }
 
     pub fn move_asset(&self, asset_id: i64, target_vault_id: i64) -> Result<(), String> {
@@ -353,6 +530,7 @@ pub(crate) struct UiController {
     manage_dst_vault_id: i64,
     manage_src_cat_id: i64,
     manage_dst_cat_id: i64,
+    library_active_asset_id: Option<i64>,
     format_filter: String,
     history_filter: String,
     search: String,
@@ -452,6 +630,17 @@ impl UiController {
         self.update_download_dest_path(ui);
 
         let lang = Lang::from_code(ui.get_lang().as_str());
+        let load_cover = |cover_path: &str| -> (bool, slint::Image) {
+            if !cover_path.is_empty() {
+                let p = Path::new(cover_path);
+                if p.is_file()
+                    && let Ok(img) = slint::Image::load_from_path(p)
+                {
+                    return (true, img);
+                }
+            }
+            (false, slint::Image::default())
+        };
         let mut vault_items = vec![VaultItemData {
             id: 0,
             name: tr(lang, "vault.all_folders").into(),
@@ -459,8 +648,11 @@ impl UiController {
             count_label: self.snapshot.assets.len().to_string().into(),
             size_label: format_bytes(self.snapshot.total_size_bytes).into(),
             selected: self.selected_vault_id == 0,
+            has_cover: false,
+            cover_image: slint::Image::default(),
         }];
         for v in &self.snapshot.vaults {
+            let (has_cover, cover_image) = load_cover(&v.cover_image_path);
             vault_items.push(VaultItemData {
                 id: i32::try_from(v.id).unwrap_or(0),
                 name: v.name.clone().into(),
@@ -468,6 +660,8 @@ impl UiController {
                 count_label: v.asset_count.to_string().into(),
                 size_label: format_bytes(v.size_bytes).into(),
                 selected: self.selected_vault_id == v.id,
+                has_cover,
+                cover_image,
             });
         }
         ui.set_vaults(ModelRc::new(VecModel::from(vault_items)));
@@ -523,6 +717,7 @@ impl UiController {
                 duration_label: format_duration(a.duration_secs).into(),
                 created_at: a.created_at.clone().into(),
                 format: a.format.clone().into(),
+                compressed: a.compressed,
             })
             .collect();
         ui.set_assets(ModelRc::new(VecModel::from(asset_items)));
@@ -559,9 +754,14 @@ impl UiController {
         if let Some(v) = selected_vault {
             ui.set_library_hero_title(v.name.clone().into());
             ui.set_library_hero_eyebrow(format!("PLAYLIST · exports/{}/", v.name).into());
+            let (has_cover, cover_img) = load_cover(&v.cover_image_path);
+            ui.set_library_hero_has_cover(has_cover);
+            ui.set_library_hero_cover(cover_img);
         } else {
             ui.set_library_hero_title(tr(lang, "lib.all_playlists").into());
             ui.set_library_hero_eyebrow("LIBRARY · exports/".into());
+            ui.set_library_hero_has_cover(false);
+            ui.set_library_hero_cover(slint::Image::default());
         }
         ui.set_library_hero_stats(
             format!(
@@ -571,6 +771,41 @@ impl UiController {
             )
             .into(),
         );
+        let uncompressed_cnt = scope_assets.iter().filter(|a| !a.compressed).count();
+        ui.set_library_uncompressed_count(i32::try_from(uncompressed_cnt).unwrap_or(0));
+
+        let active_lib_asset = self
+            .library_active_asset_id
+            .and_then(|aid| scope_assets.iter().copied().find(|a| a.id == aid))
+            .or_else(|| {
+                scope_assets
+                    .iter()
+                    .copied()
+                    .find(|a| !a.format.eq_ignore_ascii_case("mp3"))
+            })
+            .or_else(|| scope_assets.first().copied());
+        if let Some(a) = active_lib_asset {
+            let is_mp4 = !a.format.eq_ignore_ascii_case("mp3");
+            ui.set_library_active_id(i32::try_from(a.id).unwrap_or(0));
+            ui.set_library_active_title(a.file_name.clone().into());
+            ui.set_library_active_is_mp4(is_mp4);
+            ui.set_library_active_meta(
+                format!(
+                    "exports/{}/{}/ · {} · {} · {}",
+                    a.vault_name,
+                    if is_mp4 { "video" } else { "audio" },
+                    a.category_name,
+                    format_duration(a.duration_secs),
+                    format_bytes(a.size_bytes)
+                )
+                .into(),
+            );
+        } else {
+            ui.set_library_active_id(0);
+            ui.set_library_active_title("".into());
+            ui.set_library_active_meta("".into());
+            ui.set_library_active_is_mp4(true);
+        }
 
         let src_v_label = self
             .snapshot
@@ -601,6 +836,16 @@ impl UiController {
             .map(|c| c.name.clone())
             .unwrap_or_else(|| "Select".into());
         ui.set_manage_src_vault_label(src_v_label.into());
+        let (manage_has_cover, manage_cover_img) = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id == self.manage_src_vault_id)
+            .map_or((false, slint::Image::default()), |v| {
+                load_cover(&v.cover_image_path)
+            });
+        ui.set_manage_vault_has_cover(manage_has_cover);
+        ui.set_manage_vault_cover(manage_cover_img);
         ui.set_manage_dst_vault_label(dst_v_label.into());
         ui.set_manage_src_cat_label(src_c_label.into());
         ui.set_manage_dst_cat_label(dst_c_label.into());
@@ -649,6 +894,7 @@ impl UiController {
                         duration_label: format_duration(a.duration_secs).into(),
                         created_at: a.created_at.clone().into(),
                         format: a.format.clone().into(),
+                        compressed: a.compressed,
                     })
                     .collect()
             })
@@ -753,6 +999,22 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.set_lbl_watch(tr(lang, "btn.watch").into());
     ui.set_lbl_rename(tr(lang, "btn.rename_edit").into());
     ui.set_lbl_delete(tr(lang, "btn.delete").into());
+    ui.set_lbl_update_title(tr(lang, "upd.available_title").into());
+    ui.set_lbl_update_body(tr(lang, "upd.available_body").into());
+    ui.set_lbl_update_cta(tr(lang, "upd.cta").into());
+    ui.set_lbl_create_account(tr(lang, "auth.create_account").into());
+    ui.set_lbl_setup_title(tr(lang, "auth.setup_title").into());
+    ui.set_lbl_back_to_login(tr(lang, "auth.back_to_login").into());
+    ui.set_lbl_forgot_backup(tr(lang, "auth.forgot_backup").into());
+    ui.set_lbl_backup_title(tr(lang, "auth.backup_codes_title").into());
+    ui.set_lbl_backup_hint(tr(lang, "auth.backup_codes_hint").into());
+    ui.set_lbl_auto_logout_title(tr(lang, "cfg.auto_logout_title").into());
+    ui.set_lbl_auto_logout_desc(tr(lang, "cfg.auto_logout_desc").into());
+    ui.set_lbl_auto_logout_never(tr(lang, "cfg.auto_logout_never").into());
+    ui.set_lbl_auto_logout_5m(tr(lang, "cfg.auto_logout_5m").into());
+    ui.set_lbl_auto_logout_15m(tr(lang, "cfg.auto_logout_15m").into());
+    ui.set_lbl_auto_logout_30m(tr(lang, "cfg.auto_logout_30m").into());
+    ui.set_lbl_auto_logout_60m(tr(lang, "cfg.auto_logout_60m").into());
 }
 
 /// Runs the DoClip Slint mobile UI backed by SQLite and the platform bridge.
@@ -773,13 +1035,29 @@ pub fn run(
     apply_lang_to_window(&window, Lang::from_code(&prefs.lang));
     window.set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
     window.set_auto_upgrade(prefs.auto_upgrade);
+    let initial_auto_logout = normalize_auto_logout_mins(prefs.auto_logout_mins);
+    window.set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
     window.set_session_delete_enabled(false);
     window.set_server_url(prefs.server_url.into());
+
+    let initial_users = backend.list_users().unwrap_or_default();
+    let is_first_setup = !prefs.setup_completed && initial_users.len() <= 1;
+    window.set_first_setup(is_first_setup);
+    if is_first_setup {
+        window.set_auth_mode("register".into());
+        window.set_login_username("".into());
+    } else {
+        window.set_auth_mode("login".into());
+    }
 
     if !auth::enabled() {
         window.set_logged_in(true);
         window.set_current_user("alex".into());
     }
+
+    let last_activity = Rc::new(RefCell::new(Instant::now()));
+    let pending_backup_codes: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let pending_created_user: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
 
     let state = Rc::new(RefCell::new(UiController {
         backend,
@@ -791,6 +1069,7 @@ pub fn run(
         manage_dst_vault_id: 0,
         manage_src_cat_id: 0,
         manage_dst_cat_id: 0,
+        library_active_asset_id: None,
         format_filter: "all".into(),
         history_filter: "all".into(),
         search: String::new(),
@@ -803,16 +1082,80 @@ pub fn run(
     #[cfg(target_os = "android")]
     crate::android::register_controller(Rc::clone(&state));
 
+    // Auto-upgrade check against public GitHub Releases (`latest`) at session start + every 1 hour
+    if prefs.auto_upgrade {
+        bridge.check_github_release();
+    }
+    {
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_open_update_url(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let url = ui.get_remote_update_url().to_string();
+            let target = if url.trim().is_empty() {
+                crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL.to_string()
+            } else {
+                url
+            };
+            if let Err(err) = br.open_url(&target) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+
+    // Auth: live lowercase username sanitization & strong password checklist
+    {
+        let weak = window.as_weak();
+        window.on_auth_inputs_changed(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let raw_user = ui.get_login_username().to_string();
+            let clean_user = auth::sanitize_username_input(&raw_user);
+            if clean_user != raw_user {
+                ui.set_login_username(clean_user.into());
+            }
+            let pw = ui.get_login_password().to_string();
+            let checks = auth::evaluate_password_strength(&pw);
+            ui.set_pw_has_len(checks.min_len);
+            ui.set_pw_has_upper(checks.has_upper);
+            ui.set_pw_has_lower(checks.has_lower);
+            ui.set_pw_has_digit(checks.has_digit);
+            ui.set_pw_has_special(checks.has_special);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.on_switch_auth_mode(move |mode| {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_auth_mode(mode.clone());
+            ui.set_login_error("".into());
+            ui.set_login_password("".into());
+            ui.set_recover_backup_code("".into());
+            ui.set_pw_has_len(false);
+            ui.set_pw_has_upper(false);
+            ui.set_pw_has_lower(false);
+            ui.set_pw_has_digit(false);
+            ui.set_pw_has_special(false);
+            if mode.as_str() == "register" && ui.get_login_username().as_str() == "alex" {
+                ui.set_login_username("".into());
+            }
+        });
+    }
+
     // Login
     {
         let st = Rc::clone(&state);
+        let la = Rc::clone(&last_activity);
         let weak = window.as_weak();
         window.on_login_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let user = ui.get_login_username().to_string();
+            let user = auth::sanitize_username_input(&ui.get_login_username());
             let pass = ui.get_login_password().to_string();
             let users = st.borrow().backend.list_users().unwrap_or_default();
             if let Some(session) = auth::authenticate_with_users(&user, &pass, &users) {
+                let _ = st.borrow().backend.mark_setup_completed();
+                *la.borrow_mut() = Instant::now();
+                ui.set_first_setup(false);
                 ui.set_logged_in(true);
                 ui.set_current_user(session.username.into());
                 ui.set_login_error("".into());
@@ -885,6 +1228,7 @@ pub fn run(
     }
     {
         let st = Rc::clone(&state);
+        let br = Rc::clone(&bridge);
         let weak = window.as_weak();
         window.on_toggle_auto_upgrade(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -893,10 +1237,15 @@ pub fn run(
             let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
             prefs.auto_upgrade = next;
             let _ = st.borrow().backend.save_prefs(&prefs);
+            if next {
+                br.check_github_release();
+            } else {
+                ui.set_remote_update_available(false);
+            }
             ui.set_status_is_error(false);
             ui.set_status_message(
                 if next {
-                    "Auto-upgrade ativado."
+                    "Auto-upgrade ativado (verifica GitHub Releases ao iniciar e a cada 1 hora)."
                 } else {
                     "Auto-upgrade desativado."
                 }
@@ -919,12 +1268,134 @@ pub fn run(
         });
     }
 
+    // Register new account (strong password + 5 backup recovery codes)
+    {
+        let st = Rc::clone(&state);
+        let codes_rc = Rc::clone(&pending_backup_codes);
+        let user_rc = Rc::clone(&pending_created_user);
+        let weak = window.as_weak();
+        window.on_register_submit(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let user = auth::sanitize_username_input(&ui.get_login_username());
+            ui.set_login_username(user.clone().into());
+            let pass = ui.get_login_password().to_string();
+            match st.borrow().backend.register_user_account(&user, &pass) {
+                Ok(created) => {
+                    *codes_rc.borrow_mut() = created.backup_codes.clone();
+                    *user_rc.borrow_mut() = created.session.username;
+                    let model_codes: Vec<SharedString> =
+                        created.backup_codes.into_iter().map(Into::into).collect();
+                    ui.set_generated_backup_codes(ModelRc::new(VecModel::from(model_codes)));
+                    ui.set_first_setup(false);
+                    ui.set_login_error("".into());
+                    ui.set_login_password("".into());
+                    ui.set_auth_mode("backup-codes".into());
+                }
+                Err(err) => {
+                    ui.set_login_error(err.into());
+                }
+            }
+        });
+    }
+    {
+        let br = Rc::clone(&bridge);
+        let codes_rc = Rc::clone(&pending_backup_codes);
+        let user_rc = Rc::clone(&pending_created_user);
+        let weak = window.as_weak();
+        window.on_copy_backup_codes(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let codes = codes_rc.borrow();
+            let uname = user_rc.borrow();
+            let text = format!("DoClip Backup Codes (@{}):\n{}", *uname, codes.join("\n"));
+            let _ = br.copy_to_clipboard(&text);
+            ui.set_status_is_error(false);
+            ui.set_status_message("5 backup codes copied.".into());
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let la = Rc::clone(&last_activity);
+        let user_rc = Rc::clone(&pending_created_user);
+        let codes_rc = Rc::clone(&pending_backup_codes);
+        let weak = window.as_weak();
+        window.on_finish_backup_codes(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let uname = user_rc.borrow().clone();
+            codes_rc.borrow_mut().clear();
+            ui.set_generated_backup_codes(ModelRc::new(VecModel::<SharedString>::default()));
+            *la.borrow_mut() = Instant::now();
+            ui.set_current_user(uname.into());
+            ui.set_auth_mode("login".into());
+            ui.set_logged_in(true);
+            st.borrow().sync_window(&ui);
+        });
+    }
+    // Recover password with one of the 5 backup codes
+    {
+        let st = Rc::clone(&state);
+        let la = Rc::clone(&last_activity);
+        let weak = window.as_weak();
+        window.on_recover_submit(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let user = auth::sanitize_username_input(&ui.get_login_username());
+            let code = ui.get_recover_backup_code().to_string();
+            let new_pw = ui.get_login_password().to_string();
+            match st
+                .borrow()
+                .backend
+                .reset_password_with_backup_code(&user, &code, &new_pw)
+            {
+                Ok(session) => {
+                    *la.borrow_mut() = Instant::now();
+                    ui.set_current_user(session.username.into());
+                    ui.set_login_error("".into());
+                    ui.set_login_password("".into());
+                    ui.set_recover_backup_code("".into());
+                    ui.set_auth_mode("login".into());
+                    ui.set_logged_in(true);
+                    st.borrow().sync_window(&ui);
+                }
+                Err(err) => {
+                    ui.set_login_error(err.into());
+                }
+            }
+        });
+    }
+    // Auto-logout setting dropdown
+    {
+        let st = Rc::clone(&state);
+        let la = Rc::clone(&last_activity);
+        let weak = window.as_weak();
+        window.on_set_auto_logout_mins(move |mins| {
+            let Some(ui) = weak.upgrade() else { return };
+            let normalized = normalize_auto_logout_mins(u32::try_from(mins).unwrap_or(30));
+            ui.set_auto_logout_mins(i32::try_from(normalized).unwrap_or(30));
+            ui.set_auto_logout_dropdown_open(false);
+            *la.borrow_mut() = Instant::now();
+            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
+            prefs.auto_logout_mins = normalized;
+            let _ = st.borrow().backend.save_prefs(&prefs);
+            let lang = Lang::from_code(&prefs.lang);
+            let label = match normalized {
+                0 => tr(lang, "cfg.auto_logout_never"),
+                5 => tr(lang, "cfg.auto_logout_5m"),
+                15 => tr(lang, "cfg.auto_logout_15m"),
+                30 => tr(lang, "cfg.auto_logout_30m"),
+                _ => tr(lang, "cfg.auto_logout_60m"),
+            };
+            ui.set_status_is_error(false);
+            ui.set_status_message(format!("{}: {label}", tr(lang, "cfg.auto_logout_title")).into());
+        });
+    }
+
     // Tabs
     {
         let st = Rc::clone(&state);
+        let la = Rc::clone(&last_activity);
         let weak = window.as_weak();
         window.on_select_tab(move |tab| {
             if let Some(ui) = weak.upgrade() {
+                *la.borrow_mut() = Instant::now();
                 let prev_tab = ui.get_active_tab();
                 if prev_tab != tab {
                     st.borrow_mut().reset_media_preview_context(&ui);
@@ -1177,13 +1648,18 @@ pub fn run(
         let br = Rc::clone(&bridge);
         let weak = window.as_weak();
         window.on_play_asset(move |aid| {
-            let asset = st
-                .borrow()
-                .snapshot
-                .assets
-                .iter()
-                .find(|a| a.id == i64::from(aid))
-                .cloned();
+            let asset = {
+                let mut ctrl = st.borrow_mut();
+                ctrl.library_active_asset_id = Some(i64::from(aid));
+                if let Some(ui) = weak.upgrade() {
+                    ctrl.sync_window(&ui);
+                }
+                ctrl.snapshot
+                    .assets
+                    .iter()
+                    .find(|a| a.id == i64::from(aid))
+                    .cloned()
+            };
             if let Some(a) = asset
                 && let Err(err) = br.play_video(&a.file_path, &a.title)
                 && let Some(ui) = weak.upgrade()
@@ -1861,6 +2337,90 @@ pub fn run(
     }
     {
         let st = Rc::clone(&state);
+        let br = Rc::clone(&bridge);
+        let weak = window.as_weak();
+        window.on_pick_playlist_cover(move |vid| {
+            let Some(ui) = weak.upgrade() else { return };
+            let target_id = if vid > 0 {
+                i64::from(vid)
+            } else {
+                st.borrow().manage_src_vault_id
+            };
+            if target_id <= 0 {
+                return;
+            }
+            if let Err(err) = br.pick_image(target_id) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_compress_library_media(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let target_vid = {
+                let id = st.borrow().selected_vault_id;
+                (id > 0).then_some(id)
+            };
+            match st.borrow().backend.compress_uncompressed_assets(target_vid) {
+                Ok(s) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    if s.compressed_count == 0 {
+                        ui.set_status_message(
+                            "All videos & .mp3 audios here are already compressed ✓".into(),
+                        );
+                    } else {
+                        ui.set_status_message(
+                            format!(
+                                "Compressed {} item(s) · Saved {} (skipped {} already ✓).",
+                                s.compressed_count,
+                                format_bytes(s.saved_bytes),
+                                s.skipped_already_compressed
+                            )
+                            .into(),
+                        );
+                    }
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_clear_playlist_cover(move |vid| {
+            let Some(ui) = weak.upgrade() else { return };
+            let target_id = if vid > 0 {
+                i64::from(vid)
+            } else {
+                st.borrow().manage_src_vault_id
+            };
+            if target_id <= 0 {
+                return;
+            }
+            match st.borrow().backend.clear_vault_cover(target_id) {
+                Ok(()) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("Playlist cover reverted to default.".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
         let weak = window.as_weak();
         window.on_manage_cycle_src_cat(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -2013,6 +2573,35 @@ pub fn run(
                 }
             }
         });
+    }
+
+    // Inactivity auto-logout watchdog timer (checks every 15s)
+    let _idle_logout_timer = slint::Timer::default();
+    {
+        let la = Rc::clone(&last_activity);
+        let weak = window.as_weak();
+        _idle_logout_timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_secs(15),
+            move || {
+                let Some(ui) = weak.upgrade() else { return };
+                if !auth::enabled() || !ui.get_logged_in() {
+                    return;
+                }
+                let mins = u64::try_from(ui.get_auto_logout_mins().max(0)).unwrap_or(0);
+                if mins == 0 {
+                    return;
+                }
+                if la.borrow().elapsed() >= Duration::from_secs(mins * 60) {
+                    ui.set_logged_in(false);
+                    ui.set_auth_mode("login".into());
+                    ui.set_current_user("".into());
+                    ui.set_session_delete_enabled(false);
+                    ui.set_menu_open(false);
+                    ui.set_modal_kind("".into());
+                }
+            },
+        );
     }
 
     bridge.query_safe_insets();
@@ -2262,6 +2851,66 @@ pub(crate) fn handle_media_job_finished(
             ui.set_status_message("Download salvo no Vault do celular!".into());
         }
         _ => {}
+    }
+}
+
+/// Called by Android JNI when a playlist cover image is picked from the gallery.
+#[cfg(target_os = "android")]
+pub(crate) fn handle_image_picked(
+    ctrl_rc: &Rc<RefCell<UiController>>,
+    ui: &DoClipWindow,
+    vault_id: i64,
+    picked_path: &str,
+) {
+    let src = Path::new(picked_path);
+    let res = ctrl_rc
+        .borrow()
+        .backend
+        .set_vault_cover_from_file(vault_id, src);
+    let _ = std::fs::remove_file(src);
+    match res {
+        Ok((vault, info)) => {
+            ctrl_rc.borrow_mut().reload();
+            ctrl_rc.borrow().sync_window(ui);
+            ui.set_status_is_error(false);
+            ui.set_status_message(
+                format!(
+                    "Cover updated for '{}' ({}×{} .{}).",
+                    vault.name,
+                    info.width,
+                    info.height,
+                    info.format.extension()
+                )
+                .into(),
+            );
+        }
+        Err(err) => {
+            ui.set_status_is_error(true);
+            ui.set_status_message(err.into());
+        }
+    }
+}
+
+/// Called by Android JNI when a background GitHub `/releases/latest` check returns JSON.
+#[cfg(target_os = "android")]
+pub(crate) fn handle_github_release_json(ui: &DoClipWindow, json_body: &str) {
+    if !ui.get_auto_upgrade() {
+        ui.set_remote_update_available(false);
+        return;
+    }
+    if let Ok(Some(info)) =
+        crate::domain::parse_github_latest_release(json_body, env!("CARGO_PKG_VERSION"), &[".apk"])
+    {
+        let url = if info.download_url.is_empty() {
+            info.html_url
+        } else {
+            info.download_url
+        };
+        ui.set_remote_update_available(true);
+        ui.set_remote_update_version(info.tag_name.into());
+        ui.set_remote_update_url(url.into());
+    } else {
+        ui.set_remote_update_available(false);
     }
 }
 

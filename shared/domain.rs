@@ -22,6 +22,345 @@ pub const MIN_ASSET_NAME_LEN: usize = 4;
 /// Maximum length (in characters) for any video/audio asset name.
 pub const MAX_ASSET_NAME_LEN: usize = 128;
 
+/// Maximum file size for imported playlist cover/logo images (5 MB).
+pub const PLAYLIST_COVER_MAX_BYTES: usize = 5 * 1024 * 1024;
+
+/// Minimum width and height (in pixels) for imported playlist covers to keep square tiles sharp on HiDPI screens.
+pub const PLAYLIST_COVER_MIN_DIM: u32 = 256;
+
+/// Maximum width and height (in pixels) for imported playlist covers to prevent excess GPU/RAM usage.
+pub const PLAYLIST_COVER_MAX_DIM: u32 = 4096;
+
+/// Maximum aspect ratio (`max(w, h) / min(w, h)`) accepted for square playlist covers (allows 2:3 to 3:2, ideal 1:1).
+pub const PLAYLIST_COVER_MAX_ASPECT_RATIO: f64 = 1.5;
+
+/// Human-readable guidance displayed in the UI when importing a playlist cover/logo image.
+pub const PLAYLIST_COVER_RECOMMENDATION: &str = "PNG, JPG, or WebP · 256×256 to 4096×4096 px (ideal 512×512 or 1024×1024 square 1:1) · max 5 MB · ratio ≤ 1.5:1";
+
+/// Public open-source GitHub repository slug (`owner/repo`).
+pub const GITHUB_REPO: &str = "AlexGalhardo/doclip";
+
+/// Public GitHub Releases `latest` REST API endpoint.
+pub const GITHUB_LATEST_RELEASE_API_URL: &str =
+    "https://api.github.com/repos/AlexGalhardo/doclip/releases/latest";
+
+/// Public GitHub Releases `latest` browser page URL.
+pub const GITHUB_LATEST_RELEASE_PAGE_URL: &str =
+    "https://github.com/AlexGalhardo/doclip/releases/latest";
+
+/// Automatic background update check interval in seconds (1 hour).
+pub const AUTO_UPGRADE_CHECK_INTERVAL_SECS: u64 = 3600;
+
+/// Comparable Semantic Version (`major.minor.patch`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct SemVer {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+}
+
+impl SemVer {
+    /// Parses a SemVer string such as `"v0.12.0"`, `"0.13.1"`, or `"v1.2.3-rc1"`.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+        let core = trimmed.split(['-', '+']).next()?.trim();
+        let mut parts = core.split('.');
+        let major: u64 = parts.next()?.parse().ok()?;
+        let minor: u64 = parts.next()?.parse().ok()?;
+        let patch: u64 = parts.next().unwrap_or("0").parse().ok()?;
+        Some(Self {
+            major,
+            minor,
+            patch,
+        })
+    }
+}
+
+/// Newer release discovered on GitHub Releases (`latest`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteReleaseInfo {
+    pub tag_name: String,
+    pub version: String,
+    pub html_url: String,
+    pub download_url: String,
+    pub asset_name: String,
+}
+
+#[derive(Deserialize)]
+struct GitHubLatestPayload {
+    tag_name: String,
+    #[serde(default)]
+    html_url: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    assets: Vec<GitHubLatestAsset>,
+}
+
+#[derive(Deserialize)]
+struct GitHubLatestAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+/// Parses a GitHub `/releases/latest` JSON response and returns `Some(RemoteReleaseInfo)`
+/// strictly when the remote release SemVer is newer than `current_version`.
+///
+/// # Errors
+/// Returns an error if the JSON response cannot be parsed.
+pub fn parse_github_latest_release(
+    json_body: &str,
+    current_version: &str,
+    preferred_asset_suffixes: &[&str],
+) -> Result<Option<RemoteReleaseInfo>, String> {
+    let payload: GitHubLatestPayload = serde_json::from_str(json_body)
+        .map_err(|err| format!("Invalid GitHub latest release JSON: {err}"))?;
+    if payload.draft {
+        return Ok(None);
+    }
+    let Some(remote_ver) = SemVer::parse(&payload.tag_name) else {
+        return Ok(None);
+    };
+    let Some(current_ver) = SemVer::parse(current_version) else {
+        return Ok(None);
+    };
+    if remote_ver <= current_ver {
+        return Ok(None);
+    }
+
+    let html_url = if payload.html_url.trim().is_empty() {
+        GITHUB_LATEST_RELEASE_PAGE_URL.to_string()
+    } else {
+        payload.html_url
+    };
+
+    let matched_asset = preferred_asset_suffixes.iter().find_map(|suffix| {
+        let lower_suffix = suffix.to_ascii_lowercase();
+        payload
+            .assets
+            .iter()
+            .find(|a| a.name.to_ascii_lowercase().ends_with(&lower_suffix))
+    });
+
+    let (asset_name, download_url) = match matched_asset {
+        Some(a) => (a.name.clone(), a.browser_download_url.clone()),
+        None => (String::new(), html_url.clone()),
+    };
+
+    Ok(Some(RemoteReleaseInfo {
+        tag_name: payload.tag_name,
+        version: format!(
+            "{}.{}.{}",
+            remote_ver.major, remote_ver.minor, remote_ver.patch
+        ),
+        html_url,
+        download_url,
+        asset_name,
+    }))
+}
+
+/// Supported image formats for playlist cover artwork.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CoverImageFormat {
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl CoverImageFormat {
+    /// Canonical lowercase file extension without leading dot.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+        }
+    }
+
+    /// HTTP `Content-Type` MIME string.
+    #[must_use]
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
+        }
+    }
+}
+
+/// Verified metadata for a playlist cover image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaylistCoverInfo {
+    pub format: CoverImageFormat,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: usize,
+}
+
+fn parse_png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    Some((w, h))
+}
+
+fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut i = 2usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i] != 0xFF {
+            i += 1;
+        }
+        while i < bytes.len() && bytes[i] == 0xFF {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let marker = bytes[i];
+        i += 1;
+        if marker == 0xD9 || marker == 0xDA {
+            break;
+        }
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if i + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = usize::from(u16::from_be_bytes([bytes[i], bytes[i + 1]]));
+        if seg_len < 2 || i + seg_len > bytes.len() {
+            break;
+        }
+        let is_sof = matches!(
+            marker,
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
+        );
+        if is_sof && seg_len >= 7 && i + 7 <= bytes.len() {
+            let h = u32::from(u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]));
+            let w = u32::from(u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]));
+            return Some((w, h));
+        }
+        i += seg_len;
+    }
+    None
+}
+
+fn parse_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 25 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    match &bytes[12..16] {
+        b"VP8X" if bytes.len() >= 30 => {
+            let w = 1
+                + (u32::from(bytes[24])
+                    | (u32::from(bytes[25]) << 8)
+                    | (u32::from(bytes[26]) << 16));
+            let h = 1
+                + (u32::from(bytes[27])
+                    | (u32::from(bytes[28]) << 8)
+                    | (u32::from(bytes[29]) << 16));
+            Some((w, h))
+        }
+        b"VP8L" if bytes.len() >= 25 && bytes[20] == 0x2F => {
+            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+            let w = (bits & 0x3FFF) + 1;
+            let h = ((bits >> 14) & 0x3FFF) + 1;
+            Some((w, h))
+        }
+        b"VP8 "
+            if bytes.len() >= 30 && bytes[23] == 0x9D && bytes[24] == 0x01 && bytes[25] == 0x2A =>
+        {
+            let w = u32::from(u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF);
+            let h = u32::from(u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF);
+            Some((w, h))
+        }
+        _ => None,
+    }
+}
+
+/// Validates an imported playlist cover image strictly by file size, magic bytes (PNG/JPEG/WebP),
+/// pixel dimensions (`256×256`..=`4096×4096`), and near-square aspect ratio (`<= 1.5:1`).
+///
+/// # Errors
+/// Returns a clear user-facing validation message explaining which requirement failed.
+pub fn validate_playlist_cover_bytes(bytes: &[u8]) -> Result<PlaylistCoverInfo, String> {
+    if bytes.len() < 24 {
+        return Err("Cover image file is empty or corrupted.".into());
+    }
+    if bytes.len() > PLAYLIST_COVER_MAX_BYTES {
+        return Err(format!(
+            "Cover image is too large ({}). Maximum allowed size is 5 MB.",
+            format_bytes(bytes.len() as u64)
+        ));
+    }
+
+    let (format, (width, height)) = if let Some(dims) = parse_png_dimensions(bytes) {
+        (CoverImageFormat::Png, dims)
+    } else if let Some(dims) = parse_jpeg_dimensions(bytes) {
+        (CoverImageFormat::Jpeg, dims)
+    } else if let Some(dims) = parse_webp_dimensions(bytes) {
+        (CoverImageFormat::Webp, dims)
+    } else {
+        return Err(
+            "Unsupported image format. Use a valid PNG, JPG/JPEG, or WebP file (recommended: 512×512 square)."
+                .into(),
+        );
+    };
+
+    if width == 0 || height == 0 {
+        return Err("Cover image has invalid zero dimensions.".into());
+    }
+    if width < PLAYLIST_COVER_MIN_DIM || height < PLAYLIST_COVER_MIN_DIM {
+        return Err(format!(
+            "Cover image is too small ({width}×{height} px). Minimum is {PLAYLIST_COVER_MIN_DIM}×{PLAYLIST_COVER_MIN_DIM} px (ideal 512×512 or 1024×1024 square)."
+        ));
+    }
+    if width > PLAYLIST_COVER_MAX_DIM || height > PLAYLIST_COVER_MAX_DIM {
+        return Err(format!(
+            "Cover image is too large ({width}×{height} px). Maximum is {PLAYLIST_COVER_MAX_DIM}×{PLAYLIST_COVER_MAX_DIM} px."
+        ));
+    }
+
+    let long_side = f64::from(width.max(height));
+    let short_side = f64::from(width.min(height));
+    let ratio = long_side / short_side;
+    if ratio > PLAYLIST_COVER_MAX_ASPECT_RATIO + 0.001 {
+        return Err(format!(
+            "Cover image aspect ratio ({width}×{height}, {ratio:.2}:1) is too wide or tall for a square playlist tile. Use a square 1:1 image (or at most 3:2 / 2:3)."
+        ));
+    }
+
+    Ok(PlaylistCoverInfo {
+        format,
+        width,
+        height,
+        size_bytes: bytes.len(),
+    })
+}
+
+/// Detects the HTTP MIME type of a cover image path by extension.
+#[must_use]
+pub fn cover_mime_from_path(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        _ => "image/png",
+    }
+}
+
 /// Default snake_case Vault folders seeded inside `exports/` (each with `video/` and `audio/`).
 pub const DEFAULT_VAULTS: &[(&str, &str)] = &[
     ("games", "Games clips and memes"),
@@ -491,10 +830,41 @@ pub struct VaultFolder {
     pub name: String,
     pub folder_path: String,
     pub description: String,
+    #[serde(default)]
+    pub cover_image_path: String,
     pub asset_count: usize,
     pub size_bytes: u64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// Supported popular video file extensions accepted for local upload (converted/compressed to `.mp4`).
+pub const SUPPORTED_VIDEO_UPLOAD_EXTS: &[&str] =
+    &["mp4", "mov", "mkv", "webm", "avi", "m4v", "flv", "wmv"];
+
+/// Supported popular audio file extensions accepted for local upload (converted/compressed to `.mp3`).
+pub const SUPPORTED_AUDIO_UPLOAD_EXTS: &[&str] =
+    &["mp3", "wav", "m4a", "ogg", "flac", "aac", "opus"];
+
+/// Detects whether an uploaded local media file is a supported video (`.mp4` target) or audio (`.mp3` target).
+///
+/// # Errors
+/// Returns an error if the file extension is missing or unsupported.
+pub fn detect_upload_format(path: &Path) -> Result<DownloadFormat, String> {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if SUPPORTED_VIDEO_UPLOAD_EXTS.contains(&ext.as_str()) {
+        Ok(DownloadFormat::Mp4)
+    } else if SUPPORTED_AUDIO_UPLOAD_EXTS.contains(&ext.as_str()) {
+        Ok(DownloadFormat::Mp3)
+    } else {
+        Err(format!(
+            "Unsupported media extension '.{ext}'. Supported videos: mp4, mov, mkv, webm, avi, m4v; audios: mp3, wav, m4a, ogg, flac."
+        ))
+    }
 }
 
 /// Saved video or audio asset inside a Vault.
@@ -517,6 +887,8 @@ pub struct MediaAsset {
     pub height: u32,
     pub size_bytes: u64,
     pub thumbnail_path: String,
+    #[serde(default)]
+    pub compressed: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -566,6 +938,35 @@ pub const fn normalize_zoom_pct(pct: u16) -> u16 {
     }
 }
 
+/// Allowed Auto-logout inactivity timeouts in minutes (`0` = Never, `30` = default).
+pub const AUTO_LOGOUT_OPTIONS: &[u32] = &[0, 5, 15, 30, 60];
+
+/// Default Auto-logout inactivity timeout (30 minutes).
+pub const DEFAULT_AUTO_LOGOUT_MINS: u32 = 30;
+
+/// Normalizes an auto-logout timeout to one of the supported options (`0, 5, 15, 30, 60`).
+#[must_use]
+pub const fn normalize_auto_logout_mins(mins: u32) -> u32 {
+    match mins {
+        0 => 0,
+        1..=5 => 5,
+        6..=15 => 15,
+        16..=30 => 30,
+        _ => 60,
+    }
+}
+
+const fn default_auto_logout_mins() -> u32 {
+    DEFAULT_AUTO_LOGOUT_MINS
+}
+
+/// Newly registered user session alongside its 5 one-time backup recovery codes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedAccount {
+    pub session: AuthSession,
+    pub backup_codes: Vec<String>,
+}
+
 /// Persisted UI and tooling preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppPrefs {
@@ -575,6 +976,10 @@ pub struct AppPrefs {
     pub zoom_pct: u16,
     pub fullscreen: bool,
     pub auto_upgrade: bool,
+    #[serde(default = "default_auto_logout_mins")]
+    pub auto_logout_mins: u32,
+    #[serde(default)]
+    pub setup_completed: bool,
     pub yt_dlp_path: String,
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
@@ -595,6 +1000,8 @@ impl Default for AppPrefs {
             zoom_pct: 100,
             fullscreen: false,
             auto_upgrade: true,
+            auto_logout_mins: DEFAULT_AUTO_LOGOUT_MINS,
+            setup_completed: false,
             yt_dlp_path: String::new(),
             ffmpeg_path: String::new(),
             ffprobe_path: String::new(),
@@ -1132,5 +1539,125 @@ mod tests {
         assert!(validate_asset_name(&long_name).is_err());
         let max_ok = "a".repeat(128);
         assert_eq!(validate_asset_name(&max_ok).unwrap().len(), 128);
+    }
+
+    fn synthetic_png_header(w: u32, h: u32) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(32);
+        buf.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        buf.extend_from_slice(&13u32.to_be_bytes());
+        buf.extend_from_slice(b"IHDR");
+        buf.extend_from_slice(&w.to_be_bytes());
+        buf.extend_from_slice(&h.to_be_bytes());
+        buf.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        buf
+    }
+
+    #[test]
+    fn validates_playlist_cover_format_dimensions_ratio_and_size() {
+        let ok_512 = synthetic_png_header(512, 512);
+        let info = validate_playlist_cover_bytes(&ok_512).expect("512x512 PNG valid");
+        assert_eq!(info.format, CoverImageFormat::Png);
+        assert_eq!((info.width, info.height), (512, 512));
+
+        // 4:3 near-square (1.33:1 <= 1.5:1) is accepted
+        let ok_4_3 = synthetic_png_header(800, 600);
+        assert!(validate_playlist_cover_bytes(&ok_4_3).is_ok());
+
+        // Too small (< 256px) rejected
+        assert!(validate_playlist_cover_bytes(&synthetic_png_header(128, 128)).is_err());
+        // Too large (> 4096px) rejected
+        assert!(validate_playlist_cover_bytes(&synthetic_png_header(5000, 5000)).is_err());
+        // Ultra-wide banner (4:1 > 1.5:1) rejected
+        assert!(validate_playlist_cover_bytes(&synthetic_png_header(1200, 300)).is_err());
+        // Invalid magic bytes rejected
+        assert!(
+            validate_playlist_cover_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>")
+                .is_err()
+        );
+        // Oversized (> 5 MB) rejected
+        let mut huge = synthetic_png_header(512, 512);
+        huge.resize(PLAYLIST_COVER_MAX_BYTES + 1, 0);
+        assert!(validate_playlist_cover_bytes(&huge).is_err());
+    }
+
+    #[test]
+    fn parses_semver_and_detects_newer_github_latest_release() {
+        assert_eq!(
+            SemVer::parse("v0.12.0"),
+            Some(SemVer {
+                major: 0,
+                minor: 12,
+                patch: 0
+            })
+        );
+        assert!(SemVer::parse("v0.13.0") > SemVer::parse("0.12.0"));
+        assert!(SemVer::parse("v0.12.0") == SemVer::parse("0.12.0"));
+
+        let body = r#"{
+            "tag_name": "v0.13.0",
+            "html_url": "https://github.com/AlexGalhardo/doclip/releases/tag/v0.13.0",
+            "draft": false,
+            "assets": [
+                {
+                    "name": "doclip-setup-0.13.0-windows-x64.exe",
+                    "browser_download_url": "https://github.com/AlexGalhardo/doclip/releases/download/v0.13.0/doclip-setup-0.13.0-windows-x64.exe"
+                },
+                {
+                    "name": "doclip-android-arm64.apk",
+                    "browser_download_url": "https://github.com/AlexGalhardo/doclip/releases/download/v0.13.0/doclip-android-arm64.apk"
+                }
+            ]
+        }"#;
+        let newer = parse_github_latest_release(body, "0.12.0", &[".exe"])
+            .expect("valid json")
+            .expect("newer release detected");
+        assert_eq!(newer.tag_name, "v0.13.0");
+        assert_eq!(newer.version, "0.13.0");
+        assert_eq!(newer.asset_name, "doclip-setup-0.13.0-windows-x64.exe");
+
+        // Same or older version returns None
+        assert!(
+            parse_github_latest_release(body, "0.13.0", &[".exe"])
+                .expect("valid json")
+                .is_none()
+        );
+        assert!(
+            parse_github_latest_release(body, "0.14.0", &[".exe"])
+                .expect("valid json")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn detects_supported_video_and_audio_upload_extensions() {
+        assert_eq!(
+            detect_upload_format(Path::new("clip.mp4")).unwrap(),
+            DownloadFormat::Mp4
+        );
+        assert_eq!(
+            detect_upload_format(Path::new("capture.MOV")).unwrap(),
+            DownloadFormat::Mp4
+        );
+        assert_eq!(
+            detect_upload_format(Path::new("stream.mkv")).unwrap(),
+            DownloadFormat::Mp4
+        );
+        assert_eq!(
+            detect_upload_format(Path::new("web.webm")).unwrap(),
+            DownloadFormat::Mp4
+        );
+        assert_eq!(
+            detect_upload_format(Path::new("track.mp3")).unwrap(),
+            DownloadFormat::Mp3
+        );
+        assert_eq!(
+            detect_upload_format(Path::new("voice.m4a")).unwrap(),
+            DownloadFormat::Mp3
+        );
+        assert_eq!(
+            detect_upload_format(Path::new("studio.wav")).unwrap(),
+            DownloadFormat::Mp3
+        );
+        assert!(detect_upload_format(Path::new("malware.exe")).is_err());
     }
 }

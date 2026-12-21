@@ -8,6 +8,8 @@ export struct VaultItemData {
     count-label: string,
     size-label: string,
     selected: bool,
+    has-cover: bool,
+    cover-image: image,
 }
 
 export struct CategoryItemData {
@@ -26,6 +28,7 @@ export struct AssetItemData {
     duration-label: string,
     created-at: string,
     format: string,
+    compressed: bool,
 }
 
 export struct HistoryItemData {
@@ -229,13 +232,41 @@ export component DoClipWindow inherits Window {
     in-out property <string> lbl-watch: "Watch";
     in-out property <string> lbl-rename: "Rename";
     in-out property <string> lbl-delete: "Delete";
+    in-out property <string> lbl-update-title: "Update Available";
+    in-out property <string> lbl-update-body: "A new DoClip release is ready on GitHub.";
+    in-out property <string> lbl-update-cta: "Update";
+    in-out property <string> lbl-create-account: "Create Account";
+    in-out property <string> lbl-setup-title: "Initial Account Setup";
+    in-out property <string> lbl-back-to-login: "Go to Sign In";
+    in-out property <string> lbl-forgot-backup: "Forgot password? Use Backup Code";
+    in-out property <string> lbl-backup-title: "Save Your 5 Backup Codes";
+    in-out property <string> lbl-backup-hint: "Each code can be used once to recover your password. Store them safely now.";
+    in-out property <string> lbl-auto-logout-title: "Auto-logout";
+    in-out property <string> lbl-auto-logout-desc: "Automatically sign out after inactivity.";
+    in-out property <string> lbl-auto-logout-never: "Never";
+    in-out property <string> lbl-auto-logout-5m: "5 minutes";
+    in-out property <string> lbl-auto-logout-15m: "15 minutes";
+    in-out property <string> lbl-auto-logout-30m: "30 minutes";
+    in-out property <string> lbl-auto-logout-60m: "1 hour";
+    in-out property <bool> remote-update-available: false;
+    in-out property <string> remote-update-version: "";
+    in-out property <string> remote-update-url: "";
 
     // Auth state
     in-out property <bool> logged-in: false;
+    in-out property <string> auth-mode: "login"; // "login", "register", "backup-codes", "recover"
+    in-out property <bool> first-setup: false;
     in-out property <string> current-user: "";
     in-out property <string> login-username: "alex";
     in-out property <string> login-password: "";
+    in-out property <string> recover-backup-code: "";
     in-out property <string> login-error: "";
+    in-out property <bool> pw-has-len: false;
+    in-out property <bool> pw-has-upper: false;
+    in-out property <bool> pw-has-lower: false;
+    in-out property <bool> pw-has-digit: false;
+    in-out property <bool> pw-has-special: false;
+    in-out property <[string]> generated-backup-codes;
     in-out property <string> build-display: "v0.12.0";
     in-out property <string> app-version: "0.12.0";
 
@@ -252,6 +283,8 @@ export component DoClipWindow inherits Window {
     // Settings
     in-out property <bool> session-delete-enabled: false;
     in-out property <bool> auto-upgrade: true;
+    in-out property <int> auto-logout-mins: 30;
+    in-out property <bool> auto-logout-dropdown-open: false;
     in-out property <int> zoom-pct: 100;
     in-out property <string> server-url: "";
 
@@ -266,10 +299,19 @@ export component DoClipWindow inherits Window {
     in-out property <string> library-hero-title: "All Playlists";
     in-out property <string> library-hero-eyebrow: "LIBRARY · exports/";
     in-out property <string> library-hero-stats: "0 items (0 .mp4 · 0 .mp3) · 0 B";
+    in-out property <int> library-uncompressed-count: 0;
+    in-out property <bool> library-hero-has-cover: false;
+    in-out property <image> library-hero-cover;
+    in-out property <int> library-active-id: 0;
+    in-out property <string> library-active-title: "";
+    in-out property <string> library-active-meta: "";
+    in-out property <bool> library-active-is-mp4: true;
     in-out property <string> manage-tab: "playlists";
     in-out property <string> manage-src-vault-label: "";
     in-out property <string> manage-dst-vault-label: "";
     in-out property <string> manage-vault-name: "";
+    in-out property <bool> manage-vault-has-cover: false;
+    in-out property <image> manage-vault-cover;
     in-out property <string> manage-src-cat-label: "";
     in-out property <string> manage-dst-cat-label: "";
     in-out property <string> manage-cat-name: "";
@@ -324,9 +366,16 @@ export component DoClipWindow inherits Window {
     in-out property <bool> split-busy: false;
 
     callback login-submit();
+    callback register-submit();
+    callback recover-submit();
+    callback auth-inputs-changed();
+    callback switch-auth-mode(string);
+    callback copy-backup-codes();
+    callback finish-backup-codes();
     callback logout();
     callback toggle-theme();
     callback set-language(string);
+    callback set-auto-logout-mins(int);
     callback toggle-session-delete();
     callback toggle-auto-upgrade();
     callback set-zoom-pct(int);
@@ -372,6 +421,10 @@ export component DoClipWindow inherits Window {
     callback manage-rename-cat(string);
     callback manage-move-cat-items();
     callback manage-delete-cat(bool);
+    callback pick-playlist-cover(int);
+    callback clear-playlist-cover(int);
+    callback compress-library-media();
+    callback open-update-url();
 
     background: #000000;
 
@@ -455,59 +508,351 @@ export component DoClipWindow inherits Window {
                         }
                     }
 
-                    // Centered flat login form (official blue logo only — no title, no subtitle, no footer)
-                    VerticalLayout {
+                    // Centered auth flow: Login / Create Account (First Setup) / 5 Backup Codes / Recover
+                    ScrollView {
                         vertical-stretch: 1;
-                        alignment: center;
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 16px;
-
-                        HorizontalLayout {
+                        VerticalLayout {
                             alignment: center;
-                            padding-bottom: 6px;
-                            Image {
-                                source: @image-url("../assets/logo.png");
-                                width: 88px;
-                                height: 88px;
-                                image-fit: contain;
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 12px;
+
+                            HorizontalLayout {
+                                alignment: center;
+                                padding-bottom: 2px;
+                                Image {
+                                    source: @image-url("../assets/logo.png");
+                                    width: 74px;
+                                    height: 74px;
+                                    image-fit: contain;
+                                }
                             }
-                        }
 
-                        KitTextField {
-                            theme: root.theme;
-                            label: root.lbl-user;
-                            placeholder: "alex";
-                            text <=> root.login-username;
-                        }
+                            if root.auth-mode == "register": Text {
+                                text: root.first-setup ? root.lbl-setup-title : root.lbl-create-account;
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: root.fg-text;
+                                horizontal-alignment: center;
+                            }
 
-                        KitTextField {
-                            theme: root.theme;
-                            label: root.lbl-pass;
-                            placeholder: "";
-                            purpose: TextPurpose.password;
-                            reveal-label: "Show";
-                            hide-label: "Hide";
-                            text <=> root.login-password;
-                        }
+                            if root.auth-mode == "recover": Text {
+                                text: root.lbl-forgot-backup;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: root.fg-text;
+                                horizontal-alignment: center;
+                            }
 
-                        if root.login-error != "": Text {
-                            text: root.login-error;
-                            color: #f87171;
-                            font-size: 12px;
-                            font-weight: 600;
-                            wrap: word-wrap;
-                            horizontal-alignment: center;
-                        }
+                            if root.auth-mode == "login": VerticalLayout {
+                                spacing: 12px;
 
-                        MonoChip {
-                            label: root.lbl-login-btn;
-                            active: true;
-                            dark-mode: root.dark-mode;
-                            chip-height: 46px;
-                            chip-radius: 10px;
-                            chip-font-size: 14px;
-                            clicked => { root.login-submit(); }
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: root.lbl-user;
+                                    placeholder: "alex";
+                                    text <=> root.login-username;
+                                    edited(_) => { root.auth-inputs-changed(); }
+                                }
+
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: root.lbl-pass;
+                                    placeholder: "";
+                                    purpose: TextPurpose.password;
+                                    reveal-label: "Show";
+                                    hide-label: "Hide";
+                                    text <=> root.login-password;
+                                }
+
+                                if root.login-error != "": Text {
+                                    text: root.login-error;
+                                    color: #f87171;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+
+                                MonoChip {
+                                    label: root.lbl-login-btn;
+                                    active: true;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 44px;
+                                    chip-radius: 10px;
+                                    chip-font-size: 14px;
+                                    clicked => { root.login-submit(); }
+                                }
+
+                                MonoChip {
+                                    label: root.lbl-create-account;
+                                    active: false;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 38px;
+                                    chip-radius: 10px;
+                                    chip-font-size: 12px;
+                                    clicked => { root.switch-auth-mode("register"); }
+                                }
+
+                                MonoChip {
+                                    label: root.lbl-forgot-backup;
+                                    active: false;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 34px;
+                                    chip-radius: 9px;
+                                    chip-font-size: 11px;
+                                    clicked => { root.switch-auth-mode("recover"); }
+                                }
+                            }
+
+                            if root.auth-mode == "register": VerticalLayout {
+                                spacing: 10px;
+
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: root.lbl-user + " (lowercase 4-16)";
+                                    placeholder: "username";
+                                    text <=> root.login-username;
+                                    edited(_) => { root.auth-inputs-changed(); }
+                                }
+
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: root.lbl-pass;
+                                    placeholder: "Strong password";
+                                    purpose: TextPurpose.password;
+                                    reveal-label: "Show";
+                                    hide-label: "Hide";
+                                    text <=> root.login-password;
+                                    edited(_) => { root.auth-inputs-changed(); }
+                                }
+
+                                // Live Strong Password Checklist
+                                Rectangle {
+                                    border-radius: 10px;
+                                    border-width: 1px;
+                                    border-color: root.border-line;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 4px;
+                                        Text {
+                                            text: (root.pw-has-len ? "✓ " : "○ ") + "Min 8 characters";
+                                            font-size: 11px;
+                                            font-weight: root.pw-has-len ? 700 : 500;
+                                            color: root.pw-has-len ? #34d399 : root.fg-muted;
+                                        }
+                                        Text {
+                                            text: (root.pw-has-upper ? "✓ " : "○ ") + "1 uppercase letter (A-Z)";
+                                            font-size: 11px;
+                                            font-weight: root.pw-has-upper ? 700 : 500;
+                                            color: root.pw-has-upper ? #34d399 : root.fg-muted;
+                                        }
+                                        Text {
+                                            text: (root.pw-has-lower ? "✓ " : "○ ") + "1 lowercase letter (a-z)";
+                                            font-size: 11px;
+                                            font-weight: root.pw-has-lower ? 700 : 500;
+                                            color: root.pw-has-lower ? #34d399 : root.fg-muted;
+                                        }
+                                        Text {
+                                            text: (root.pw-has-digit ? "✓ " : "○ ") + "1 number (0-9)";
+                                            font-size: 11px;
+                                            font-weight: root.pw-has-digit ? 700 : 500;
+                                            color: root.pw-has-digit ? #34d399 : root.fg-muted;
+                                        }
+                                        Text {
+                                            text: (root.pw-has-special ? "✓ " : "○ ") + "1 special character (!@#$%...)";
+                                            font-size: 11px;
+                                            font-weight: root.pw-has-special ? 700 : 500;
+                                            color: root.pw-has-special ? #34d399 : root.fg-muted;
+                                        }
+                                    }
+                                }
+
+                                if root.login-error != "": Text {
+                                    text: root.login-error;
+                                    color: #f87171;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+
+                                MonoChip {
+                                    label: root.lbl-create-account;
+                                    active: true;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 44px;
+                                    chip-radius: 10px;
+                                    chip-font-size: 14px;
+                                    clicked => { root.register-submit(); }
+                                }
+
+                                MonoChip {
+                                    label: root.lbl-back-to-login;
+                                    active: false;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 38px;
+                                    chip-radius: 10px;
+                                    chip-font-size: 12px;
+                                    clicked => { root.switch-auth-mode("login"); }
+                                }
+                            }
+
+                            if root.auth-mode == "backup-codes": Rectangle {
+                                border-radius: 12px;
+                                border-width: 1px;
+                                border-color: #10b981;
+                                background: root.bg-surface;
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 10px;
+
+                                    Text {
+                                        text: root.lbl-backup-title;
+                                        font-size: 15px;
+                                        font-weight: 700;
+                                        color: #34d399;
+                                        horizontal-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: root.lbl-backup-hint;
+                                        font-size: 11px;
+                                        color: root.fg-sec;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
+
+                                    for code[idx] in root.generated-backup-codes: Rectangle {
+                                        height: 36px;
+                                        border-radius: 8px;
+                                        border-width: 1px;
+                                        border-color: root.border-strong;
+                                        background: root.bg-surface-2;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            alignment: space-between;
+                                            Text {
+                                                text: "#" + (idx + 1);
+                                                font-size: 11px;
+                                                color: root.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: code;
+                                                font-size: 14px;
+                                                font-weight: 700;
+                                                color: #34d399;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    MonoChip {
+                                        label: "Copy All 5 Backup Codes";
+                                        active: false;
+                                        dark-mode: root.dark-mode;
+                                        chip-height: 38px;
+                                        chip-radius: 9px;
+                                        chip-font-size: 12px;
+                                        clicked => { root.copy-backup-codes(); }
+                                    }
+
+                                    MonoChip {
+                                        label: "Continue to DoClip →";
+                                        active: true;
+                                        dark-mode: root.dark-mode;
+                                        chip-height: 44px;
+                                        chip-radius: 10px;
+                                        chip-font-size: 13px;
+                                        clicked => { root.finish-backup-codes(); }
+                                    }
+                                }
+                            }
+
+                            if root.auth-mode == "recover": VerticalLayout {
+                                spacing: 10px;
+
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: root.lbl-user;
+                                    placeholder: "username";
+                                    text <=> root.login-username;
+                                    edited(_) => { root.auth-inputs-changed(); }
+                                }
+
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: "Backup Code (XXXX-XXXX)";
+                                    placeholder: "ABCD-1234";
+                                    text <=> root.recover-backup-code;
+                                }
+
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: "New Strong Password";
+                                    placeholder: "";
+                                    purpose: TextPurpose.password;
+                                    reveal-label: "Show";
+                                    hide-label: "Hide";
+                                    text <=> root.login-password;
+                                    edited(_) => { root.auth-inputs-changed(); }
+                                }
+
+                                Rectangle {
+                                    border-radius: 10px;
+                                    border-width: 1px;
+                                    border-color: root.border-line;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 4px;
+                                        Text {
+                                            text: (root.pw-has-len ? "✓ " : "○ ") + "Min 8 characters · " + (root.pw-has-upper ? "✓ A-Z" : "○ A-Z") + " · " + (root.pw-has-lower ? "✓ a-z" : "○ a-z");
+                                            font-size: 10px;
+                                            color: (root.pw-has-len && root.pw-has-upper && root.pw-has-lower) ? #34d399 : root.fg-muted;
+                                        }
+                                        Text {
+                                            text: (root.pw-has-digit ? "✓ 0-9" : "○ 0-9") + " · " + (root.pw-has-special ? "✓ Special char" : "○ Special char");
+                                            font-size: 10px;
+                                            color: (root.pw-has-digit && root.pw-has-special) ? #34d399 : root.fg-muted;
+                                        }
+                                    }
+                                }
+
+                                if root.login-error != "": Text {
+                                    text: root.login-error;
+                                    color: #f87171;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+
+                                MonoChip {
+                                    label: "Reset Password & Sign In";
+                                    active: true;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 44px;
+                                    chip-radius: 10px;
+                                    chip-font-size: 13px;
+                                    clicked => { root.recover-submit(); }
+                                }
+
+                                MonoChip {
+                                    label: root.lbl-back-to-login;
+                                    active: false;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 38px;
+                                    chip-radius: 10px;
+                                    chip-font-size: 12px;
+                                    clicked => { root.switch-auth-mode("login"); }
+                                }
+                            }
                         }
                     }
 
@@ -571,13 +916,13 @@ export component DoClipWindow inherits Window {
                                     spacing: 10px;
                                     alignment: start;
 
-                                    // Hamburger Drawer Toggle
+                                    // Hamburger Drawer Toggle (with orange dot badge when an update is available)
                                     Rectangle {
                                         width: 36px;
                                         height: 36px;
                                         border-radius: 9px;
                                         border-width: 1px;
-                                        border-color: root.menu-open ? root.accent-mono : root.border-strong;
+                                        border-color: root.remote-update-available ? #f97316 : (root.menu-open ? root.accent-mono : root.border-strong);
                                         background: root.menu-open ? root.accent-mono : root.bg-surface;
 
                                         TouchArea {
@@ -590,6 +935,14 @@ export component DoClipWindow inherits Window {
                                             color: root.menu-open ? root.accent-fg : root.fg-text;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
+                                        }
+                                        if root.remote-update-available && !root.menu-open: Rectangle {
+                                            x: 24px;
+                                            y: 3px;
+                                            width: 9px;
+                                            height: 9px;
+                                            border-radius: 5px;
+                                            background: #f97316;
                                         }
                                     }
 
@@ -1091,8 +1444,8 @@ export component DoClipWindow inherits Window {
                                 for a in root.assets: Rectangle {
                                     border-radius: 12px;
                                     border-width: 1px;
-                                    border-color: root.border-line;
-                                    background: root.bg-surface;
+                                    border-color: a.id == root.library-active-id ? root.accent-green : root.border-line;
+                                    background: a.id == root.library-active-id ? root.hero-green-bg : root.bg-surface;
 
                                     VerticalLayout {
                                         padding: 12px;
@@ -2289,6 +2642,115 @@ export component DoClipWindow inherits Window {
                                     }
                                 }
 
+                                // 1b. Auto-logout inactivity timer dropdown
+                                Rectangle {
+                                    border-radius: 12px;
+                                    border-width: 1px;
+                                    border-color: root.border-line;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.lbl-auto-logout-title;
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: root.fg-text;
+                                        }
+                                        Text {
+                                            text: root.lbl-auto-logout-desc;
+                                            font-size: 11px;
+                                            color: root.fg-muted;
+                                            wrap: word-wrap;
+                                        }
+                                        Rectangle {
+                                            height: 40px;
+                                            border-radius: 9px;
+                                            border-width: 1px;
+                                            border-color: root.auto-logout-dropdown-open ? root.accent-mono : root.border-strong;
+                                            background: root.bg-surface-2;
+                                            TouchArea {
+                                                clicked => {
+                                                    root.auto-logout-dropdown-open = !root.auto-logout-dropdown-open;
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                alignment: space-between;
+                                                Text {
+                                                    text: root.auto-logout-mins == 0 ? root.lbl-auto-logout-never :
+                                                          root.auto-logout-mins == 5 ? root.lbl-auto-logout-5m :
+                                                          root.auto-logout-mins == 15 ? root.lbl-auto-logout-15m :
+                                                          root.auto-logout-mins == 30 ? root.lbl-auto-logout-30m :
+                                                          root.lbl-auto-logout-60m;
+                                                    font-size: 12px;
+                                                    font-weight: 600;
+                                                    color: root.fg-text;
+                                                    vertical-alignment: center;
+                                                }
+                                                Text {
+                                                    text: root.auto-logout-dropdown-open ? "▴" : "▾";
+                                                    font-size: 12px;
+                                                    font-weight: 700;
+                                                    color: root.fg-muted;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        if root.auto-logout-dropdown-open: Rectangle {
+                                            border-radius: 9px;
+                                            border-width: 1px;
+                                            border-color: root.accent-mono;
+                                            background: root.bg-surface-2;
+                                            VerticalLayout {
+                                                padding: 4px;
+                                                spacing: 3px;
+                                                MonoChip {
+                                                    label: root.lbl-auto-logout-never;
+                                                    active: root.auto-logout-mins == 0;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 34px;
+                                                    chip-radius: 7px;
+                                                    clicked => { root.set-auto-logout-mins(0); }
+                                                }
+                                                MonoChip {
+                                                    label: root.lbl-auto-logout-5m;
+                                                    active: root.auto-logout-mins == 5;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 34px;
+                                                    chip-radius: 7px;
+                                                    clicked => { root.set-auto-logout-mins(5); }
+                                                }
+                                                MonoChip {
+                                                    label: root.lbl-auto-logout-15m;
+                                                    active: root.auto-logout-mins == 15;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 34px;
+                                                    chip-radius: 7px;
+                                                    clicked => { root.set-auto-logout-mins(15); }
+                                                }
+                                                MonoChip {
+                                                    label: root.lbl-auto-logout-30m;
+                                                    active: root.auto-logout-mins == 30;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 34px;
+                                                    chip-radius: 7px;
+                                                    clicked => { root.set-auto-logout-mins(30); }
+                                                }
+                                                MonoChip {
+                                                    label: root.lbl-auto-logout-60m;
+                                                    active: root.auto-logout-mins == 60;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 34px;
+                                                    chip-radius: 7px;
+                                                    clicked => { root.set-auto-logout-mins(60); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 // 2. Session Delete Guard
                                 Rectangle {
                                     border-radius: 12px;
@@ -2543,8 +3005,15 @@ export component DoClipWindow inherits Window {
                                                     width: 34px;
                                                     height: 34px;
                                                     border-radius: 8px;
+                                                    clip: true;
                                                     background: v.selected ? root.accent-green : root.accent-mono;
-                                                    Text {
+                                                    if v.has-cover: Image {
+                                                        source: v.cover-image;
+                                                        width: 100%;
+                                                        height: 100%;
+                                                        image-fit: cover;
+                                                    }
+                                                    if !v.has-cover: Text {
                                                         text: v.id == 0 ? "ALL" : "♫";
                                                         font-size: 11px;
                                                         font-weight: 800;
@@ -2592,17 +3061,47 @@ export component DoClipWindow inherits Window {
                                         padding: 14px;
                                         spacing: 8px;
 
-                                        Text {
-                                            text: root.library-hero-eyebrow;
-                                            font-size: 10px;
-                                            font-weight: 800;
-                                            color: root.accent-green;
-                                        }
-                                        Text {
-                                            text: root.library-hero-title;
-                                            font-size: 22px;
-                                            font-weight: 800;
-                                            color: root.fg-text;
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            Rectangle {
+                                                width: 56px;
+                                                height: 56px;
+                                                border-radius: 12px;
+                                                clip: true;
+                                                background: root.accent-green;
+                                                if root.library-hero-has-cover: Image {
+                                                    source: root.library-hero-cover;
+                                                    width: 100%;
+                                                    height: 100%;
+                                                    image-fit: cover;
+                                                }
+                                                if !root.library-hero-has-cover: Text {
+                                                    text: root.selected-vault-id == 0 ? "ALL" : "♫";
+                                                    font-size: 16px;
+                                                    font-weight: 800;
+                                                    color: root.accent-green-fg;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 3px;
+                                                Text {
+                                                    text: root.library-hero-eyebrow;
+                                                    font-size: 10px;
+                                                    font-weight: 800;
+                                                    color: root.accent-green;
+                                                }
+                                                Text {
+                                                    text: root.library-hero-title;
+                                                    font-size: 20px;
+                                                    font-weight: 800;
+                                                    color: root.fg-text;
+                                                    overflow: elide;
+                                                }
+                                            }
                                         }
                                         Text {
                                             text: root.library-hero-stats;
@@ -2613,6 +3112,14 @@ export component DoClipWindow inherits Window {
 
                                         HorizontalLayout {
                                             spacing: 6px;
+                                            if root.selected-vault-id > 0: MonoChip {
+                                                label: "Cover";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 34px;
+                                                chip-radius: 17px;
+                                                clicked => { root.pick-playlist-cover(root.selected-vault-id); }
+                                            }
                                             MonoChip {
                                                 horizontal-stretch: 1;
                                                 label: "Edit / Move";
@@ -2639,6 +3146,112 @@ export component DoClipWindow inherits Window {
                                                 chip-radius: 17px;
                                                 clicked => { root.modal-kind = "create-vault"; }
                                             }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "+ Upload";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 34px;
+                                                chip-radius: 17px;
+                                                clicked => { root.import-local-video("vault"); }
+                                            }
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: root.library-uncompressed-count > 0 ? "Compress (" + root.library-uncompressed-count + ")" : "✓ Compressed";
+                                                active: root.library-uncompressed-count > 0;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 34px;
+                                                chip-radius: 17px;
+                                                clicked => { root.compress-library-media(); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Active Video Preview Card (.mp4 video player / .mp3 audio card)
+                                if root.library-active-id > 0: Rectangle {
+                                    border-radius: 14px;
+                                    border-width: 1px;
+                                    border-color: root.library-active-is-mp4 ? root.accent-green : root.border-line;
+                                    background: root.library-active-is-mp4 ? #0b0d12 : root.bg-surface;
+
+                                    TouchArea {
+                                        clicked => { root.play-asset(root.library-active-id); }
+                                    }
+
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 8px;
+
+                                        HorizontalLayout {
+                                            alignment: space-between;
+                                            Text {
+                                                text: root.library-active-is-mp4 ? "● VIDEO PREVIEW (.MP4)" : "♪ NOW PLAYING · AUDIO (.MP3)";
+                                                font-size: 10px;
+                                                font-weight: 800;
+                                                color: root.library-active-is-mp4 ? #1ed760 : root.fg-muted;
+                                            }
+                                            Text {
+                                                text: root.library-active-is-mp4 ? "Tap to Watch ↗" : "Tap to Listen";
+                                                font-size: 10px;
+                                                font-weight: 700;
+                                                color: root.library-active-is-mp4 ? #93c5fd : root.fg-muted;
+                                            }
+                                        }
+
+                                        if root.library-active-is-mp4: Rectangle {
+                                            height: 126px;
+                                            border-radius: 10px;
+                                            border-width: 1px;
+                                            border-color: #1f2937;
+                                            background: #111827;
+
+                                            VerticalLayout {
+                                                alignment: center;
+                                                spacing: 8px;
+                                                HorizontalLayout {
+                                                    alignment: center;
+                                                    Rectangle {
+                                                        width: 48px;
+                                                        height: 48px;
+                                                        border-radius: 24px;
+                                                        background: #1ed760;
+                                                        Text {
+                                                            text: "▶";
+                                                            font-size: 18px;
+                                                            font-weight: 800;
+                                                            color: #052e16;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                }
+                                                Text {
+                                                    text: "Native VideoView · Synced Audio";
+                                                    font-size: 10px;
+                                                    font-weight: 600;
+                                                    color: #d1d5db;
+                                                    horizontal-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.library-active-title;
+                                            font-size: 13px;
+                                            font-weight: 700;
+                                            color: root.library-active-is-mp4 ? #ffffff : root.fg-text;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: root.library-active-meta;
+                                            font-size: 10px;
+                                            color: root.library-active-is-mp4 ? #9ca3af : root.fg-muted;
+                                            overflow: elide;
                                         }
                                     }
                                 }
@@ -2696,8 +3309,8 @@ export component DoClipWindow inherits Window {
                                 for a in root.assets: Rectangle {
                                     border-radius: 12px;
                                     border-width: 1px;
-                                    border-color: root.border-line;
-                                    background: root.bg-surface;
+                                    border-color: a.id == root.library-active-id ? root.accent-green : root.border-line;
+                                    background: a.id == root.library-active-id ? root.hero-green-bg : root.bg-surface;
 
                                     VerticalLayout {
                                         padding: 12px;
@@ -2729,14 +3342,14 @@ export component DoClipWindow inherits Window {
                                                     alignment: center;
                                                     spacing: 2px;
                                                     Text {
-                                                        text: a.title;
+                                                        text: (a.compressed ? "✓ " : "") + a.title;
                                                         font-size: 13px;
                                                         font-weight: 700;
                                                         color: root.fg-text;
                                                         overflow: elide;
                                                     }
                                                     Text {
-                                                        text: "." + a.format + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
+                                                        text: "." + a.format + (a.compressed ? " · ✓ Compressed" : "") + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
                                                         font-size: 10px;
                                                         color: root.fg-muted;
                                                         overflow: elide;
@@ -3024,6 +3637,72 @@ export component DoClipWindow inherits Window {
                                         active: root.active-tab == 9;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(9); root.menu-open = false; }
+                                    }
+                                }
+                            }
+
+                            // Vibrant Orange GitHub Releases Update Alert inside Sidebar Drawer
+                            if root.remote-update-available: Rectangle {
+                                border-radius: 12px;
+                                border-width: 2px;
+                                border-color: #f97316;
+                                background: root.dark-mode ? #2c1404 : #fff7ed;
+
+                                VerticalLayout {
+                                    padding: 11px;
+                                    spacing: 6px;
+
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Text {
+                                            text: root.lbl-update-title;
+                                            font-size: 12px;
+                                            font-weight: 800;
+                                            color: #f97316;
+                                        }
+                                        Rectangle {
+                                            height: 20px;
+                                            border-radius: 10px;
+                                            background: #f97316;
+                                            HorizontalLayout {
+                                                padding-left: 8px;
+                                                padding-right: 8px;
+                                                Text {
+                                                    text: root.remote-update-version;
+                                                    font-size: 10px;
+                                                    font-weight: 800;
+                                                    color: #ffffff;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.lbl-update-body;
+                                        font-size: 10px;
+                                        color: root.dark-mode ? #fdba74 : #c2410c;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Rectangle {
+                                        height: 34px;
+                                        border-radius: 9px;
+                                        background: #f97316;
+                                        TouchArea {
+                                            clicked => {
+                                                root.menu-open = false;
+                                                root.open-update-url();
+                                            }
+                                        }
+                                        Text {
+                                            text: "↑  " + root.lbl-update-cta;
+                                            font-size: 12px;
+                                            font-weight: 800;
+                                            color: #ffffff;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
                                     }
                                 }
                             }
@@ -3457,6 +4136,68 @@ export component DoClipWindow inherits Window {
                                             chip-height: 36px;
                                             chip-radius: 8px;
                                             clicked => { root.manage-rename-vault(root.manage-vault-name); }
+                                        }
+                                        // Playlist Cover / Logo Import
+                                        Rectangle {
+                                            border-radius: 10px;
+                                            border-width: 1px;
+                                            border-color: root.border-line;
+                                            background: root.bg-canvas;
+                                            HorizontalLayout {
+                                                padding: 10px;
+                                                spacing: 10px;
+                                                Rectangle {
+                                                    width: 48px;
+                                                    height: 48px;
+                                                    border-radius: 9px;
+                                                    clip: true;
+                                                    background: root.accent-green;
+                                                    if root.manage-vault-has-cover: Image {
+                                                        source: root.manage-vault-cover;
+                                                        width: 100%;
+                                                        height: 100%;
+                                                        image-fit: cover;
+                                                    }
+                                                    if !root.manage-vault-has-cover: Text {
+                                                        text: "♫";
+                                                        font-size: 15px;
+                                                        font-weight: 800;
+                                                        color: root.accent-green-fg;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 5px;
+                                                    Text {
+                                                        text: "Playlist Cover · PNG/JPG/WebP · 256–4096px (ideal 512×512 1:1) · max 5 MB";
+                                                        font-size: 10px;
+                                                        color: root.fg-muted;
+                                                        wrap: word-wrap;
+                                                    }
+                                                    HorizontalLayout {
+                                                        spacing: 6px;
+                                                        MonoChip {
+                                                            horizontal-stretch: 1;
+                                                            label: "Import Cover";
+                                                            active: true;
+                                                            dark-mode: root.dark-mode;
+                                                            chip-height: 30px;
+                                                            chip-radius: 7px;
+                                                            clicked => { root.pick-playlist-cover(0); }
+                                                        }
+                                                        if root.manage-vault-has-cover: MonoChip {
+                                                            label: "Remove";
+                                                            active: false;
+                                                            dark-mode: root.dark-mode;
+                                                            chip-height: 30px;
+                                                            chip-radius: 7px;
+                                                            clicked => { root.clear-playlist-cover(0); }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                         MonoChip {
                                             label: "Destination: " + root.manage-dst-vault-label + "  ↻";

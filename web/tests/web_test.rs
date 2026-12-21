@@ -422,8 +422,81 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             assert_eq!(survived.vault_id, pl_dst_id);
             assert_eq!(survived.category_id, Some(cat_dst_id));
             assert!(std::path::Path::new(&survived.file_path).is_file());
+
+            // Verify playlist cover import + validation
+            let mut png_512 = Vec::with_capacity(32);
+            png_512.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+            png_512.extend_from_slice(&13u32.to_be_bytes());
+            png_512.extend_from_slice(b"IHDR");
+            png_512.extend_from_slice(&512u32.to_be_bytes());
+            png_512.extend_from_slice(&512u32.to_be_bytes());
+            png_512.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+            let (with_cover, info) = store::set_vault_cover_from_bytes(pl_dst_id, &png_512).await?;
+            assert_eq!((info.width, info.height), (512, 512));
+            assert!(std::path::Path::new(&with_cover.cover_image_path).is_file());
             Ok::<(), laravel::Error>(())
         })
         .await
-        .expect("verify transferred asset");
+        .expect("verify transferred asset and cover");
+
+    let cover_resp = application.get(format!("/vault-cover/{pl_dst_id}")).await;
+    cover_resp.assert_ok();
+
+    let clear_cover_resp = application
+        .delete(format!("/api/v1/vaults/{pl_dst_id}/cover"))
+        .await;
+    clear_cover_resp.assert_ok();
+
+    // 8. Auto-logout default (30 min) & API persistence + Register (strong password + 5 backup codes) + Backup Code Recovery
+    let prefs_get = application.get("/api/v1/prefs").await;
+    prefs_get.assert_ok();
+    assert_eq!(prefs_get.json()["prefs"]["auto_logout_mins"], 30);
+
+    let prefs_put = application
+        .put("/api/v1/prefs")
+        .json(json!({ "auto_logout_mins": 60 }))
+        .await;
+    prefs_put.assert_ok();
+    assert_eq!(prefs_put.json()["prefs"]["auto_logout_mins"], 60);
+
+    // Reject weak password on POST /register
+    let weak_reg = application
+        .post("/register")
+        .json(json!({ "username": "webuser", "password": "simplepassword" }))
+        .await;
+    assert_eq!(weak_reg.status().as_u16(), 422);
+
+    // Accept strong password and issue 5 backup codes
+    let good_reg = application
+        .post("/register")
+        .json(json!({ "username": "WebUser_1", "password": "ClipVault#99" }))
+        .await;
+    good_reg.assert_created();
+    let reg_json: serde_json::Value = good_reg.json();
+    assert_eq!(reg_json["session"]["username"], "webuser_1");
+    let codes = reg_json["backup_codes"].as_array().expect("5 backup codes");
+    assert_eq!(codes.len(), 5);
+    let code_1 = codes[0].as_str().expect("first code").to_string();
+
+    // Recover password using code #1 (single-use)
+    let rec_ok = application
+        .post("/recover-password")
+        .json(json!({
+            "username": "webuser_1",
+            "backup_code": code_1,
+            "new_password": "NewVault@2026"
+        }))
+        .await;
+    rec_ok.assert_ok();
+
+    // Reusing code #1 must fail with 422
+    let rec_reuse = application
+        .post("/recover-password")
+        .json(json!({
+            "username": "webuser_1",
+            "backup_code": code_1,
+            "new_password": "ThirdVault!2027"
+        }))
+        .await;
+    assert_eq!(rec_reuse.status().as_u16(), 422);
 }

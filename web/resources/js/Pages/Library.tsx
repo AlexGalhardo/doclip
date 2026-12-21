@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
+    CheckCircle2,
     Film,
     FolderPlus,
+    ImagePlus,
+    Minimize2,
     Music,
     Pause,
     Play,
@@ -12,6 +15,7 @@ import {
     SkipForward,
     Tag,
     Trash2,
+    Upload,
     X,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
@@ -30,6 +34,8 @@ import {
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
     subscribeSessionDelete,
+    validateCoverImageFile,
+    vaultCoverUrl,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 
@@ -79,11 +85,12 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     // Playback state
     const [activeAsset, setActiveAsset] = useState<MediaAsset | null>(assets[0] ?? null);
     const [isPlaying, setIsPlaying] = useState(false);
-    const [showVideoStage, setShowVideoStage] = useState(false);
+    const [showVideoStage, setShowVideoStage] = useState(true);
     const [playbackRate, setPlaybackRate] = useState<number>(1);
     const [curTime, setCurTime] = useState(0);
     const [durTime, setDurTime] = useState(0);
     const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+    const heroCoverInputRef = useRef<HTMLInputElement | null>(null);
 
     // Modals
     const [manageOpen, setManageOpen] = useState(false);
@@ -97,6 +104,13 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     const [editAssetName, setEditAssetName] = useState("");
     const [editAssetVaultId, setEditAssetVaultId] = useState<number>(0);
     const [editAssetCatId, setEditAssetCatId] = useState<number | "">("");
+    const [uploadOpen, setUploadOpen] = useState(false);
+    const [uploadFile, setUploadFile] = useState<File | null>(null);
+    const [uploadName, setUploadName] = useState("");
+    const [uploadVaultId, setUploadVaultId] = useState<number | "none">("none");
+    const [uploadCatId, setUploadCatId] = useState<number | "">("");
+    const [uploading, setUploading] = useState(false);
+    const [compressing, setCompressing] = useState(false);
 
     useEffect(() => subscribeSessionDelete(setCanDelete), []);
 
@@ -139,6 +153,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     );
     const scopeDuration = useMemo(
         () => playlistScope.reduce((acc, a) => acc + Math.max(0, a.duration_secs), 0),
+        [playlistScope]
+    );
+    const uncompressedCount = useMemo(
+        () => playlistScope.filter((a) => !a.compressed).length,
         [playlistScope]
     );
     const scopeSize = selectedVault ? selectedVault.size_bytes : totalVaultBytes;
@@ -277,6 +295,114 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         setEditAssetCatId(asset.category_id ?? "");
     };
 
+    const openUploadModal = () => {
+        setUploadFile(null);
+        setUploadName("");
+        setUploadVaultId(selectedVaultId === "all" ? "none" : selectedVaultId);
+        setUploadCatId(selectedCategoryId === "all" ? "" : selectedCategoryId);
+        setUploadOpen(true);
+    };
+
+    const handleUploadMedia = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!uploadFile) {
+            pushToast("warning", "Select a video or audio file first.");
+            return;
+        }
+        setUploading(true);
+        try {
+            const form = new FormData();
+            form.append("media", uploadFile);
+            if (uploadVaultId !== "none") {
+                form.append("vault_id", String(uploadVaultId));
+            }
+            if (uploadCatId !== "") {
+                form.append("category_id", String(uploadCatId));
+            }
+            if (uploadName.trim()) {
+                form.append("custom_name", uploadName.trim());
+            }
+            const res = await fetch("/api/v1/assets/upload", {
+                method: "POST",
+                body: form,
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                pushToast("error", data.error || "Upload failed.");
+                return;
+            }
+            setUploadOpen(false);
+            pushToast(
+                "success",
+                `Uploaded '${data.asset?.file_name ?? uploadFile.name}'${
+                    data.asset?.compressed ? " (✓ Compressed)" : ""
+                }.`
+            );
+            router.reload();
+        } finally {
+            setUploading(false);
+        }
+    };
+
+    const handleCompressMedia = async () => {
+        if (compressing) return;
+        if (uncompressedCount === 0) {
+            pushToast("success", "All videos and .mp3 audios here are already compressed ✓");
+            return;
+        }
+        setCompressing(true);
+        try {
+            const res = await fetch("/api/v1/assets/compress", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    vault_id: selectedVaultId === "all" ? null : selectedVaultId,
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                pushToast("error", data.error || "Compression failed.");
+                return;
+            }
+            pushToast(
+                "success",
+                `Compressed ${data.compressed_count ?? 0} item(s) · Saved ${formatBytes(
+                    data.saved_bytes ?? 0
+                )} (skipped ${data.skipped_already_compressed ?? 0} already ✓).`
+            );
+            router.reload();
+        } finally {
+            setCompressing(false);
+        }
+    };
+
+    const handleHeroCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file || !selectedVault) return;
+        const err = await validateCoverImageFile(file);
+        if (err) {
+            pushToast("error", err);
+            return;
+        }
+        const form = new FormData();
+        form.append("cover", file);
+        const res = await fetch(`/api/v1/vaults/${selectedVault.id}/cover`, {
+            method: "POST",
+            body: form,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            pushToast("error", data.error || "Failed to import playlist cover.");
+            return;
+        }
+        pushToast(
+            "success",
+            `Cover updated for '${selectedVault.name}' (${data.width}×${data.height}).`
+        );
+        router.reload();
+    };
+
     const handleSaveEditAsset = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!editingAsset) return;
@@ -306,6 +432,35 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
     const headerActions = (
         <>
+            <button
+                type="button"
+                onClick={openUploadModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-md transition hover:bg-emerald-500"
+            >
+                <Upload className="h-4 w-4" />
+                {t(lang, "btn.upload_media")}
+            </button>
+            <button
+                type="button"
+                disabled={compressing}
+                onClick={handleCompressMedia}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                    uncompressedCount > 0
+                        ? "border-amber-500/70 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                        : "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                }`}
+            >
+                {uncompressedCount > 0 ? (
+                    <Minimize2 className="h-4 w-4" />
+                ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                )}
+                {compressing
+                    ? "Compressing..."
+                    : uncompressedCount > 0
+                      ? `${t(lang, "btn.compress_media")} (${uncompressedCount})`
+                      : `✓ ${t(lang, "lbl.compressed")}`}
+            </button>
             <button
                 type="button"
                 onClick={() => {
@@ -398,6 +553,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                 (a) => a.vault_id === v.id && a.format.toLowerCase() === "mp3"
                             ).length;
                             const col = playlistColor(v.name, idx, categories);
+                            const coverUrl = vaultCoverUrl(v);
                             return (
                                 <button
                                     key={v.id}
@@ -410,10 +566,18 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                     }`}
                                 >
                                     <div
-                                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold text-white"
+                                        className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-extrabold text-white"
                                         style={{ backgroundColor: col }}
                                     >
-                                        {playlistMonogram(v.name)}
+                                        {coverUrl ? (
+                                            <img
+                                                src={coverUrl}
+                                                alt={v.name}
+                                                className="h-full w-full object-cover"
+                                            />
+                                        ) : (
+                                            playlistMonogram(v.name)
+                                        )}
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center justify-between gap-1">
@@ -489,21 +653,37 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                     </div>
                 </aside>
 
-                {/* RIGHT STAGE: Spotify Playlist Hero + Video Stage + Tracklist */}
-                <section className="min-w-0 space-y-4 xl:col-span-9">
+                {/* CENTER STAGE: Spotify Playlist Hero + Search + Tracklist */}
+                <section
+                    className={`min-w-0 space-y-4 ${
+                        showVideoStage ? "xl:col-span-5" : "xl:col-span-9"
+                    }`}
+                >
                     {/* Spotify Hero Card */}
-                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/25">
-                        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                             <div
-                                className="flex h-32 w-32 shrink-0 flex-col items-center justify-center rounded-2xl text-white shadow-lg"
+                                className="flex h-24 w-24 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl text-white shadow-lg"
                                 style={{ backgroundColor: heroColor }}
                             >
-                                <span className="text-4xl font-black tracking-tight">
-                                    {selectedVault ? playlistMonogram(selectedVault.name) : "ALL"}
-                                </span>
-                                <span className="mt-1 text-[10px] font-bold tracking-widest opacity-90">
-                                    MP4 + MP3
-                                </span>
+                                {selectedVault && vaultCoverUrl(selectedVault) ? (
+                                    <img
+                                        src={vaultCoverUrl(selectedVault) ?? ""}
+                                        alt={selectedVault.name}
+                                        className="h-full w-full object-cover"
+                                    />
+                                ) : (
+                                    <>
+                                        <span className="text-3xl font-black tracking-tight">
+                                            {selectedVault
+                                                ? playlistMonogram(selectedVault.name)
+                                                : "ALL"}
+                                        </span>
+                                        <span className="mt-1 text-[10px] font-bold tracking-widest opacity-90">
+                                            MP4 + MP3
+                                        </span>
+                                    </>
+                                )}
                             </div>
                             <div className="min-w-0 flex-1 space-y-2">
                                 <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -511,7 +691,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                         ? `PLAYLIST · exports/${selectedVault.name}/`
                                         : "LIBRARY · exports/"}
                                 </div>
-                                <h2 className="truncate text-3xl font-black tracking-tight">
+                                <h2 className="truncate text-2xl font-black tracking-tight">
                                     {selectedVault
                                         ? selectedVault.name
                                         : t(lang, "lib.all_playlists")}
@@ -575,6 +755,25 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                     >
                                         {t(lang, "lib.audios_only")} ({mp3Count})
                                     </button>
+                                    {selectedVault && (
+                                        <>
+                                            <input
+                                                ref={heroCoverInputRef}
+                                                type="file"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                onChange={handleHeroCoverUpload}
+                                                className="hidden"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => heroCoverInputRef.current?.click()}
+                                                className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-black hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                                            >
+                                                <ImagePlus className="h-3.5 w-3.5" />
+                                                {t(lang, "lib.cover_import")}
+                                            </button>
+                                        </>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => {
@@ -591,35 +790,26 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                         </div>
                     </div>
 
-                    {/* Inline Media Player Stage (hidden audio element when video stage collapsed) */}
-                    {activeAsset && (
-                        <div
-                            className={
-                                showVideoStage && activeIsMp4
-                                    ? "overflow-hidden rounded-2xl border border-slate-200 bg-black shadow-lg dark:border-slate-800"
-                                    : "hidden"
-                            }
-                        >
-                            <video
-                                key={activeAsset.id}
-                                ref={(el) => {
-                                    if (activeIsMp4) mediaRef.current = el;
-                                }}
-                                src={`/media/${activeAsset.id}`}
-                                controls
-                                className="max-h-[380px] w-full bg-black"
-                                onPlay={() => setIsPlaying(true)}
-                                onPause={() => setIsPlaying(false)}
-                                onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime)}
-                                onLoadedMetadata={(e) => {
-                                    e.currentTarget.playbackRate = playbackRate;
-                                    setDurTime(e.currentTarget.duration || activeAsset.duration_secs);
-                                }}
-                                onEnded={() => stepTrack(1)}
-                            />
-                        </div>
+                    {/* Hidden media element fallback ONLY when right Video Preview panel is collapsed */}
+                    {!showVideoStage && activeAsset && activeIsMp4 && (
+                        <video
+                            key={activeAsset.id}
+                            ref={(el) => {
+                                if (activeIsMp4) mediaRef.current = el;
+                            }}
+                            src={`/media/${activeAsset.id}`}
+                            className="hidden"
+                            onPlay={() => setIsPlaying(true)}
+                            onPause={() => setIsPlaying(false)}
+                            onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime)}
+                            onLoadedMetadata={(e) => {
+                                e.currentTarget.playbackRate = playbackRate;
+                                setDurTime(e.currentTarget.duration || activeAsset.duration_secs);
+                            }}
+                            onEnded={() => stepTrack(1)}
+                        />
                     )}
-                    {activeAsset && !activeIsMp4 && (
+                    {!showVideoStage && activeAsset && !activeIsMp4 && (
                         <audio
                             key={activeAsset.id}
                             ref={(el) => {
@@ -734,15 +924,25 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                                         </div>
                                                     </td>
                                                     <td className="px-3 py-2.5">
-                                                        <span
-                                                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                                                                isMp4
-                                                                    ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
-                                                                    : "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
-                                                            }`}
-                                                        >
-                                                            .{asset.format}
-                                                        </span>
+                                                        <div className="inline-flex items-center gap-1">
+                                                            <span
+                                                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                                                    isMp4
+                                                                        ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                                                                        : "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
+                                                                }`}
+                                                            >
+                                                                .{asset.format}
+                                                            </span>
+                                                            {asset.compressed && (
+                                                                <span
+                                                                    title={t(lang, "lbl.compressed")}
+                                                                    className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white"
+                                                                >
+                                                                    ✓
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </td>
                                                     <td className="px-3 py-2.5">
                                                         <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-bold dark:border-slate-700 dark:bg-slate-950">
@@ -892,19 +1092,172 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                         </option>
                                     ))}
                                 </select>
-                                {activeIsMp4 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowVideoStage((s) => !s)}
-                                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                                    >
-                                        {showVideoStage ? "Hide Video" : "Show Video"}
-                                    </button>
-                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setShowVideoStage((s) => !s)}
+                                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                >
+                                    {showVideoStage ? "Video Preview: ON" : "Video Preview: OFF"}
+                                </button>
                             </div>
                         </div>
                     )}
                 </section>
+
+                {/* RIGHT STICKY PANEL: Live Video Preview (.mp4) & Audio Player */}
+                {showVideoStage && (
+                    <aside className="space-y-4 rounded-2xl border border-emerald-500/40 bg-white p-4 shadow-sm xl:sticky xl:top-5 xl:col-span-4 dark:border-emerald-500/30 dark:bg-slate-900/80">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                {activeAsset
+                                    ? activeIsMp4
+                                        ? "NOW PLAYING · VIDEO PREVIEW (.MP4)"
+                                        : "NOW PLAYING · AUDIO (.MP3)"
+                                    : "NOW PLAYING · VIDEO PREVIEW"}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setShowVideoStage(false)}
+                                className="rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                            >
+                                Hide
+                            </button>
+                        </div>
+
+                        {activeAsset ? (
+                            <>
+                                {activeIsMp4 ? (
+                                    <div className="overflow-hidden rounded-xl border border-slate-800 bg-black shadow-md">
+                                        <video
+                                            key={activeAsset.id}
+                                            ref={(el) => {
+                                                if (activeIsMp4) mediaRef.current = el;
+                                            }}
+                                            src={`/media/${activeAsset.id}`}
+                                            poster={`/thumb/${activeAsset.id}`}
+                                            controls
+                                            playsInline
+                                            className="aspect-video w-full bg-black object-contain"
+                                            onPlay={() => setIsPlaying(true)}
+                                            onPause={() => setIsPlaying(false)}
+                                            onTimeUpdate={(e) =>
+                                                setCurTime(e.currentTarget.currentTime)
+                                            }
+                                            onLoadedMetadata={(e) => {
+                                                e.currentTarget.playbackRate = playbackRate;
+                                                setDurTime(
+                                                    e.currentTarget.duration ||
+                                                        activeAsset.duration_secs
+                                                );
+                                            }}
+                                            onEnded={() => stepTrack(1)}
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className="space-y-3 rounded-xl border border-purple-300/40 bg-purple-50/70 p-4 dark:border-purple-900/50 dark:bg-purple-950/30">
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-purple-600 text-white shadow">
+                                                <Music className="h-7 w-7" />
+                                            </div>
+                                            <div className="min-w-0">
+                                                <div className="text-[11px] font-bold uppercase text-purple-700 dark:text-purple-300">
+                                                    AUDIO TRACK (.MP3)
+                                                </div>
+                                                <div className="truncate text-sm font-bold">
+                                                    {activeAsset.file_name}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <audio
+                                            key={activeAsset.id}
+                                            ref={(el) => {
+                                                if (!activeIsMp4) mediaRef.current = el;
+                                            }}
+                                            src={`/media/${activeAsset.id}`}
+                                            controls
+                                            className="w-full"
+                                            onPlay={() => setIsPlaying(true)}
+                                            onPause={() => setIsPlaying(false)}
+                                            onTimeUpdate={(e) =>
+                                                setCurTime(e.currentTarget.currentTime)
+                                            }
+                                            onLoadedMetadata={(e) => {
+                                                e.currentTarget.playbackRate = playbackRate;
+                                                setDurTime(
+                                                    e.currentTarget.duration ||
+                                                        activeAsset.duration_secs
+                                                );
+                                            }}
+                                            onEnded={() => stepTrack(1)}
+                                        />
+                                    </div>
+                                )}
+
+                                {/* Active Track Metadata Card */}
+                                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/70">
+                                    <div className="truncate text-sm font-bold">
+                                        {activeAsset.file_name}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                                        <span className="rounded-md bg-slate-200/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-black dark:bg-slate-800 dark:text-slate-200">
+                                            exports/{activeAsset.vault_name}/
+                                            {activeIsMp4 ? "video" : "audio"}/
+                                        </span>
+                                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-bold dark:border-slate-700">
+                                            <span
+                                                className="h-2 w-2 rounded-full"
+                                                style={{
+                                                    backgroundColor: activeAsset.category_color,
+                                                }}
+                                            />
+                                            {activeAsset.category_name}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+                                        <span>{formatDuration(activeAsset.duration_secs)}</span>
+                                        <span className="font-semibold text-black dark:text-white">
+                                            {formatBytes(activeAsset.size_bytes)}
+                                        </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => openEditAsset(activeAsset)}
+                                            className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                                        >
+                                            Rename / Move
+                                        </button>
+                                        {activeIsMp4 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleExtractMp3(activeAsset.id)}
+                                                className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                                            >
+                                                Save Audio .mp3
+                                            </button>
+                                        )}
+                                        {canDelete && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeleteAsset(activeAsset)}
+                                                className="rounded-lg border border-rose-400/60 p-1.5 text-rose-600 hover:bg-rose-600 hover:text-white dark:text-rose-400"
+                                                title={t(lang, "btn.delete")}
+                                            >
+                                                <Trash2 className="h-4 w-4" />
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="flex aspect-video flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-950/50 dark:text-slate-400">
+                                <Film className="mb-2 h-7 w-7 opacity-60" />
+                                Click any .mp4 video or .mp3 track in the playlist to watch the
+                                live preview here.
+                            </div>
+                        )}
+                    </aside>
+                )}
             </div>
 
             {/* Manage Playlists & Categories Modal */}
@@ -930,6 +1283,89 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                     }
                 }}
             />
+
+            {/* Upload Local Video/Audio Modal (pre-created playlist OR no playlist -> exports/outros/) */}
+            {uploadOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+                    <form
+                        onSubmit={handleUploadMedia}
+                        className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-black shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-base font-bold">{t(lang, "btn.upload_media")}</h3>
+                            <button type="button" onClick={() => setUploadOpen(false)}>
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                            Supports .mp4, .mov, .mkv, .webm, .avi, .m4v, .mp3, .wav, .m4a, .ogg,
+                            .flac (max 10 min · auto-compressed on save).
+                        </p>
+                        <input
+                            type="file"
+                            required
+                            accept=".mp4,.mov,.mkv,.webm,.avi,.m4v,.flv,.wmv,.mp3,.wav,.m4a,.ogg,.flac,.aac,.opus,video/*,audio/*"
+                            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                        />
+                        <input
+                            type="text"
+                            value={uploadName}
+                            onChange={(e) => setUploadName(e.target.value)}
+                            placeholder="Optional custom name (4–128 chars)"
+                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                        />
+                        <select
+                            value={uploadVaultId === "none" ? "none" : String(uploadVaultId)}
+                            onChange={(e) =>
+                                setUploadVaultId(
+                                    e.target.value === "none" ? "none" : Number(e.target.value)
+                                )
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                        >
+                            <option value="none">{t(lang, "lbl.no_playlist")}</option>
+                            {vaults.map((v) => (
+                                <option key={v.id} value={v.id}>
+                                    Playlist: exports/{v.name}/
+                                </option>
+                            ))}
+                        </select>
+                        <select
+                            value={uploadCatId}
+                            onChange={(e) =>
+                                setUploadCatId(
+                                    e.target.value === "" ? "" : Number(e.target.value)
+                                )
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                        >
+                            <option value="">No category</option>
+                            {categories.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                    {c.name}
+                                </option>
+                            ))}
+                        </select>
+                        <div className="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setUploadOpen(false)}
+                                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold dark:border-slate-700"
+                            >
+                                {t(lang, "btn.cancel")}
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={uploading || !uploadFile}
+                                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                            >
+                                {uploading ? "Uploading & Compressing..." : t(lang, "btn.upload_media")}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
 
             {/* Quick Create Playlist Modal */}
             {createFolderOpen && (

@@ -8,6 +8,8 @@ pub mod config;
 pub mod domain;
 #[path = "../../shared/i18n.rs"]
 pub mod i18n;
+#[path = "../../shared/media.rs"]
+pub mod media;
 pub mod mobile;
 #[path = "../../shared/store.rs"]
 pub mod store;

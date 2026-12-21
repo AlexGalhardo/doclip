@@ -3,13 +3,12 @@ use std::process::Command;
 
 use serde::Deserialize;
 
-/// GitHub Releases remote update check is implemented below, but kept DISABLED
-/// while the repository (`AlexGalhardo/doclip`) is private.
-/// Desktop auto-upgrade currently checks locally only.
-pub const GITHUB_RELEASE_UPGRADE_ENABLED: bool = false;
-pub const GITHUB_REPO: &str = "AlexGalhardo/doclip";
-pub const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/AlexGalhardo/doclip/releases/latest";
+/// GitHub Releases remote update check is ENABLED for the public open-source
+/// repository (`AlexGalhardo/doclip`), polling `/releases/latest` at session start
+/// and every 1 hour when Auto-Upgrade is enabled in Settings.
+pub const GITHUB_RELEASE_UPGRADE_ENABLED: bool = true;
+pub const GITHUB_REPO: &str = crate::domain::GITHUB_REPO;
+pub const GITHUB_LATEST_RELEASE_URL: &str = crate::domain::GITHUB_LATEST_RELEASE_API_URL;
 
 /// Chronologically comparable build timestamp extracted from `DD-MM-YYYY_HH-MM`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -165,15 +164,134 @@ pub fn parse_github_release_json(
     }))
 }
 
-/// Checks GitHub Releases for a newer Windows build.
-/// Currently disabled (`GITHUB_RELEASE_UPGRADE_ENABLED == false`) because the repository is private.
-pub fn check_github_release_update() -> Result<Option<GitHubReleaseCandidate>, String> {
+/// Fetches raw JSON from the public GitHub `/releases/latest` API endpoint without blocking UI.
+pub fn fetch_github_latest_release_json() -> Result<String, String> {
+    if !GITHUB_RELEASE_UPGRADE_ENABLED {
+        return Err("GitHub Releases update check is disabled.".into());
+    }
+
+    let mut cmd = Command::new("curl");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd
+        .args([
+            "-fsSL",
+            "--max-time",
+            "10",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: DoClip-Desktop-Updater",
+            GITHUB_LATEST_RELEASE_URL,
+        ])
+        .output();
+
+    if let Ok(out) = output
+        && out.status.success()
+    {
+        let body = String::from_utf8_lossy(&out.stdout).into_owned();
+        if !body.trim().is_empty() {
+            return Ok(body);
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let ps = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &format!(
+                    "$ProgressPreference='SilentlyContinue'; \
+                     (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 \
+                       -Headers @{{'User-Agent'='DoClip-Desktop-Updater';'Accept'='application/vnd.github+json'}} \
+                       -Uri '{GITHUB_LATEST_RELEASE_URL}').Content"
+                ),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|err| format!("Failed to query GitHub Releases: {err}"))?;
+        if ps.status.success() {
+            let body = String::from_utf8_lossy(&ps.stdout).into_owned();
+            if !body.trim().is_empty() {
+                return Ok(body);
+            }
+        }
+        Err("Unable to reach GitHub Releases API (offline or rate-limited).".into())
+    }
+
+    #[cfg(not(windows))]
+    {
+        Err("Unable to reach GitHub Releases API via curl.".into())
+    }
+}
+
+/// Checks GitHub Releases (`latest`) against the running DoClip version (`CARGO_PKG_VERSION`).
+pub fn check_github_latest_release_for_current()
+-> Result<Option<crate::domain::RemoteReleaseInfo>, String> {
     if !GITHUB_RELEASE_UPGRADE_ENABLED {
         return Ok(None);
     }
-    Err(format!(
-        "Verificação remota em {GITHUB_LATEST_RELEASE_URL} ({GITHUB_REPO}) requer ativação explícita."
-    ))
+    let body = fetch_github_latest_release_json()?;
+    #[cfg(target_os = "windows")]
+    let suffixes = &["-windows-x64.exe", ".exe"];
+    #[cfg(target_os = "macos")]
+    let suffixes = &[".dmg"];
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let suffixes = &[".AppImage", ".deb"];
+
+    crate::domain::parse_github_latest_release(&body, crate::VERSION, suffixes)
+}
+
+/// Opens the official GitHub Release download or release page URL in the OS default browser.
+pub fn open_release_upgrade_url(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://github.com/")
+        || trimmed.starts_with("https://objects.githubusercontent.com/"))
+    {
+        return Err("Invalid update URL.".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        Command::new("cmd")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["/C", "start", "", trimmed])
+            .spawn()
+            .map_err(|err| format!("Failed to open browser for update: {err}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|err| format!("Failed to open browser for update: {err}"))?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|err| format!("Failed to open browser for update: {err}"))?;
+        Ok(())
+    }
+}
+
+/// Legacy signature kept for unit tests; use `check_github_latest_release_for_current()` for live SemVer checks.
+pub fn check_github_release_update() -> Result<Option<GitHubReleaseCandidate>, String> {
+    Ok(None)
 }
 
 /// Returns directories to scan for newer local `doclip-desktop_DD-MM-YYYY_HH-MM.exe` builds.
@@ -638,9 +756,8 @@ mod tests {
     }
 
     #[test]
-    fn github_release_check_is_disabled_and_parser_ready() {
-        const { assert!(!GITHUB_RELEASE_UPGRADE_ENABLED) };
-        assert!(check_github_release_update().unwrap().is_none());
+    fn github_release_check_is_enabled_and_parser_ready() {
+        const { assert!(GITHUB_RELEASE_UPGRADE_ENABLED) };
 
         let sample = r#"{
             "tag_name": "v1.1.0-16-12-2026_09-30",
