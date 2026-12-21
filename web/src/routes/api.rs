@@ -9,10 +9,14 @@ pub fn routes(route: &mut Router) {
         v1.get("/history", api::list_history);
         v1.get("/prefs", api::get_prefs);
         v1.put("/prefs", api::update_prefs);
+        v1.get("/updates/check", api::check_updates);
         v1.post("/tools/install-ytdlp", api::install_ytdlp);
 
         v1.post("/vaults", api::create_vault);
         v1.put("/vaults/{id}", api::update_vault);
+        v1.post("/vaults/{id}/cover", api::upload_vault_cover)
+            .middleware(LimitUploads::megabytes(6));
+        v1.delete("/vaults/{id}/cover", api::delete_vault_cover);
         v1.post("/vaults/{id}/move-all", api::move_vault_assets);
         v1.delete("/vaults/{id}", api::delete_vault);
         v1.post("/categories", api::create_category);
@@ -20,6 +24,9 @@ pub fn routes(route: &mut Router) {
         v1.post("/categories/{id}/move-all", api::move_category_assets);
         v1.delete("/categories/{id}", api::delete_category);
 
+        v1.post("/assets/upload", api::upload_media_asset)
+            .middleware(LimitUploads::megabytes(500));
+        v1.post("/assets/compress", api::compress_assets);
         v1.post("/assets/{id}/move", api::move_asset);
         v1.post("/assets/{id}/extract-mp3", api::extract_asset_mp3);
         v1.put("/assets/{id}", api::update_asset);

@@ -5,6 +5,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::domain::AUTO_LOGOUT_OPTIONS;
 use crate::i18n::{Lang, tr};
 use crate::services::backend::reveal_in_explorer;
 use crate::services::updater::{
@@ -25,6 +26,17 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
     let muted = theme.muted_foreground;
     let session_delete_enabled = app.session_delete_enabled;
     let auto_upgrade = app.auto_upgrade;
+    let auto_logout_mins = app.auto_logout_mins;
+    let auto_logout_open = app.auto_logout_dropdown_open;
+    let auto_logout_label = |mins: u32| -> &'static str {
+        match mins {
+            0 => tr(lang, "cfg.auto_logout_never"),
+            5 => tr(lang, "cfg.auto_logout_5m"),
+            15 => tr(lang, "cfg.auto_logout_15m"),
+            30 => tr(lang, "cfg.auto_logout_30m"),
+            _ => tr(lang, "cfg.auto_logout_60m"),
+        }
+    };
     let danger = theme.danger;
     let update_dirs = updater::candidate_update_dirs();
     let local_dir_label = update_dirs
@@ -32,6 +44,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "executable folder".to_string());
     let update_check = app.update_check.clone();
+    let remote_update = app.remote_update.clone();
     let update_error = app.update_error.clone();
 
     let exports_path = app.backend.default_vault_root().to_path_buf();
@@ -101,6 +114,143 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                         }));
                                     if active { btn.primary() } else { btn.outline() }
                                 })),
+                        ),
+                ),
+        )
+        // 0b. Auto-logout inactivity timer dropdown (Nunca, 5m, 15m, 30m default, 1h)
+        .child(
+            v_flex()
+                .p_5()
+                .rounded_xl()
+                .bg(card_bg)
+                .border_1()
+                .border_color(border)
+                .gap_3()
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            Icon::new(IconName::User)
+                                                .small()
+                                                .text_color(indigo()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_base()
+                                                .font_semibold()
+                                                .child(tr(lang, "cfg.auto_logout_title")),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "cfg.auto_logout_desc")),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .min_w(px(210.))
+                                .gap_1()
+                                .child(
+                                    h_flex()
+                                        .id("cfg-auto-logout-trigger")
+                                        .w_full()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_lg()
+                                        .bg(subtle_bg)
+                                        .border_1()
+                                        .border_color(if auto_logout_open {
+                                            indigo()
+                                        } else {
+                                            border
+                                        })
+                                        .text_sm()
+                                        .font_medium()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.auto_logout_dropdown_open =
+                                                !this.auto_logout_dropdown_open;
+                                            cx.notify();
+                                        }))
+                                        .child(auto_logout_label(auto_logout_mins))
+                                        .child(
+                                            Icon::new(if auto_logout_open {
+                                                IconName::ChevronUp
+                                            } else {
+                                                IconName::ChevronDown
+                                            })
+                                            .xsmall()
+                                            .text_color(muted),
+                                        ),
+                                )
+                                .when(auto_logout_open, |el| {
+                                    el.child(
+                                        v_flex()
+                                            .w_full()
+                                            .p_1()
+                                            .rounded_lg()
+                                            .bg(subtle_bg)
+                                            .border_1()
+                                            .border_color(border)
+                                            .gap_0p5()
+                                            .children(AUTO_LOGOUT_OPTIONS.iter().copied().map(
+                                                |opt_mins| {
+                                                    let selected = auto_logout_mins == opt_mins;
+                                                    h_flex()
+                                                        .id(format!(
+                                                            "cfg-auto-logout-opt-{opt_mins}"
+                                                        ))
+                                                        .w_full()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .px_2p5()
+                                                        .py_1p5()
+                                                        .rounded_md()
+                                                        .text_xs()
+                                                        .font_medium()
+                                                        .cursor_pointer()
+                                                        .when(selected, |row| {
+                                                            row.bg(indigo_soft(dark))
+                                                                .text_color(indigo())
+                                                                .font_semibold()
+                                                        })
+                                                        .when(!selected, |row| {
+                                                            row.hover(|s| s.bg(card_bg))
+                                                        })
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                this.set_auto_logout_mins(
+                                                                    opt_mins, window, cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                        .child(auto_logout_label(opt_mins))
+                                                        .when(selected, |row| {
+                                                            row.child(
+                                                                Icon::new(IconName::Check)
+                                                                    .xsmall()
+                                                                    .text_color(indigo()),
+                                                            )
+                                                        })
+                                                },
+                                            )),
+                                    )
+                                }),
                         ),
                 ),
         )
@@ -309,13 +459,76 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                         .text_xs()
                         .text_color(muted)
                         .child(if GITHUB_RELEASE_UPGRADE_ENABLED {
-                            format!("GitHub Releases ({GITHUB_REPO}): Enabled")
-                        } else {
                             format!(
-                                "GitHub Releases ({GITHUB_REPO}): Disabled (private repo — local launcher upgrade active)"
+                                "GitHub Releases ({GITHUB_REPO} · latest): Enabled — checks automatically on session start and every 1 hour"
                             )
+                        } else {
+                            format!("GitHub Releases ({GITHUB_REPO}): Disabled")
                         }),
                 )
+                .when_some(remote_update, |card, remote| {
+                    let orange = Hsla::from(rgb(0xf97316));
+                    let orange_bg = if dark {
+                        Hsla::from(rgb(0x2c1404))
+                    } else {
+                        Hsla::from(rgb(0xfff7ed))
+                    };
+                    card.child(
+                        h_flex()
+                            .p_3()
+                            .rounded_lg()
+                            .bg(orange_bg)
+                            .border_2()
+                            .border_color(orange)
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                v_flex()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_bold()
+                                            .text_color(orange)
+                                            .child(format!(
+                                                "{}: {}",
+                                                tr(lang, "upd.available_title"),
+                                                remote.tag_name
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(if remote.asset_name.is_empty() {
+                                                remote.html_url.clone()
+                                            } else {
+                                                remote.asset_name.clone()
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .id("cfg-apply-remote-update")
+                                    .px_3p5()
+                                    .py_1p5()
+                                    .gap_1p5()
+                                    .items_center()
+                                    .rounded_lg()
+                                    .bg(orange)
+                                    .text_color(gpui_kit::white())
+                                    .text_xs()
+                                    .font_bold()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.trigger_remote_upgrade(window, cx);
+                                    }))
+                                    .child(Icon::new(IconName::ArrowUp))
+                                    .child(tr(lang, "upd.cta")),
+                            ),
+                    )
+                })
                 .when_some(update_error, |card, err| {
                     card.child(div().text_xs().text_color(danger).child(err))
                 })

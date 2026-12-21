@@ -13,10 +13,13 @@ import {
     AlertTriangle,
     Download,
     Languages,
+    Clock,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import {
+    AUTO_LOGOUT_OPTIONS,
     AppPrefs,
+    DEFAULT_AUTO_LOGOUT_MINS,
     SharedProps,
     getSessionDeleteEnabled,
     pushToast,
@@ -165,6 +168,56 @@ export default function Settings({
                     </div>
                 </section>
 
+                {/* 0b. Auto-logout inactivity timer dropdown */}
+                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-2.5">
+                            <Clock className="h-5 w-5 text-indigo-400" />
+                            <div>
+                                <h2 className="text-base font-bold text-white">
+                                    {t(lang, "cfg.auto_logout_title")}
+                                </h2>
+                                <p className="text-xs text-slate-400">
+                                    {t(lang, "cfg.auto_logout_desc")}
+                                </p>
+                            </div>
+                        </div>
+                        <select
+                            aria-label={t(lang, "cfg.auto_logout_title")}
+                            value={prefs.auto_logout_mins ?? DEFAULT_AUTO_LOGOUT_MINS}
+                            onChange={(e) => {
+                                const mins = Number(e.target.value);
+                                const labelMap: Record<number, string> = {
+                                    0: t(lang, "cfg.auto_logout_never"),
+                                    5: t(lang, "cfg.auto_logout_5m"),
+                                    15: t(lang, "cfg.auto_logout_15m"),
+                                    30: t(lang, "cfg.auto_logout_30m"),
+                                    60: t(lang, "cfg.auto_logout_60m"),
+                                };
+                                savePrefs(
+                                    { auto_logout_mins: mins },
+                                    `${t(lang, "cfg.auto_logout_title")}: ${labelMap[mins] ?? `${mins}m`}`
+                                );
+                            }}
+                            className="min-w-[180px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-100 outline-none focus:border-indigo-500"
+                        >
+                            {AUTO_LOGOUT_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                    {opt === 0
+                                        ? t(lang, "cfg.auto_logout_never")
+                                        : opt === 5
+                                          ? t(lang, "cfg.auto_logout_5m")
+                                          : opt === 15
+                                            ? t(lang, "cfg.auto_logout_15m")
+                                            : opt === 30
+                                              ? t(lang, "cfg.auto_logout_30m")
+                                              : t(lang, "cfg.auto_logout_60m")}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                </section>
+
                 {/* 1. Session Delete Guard */}
                 <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -219,7 +272,8 @@ export default function Settings({
                                 </h2>
                             </div>
                             <p className="mt-1 text-xs text-slate-400">
-                                Build {shared.build_display} ({shared.build_tag})
+                                Build {shared.build_display} ({shared.build_tag}) · Checks GitHub
+                                Releases (latest) at session start and every 1 hour.
                             </p>
                         </div>
                         <span
@@ -232,20 +286,57 @@ export default function Settings({
                             {prefs.auto_upgrade ? "Auto-upgrade: ON" : "Auto-upgrade: OFF"}
                         </span>
                     </div>
-                    <div className="mt-4">
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
                         <button
                             type="button"
                             onClick={() =>
                                 savePrefs(
                                     { auto_upgrade: !prefs.auto_upgrade },
                                     !prefs.auto_upgrade
-                                        ? "Auto-upgrade enabled."
+                                        ? "Auto-upgrade enabled (checks GitHub Releases on startup and every 1 hour)."
                                         : "Auto-upgrade disabled."
                                 )
                             }
                             className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800"
                         >
                             {prefs.auto_upgrade ? "Disable auto-upgrade" : "Enable auto-upgrade"}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                try {
+                                    const res = await fetch("/api/v1/updates/check?force=1");
+                                    const data = await res.json();
+                                    if (data.update_available && data.latest) {
+                                        try {
+                                            sessionStorage.setItem(
+                                                "doclip_github_latest_update_v1",
+                                                JSON.stringify({
+                                                    checkedAt: Date.now(),
+                                                    latest: data.latest,
+                                                })
+                                            );
+                                        } catch {
+                                            // ignore
+                                        }
+                                        pushToast(
+                                            "warning",
+                                            `${t(lang, "upd.available_title")}: ${data.latest.tag_name}`
+                                        );
+                                        router.reload();
+                                    } else {
+                                        pushToast(
+                                            "success",
+                                            `Up to date (v${data.current_version ?? shared.app_version ?? "0.12.0"}).`
+                                        );
+                                    }
+                                } catch {
+                                    pushToast("error", "Unable to reach GitHub Releases.");
+                                }
+                            }}
+                            className="rounded-xl bg-orange-500 px-4 py-2 text-sm font-bold text-white hover:bg-orange-600"
+                        >
+                            Check GitHub Releases
                         </button>
                     </div>
                 </section>

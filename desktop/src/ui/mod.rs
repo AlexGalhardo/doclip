@@ -15,7 +15,7 @@ pub mod vault;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputEvent;
@@ -28,8 +28,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    AuthSession, HistoryEntry, MAX_CATEGORIES, MediaAsset, MediaPlatform, TrimRange, VaultFolder,
-    VaultSnapshot, format_bytes, format_duration, normalize_zoom_pct, parse_timestamp,
+    AUTO_UPGRADE_CHECK_INTERVAL_SECS, AuthSession, HistoryEntry, MAX_CATEGORIES, MediaAsset,
+    MediaPlatform, RemoteReleaseInfo, TrimRange, VaultFolder, VaultSnapshot, format_bytes,
+    format_duration, normalize_auto_logout_mins, normalize_zoom_pct, parse_timestamp,
     validate_asset_name,
 };
 use crate::i18n::{Lang, tr};
@@ -47,7 +48,9 @@ use crate::ui::edit_video::{
     EditVideoUiState, TrimDragMode, VisualCropBox, render_edit_video_page,
 };
 use crate::ui::history::render_history_page;
-use crate::ui::library::{LibraryUiState, render_library_page};
+use crate::ui::library::{
+    LibraryUiState, pick_and_upload_media, render_library_page, run_batch_compress_media,
+};
 use crate::ui::mcp::render_mcp_page;
 use crate::ui::modals::{ActiveModal, ManageTab, ModalInputs, render_active_modal};
 use crate::ui::preview::{LocalPreview, PreviewState};
@@ -83,12 +86,17 @@ pub struct DoClipApp {
     pub zoom_pct: u16,
     pub fullscreen: bool,
     pub auto_upgrade: bool,
+    pub auto_logout_mins: u32,
+    pub auto_logout_dropdown_open: bool,
+    pub last_activity_at: Instant,
     /// Session-only safety toggle (always starts `false`, matching Patrimonio).
     pub session_delete_enabled: bool,
     pub update_check: Option<UpdateCheckResult>,
+    pub remote_update: Option<RemoteReleaseInfo>,
     pub update_error: Option<String>,
     pub active_page: PageId,
     pub installing_yt_dlp: bool,
+    pub compressing_media: bool,
 
     pub preview: PreviewState,
     pub vault_ui: VaultUiState,
@@ -107,6 +115,8 @@ pub struct DoClipApp {
     _video_pump_task: Option<Task<()>>,
     _audio_pump_task: Option<Task<()>>,
     _download_poll_task: Option<Task<()>>,
+    _update_poll_task: Option<Task<()>>,
+    _idle_logout_task: Option<Task<()>>,
 }
 
 impl EventEmitter<LogoutRequested> for DoClipApp {}
@@ -129,6 +139,7 @@ impl DoClipApp {
         let zoom_pct = normalize_zoom_pct(prefs.zoom_pct);
         let fullscreen = prefs.fullscreen;
         let auto_upgrade = prefs.auto_upgrade;
+        let auto_logout_mins = normalize_auto_logout_mins(prefs.auto_logout_mins);
 
         apply_theme_and_zoom(dark, zoom_pct, window, cx);
         if fullscreen != window.is_fullscreen() {
@@ -234,7 +245,7 @@ impl DoClipApp {
             },
         );
 
-        Self {
+        let mut app = Self {
             backend,
             snapshot,
             tools,
@@ -246,11 +257,16 @@ impl DoClipApp {
             zoom_pct,
             fullscreen,
             auto_upgrade,
+            auto_logout_mins,
+            auto_logout_dropdown_open: false,
+            last_activity_at: Instant::now(),
             session_delete_enabled: false,
             update_check: None,
+            remote_update: None,
             update_error: None,
             active_page: PageId::Vault,
             installing_yt_dlp: false,
+            compressing_media: false,
             preview,
             vault_ui,
             library_ui,
@@ -267,7 +283,12 @@ impl DoClipApp {
             _video_pump_task: None,
             _audio_pump_task: None,
             _download_poll_task: None,
-        }
+            _update_poll_task: None,
+            _idle_logout_task: None,
+        };
+        app.start_auto_upgrade_monitor(cx);
+        app.start_idle_logout_monitor(cx);
+        app
     }
 
     pub fn reload_snapshot(&mut self) {
@@ -316,6 +337,7 @@ impl DoClipApp {
         prefs.zoom_pct = normalize_zoom_pct(self.zoom_pct);
         prefs.fullscreen = self.fullscreen;
         prefs.auto_upgrade = self.auto_upgrade;
+        prefs.auto_logout_mins = normalize_auto_logout_mins(self.auto_logout_mins);
         let _ = self.backend.save_prefs(&prefs);
     }
 
@@ -517,18 +539,155 @@ impl DoClipApp {
         }
     }
 
+    /// Starts the background GitHub Releases (`latest`) monitor:
+    /// checks immediately at session start and re-checks every 1 hour while `auto_upgrade` is enabled.
+    pub fn start_auto_upgrade_monitor(&mut self, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                let should_check = this
+                    .read_with(cx, |app, _| app.auto_upgrade)
+                    .unwrap_or(false);
+                if should_check {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let res = updater::check_github_latest_release_for_current();
+                        let _ = tx.send(res);
+                    });
+                    let mut result = None;
+                    for _ in 0..80 {
+                        if let Ok(r) = rx.try_recv() {
+                            result = Some(r);
+                            break;
+                        }
+                        cx.background_executor()
+                            .timer(Duration::from_millis(150))
+                            .await;
+                    }
+                    if let Some(Ok(remote_opt)) = result {
+                        let _ = this.update(cx, |app, cx| {
+                            app.remote_update = remote_opt;
+                            cx.notify();
+                        });
+                    }
+                }
+                cx.background_executor()
+                    .timer(Duration::from_secs(AUTO_UPGRADE_CHECK_INTERVAL_SECS))
+                    .await;
+            }
+        });
+        self._update_poll_task = Some(task);
+    }
+
+    /// Starts the background inactivity watchdog that emits `LogoutRequested` after `auto_logout_mins`.
+    pub fn start_idle_logout_monitor(&mut self, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(10))
+                    .await;
+                let should_logout = this
+                    .read_with(cx, |app, _| {
+                        app.auth_enabled
+                            && app.auto_logout_mins > 0
+                            && app.last_activity_at.elapsed()
+                                >= Duration::from_secs(u64::from(app.auto_logout_mins) * 60)
+                    })
+                    .unwrap_or(false);
+                if should_logout {
+                    let _ = this.update(cx, |app, cx| {
+                        app.preview.clear();
+                        cx.emit(LogoutRequested);
+                    });
+                    break;
+                }
+            }
+        });
+        self._idle_logout_task = Some(task);
+    }
+
+    pub fn set_auto_logout_mins(&mut self, mins: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let normalized = normalize_auto_logout_mins(mins);
+        self.auto_logout_mins = normalized;
+        self.auto_logout_dropdown_open = false;
+        self.last_activity_at = Instant::now();
+        self.persist_prefs();
+        let label = match normalized {
+            0 => tr(self.lang, "cfg.auto_logout_never"),
+            5 => tr(self.lang, "cfg.auto_logout_5m"),
+            15 => tr(self.lang, "cfg.auto_logout_15m"),
+            30 => tr(self.lang, "cfg.auto_logout_30m"),
+            _ => tr(self.lang, "cfg.auto_logout_60m"),
+        };
+        self.toast_success(
+            format!("{}: {label}", tr(self.lang, "cfg.auto_logout_title")),
+            window,
+            cx,
+        );
+    }
+
     pub fn toggle_auto_upgrade(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.auto_upgrade = !self.auto_upgrade;
         self.persist_prefs();
+        if self.auto_upgrade {
+            self.start_auto_upgrade_monitor(cx);
+        } else {
+            self.remote_update = None;
+            self._update_poll_task = None;
+        }
         let msg = if self.auto_upgrade {
-            "Auto-upgrade enabled."
+            "Auto-upgrade enabled (checks GitHub Releases on startup and every 1 hour)."
         } else {
             "Auto-upgrade disabled."
         };
         self.toast_success(msg, window, cx);
     }
 
+    pub fn trigger_remote_upgrade(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(UpdateCheckResult::Available(local)) = self.update_check.clone() {
+            self.apply_local_update(local, window, cx);
+            return;
+        }
+        let url = self
+            .remote_update
+            .as_ref()
+            .map(|r| {
+                if !r.download_url.is_empty() {
+                    r.download_url.clone()
+                } else {
+                    r.html_url.clone()
+                }
+            })
+            .unwrap_or_else(|| crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL.to_string());
+        match updater::open_release_upgrade_url(&url) {
+            Ok(()) => self.toast_success(
+                "Opening GitHub Releases to download the latest DoClip version...",
+                window,
+                cx,
+            ),
+            Err(err) => self.toast_error(err, window, cx),
+        }
+    }
+
     pub fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match updater::check_github_latest_release_for_current() {
+            Ok(Some(remote)) => {
+                let tag = remote.tag_name.clone();
+                self.remote_update = Some(remote);
+                self.update_error = None;
+                self.toast_success(
+                    format!("New release available on GitHub: {tag}."),
+                    window,
+                    cx,
+                );
+            }
+            Ok(None) => {
+                self.remote_update = None;
+            }
+            Err(err) => {
+                self.update_error = Some(err);
+            }
+        }
+
         match updater::check_for_update() {
             Ok(result) => {
                 let cleanup = updater::cleanup_obsolete_builds_for_result(&result);
@@ -537,24 +696,32 @@ impl DoClipApp {
                     1 => " 1 old binary removed.".to_string(),
                     n => format!(" {n} old binaries removed."),
                 };
-                self.update_error = None;
-                let msg = match &result {
-                    UpdateCheckResult::Available(u) => format!(
-                        "New local build found: {} (Build {}).{}",
-                        u.file_name, u.build_display, cleanup_note
-                    ),
-                    UpdateCheckResult::UpToDate {
-                        current_display, ..
-                    } => format!("Up to date (Build {current_display}).{cleanup_note}"),
-                };
+                if self.remote_update.is_none() {
+                    self.update_error = None;
+                    let msg = match &result {
+                        UpdateCheckResult::Available(u) => format!(
+                            "New local build found: {} (Build {}).{}",
+                            u.file_name, u.build_display, cleanup_note
+                        ),
+                        UpdateCheckResult::UpToDate {
+                            current_display, ..
+                        } => format!(
+                            "Up to date (v{} · Build {current_display}).{cleanup_note}",
+                            crate::VERSION
+                        ),
+                    };
+                    self.toast_success(msg, window, cx);
+                }
                 self.update_check = Some(result);
-                self.toast_success(msg, window, cx);
             }
             Err(err) => {
-                self.update_error = Some(err.clone());
-                self.toast_error(format!("Update check failed: {err}"), window, cx);
+                if self.remote_update.is_none() {
+                    self.update_error = Some(err.clone());
+                    self.toast_error(format!("Update check failed: {err}"), window, cx);
+                }
             }
         }
+        cx.notify();
     }
 
     pub fn apply_local_update(
@@ -696,6 +863,7 @@ impl DoClipApp {
     /// Switches to another sidebar section, stopping active media streams and clearing
     /// the current video/audio preview context so clips do not bleed across screens.
     pub fn navigate_to(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.last_activity_at = Instant::now();
         if self.active_page != page {
             self.stop_video_player(window, cx);
             self.preview.clear();
@@ -1719,6 +1887,18 @@ impl Render for DoClipApp {
         div()
             .relative()
             .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.last_activity_at = Instant::now();
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, _, _, _| {
+                this.last_activity_at = Instant::now();
+            }))
+            .on_key_down(cx.listener(|this, _, _, _| {
+                this.last_activity_at = Instant::now();
+            }))
             .child(
                 h_flex()
                     .size_full()
@@ -1830,6 +2010,121 @@ impl Render for DoClipApp {
                                                 })
                                         }),
                                     )),
+                            )
+                            // Eye-catching vibrant orange GitHub Release update alert in sidebar
+                            .when_some(
+                                self.remote_update
+                                    .as_ref()
+                                    .map(|r| r.tag_name.clone())
+                                    .or_else(|| match &self.update_check {
+                                        Some(UpdateCheckResult::Available(u)) => {
+                                            Some(u.build_display.clone())
+                                        }
+                                        _ => None,
+                                    }),
+                                |sidebar, new_tag| {
+                                    let orange = Hsla::from(rgb(0xf97316));
+                                    let orange_hover = Hsla::from(rgb(0xea580c));
+                                    let orange_bg = if dark {
+                                        Hsla::from(rgb(0x2c1404))
+                                    } else {
+                                        Hsla::from(rgb(0xfff7ed))
+                                    };
+                                    let orange_text = if dark {
+                                        Hsla::from(rgb(0xfdba74))
+                                    } else {
+                                        Hsla::from(rgb(0xc2410c))
+                                    };
+                                    if side_min {
+                                        sidebar.child(
+                                            h_flex()
+                                                .id("side-update-cta-min")
+                                                .mb_2()
+                                                .justify_center()
+                                                .items_center()
+                                                .py_2()
+                                                .rounded_lg()
+                                                .bg(orange)
+                                                .hover(|s| s.bg(orange_hover))
+                                                .text_color(gpui_kit::white())
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.trigger_remote_upgrade(window, cx);
+                                                }))
+                                                .child(Icon::new(IconName::ArrowUp)),
+                                        )
+                                    } else {
+                                        sidebar.child(
+                                            v_flex()
+                                                .mb_2()
+                                                .p_2p5()
+                                                .gap_1p5()
+                                                .rounded_xl()
+                                                .border_2()
+                                                .border_color(orange)
+                                                .bg(orange_bg)
+                                                .child(
+                                                    h_flex()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .gap_1()
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .font_bold()
+                                                                .text_color(orange)
+                                                                .child(tr(
+                                                                    lang,
+                                                                    "upd.available_title",
+                                                                )),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .px_1p5()
+                                                                .py_0p5()
+                                                                .rounded_full()
+                                                                .bg(orange)
+                                                                .text_xs()
+                                                                .font_bold()
+                                                                .text_color(gpui_kit::white())
+                                                                .child(new_tag),
+                                                        ),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(orange_text)
+                                                        .child(tr(lang, "upd.available_body")),
+                                                )
+                                                .child(
+                                                    h_flex()
+                                                        .id("side-update-cta")
+                                                        .mt_1()
+                                                        .w_full()
+                                                        .py_1p5()
+                                                        .gap_1p5()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .rounded_lg()
+                                                        .bg(orange)
+                                                        .hover(|s| s.bg(orange_hover))
+                                                        .text_color(gpui_kit::white())
+                                                        .text_xs()
+                                                        .font_bold()
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.trigger_remote_upgrade(
+                                                                    window, cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                        .child(Icon::new(IconName::ArrowUp))
+                                                        .child(tr(lang, "upd.cta")),
+                                                ),
+                                        )
+                                    }
+                                },
                             )
                             // Patrimonio-style sidebar footer with <hr/>, Settings, Theme, User+Logout (NO Build badge!)
                             .child(
@@ -2065,6 +2360,39 @@ impl Render for DoClipApp {
                                                         self.vault_ui.selected_vault_id
                                                     };
                                                     hdr.child(
+                                                        Button::new("hdr-btn-upload-media")
+                                                            .outline()
+                                                            .small()
+                                                            .icon(IconName::ArrowUp)
+                                                            .label(tr(lang, "btn.upload_media"))
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    pick_and_upload_media(
+                                                                        this, cur_vid, window, cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                    .child(
+                                                        Button::new("hdr-btn-compress-media")
+                                                            .outline()
+                                                            .small()
+                                                            .icon(IconName::Check)
+                                                            .label(if self.compressing_media {
+                                                                "Compressing...".to_string()
+                                                            } else {
+                                                                tr(lang, "btn.compress_media")
+                                                                    .to_string()
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    run_batch_compress_media(
+                                                                        this, cur_vid, window, cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                    .child(
                                                         Button::new("hdr-btn-manage-library")
                                                             .outline()
                                                             .small()

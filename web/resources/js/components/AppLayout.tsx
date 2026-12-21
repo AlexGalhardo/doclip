@@ -23,8 +23,16 @@ import {
     X,
     ChevronLeft,
     ChevronRight,
+    ArrowUpCircle,
 } from "lucide-react";
-import { SharedProps, ToastItem, dismissToast, pushToast, subscribeToasts } from "../types";
+import {
+    DEFAULT_AUTO_LOGOUT_MINS,
+    SharedProps,
+    ToastItem,
+    dismissToast,
+    pushToast,
+    subscribeToasts,
+} from "../types";
 import { normalizeLang, t } from "../i18n";
 
 interface AppLayoutProps {
@@ -41,6 +49,12 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [sideMin, setSideMin] = useState<boolean>(Boolean(shared.prefs?.side_min));
     const [toasts, setToasts] = useState<ToastItem[]>([]);
+    const [remoteUpdate, setRemoteUpdate] = useState<{
+        tag_name: string;
+        version: string;
+        html_url: string;
+        download_url: string;
+    } | null>(null);
 
     useEffect(() => {
         if (typeof shared.prefs?.side_min === "boolean") {
@@ -81,6 +95,96 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
     ];
 
     useEffect(() => subscribeToasts(setToasts), []);
+
+    // Auto-upgrade check against public GitHub Releases (`latest`) at session start + every 1 hour
+    useEffect(() => {
+        const enabled = shared.prefs?.auto_upgrade !== false;
+        if (!enabled) {
+            setRemoteUpdate(null);
+            return;
+        }
+        const ONE_HOUR_MS = 3600 * 1000;
+        const CACHE_KEY = "doclip_github_latest_update_v1";
+        let cancelled = false;
+
+        const runCheck = async (ignoreSessionCache: boolean) => {
+            if (!ignoreSessionCache) {
+                try {
+                    const raw = sessionStorage.getItem(CACHE_KEY);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (Date.now() - Number(parsed.checkedAt || 0) < ONE_HOUR_MS) {
+                            if (!cancelled) setRemoteUpdate(parsed.latest ?? null);
+                            return;
+                        }
+                    }
+                } catch {
+                    // ignore storage errors
+                }
+            }
+            try {
+                const res = await fetch("/api/v1/updates/check");
+                if (!res.ok) return;
+                const data = await res.json();
+                const latest = data.update_available && data.latest ? data.latest : null;
+                if (!cancelled) setRemoteUpdate(latest);
+                try {
+                    sessionStorage.setItem(
+                        CACHE_KEY,
+                        JSON.stringify({ checkedAt: Date.now(), latest })
+                    );
+                } catch {
+                    // ignore storage errors
+                }
+            } catch {
+                // ignore offline errors
+            }
+        };
+
+        runCheck(false);
+        const timer = window.setInterval(() => {
+            runCheck(true);
+        }, ONE_HOUR_MS);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+        };
+    }, [shared.prefs?.auto_upgrade]);
+
+    // Auto-logout inactivity watchdog (default 30 min; 0 = Never)
+    useEffect(() => {
+        if (!shared.auth) return;
+        const mins = shared.prefs?.auto_logout_mins ?? DEFAULT_AUTO_LOGOUT_MINS;
+        if (!mins || mins <= 0) return;
+        const timeoutMs = mins * 60 * 1000;
+        let lastActive = Date.now();
+        let triggered = false;
+
+        const touch = () => {
+            lastActive = Date.now();
+        };
+        const events: Array<keyof WindowEventMap> = [
+            "mousemove",
+            "mousedown",
+            "keydown",
+            "touchstart",
+            "scroll",
+            "click",
+        ];
+        events.forEach((ev) => window.addEventListener(ev, touch, { passive: true }));
+
+        const interval = window.setInterval(() => {
+            if (!triggered && Date.now() - lastActive >= timeoutMs) {
+                triggered = true;
+                router.post("/logout");
+            }
+        }, 15_000);
+
+        return () => {
+            events.forEach((ev) => window.removeEventListener(ev, touch));
+            window.clearInterval(interval);
+        };
+    }, [shared.auth, shared.prefs?.auto_logout_mins]);
 
     useEffect(() => {
         if (shared.flash?.success) pushToast("success", shared.flash.success);
@@ -225,6 +329,46 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                         );
                     })}
                 </nav>
+
+                {/* Eye-catching vibrant orange GitHub Release update alert in sidebar */}
+                {remoteUpdate && (
+                    <div className="px-2.5 pb-2">
+                        {sideMin ? (
+                            <a
+                                href={remoteUpdate.download_url || remoteUpdate.html_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`${t(lang, "upd.available_title")} ${remoteUpdate.tag_name} — ${t(lang, "upd.cta")}`}
+                                className="flex items-center justify-center rounded-xl bg-orange-500 py-2.5 text-white shadow-lg shadow-orange-950/50 transition hover:bg-orange-600"
+                            >
+                                <ArrowUpCircle className="h-5 w-5" />
+                            </a>
+                        ) : (
+                            <div className="rounded-xl border-2 border-orange-500 bg-orange-500/15 p-3 shadow-lg shadow-orange-950/30">
+                                <div className="flex items-center justify-between gap-1.5">
+                                    <span className="text-xs font-extrabold text-orange-400">
+                                        {t(lang, "upd.available_title")}
+                                    </span>
+                                    <span className="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                        {remoteUpdate.tag_name}
+                                    </span>
+                                </div>
+                                <p className="mt-1 text-[11px] leading-snug text-orange-200/90">
+                                    {t(lang, "upd.available_body")}
+                                </p>
+                                <a
+                                    href={remoteUpdate.download_url || remoteUpdate.html_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-extrabold text-white shadow transition hover:bg-orange-600"
+                                >
+                                    <ArrowUpCircle className="h-4 w-4" />
+                                    {t(lang, "upd.cta")}
+                                </a>
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* Patrimonio-style sidebar footer with <hr/>, Settings link, Theme toggle, User+Logout (NO Build badge) */}
                 <div className="space-y-1.5 px-2.5 pb-4">

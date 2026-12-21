@@ -163,4 +163,56 @@ fn mobile_library_playlist_and_category_rename_move_and_transfer_delete() {
     assert_eq!(asset.vault_id, v2.id);
     assert_eq!(asset.category_id, Some(c2.id));
     assert!(std::path::Path::new(&asset.file_path).is_file());
+
+    // Verify playlist cover validation, import, and removal on MobileBackend
+    let mut png_512 = Vec::with_capacity(32);
+    png_512.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    png_512.extend_from_slice(&13u32.to_be_bytes());
+    png_512.extend_from_slice(b"IHDR");
+    png_512.extend_from_slice(&512u32.to_be_bytes());
+    png_512.extend_from_slice(&512u32.to_be_bytes());
+    png_512.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let (v2_cover, info) = backend
+        .set_vault_cover_from_bytes(v2.id, &png_512)
+        .expect("512x512 cover accepted");
+    assert_eq!((info.width, info.height), (512, 512));
+    assert!(std::path::Path::new(&v2_cover.cover_image_path).is_file());
+    backend.clear_vault_cover(v2.id).expect("clear cover");
+
+    // Verify Auto-logout default (30 min) + persistence + strong account creation + 5 backup codes
+    let prefs = backend.load_prefs().expect("load prefs");
+    assert_eq!(prefs.auto_logout_mins, 30);
+    let mut updated_prefs = prefs;
+    updated_prefs.auto_logout_mins = 5;
+    backend.save_prefs(&updated_prefs).expect("save prefs");
+    assert_eq!(
+        backend
+            .load_prefs()
+            .expect("reloaded prefs")
+            .auto_logout_mins,
+        5
+    );
+
+    assert!(backend.register_user_account("ab", "Strong1!").is_err());
+    assert!(
+        backend
+            .register_user_account("mobuser", "onlylower1")
+            .is_err()
+    );
+    let created = backend
+        .register_user_account("MobUser_7", "Mobile#2026")
+        .expect("register mobile account");
+    assert_eq!(created.session.username, "mobuser_7");
+    assert_eq!(created.backup_codes.len(), 5);
+
+    let first_code = &created.backup_codes[0];
+    let recovered = backend
+        .reset_password_with_backup_code("mobuser_7", first_code, "ResetMob$2027")
+        .expect("recover password");
+    assert_eq!(recovered.username, "mobuser_7");
+    assert!(
+        backend
+            .reset_password_with_backup_code("mobuser_7", first_code, "ReuseFail!2028")
+            .is_err()
+    );
 }

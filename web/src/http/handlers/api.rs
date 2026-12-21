@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::extract::Query;
 use laravel::axum::Json as AxumJson;
@@ -12,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::domain::{
-    CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, normalize_zoom_pct,
-    parse_timestamp, sanitize_filename,
+    CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, normalize_auto_logout_mins,
+    normalize_zoom_pct, parse_timestamp, sanitize_filename,
 };
 use crate::http::inertia::current_tools_status;
 use crate::media::{self, DownloadRequest, EditRequest, Split60Request};
@@ -31,6 +32,14 @@ struct DownloadJobState {
 static DOWNLOAD_JOBS: LazyLock<Mutex<HashMap<String, DownloadJobState>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
+
+struct CachedUpdateCheck {
+    checked_at: Instant,
+    latest: Option<crate::domain::RemoteReleaseInfo>,
+}
+
+static UPDATE_CHECK_CACHE: LazyLock<Mutex<Option<CachedUpdateCheck>>> =
+    LazyLock::new(|| Mutex::new(None));
 
 fn archive_uploaded_file(uploaded: &UploadedFile) -> PathBuf {
     let db_path = resolve_db_path();
@@ -131,6 +140,8 @@ pub struct UpdatePrefsPayload {
     #[serde(default)]
     pub auto_upgrade: Option<bool>,
     #[serde(default)]
+    pub auto_logout_mins: Option<u32>,
+    #[serde(default)]
     pub yt_dlp_cookies_browser: Option<String>,
     #[serde(default)]
     pub yt_dlp_cookies_file: Option<String>,
@@ -160,6 +171,9 @@ pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Re
     }
     if let Some(au) = payload.auto_upgrade {
         prefs.auto_upgrade = au;
+    }
+    if let Some(mins) = payload.auto_logout_mins {
+        prefs.auto_logout_mins = normalize_auto_logout_mins(mins);
     }
     if let Some(browser) = payload.yt_dlp_cookies_browser {
         prefs.yt_dlp_cookies_browser = browser.trim().to_ascii_lowercase();
@@ -233,6 +247,105 @@ pub async fn delete_category(
     }
 }
 
+#[derive(Deserialize, Default)]
+pub struct UpdateCheckQuery {
+    #[serde(default)]
+    pub force: Option<String>,
+}
+
+fn fetch_github_latest_blocking() -> Result<Option<crate::domain::RemoteReleaseInfo>, String> {
+    let mut cmd = std::process::Command::new("curl");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd
+        .args([
+            "-fsSL",
+            "--max-time",
+            "10",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: DoClip-Web-Updater",
+            crate::domain::GITHUB_LATEST_RELEASE_API_URL,
+        ])
+        .output()
+        .map_err(|err| format!("Failed to invoke curl: {err}"))?;
+    if !out.status.success() {
+        return Err("Unable to reach GitHub Releases API.".into());
+    }
+    let body = String::from_utf8_lossy(&out.stdout);
+    crate::domain::parse_github_latest_release(
+        &body,
+        env!("CARGO_PKG_VERSION"),
+        &[".exe", ".dmg", ".AppImage", ".deb"],
+    )
+}
+
+/// Checks GitHub Releases (`latest`) against the running Web version (`CARGO_PKG_VERSION`).
+/// Cached for 5 minutes unless `?force=1` is passed.
+pub async fn check_updates(Query(query): Query<UpdateCheckQuery>) -> Response {
+    let force = query
+        .force
+        .as_deref()
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let prefs = store::load_prefs().await.unwrap_or_default();
+    if !force && !prefs.auto_upgrade {
+        return Json(json!({
+            "auto_upgrade": false,
+            "current_version": env!("CARGO_PKG_VERSION"),
+            "update_available": false,
+            "latest": serde_json::Value::Null,
+        }))
+        .into_response();
+    }
+
+    if !force
+        && let Ok(guard) = UPDATE_CHECK_CACHE.lock()
+        && let Some(cached) = guard.as_ref()
+        && cached.checked_at.elapsed() < Duration::from_secs(300)
+    {
+        return Json(json!({
+            "auto_upgrade": prefs.auto_upgrade,
+            "current_version": env!("CARGO_PKG_VERSION"),
+            "update_available": cached.latest.is_some(),
+            "latest": cached.latest,
+        }))
+        .into_response();
+    }
+
+    let fetched = tokio::task::spawn_blocking(fetch_github_latest_blocking).await;
+    match fetched {
+        Ok(Ok(latest)) => {
+            if let Ok(mut guard) = UPDATE_CHECK_CACHE.lock() {
+                *guard = Some(CachedUpdateCheck {
+                    checked_at: Instant::now(),
+                    latest: latest.clone(),
+                });
+            }
+            Json(json!({
+                "auto_upgrade": prefs.auto_upgrade,
+                "current_version": env!("CARGO_PKG_VERSION"),
+                "update_available": latest.is_some(),
+                "latest": latest,
+            }))
+            .into_response()
+        }
+        Ok(Err(err)) => Json(json!({
+            "auto_upgrade": prefs.auto_upgrade,
+            "current_version": env!("CARGO_PKG_VERSION"),
+            "update_available": false,
+            "latest": serde_json::Value::Null,
+            "error": err,
+        }))
+        .into_response(),
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
 /// Downloads official `yt-dlp.exe` into `%LOCALAPPDATA%\DoClip\bin\yt-dlp.exe`.
 pub async fn install_ytdlp() -> Response {
     let result = tokio::task::spawn_blocking(media::install_yt_dlp_windows).await;
@@ -298,6 +411,39 @@ pub async fn update_vault(
     )
     .await
     {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+#[derive(Deserialize, Validate)]
+#[validate(anyone)]
+pub struct VaultCoverUploadForm {
+    #[validate(required)]
+    pub cover: UploadedFile,
+}
+
+/// Validates (PNG/JPEG/WebP, 256..=4096 px, <= 5 MB, ratio <= 1.5:1) and stores a playlist cover image.
+pub async fn upload_vault_cover(
+    Params(id): Params<i64>,
+    Valid(form): Valid<VaultCoverUploadForm>,
+) -> Response {
+    match store::set_vault_cover_from_file(id, form.cover.path()).await {
+        Ok((vault, info)) => Json(json!({
+            "ok": true,
+            "vault": vault,
+            "width": info.width,
+            "height": info.height,
+            "format": info.format.extension(),
+        }))
+        .into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+/// Removes a playlist's custom cover artwork and reverts to the default monogram tile.
+pub async fn delete_vault_cover(Params(id): Params<i64>) -> Response {
+    match store::clear_vault_cover(id).await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
     }
@@ -442,7 +588,7 @@ pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
         thumbnail_path: String::new(),
     };
 
-    match store::create_asset(&record).await {
+    match store::create_asset_with_compressed(&record, processed.compressed).await {
         Ok(new_id) => {
             let created = store::find_asset(new_id).await.ok().flatten();
             Json(json!({ "asset": created }))
@@ -451,6 +597,169 @@ pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
         }
         Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
     }
+}
+
+#[derive(Deserialize, Validate)]
+#[validate(anyone)]
+pub struct MediaUploadForm {
+    #[validate(required)]
+    pub media: UploadedFile,
+    #[serde(default)]
+    pub vault_id: Option<String>,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub custom_name: Option<String>,
+}
+
+/// Uploads a local video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...) or audio
+/// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a pre-created playlist OR without a
+/// playlist (defaults to `exports/outros/`), enforcing <= 10 min and auto-compressing via FFmpeg.
+pub async fn upload_media_asset(Valid(form): Valid<MediaUploadForm>) -> Response {
+    let requested_vault_id = form
+        .vault_id
+        .as_deref()
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .filter(|&id| id > 0);
+    let category_id = form
+        .category_id
+        .as_deref()
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .filter(|&id| id > 0);
+    let vault = match store::resolve_upload_target_vault(requested_vault_id).await {
+        Ok(v) => v,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    };
+
+    let archived_path = archive_uploaded_file(&form.media);
+    let custom_name = form
+        .custom_name
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::path::Path::new(form.media.client_name())
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(ToString::to_string)
+        });
+    let tools = resolve_tools().await;
+    let db_path = resolve_db_path();
+    let thumb_dir = store::resolve_thumb_dir(&db_path);
+    let out_dir = PathBuf::from(&vault.folder_path);
+
+    let processed = match tokio::task::spawn_blocking(move || {
+        media::import_local_media_to_vault(
+            &tools,
+            &archived_path,
+            custom_name.as_deref(),
+            &out_dir,
+            &thumb_dir,
+        )
+    })
+    .await
+    {
+        Ok(Ok(res)) => res,
+        Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+
+    let record = NewAssetRecord {
+        vault_id: vault.id,
+        category_id,
+        title: processed.title,
+        file_name: processed.file_name,
+        file_path: processed.file_path.to_string_lossy().to_string(),
+        format: processed.format.extension().to_string(),
+        platform: "local".into(),
+        source_url: String::new(),
+        duration_secs: processed.duration_secs,
+        width: processed.width,
+        height: processed.height,
+        size_bytes: processed.size_bytes,
+        thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+    };
+    match store::create_asset_with_compressed(&record, processed.compressed).await {
+        Ok(id) => {
+            let asset = store::find_asset(id).await.ok().flatten();
+            Json(json!({ "ok": true, "asset": asset }))
+                .into_response()
+                .with_status(StatusCode::CREATED)
+        }
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub struct CompressAssetsPayload {
+    #[serde(default)]
+    pub vault_id: Option<i64>,
+    #[serde(default)]
+    pub asset_id: Option<i64>,
+}
+
+/// Compresses all uncompressed `.mp4` and `.mp3` assets (filtered by optional `vault_id` or `asset_id`),
+/// skipping every asset already marked `compressed == true`.
+pub async fn compress_assets(AxumJson(payload): AxumJson<CompressAssetsPayload>) -> Response {
+    let tools = resolve_tools().await;
+    if tools.ffmpeg.is_none() {
+        return json_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "FFmpeg not found. Install FFmpeg to compress videos and audios.",
+        );
+    }
+    let snap = match store::load_snapshot().await {
+        Ok(s) => s,
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+    let targets: Vec<_> = snap
+        .assets
+        .into_iter()
+        .filter(|a| payload.asset_id.is_none_or(|aid| a.id == aid))
+        .filter(|a| payload.vault_id.is_none_or(|vid| a.vault_id == vid))
+        .collect();
+
+    let mut summary = media::CompressionBatchSummary::default();
+    for asset in targets {
+        if asset.compressed {
+            summary.skipped_already_compressed += 1;
+            continue;
+        }
+        let fmt = if asset.format.eq_ignore_ascii_case("mp3") {
+            DownloadFormat::Mp3
+        } else {
+            DownloadFormat::Mp4
+        };
+        let path = PathBuf::from(&asset.file_path);
+        let t = tools.clone();
+        let res =
+            tokio::task::spawn_blocking(move || media::compress_media_in_place(&t, &path, fmt))
+                .await;
+        match res {
+            Ok(Ok(info)) => {
+                let _ = store::mark_asset_compressed(
+                    asset.id,
+                    info.final_bytes,
+                    info.width,
+                    info.height,
+                    info.saved_bytes,
+                )
+                .await;
+                summary.compressed_count += 1;
+                summary.saved_bytes = summary.saved_bytes.saturating_add(info.saved_bytes);
+            }
+            _ => {
+                summary.failed_count += 1;
+            }
+        }
+    }
+
+    Json(json!({
+        "ok": true,
+        "compressed_count": summary.compressed_count,
+        "skipped_already_compressed": summary.skipped_already_compressed,
+        "failed_count": summary.failed_count,
+        "saved_bytes": summary.saved_bytes,
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -528,7 +837,7 @@ pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Res
         thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
     };
 
-    match store::create_asset(&record).await {
+    match store::create_asset_with_compressed(&record, processed.compressed).await {
         Ok(id) => {
             let asset = store::find_asset(id).await.ok().flatten();
             Json(json!({ "asset": asset }))
@@ -843,7 +1152,7 @@ async fn execute_edit(params: EditParams) -> Response {
         thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
     };
 
-    match store::create_asset(&record).await {
+    match store::create_asset_with_compressed(&record, processed.compressed).await {
         Ok(id) => {
             let asset = store::find_asset(id).await.ok().flatten();
             Json(json!({ "asset": asset }))

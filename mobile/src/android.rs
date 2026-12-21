@@ -66,6 +66,11 @@ impl PlatformBridge for AndroidBridge {
         self.call("pickVideo", &[purpose])
     }
 
+    fn pick_image(&self, vault_id: i64) -> Result<(), String> {
+        let vid = vault_id.to_string();
+        self.call("pickImage", &[&vid])
+    }
+
     fn trim_video(
         &self,
         input_path: &str,
@@ -120,6 +125,14 @@ impl PlatformBridge for AndroidBridge {
     fn copy_to_clipboard(&self, text: &str) -> Result<(), String> {
         self.call("copyToClipboard", &[text])
     }
+
+    fn check_github_release(&self) {
+        let _ = self.call("startAutoUpgradeMonitor", &[]);
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.call("openExternalUrl", &[url])
+    }
 }
 
 fn on_window(op: impl FnOnce(DoClipWindow) + Send + 'static) {
@@ -168,6 +181,39 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onVideoPicked
                     h,
                     sz,
                 );
+            }
+        });
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onGithubReleaseChecked(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    json_body: JString<'_>,
+) {
+    let Ok(body) = env.get_string(&json_body).map(String::from) else {
+        return;
+    };
+    on_window(move |ui| {
+        mobile::handle_github_release_json(&ui, &body);
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onImagePicked(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    vault_id: i64,
+    path: JString<'_>,
+) {
+    let Ok(path) = env.get_string(&path).map(String::from) else {
+        return;
+    };
+    on_window(move |ui| {
+        CONTROLLER.with(|cell| {
+            if let Some(ctrl) = cell.borrow().as_ref() {
+                mobile::handle_image_picked(ctrl, &ui, vault_id, &path);
             }
         });
     });

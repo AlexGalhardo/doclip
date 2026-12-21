@@ -421,4 +421,133 @@ fn desktop_library_playlist_and_category_rename_move_and_transfer_delete() {
             )
             .expect("delete empty playlist");
     }
+
+    // 6. Playlist cover image validation, import, persistence, and removal
+    let mut png_512 = Vec::with_capacity(32);
+    png_512.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    png_512.extend_from_slice(&13u32.to_be_bytes());
+    png_512.extend_from_slice(b"IHDR");
+    png_512.extend_from_slice(&512u32.to_be_bytes());
+    png_512.extend_from_slice(&512u32.to_be_bytes());
+    png_512.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+
+    let (updated_v, info) = backend
+        .set_vault_cover_from_bytes(pl_b.id, &png_512)
+        .expect("512x512 PNG cover accepted");
+    assert_eq!((info.width, info.height), (512, 512));
+    assert!(std::path::Path::new(&updated_v.cover_image_path).is_file());
+
+    // Reject too-small 128x128 cover
+    let mut png_small = png_512.clone();
+    png_small[16..20].copy_from_slice(&128u32.to_be_bytes());
+    png_small[20..24].copy_from_slice(&128u32.to_be_bytes());
+    assert!(
+        backend
+            .set_vault_cover_from_bytes(pl_b.id, &png_small)
+            .is_err()
+    );
+
+    backend
+        .clear_vault_cover(pl_b.id)
+        .expect("clear playlist cover");
+    let snap_after_clear = backend.load_snapshot().expect("snap after clear");
+    let pl_b_after = snap_after_clear
+        .vaults
+        .iter()
+        .find(|v| v.id == pl_b.id)
+        .expect("pl_b present");
+    assert!(pl_b_after.cover_image_path.is_empty());
+
+    // 7. Upload without playlist (falls back to exports/outros/) + auto-compress + batch skip already-compressed
+    if let Some(ffmpeg) = backend.discover_tools().ffmpeg {
+        let upload_src = tmp.path().join("sample_upload_clip.mkv");
+        let st = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=2:size=320x240:rate=15",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-c:v",
+                "libopenh264",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&upload_src)
+            .status()
+            .expect("generate mkv sample");
+        if st.success() && upload_src.is_file() {
+            let uploaded = backend
+                .import_local_media(&upload_src, Some("uploaded_no_playlist"), None, None)
+                .expect("upload mkv without playlist -> outros");
+            assert_eq!(uploaded.vault_name, "outros");
+            assert_eq!(uploaded.format, "mp4");
+            assert!(
+                uploaded.compressed,
+                "uploaded video must be marked compressed"
+            );
+
+            // Batch compress must skip already-compressed assets!
+            let batch = backend
+                .compress_uncompressed_assets(Some(uploaded.vault_id))
+                .expect("batch compress outros");
+            assert!(batch.skipped_already_compressed >= 1);
+            assert_eq!(batch.compressed_count, 0);
+        }
+    }
+
+    // 8. Auto-logout default (30 min) + persistence + First-time setup account creation + 5 backup codes
+    let prefs = backend.load_prefs().expect("load default prefs");
+    assert_eq!(prefs.auto_logout_mins, 30);
+    let mut updated_prefs = prefs;
+    updated_prefs.auto_logout_mins = 15;
+    backend
+        .save_prefs(&updated_prefs)
+        .expect("save auto_logout_mins");
+    assert_eq!(
+        backend.load_prefs().expect("reload prefs").auto_logout_mins,
+        15
+    );
+
+    // Reject weak password & short username
+    assert!(backend.register_user_account("abc", "Strong1!").is_err());
+    assert!(
+        backend
+            .register_user_account("joao_dev", "weakpass")
+            .is_err()
+    );
+
+    let created = backend
+        .register_user_account("Joao_Dev", "MyClip#2026")
+        .expect("register strong user");
+    assert_eq!(created.session.username, "joao_dev");
+    assert_eq!(created.backup_codes.len(), 5);
+    assert!(
+        backend
+            .load_prefs()
+            .expect("setup completed")
+            .setup_completed
+    );
+
+    // Recover password using 1 of the 5 backup codes (single-use)
+    let first_code = &created.backup_codes[0];
+    let recovered = backend
+        .reset_password_with_backup_code("joao_dev", first_code, "NewClip$2027")
+        .expect("recover password with valid backup code");
+    assert_eq!(recovered.username, "joao_dev");
+
+    // Reusing the exact same backup code must be rejected
+    assert!(
+        backend
+            .reset_password_with_backup_code("joao_dev", first_code, "Another$2028")
+            .is_err()
+    );
+
+    // New password authenticates cleanly
+    let users = backend.list_users().expect("list users");
+    assert!(app::auth::authenticate_with_users("joao_dev", "NewClip$2027", &users).is_some());
 }

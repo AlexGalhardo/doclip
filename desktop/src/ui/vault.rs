@@ -843,7 +843,20 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                                         .when(is_active, |d| d.font_bold())
                                                         .truncate()
                                                         .child(asset.file_name.clone()),
-                                                ),
+                                                )
+                                                .when(asset.compressed, |row| {
+                                                    row.child(
+                                                        div()
+                                                            .px_1()
+                                                            .py_0p5()
+                                                            .rounded_full()
+                                                            .bg(Hsla::from(rgb(0x1db954)))
+                                                            .text_xs()
+                                                            .font_bold()
+                                                            .text_color(gpui_kit::black())
+                                                            .child("✓"),
+                                                    )
+                                                }),
                                         )
                                         .child(
                                             div()

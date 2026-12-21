@@ -1,17 +1,20 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{DoClipApp, LogoutRequested};
-use crate::auth;
+use crate::auth::{self, USERNAME_MAX_LEN, USERNAME_MIN_LEN};
 use crate::domain::AuthSession;
 use crate::i18n::{Lang, tr};
 use crate::services::backend::DesktopBackend;
 use crate::ui::assets::LOGO_ASSET_PATH;
-use crate::ui::common::apply_theme_and_zoom;
+use crate::ui::common::{apply_theme_and_zoom, spotify_green};
 
-const LOGIN_FORM_WIDTH: f32 = 280.0;
+const LOGIN_FORM_WIDTH: f32 = 340.0;
 
 /// Returns `true` when the keystroke is a bare `F11` press (ignoring laptop `Fn` modifier).
 #[must_use]
@@ -23,15 +26,15 @@ pub fn is_fullscreen_shortcut(keystroke: &Keystroke) -> bool {
         && !keystroke.modifiers.platform
 }
 
-/// Root view toggling between flat Login screen (Patrimonio style) and authenticated `DoClipApp`,
-/// while keeping the global `F11` fullscreen shortcut active across the whole desktop window.
+/// Root view toggling between Auth flows (First-Time Setup / Create Account / 5 Backup Codes /
+/// Login / Backup Code Recovery) and authenticated `DoClipApp`, while keeping `F11` active.
 pub struct DesktopRoot {
     state: RootState,
     _keystroke_sub: Subscription,
 }
 
 enum RootState {
-    Login(LoginForm),
+    Auth(LoginForm),
     App {
         app: Entity<DoClipApp>,
         backend: DesktopBackend,
@@ -39,13 +42,29 @@ enum RootState {
     },
 }
 
+#[derive(Clone)]
+enum AuthMode {
+    Login,
+    Register {
+        is_first_setup: bool,
+    },
+    BackupCodes {
+        session: AuthSession,
+        codes: Vec<String>,
+        copied: bool,
+    },
+    Recover,
+}
+
 pub struct LoginForm {
     backend: DesktopBackend,
+    mode: AuthMode,
     username: Entity<InputState>,
     password: Entity<InputState>,
+    backup_code: Entity<InputState>,
     dark: bool,
     lang: Lang,
-    invalid: bool,
+    error_msg: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -54,7 +73,16 @@ impl DesktopRoot {
         let state = if !auth::enabled() {
             Self::open_app(backend, AuthSession::direct_access(), false, window, cx)
         } else {
-            Self::login_screen(backend, window, cx)
+            let prefs = backend.load_prefs().unwrap_or_default();
+            let users = backend.list_users().unwrap_or_default();
+            let initial_mode = if !prefs.setup_completed && users.len() <= 1 {
+                AuthMode::Register {
+                    is_first_setup: true,
+                }
+            } else {
+                AuthMode::Login
+            };
+            Self::auth_screen(backend, initial_mode, window, cx)
         };
 
         let weak_root = cx.weak_entity();
@@ -83,7 +111,7 @@ impl DesktopRoot {
                     app.toggle_fullscreen(window, cx);
                 });
             }
-            RootState::Login(form) => {
+            RootState::Auth(form) => {
                 let next = !window.is_fullscreen();
                 window.toggle_fullscreen();
                 let mut prefs = form.backend.load_prefs().unwrap_or_default();
@@ -94,8 +122,9 @@ impl DesktopRoot {
         }
     }
 
-    fn login_screen(
+    fn auth_screen(
         backend: DesktopBackend,
+        mode: AuthMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> RootState {
@@ -107,37 +136,93 @@ impl DesktopRoot {
             window.toggle_fullscreen();
         }
 
+        let is_login = matches!(mode, AuthMode::Login);
         let username = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder("alex");
-            input.set_value("alex", window, cx);
+            let mut input = InputState::new(window, cx).placeholder("username (4-16 lowercase)");
+            if is_login {
+                input.set_value("alex", window, cx);
+            }
             input
         });
         let password = cx.new(|cx| InputState::new(window, cx).masked(true));
+        let backup_code = cx.new(|cx| InputState::new(window, cx).placeholder("XXXX-XXXX"));
 
-        let submit_sub = cx.subscribe_in(&password, window, |this, _, event, window, cx| {
+        // Live lowercase + length (max 16) normalization while typing username
+        let user_change =
+            cx.subscribe_in(
+                &username,
+                window,
+                |this, input, event, window, cx| match event {
+                    InputEvent::Change => {
+                        let cur = input.read(cx).value().to_string();
+                        let clean = auth::sanitize_username_input(&cur);
+                        if clean != cur {
+                            input.update(cx, |s, cx| s.set_value(clean, window, cx));
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        this.submit(window, cx);
+                    }
+                    _ => {}
+                },
+            );
+        let pass_sub = cx.subscribe_in(
+            &password,
+            window,
+            |this, _, event, window, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => this.submit(window, cx),
+                _ => {}
+            },
+        );
+        let code_sub = cx.subscribe_in(&backup_code, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.submit(window, cx);
             }
         });
-        let user_enter = cx.subscribe_in(&username, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.submit(window, cx);
-            }
-        });
 
-        password.update(cx, |input, cx| {
-            input.focus(window, cx);
-        });
+        if is_login {
+            password.update(cx, |input, cx| input.focus(window, cx));
+        } else {
+            username.update(cx, |input, cx| input.focus(window, cx));
+        }
 
-        RootState::Login(LoginForm {
+        RootState::Auth(LoginForm {
             backend,
+            mode,
             username,
             password,
+            backup_code,
             dark,
             lang,
-            invalid: false,
-            _subs: vec![submit_sub, user_enter],
+            error_msg: None,
+            _subs: vec![user_change, pass_sub, code_sub],
         })
+    }
+
+    fn switch_mode(&mut self, next_mode: AuthMode, window: &mut Window, cx: &mut Context<Self>) {
+        let RootState::Auth(form) = &mut self.state else {
+            return;
+        };
+        form.mode = next_mode.clone();
+        form.error_msg = None;
+        form.password
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        form.backup_code
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        if matches!(next_mode, AuthMode::Register { .. }) {
+            form.username
+                .update(cx, |s, cx| s.set_value("", window, cx));
+            form.username.update(cx, |s, cx| s.focus(window, cx));
+        } else if matches!(next_mode, AuthMode::Login) {
+            if form.username.read(cx).value().trim().is_empty() {
+                form.username
+                    .update(cx, |s, cx| s.set_value("alex", window, cx));
+            }
+            form.password.update(cx, |s, cx| s.focus(window, cx));
+        }
+        cx.notify();
     }
 
     fn open_app(
@@ -164,12 +249,12 @@ impl DesktopRoot {
             return;
         };
         let backend = backend.clone();
-        self.state = Self::login_screen(backend, window, cx);
+        self.state = Self::auth_screen(backend, AuthMode::Login, window, cx);
         cx.notify();
     }
 
     fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let RootState::Login(form) = &mut self.state else {
+        let RootState::Auth(form) = &mut self.state else {
             return;
         };
         form.dark = !form.dark;
@@ -185,39 +270,114 @@ impl DesktopRoot {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let RootState::Login(form) = &mut self.state else {
+        let RootState::Auth(form) = &mut self.state else {
             return;
         };
-        let users = form.backend.list_users().unwrap_or_default();
+        let mode = form.mode.clone();
         let username = form.username.read(cx).value().to_string();
         let password = form.password.read(cx).value().to_string();
+        let backup_code = form.backup_code.read(cx).value().to_string();
 
-        if let Some(session) = auth::authenticate_with_users(&username, &password, &users) {
-            let backend = form.backend.clone();
-            self.state = Self::open_app(backend, session, true, window, cx);
-        } else {
-            form.invalid = true;
-            form.password.update(cx, |input, cx| {
-                input.set_value("", window, cx);
-                input.focus(window, cx);
-            });
+        match mode {
+            AuthMode::Login => {
+                let users = form.backend.list_users().unwrap_or_default();
+                if let Some(session) = auth::authenticate_with_users(&username, &password, &users) {
+                    let _ = form.backend.mark_setup_completed();
+                    let backend = form.backend.clone();
+                    self.state = Self::open_app(backend, session, true, window, cx);
+                } else {
+                    form.error_msg = Some(tr(form.lang, "login.invalid").to_string());
+                    form.password.update(cx, |input, cx| {
+                        input.set_value("", window, cx);
+                        input.focus(window, cx);
+                    });
+                }
+            }
+            AuthMode::Register { .. } => {
+                match form.backend.register_user_account(&username, &password) {
+                    Ok(created) => {
+                        form.error_msg = None;
+                        form.mode = AuthMode::BackupCodes {
+                            session: created.session,
+                            codes: created.backup_codes,
+                            copied: false,
+                        };
+                    }
+                    Err(err) => {
+                        form.error_msg = Some(err);
+                    }
+                }
+            }
+            AuthMode::Recover => {
+                match form.backend.reset_password_with_backup_code(
+                    &username,
+                    &backup_code,
+                    &password,
+                ) {
+                    Ok(session) => {
+                        let backend = form.backend.clone();
+                        self.state = Self::open_app(backend, session, true, window, cx);
+                    }
+                    Err(err) => {
+                        form.error_msg = Some(err);
+                    }
+                }
+            }
+            AuthMode::BackupCodes { session, .. } => {
+                let backend = form.backend.clone();
+                self.state = Self::open_app(backend, session, true, window, cx);
+            }
         }
         cx.notify();
     }
 }
 
+fn render_password_check_row(
+    label: &'static str,
+    met: bool,
+    dark: bool,
+    muted: Hsla,
+) -> impl IntoElement {
+    let ok_col = spotify_green(dark);
+    h_flex()
+        .items_center()
+        .gap_1p5()
+        .child(
+            div()
+                .text_xs()
+                .font_bold()
+                .text_color(if met { ok_col } else { muted })
+                .child(if met { "✓" } else { "○" }),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(if met { ok_col } else { muted })
+                .child(label),
+        )
+}
+
 impl Render for DesktopRoot {
+    #[allow(clippy::too_many_lines)]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let form = match &self.state {
             RootState::App { app, .. } => return app.clone().into_any_element(),
-            RootState::Login(form) => form,
+            RootState::Auth(form) => form,
         };
         let theme = cx.theme();
         let danger = theme.danger;
+        let muted = theme.muted_foreground;
+        let border = theme.border;
+        let sec_bg = theme.secondary;
         let dark = form.dark;
         let lang = form.lang;
+        let mode = form.mode.clone();
+        let cur_user = form.username.read(cx).value().to_string();
+        let cur_pass = form.password.read(cx).value().to_string();
+        let pw_checks = auth::evaluate_password_strength(&cur_pass);
+        let user_len_ok = (USERNAME_MIN_LEN..=USERNAME_MAX_LEN).contains(&cur_user.len());
+        let error_msg = form.error_msg.clone();
 
-        // Flat login layout directly on background (no card box, no subtitle — Patrimonio pattern)
         v_flex()
             .size_full()
             .bg(theme.background)
@@ -228,24 +388,124 @@ impl Render for DesktopRoot {
                     .flex_1()
                     .justify_center()
                     .items_center()
-                    .gap_5()
+                    .gap_4()
                     .px_4()
                     .child(
                         v_flex()
                             .items_center()
-                            .gap_2()
+                            .gap_1p5()
                             .child(
                                 img(LOGO_ASSET_PATH)
-                                    .size(px(80.))
+                                    .size(px(72.))
                                     .rounded_xl()
                                     .object_fit(ObjectFit::Contain),
                             )
-                            .child(div().text_xl().font_bold().child("DoClip")),
+                            .child(div().text_xl().font_bold().child("DoClip"))
+                            .child(div().text_xs().text_color(muted).child(match &mode {
+                                AuthMode::Login => tr(lang, "login.submit"),
+                                AuthMode::Register {
+                                    is_first_setup: true,
+                                } => tr(lang, "auth.setup_title"),
+                                AuthMode::Register {
+                                    is_first_setup: false,
+                                } => tr(lang, "auth.create_account"),
+                                AuthMode::BackupCodes { .. } => tr(lang, "auth.backup_codes_title"),
+                                AuthMode::Recover => tr(lang, "auth.forgot_backup"),
+                            })),
                     )
-                    .child(
-                        v_flex()
+                    .child(match mode {
+                        AuthMode::BackupCodes {
+                            session,
+                            codes,
+                            copied,
+                        } => {
+                            let all_codes_text = codes.join("\n");
+                            let session_enter = session.clone();
+                            v_flex()
+                                .w(px(LOGIN_FORM_WIDTH + 40.0))
+                                .p_4()
+                                .gap_3()
+                                .rounded_xl()
+                                .border_1()
+                                .border_color(spotify_green(dark))
+                                .bg(sec_bg)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "auth.backup_codes_hint")),
+                                )
+                                .child(v_flex().gap_1p5().children(codes.iter().enumerate().map(
+                                    |(idx, code)| {
+                                        h_flex()
+                                            .px_3()
+                                            .py_1p5()
+                                            .justify_between()
+                                            .rounded_lg()
+                                            .border_1()
+                                            .border_color(border)
+                                            .bg(theme.background)
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .child(format!("#{}", idx + 1)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_bold()
+                                                    .child(code.clone()),
+                                            )
+                                    },
+                                )))
+                                .child(
+                                    Button::new("backup-copy-all")
+                                        .outline()
+                                        .w_full()
+                                        .icon(IconName::Copy)
+                                        .label(if copied {
+                                            "✓ Copied all 5 backup codes"
+                                        } else {
+                                            "Copy all 5 backup codes"
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                all_codes_text.clone(),
+                                            ));
+                                            if let RootState::Auth(f) = &mut this.state
+                                                && let AuthMode::BackupCodes { copied, .. } =
+                                                    &mut f.mode
+                                            {
+                                                *copied = true;
+                                            }
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("backup-continue")
+                                        .primary()
+                                        .w_full()
+                                        .label("I saved my codes — Continue")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            if let RootState::Auth(f) = &this.state {
+                                                let backend = f.backend.clone();
+                                                this.state = Self::open_app(
+                                                    backend,
+                                                    session_enter.clone(),
+                                                    true,
+                                                    window,
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            }
+                                        })),
+                                )
+                                .into_any_element()
+                        }
+                        AuthMode::Login => v_flex()
                             .w(px(LOGIN_FORM_WIDTH))
-                            .gap_3p5()
+                            .gap_3()
                             .child(
                                 v_flex()
                                     .gap_1()
@@ -272,18 +532,11 @@ impl Render for DesktopRoot {
                                             .mask_toggle(),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .h_4()
-                                    .text_center()
-                                    .text_xs()
-                                    .text_color(danger)
-                                    .child(if form.invalid {
-                                        tr(lang, "login.invalid")
-                                    } else {
-                                        ""
-                                    }),
-                            )
+                            .when_some(error_msg, |col, msg| {
+                                col.child(
+                                    div().text_center().text_xs().text_color(danger).child(msg),
+                                )
+                            })
                             .child(
                                 Button::new("login-submit")
                                     .primary()
@@ -292,14 +545,231 @@ impl Render for DesktopRoot {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit(window, cx);
                                     })),
-                            ),
-                    ),
+                            )
+                            .child(
+                                Button::new("login-goto-register")
+                                    .outline()
+                                    .w_full()
+                                    .label(tr(lang, "auth.create_account"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.switch_mode(
+                                            AuthMode::Register {
+                                                is_first_setup: false,
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                Button::new("login-goto-recover")
+                                    .ghost()
+                                    .small()
+                                    .w_full()
+                                    .label(tr(lang, "auth.forgot_backup"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.switch_mode(AuthMode::Recover, window, cx);
+                                    })),
+                            )
+                            .into_any_element(),
+                        AuthMode::Register { .. } => v_flex()
+                            .w(px(LOGIN_FORM_WIDTH))
+                            .gap_2p5()
+                            .child(
+                                v_flex()
+                                    .gap_1()
+                                    .child(
+                                        h_flex()
+                                            .justify_between()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_medium()
+                                                    .child(tr(lang, "login.username")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(if user_len_ok {
+                                                        spotify_green(dark)
+                                                    } else {
+                                                        muted
+                                                    })
+                                                    .child(format!(
+                                                        "{}/{USERNAME_MAX_LEN} (min {USERNAME_MIN_LEN}, lowercase)",
+                                                        cur_user.len()
+                                                    )),
+                                            ),
+                                    )
+                                    .child(Input::new(&form.username).id("reg-username")),
+                            )
+                            .child(
+                                v_flex()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .child(tr(lang, "login.password")),
+                                    )
+                                    .child(
+                                        Input::new(&form.password)
+                                            .id("reg-password")
+                                            .mask_toggle(),
+                                    ),
+                            )
+                            // Live strong-password checklist
+                            .child(
+                                v_flex()
+                                    .p_2p5()
+                                    .gap_1()
+                                    .rounded_lg()
+                                    .border_1()
+                                    .border_color(border)
+                                    .bg(sec_bg)
+                                    .child(render_password_check_row(
+                                        "At least 8 characters",
+                                        pw_checks.min_len,
+                                        dark,
+                                        muted,
+                                    ))
+                                    .child(render_password_check_row(
+                                        "1 uppercase letter (A-Z)",
+                                        pw_checks.has_upper,
+                                        dark,
+                                        muted,
+                                    ))
+                                    .child(render_password_check_row(
+                                        "1 lowercase letter (a-z)",
+                                        pw_checks.has_lower,
+                                        dark,
+                                        muted,
+                                    ))
+                                    .child(render_password_check_row(
+                                        "1 number (0-9)",
+                                        pw_checks.has_digit,
+                                        dark,
+                                        muted,
+                                    ))
+                                    .child(render_password_check_row(
+                                        "1 special character (!@#$...)",
+                                        pw_checks.has_special,
+                                        dark,
+                                        muted,
+                                    )),
+                            )
+                            .when_some(error_msg, |col, msg| {
+                                col.child(
+                                    div().text_center().text_xs().text_color(danger).child(msg),
+                                )
+                            })
+                            .child(
+                                Button::new("reg-submit")
+                                    .primary()
+                                    .w_full()
+                                    .label(tr(lang, "auth.create_account"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.submit(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("reg-goto-login")
+                                    .outline()
+                                    .w_full()
+                                    .label(tr(lang, "auth.back_to_login"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.switch_mode(AuthMode::Login, window, cx);
+                                    })),
+                            )
+                            .into_any_element(),
+                        AuthMode::Recover => v_flex()
+                            .w(px(LOGIN_FORM_WIDTH))
+                            .gap_2p5()
+                            .child(
+                                v_flex()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .child(tr(lang, "login.username")),
+                                    )
+                                    .child(Input::new(&form.username).id("rec-username")),
+                            )
+                            .child(
+                                v_flex()
+                                    .gap_1()
+                                    .child(div().text_sm().font_medium().child("Backup Code"))
+                                    .child(Input::new(&form.backup_code).id("rec-code")),
+                            )
+                            .child(
+                                v_flex()
+                                    .gap_1()
+                                    .child(div().text_sm().font_medium().child("New Strong Password"))
+                                    .child(
+                                        Input::new(&form.password)
+                                            .id("rec-password")
+                                            .mask_toggle(),
+                                    ),
+                            )
+                            .child(
+                                v_flex()
+                                    .p_2p5()
+                                    .gap_1()
+                                    .rounded_lg()
+                                    .border_1()
+                                    .border_color(border)
+                                    .bg(sec_bg)
+                                    .child(render_password_check_row(
+                                        "At least 8 characters",
+                                        pw_checks.min_len,
+                                        dark,
+                                        muted,
+                                    ))
+                                    .child(render_password_check_row(
+                                        "1 uppercase (A-Z) · 1 lowercase (a-z)",
+                                        pw_checks.has_upper && pw_checks.has_lower,
+                                        dark,
+                                        muted,
+                                    ))
+                                    .child(render_password_check_row(
+                                        "1 number (0-9) · 1 special (!@#$...)",
+                                        pw_checks.has_digit && pw_checks.has_special,
+                                        dark,
+                                        muted,
+                                    )),
+                            )
+                            .when_some(error_msg, |col, msg| {
+                                col.child(
+                                    div().text_center().text_xs().text_color(danger).child(msg),
+                                )
+                            })
+                            .child(
+                                Button::new("rec-submit")
+                                    .primary()
+                                    .w_full()
+                                    .label("Reset Password & Sign In")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.submit(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("rec-goto-login")
+                                    .outline()
+                                    .w_full()
+                                    .label(tr(lang, "auth.back_to_login"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.switch_mode(AuthMode::Login, window, cx);
+                                    })),
+                            )
+                            .into_any_element(),
+                    }),
             )
             .child(
                 v_flex()
                     .items_center()
                     .gap_1()
-                    .pb_5()
+                    .pb_4()
                     .child(
                         Button::new("login-theme")
                             .ghost()
@@ -317,7 +787,7 @@ impl Render for DesktopRoot {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .text_color(muted)
                             .child(format!("Build {}", env!("CARGO_PKG_VERSION"))),
                     ),
             )

@@ -11,6 +11,7 @@ export interface VaultFolder {
     name: string;
     folder_path: string;
     description: string;
+    cover_image_path?: string;
     asset_count: number;
     size_bytes: number;
     created_at: string;
@@ -35,6 +36,7 @@ export interface MediaAsset {
     height: number;
     size_bytes: number;
     thumbnail_path: string;
+    compressed?: boolean;
     created_at: string;
     updated_at: string;
 }
@@ -66,6 +68,8 @@ export interface AppPrefs {
     zoom_pct: number;
     fullscreen: boolean;
     auto_upgrade: boolean;
+    auto_logout_mins?: number;
+    setup_completed?: boolean;
     yt_dlp_path: string;
     ffmpeg_path: string;
     ffprobe_path: string;
@@ -75,9 +79,98 @@ export interface AppPrefs {
     server_url: string;
 }
 
+export const AUTO_LOGOUT_OPTIONS = [0, 5, 15, 30, 60] as const;
+export const DEFAULT_AUTO_LOGOUT_MINS = 30;
+export const USERNAME_MIN_LEN = 4;
+export const USERNAME_MAX_LEN = 16;
+
+export function sanitizeUsernameInput(raw: string): string {
+    return raw
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, "")
+        .slice(0, USERNAME_MAX_LEN);
+}
+
+export interface PasswordStrength {
+    minLen: boolean;
+    hasUpper: boolean;
+    hasLower: boolean;
+    hasDigit: boolean;
+    hasSpecial: boolean;
+    allValid: boolean;
+}
+
+export function evaluatePasswordStrength(pw: string): PasswordStrength {
+    const minLen = pw.length >= 8;
+    const hasUpper = /[A-Z]/.test(pw);
+    const hasLower = /[a-z]/.test(pw);
+    const hasDigit = /[0-9]/.test(pw);
+    const hasSpecial = /[^A-Za-z0-9\s]/.test(pw);
+    return {
+        minLen,
+        hasUpper,
+        hasLower,
+        hasDigit,
+        hasSpecial,
+        allValid: minLen && hasUpper && hasLower && hasDigit && hasSpecial,
+    };
+}
+
 export const MAX_CATEGORIES = 20;
 export const MIN_ASSET_NAME_LEN = 4;
 export const MAX_ASSET_NAME_LEN = 128;
+export const PLAYLIST_COVER_MAX_BYTES = 5 * 1024 * 1024;
+export const PLAYLIST_COVER_MIN_DIM = 256;
+export const PLAYLIST_COVER_MAX_DIM = 4096;
+export const PLAYLIST_COVER_MAX_ASPECT_RATIO = 1.5;
+
+export function vaultCoverUrl(vault: VaultFolder): string | null {
+    if (!vault.cover_image_path) return null;
+    const v = encodeURIComponent(vault.updated_at || vault.cover_image_path);
+    return `/vault-cover/${vault.id}?v=${v}`;
+}
+
+export async function validateCoverImageFile(file: File): Promise<string | null> {
+    const allowed = ["image/png", "image/jpeg", "image/webp"];
+    if (!allowed.includes(file.type)) {
+        return "Unsupported format. Use PNG, JPG/JPEG, or WebP (recommended: 512×512 square).";
+    }
+    if (file.size > PLAYLIST_COVER_MAX_BYTES) {
+        return `Image is too large (${formatBytes(file.size)}). Maximum allowed size is 5 MB.`;
+    }
+    return new Promise((resolve) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+            const w = img.naturalWidth;
+            const h = img.naturalHeight;
+            if (w < PLAYLIST_COVER_MIN_DIM || h < PLAYLIST_COVER_MIN_DIM) {
+                resolve(
+                    `Image is too small (${w}×${h} px). Minimum is 256×256 px (ideal 512×512 or 1024×1024 square).`
+                );
+                return;
+            }
+            if (w > PLAYLIST_COVER_MAX_DIM || h > PLAYLIST_COVER_MAX_DIM) {
+                resolve(`Image is too large (${w}×${h} px). Maximum is 4096×4096 px.`);
+                return;
+            }
+            const ratio = Math.max(w, h) / Math.min(w, h);
+            if (ratio > PLAYLIST_COVER_MAX_ASPECT_RATIO + 0.001) {
+                resolve(
+                    `Aspect ratio (${w}×${h}, ${ratio.toFixed(2)}:1) is too wide or tall for a square playlist tile. Use 1:1 square (or at most 3:2 / 2:3).`
+                );
+                return;
+            }
+            resolve(null);
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            resolve("Could not read image dimensions. Use a valid PNG, JPG, or WebP file.");
+        };
+        img.src = url;
+    });
+}
 
 export interface RemotePreviewInfo {
     title: string;

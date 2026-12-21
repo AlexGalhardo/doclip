@@ -10,10 +10,13 @@ pub fn routes(route: &mut Router) {
     route.get("/favicon.ico", pages::logo_png);
     route.get("/media/{id}", pages::stream_media);
     route.get("/thumb/{id}", pages::stream_thumb);
+    route.get("/vault-cover/{id}", pages::stream_vault_cover);
 
     route.get("/", pages::root);
     route.get("/login", pages::login_page);
     route.post("/login", pages::login_submit);
+    route.post("/register", pages::register_submit);
+    route.post("/recover-password", pages::recover_password_submit);
     route.post("/logout", pages::logout);
 
     route.get("/vault", pages::vault_page);

@@ -684,7 +684,7 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     let cat_map: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
 
     let vault_rows = db::query!(
-        "SELECT id, name, folder_path, description, created_at, updated_at
+        "SELECT id, name, folder_path, description, cover_image_path, created_at, updated_at
            FROM vaults
           ORDER BY name COLLATE NOCASE ASC, id ASC"
     )
@@ -698,12 +698,14 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
         let id: i64 = row.try_get("id")?;
         let name: String = row.try_get("name")?;
         let folder_path: String = row.try_get("folder_path")?;
+        let cover_image_path: String = row.try_get("cover_image_path").unwrap_or_default();
         vault_names.insert(id, name.clone());
         vaults.push(VaultFolder {
             id,
             name,
             folder_path,
             description: row.try_get("description")?,
+            cover_image_path,
             asset_count: 0,
             size_bytes: 0,
             created_at: row.try_get("created_at")?,
@@ -714,7 +716,7 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     let asset_rows = db::query!(
         "SELECT id, vault_id, category_id, title, file_name, file_path, format, platform,
                 source_url, duration_secs, width, height, size_bytes, thumbnail_path,
-                created_at, updated_at
+                compressed, created_at, updated_at
            FROM assets
           ORDER BY id DESC"
     )
@@ -745,6 +747,7 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
 
         let width_i: i64 = row.try_get("width")?;
         let height_i: i64 = row.try_get("height")?;
+        let compressed_i: i64 = row.try_get("compressed").unwrap_or(0);
 
         assets.push(MediaAsset {
             id: row.try_get("id")?,
@@ -767,6 +770,7 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
             height: u32::try_from(height_i).unwrap_or(0),
             size_bytes: live_size,
             thumbnail_path: row.try_get("thumbnail_path")?,
+            compressed: compressed_i != 0,
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         });
@@ -1045,6 +1049,7 @@ pub async fn create_vault_in_parent(
         name: clean_name,
         folder_path: folder_str,
         description: desc,
+        cover_image_path: String::new(),
         asset_count: 0,
         size_bytes,
         created_at: now.clone(),
@@ -1066,14 +1071,16 @@ pub async fn update_vault(
         .unwrap_or(new_name);
     let clean_leaf = sanitize_vault_folder_name(raw_leaf).map_err(laravel::Error::msg)?;
 
-    let existing = db::query!("SELECT name, folder_path FROM vaults WHERE id = {vault_id}")
-        .select()
-        .await?;
+    let existing =
+        db::query!("SELECT name, folder_path, cover_image_path FROM vaults WHERE id = {vault_id}")
+            .select()
+            .await?;
     let Some(row) = existing.into_iter().next() else {
         return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
     };
     let old_name: String = row.try_get("name")?;
     let old_path: String = row.try_get("folder_path")?;
+    let old_cover_path: String = row.try_get("cover_image_path").unwrap_or_default();
     let clean_name = if let Some((prefix, _)) = old_name.rsplit_once('/') {
         format!("{prefix}/{clean_leaf}")
     } else {
@@ -1119,9 +1126,23 @@ pub async fn update_vault(
 
     let now = now_timestamp();
     let desc = new_description.trim().to_string();
+    let updated_cover_path = if !old_cover_path.is_empty() && final_path != old_path {
+        if let Some(fname) = Path::new(&old_cover_path).file_name() {
+            let moved_cover = Path::new(&final_path).join(fname);
+            if Path::new(&old_cover_path).is_file() && !moved_cover.exists() {
+                let _ = std::fs::rename(&old_cover_path, &moved_cover);
+            }
+            moved_cover.to_string_lossy().to_string()
+        } else {
+            old_cover_path
+        }
+    } else {
+        old_cover_path
+    };
     db::query!(
         "UPDATE vaults
-            SET name = {clean_name}, folder_path = {final_path}, description = {desc}, updated_at = {now}
+            SET name = {clean_name}, folder_path = {final_path}, description = {desc},
+                cover_image_path = {updated_cover_path}, updated_at = {now}
           WHERE id = {vault_id}"
     )
     .update()
@@ -1157,6 +1178,128 @@ pub async fn update_vault(
     let _ = ensure_category_for_vault(&clean_name).await;
     let _ = record_history("vault_updated", "vault", &clean_name, &final_path).await;
 
+    Ok(())
+}
+
+/// Validates and saves a playlist cover/logo image (PNG/JPEG/WebP, 256..=4096 px, <= 5 MB, ratio <= 1.5:1)
+/// inside the playlist folder as `cover.<ext>` and persists its path in SQLite.
+pub async fn set_vault_cover_from_bytes(
+    vault_id: i64,
+    bytes: &[u8],
+) -> laravel::Result<(VaultFolder, crate::domain::PlaylistCoverInfo)> {
+    let info = crate::domain::validate_playlist_cover_bytes(bytes).map_err(laravel::Error::msg)?;
+
+    let rows =
+        db::query!("SELECT name, folder_path, cover_image_path FROM vaults WHERE id = {vault_id}")
+            .select()
+            .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Playlist (Vault) not found."));
+    };
+    let vname: String = row.try_get("name")?;
+    let folder_path: String = row.try_get("folder_path")?;
+    let old_cover: String = row.try_get("cover_image_path").unwrap_or_default();
+
+    let dir = Path::new(&folder_path);
+    ensure_vault_subfolders(dir)
+        .map_err(|err| laravel::Error::msg(format!("Failed to prepare playlist folder: {err}")))?;
+
+    // Remove previous cover files to avoid orphan artwork inside the folder
+    for ext in ["png", "jpg", "jpeg", "webp"] {
+        let candidate = dir.join(format!("cover.{ext}"));
+        if candidate.is_file() {
+            let _ = std::fs::remove_file(&candidate);
+        }
+    }
+    if !old_cover.is_empty() && Path::new(&old_cover).is_file() {
+        let _ = std::fs::remove_file(&old_cover);
+    }
+
+    let dest = dir.join(format!("cover.{}", info.format.extension()));
+    std::fs::write(&dest, bytes)
+        .map_err(|err| laravel::Error::msg(format!("Failed to save cover image: {err}")))?;
+
+    let dest_str = dest.to_string_lossy().to_string();
+    let now = now_timestamp();
+    db::query!(
+        "UPDATE vaults SET cover_image_path = {dest_str}, updated_at = {now} WHERE id = {vault_id}"
+    )
+    .update()
+    .await?;
+
+    let _ = record_history(
+        "vault_cover_updated",
+        "vault",
+        &vname,
+        &format!(
+            "{}×{} .{} ({})",
+            info.width,
+            info.height,
+            info.format.extension(),
+            crate::domain::format_bytes(info.size_bytes as u64)
+        ),
+    )
+    .await;
+
+    let updated = find_vault(vault_id)
+        .await?
+        .ok_or_else(|| laravel::Error::msg("Playlist not found after updating cover."))?;
+    Ok((updated, info))
+}
+
+/// Reads an image file from disk (rejecting files larger than 5 MB upfront) and sets it as the playlist cover.
+pub async fn set_vault_cover_from_file(
+    vault_id: i64,
+    source_path: &Path,
+) -> laravel::Result<(VaultFolder, crate::domain::PlaylistCoverInfo)> {
+    let meta = std::fs::metadata(source_path)
+        .map_err(|err| laravel::Error::msg(format!("Unable to read selected image: {err}")))?;
+    if meta.len() > crate::domain::PLAYLIST_COVER_MAX_BYTES as u64 {
+        return Err(laravel::Error::msg(format!(
+            "Cover image is too large ({}). Maximum allowed size is 5 MB.",
+            crate::domain::format_bytes(meta.len())
+        )));
+    }
+    let bytes = std::fs::read(source_path)
+        .map_err(|err| laravel::Error::msg(format!("Unable to read selected image: {err}")))?;
+    set_vault_cover_from_bytes(vault_id, &bytes).await
+}
+
+/// Removes any custom cover image from a playlist and reverts to the default monogram tile.
+pub async fn clear_vault_cover(vault_id: i64) -> laravel::Result<()> {
+    let rows =
+        db::query!("SELECT name, folder_path, cover_image_path FROM vaults WHERE id = {vault_id}")
+            .select()
+            .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Playlist (Vault) not found."));
+    };
+    let vname: String = row.try_get("name")?;
+    let folder_path: String = row.try_get("folder_path")?;
+    let old_cover: String = row.try_get("cover_image_path").unwrap_or_default();
+
+    let dir = Path::new(&folder_path);
+    for ext in ["png", "jpg", "jpeg", "webp"] {
+        let candidate = dir.join(format!("cover.{ext}"));
+        if candidate.is_file() {
+            let _ = std::fs::remove_file(&candidate);
+        }
+    }
+    if !old_cover.is_empty() && Path::new(&old_cover).is_file() {
+        let _ = std::fs::remove_file(&old_cover);
+    }
+
+    let now = now_timestamp();
+    db::query!("UPDATE vaults SET cover_image_path = '', updated_at = {now} WHERE id = {vault_id}")
+        .update()
+        .await?;
+    let _ = record_history(
+        "vault_cover_removed",
+        "vault",
+        &vname,
+        "reverted to default",
+    )
+    .await;
     Ok(())
 }
 
@@ -1269,9 +1412,17 @@ pub async fn delete_vault_with_transfer(
     Ok(moved)
 }
 
-/// Inserts a new media asset record into SQLite, enforcing unified title == disk stem,
-/// 4..=128 char name length, and global uniqueness across all vaults and categories.
+/// Inserts a new media asset record into SQLite (`compressed = false`), enforcing unified
+/// title == disk stem, 4..=128 char name length, and global uniqueness across all vaults and categories.
 pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
+    create_asset_with_compressed(rec, false).await
+}
+
+/// Inserts a new media asset record into SQLite with explicit `compressed` status.
+pub async fn create_asset_with_compressed(
+    rec: &NewAssetRecord,
+    compressed: bool,
+) -> laravel::Result<i64> {
     let stem_source = Path::new(&rec.file_name)
         .file_stem()
         .and_then(|s| s.to_str())
@@ -1289,17 +1440,18 @@ pub async fn create_asset(rec: &NewAssetRecord) -> laravel::Result<i64> {
     let width_i = i64::from(rec.width);
     let height_i = i64::from(rec.height);
     let size_i = i64::try_from(rec.size_bytes).unwrap_or(0);
+    let compressed_i: i64 = i64::from(compressed);
 
     let id = db::query!(
         "INSERT INTO assets (
             vault_id, category_id, title, file_name, file_path, format, platform,
             source_url, duration_secs, width, height, size_bytes, thumbnail_path,
-            created_at, updated_at
+            compressed, created_at, updated_at
          )
          VALUES (
             {rec.vault_id}, {rec.category_id}, {clean_stem}, {unified_file_name}, {rec.file_path},
             {rec.format}, {rec.platform}, {rec.source_url}, {rec.duration_secs},
-            {width_i}, {height_i}, {size_i}, {rec.thumbnail_path}, {now}, {now}
+            {width_i}, {height_i}, {size_i}, {rec.thumbnail_path}, {compressed_i}, {now}, {now}
          )
          RETURNING id"
     )
@@ -1567,6 +1719,73 @@ pub async fn find_vault(vault_id: i64) -> laravel::Result<Option<VaultFolder>> {
     Ok(snap.vaults.into_iter().find(|v| v.id == vault_id))
 }
 
+/// Resolves the destination playlist for uploads: uses `requested_vault_id` when provided and valid,
+/// or falls back to `exports/outros/` (or the first available vault) when uploading without a playlist.
+pub async fn resolve_upload_target_vault(
+    requested_vault_id: Option<i64>,
+) -> laravel::Result<VaultFolder> {
+    let snap = load_snapshot().await?;
+    if let Some(vid) = requested_vault_id.filter(|&id| id > 0)
+        && let Some(v) = snap.vaults.iter().find(|v| v.id == vid)
+    {
+        return Ok(v.clone());
+    }
+    if let Some(outros) = snap
+        .vaults
+        .iter()
+        .find(|v| v.name.eq_ignore_ascii_case("outros"))
+    {
+        return Ok(outros.clone());
+    }
+    snap.vaults
+        .into_iter()
+        .next()
+        .ok_or_else(|| laravel::Error::msg("Create at least one playlist folder before uploading."))
+}
+
+/// Marks an asset as compressed (`compressed = 1`) and updates its final file size and dimensions in SQLite.
+pub async fn mark_asset_compressed(
+    asset_id: i64,
+    new_size_bytes: u64,
+    width: u32,
+    height: u32,
+    saved_bytes: u64,
+) -> laravel::Result<()> {
+    let now = now_timestamp();
+    let size_i = i64::try_from(new_size_bytes).unwrap_or(0);
+    let width_i = i64::from(width);
+    let height_i = i64::from(height);
+    db::query!(
+        "UPDATE assets
+            SET compressed = 1,
+                size_bytes = {size_i},
+                width = CASE WHEN {width_i} > 0 THEN {width_i} ELSE width END,
+                height = CASE WHEN {height_i} > 0 THEN {height_i} ELSE height END,
+                updated_at = {now}
+          WHERE id = {asset_id}"
+    )
+    .update()
+    .await?;
+
+    if let Ok(Some(asset)) = find_asset(asset_id).await {
+        let _ = record_history_with_meta(
+            "media_compressed",
+            "asset",
+            &asset.file_name,
+            &format!(
+                "saved={} · final={}",
+                crate::domain::format_bytes(saved_bytes),
+                crate::domain::format_bytes(new_size_bytes)
+            ),
+            "",
+            Some(asset_id),
+            &asset.file_path,
+        )
+        .await;
+    }
+    Ok(())
+}
+
 /// Loads persisted application preferences.
 pub async fn load_prefs() -> laravel::Result<AppPrefs> {
     let rows = db::query!("SELECT key, value FROM app_prefs")
@@ -1587,6 +1806,12 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
             }
             "fullscreen" => prefs.fullscreen = v == "1" || v == "true",
             "auto_upgrade" => prefs.auto_upgrade = v == "1" || v == "true",
+            "auto_logout_mins" => {
+                if let Ok(mins) = v.parse::<u32>() {
+                    prefs.auto_logout_mins = crate::domain::normalize_auto_logout_mins(mins);
+                }
+            }
+            "setup_completed" => prefs.setup_completed = v == "1" || v == "true",
             "yt_dlp_path" => prefs.yt_dlp_path = v,
             "ffmpeg_path" => prefs.ffmpeg_path = v,
             "ffprobe_path" => prefs.ffprobe_path = v,
@@ -1603,6 +1828,7 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
 /// Persists application preferences in `app_prefs`.
 pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
     let zoom_str = crate::domain::normalize_zoom_pct(prefs.zoom_pct).to_string();
+    let logout_str = crate::domain::normalize_auto_logout_mins(prefs.auto_logout_mins).to_string();
     let pairs = [
         ("theme", prefs.theme.as_str()),
         ("lang", prefs.lang.as_str()),
@@ -1610,6 +1836,11 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
         ("zoom_pct", zoom_str.as_str()),
         ("fullscreen", if prefs.fullscreen { "1" } else { "0" }),
         ("auto_upgrade", if prefs.auto_upgrade { "1" } else { "0" }),
+        ("auto_logout_mins", logout_str.as_str()),
+        (
+            "setup_completed",
+            if prefs.setup_completed { "1" } else { "0" },
+        ),
         ("yt_dlp_path", prefs.yt_dlp_path.as_str()),
         ("ffmpeg_path", prefs.ffmpeg_path.as_str()),
         ("ffprobe_path", prefs.ffprobe_path.as_str()),
@@ -1631,4 +1862,169 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
         .await?;
     }
     Ok(())
+}
+
+/// Marks the initial open-source onboarding setup as completed.
+pub async fn mark_setup_completed() -> laravel::Result<()> {
+    db::query!(
+        "INSERT INTO app_prefs (key, value)
+         VALUES ('setup_completed', '1')
+         ON CONFLICT(key) DO UPDATE SET value = '1'"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+/// Registers a new user account with strict lowercase username (`4..=16` chars), strong password,
+/// and 5 cryptographically generated PBKDF2-hashed one-time backup recovery codes.
+pub async fn register_user_account(
+    raw_username: &str,
+    raw_password: &str,
+) -> laravel::Result<crate::domain::CreatedAccount> {
+    let username = auth::validate_username(raw_username).map_err(laravel::Error::msg)?;
+    let (iterations, salt, digest) =
+        auth::hash_strong_password(raw_password).map_err(laravel::Error::msg)?;
+
+    let existing =
+        db::query!("SELECT id FROM users WHERE LOWER(username) = LOWER({username}) LIMIT 1")
+            .select()
+            .await?;
+    if !existing.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "Username '@{username}' is already taken."
+        )));
+    }
+
+    let backup_codes = auth::generate_backup_codes().map_err(laravel::Error::msg)?;
+    let now = now_timestamp();
+    let salt_hex = auth::encode_hex(&salt);
+    let digest_hex = auth::encode_hex(&digest);
+    let iters_i = i64::from(iterations);
+
+    let user_id = db::query!(
+        "INSERT INTO users (username, iterations, salt, digest, is_admin, created_at, updated_at)
+         VALUES ({username}, {iters_i}, {salt_hex}, {digest_hex}, 1, {now}, {now})
+         RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("Failed to create user account in SQLite."))?;
+
+    for code in &backup_codes {
+        let (c_iters, c_salt, c_digest) =
+            auth::hash_backup_code(code).map_err(laravel::Error::msg)?;
+        let c_iters_i = i64::from(c_iters);
+        let c_salt_hex = auth::encode_hex(&c_salt);
+        let c_digest_hex = auth::encode_hex(&c_digest);
+        db::query!(
+            "INSERT INTO user_backup_codes (user_id, iterations, salt, digest, used, created_at)
+             VALUES ({user_id}, {c_iters_i}, {c_salt_hex}, {c_digest_hex}, 0, {now})"
+        )
+        .insert()
+        .await?;
+    }
+
+    let _ = mark_setup_completed().await;
+    let _ = record_history(
+        "user_registered",
+        "user",
+        &username,
+        "5 backup codes issued",
+    )
+    .await;
+
+    Ok(crate::domain::CreatedAccount {
+        session: crate::domain::AuthSession {
+            username,
+            is_admin: true,
+        },
+        backup_codes,
+    })
+}
+
+/// Resets a user's password using one of their 5 unused backup recovery codes (single-use).
+pub async fn reset_password_with_backup_code(
+    raw_username: &str,
+    raw_backup_code: &str,
+    new_password: &str,
+) -> laravel::Result<crate::domain::AuthSession> {
+    let username = auth::validate_username(raw_username).map_err(laravel::Error::msg)?;
+    let (new_iters, new_salt, new_digest) =
+        auth::hash_strong_password(new_password).map_err(laravel::Error::msg)?;
+
+    let user_rows = db::query!(
+        "SELECT id, username, is_admin FROM users WHERE LOWER(username) = LOWER({username}) LIMIT 1"
+    )
+    .select()
+    .await?;
+    let Some(urow) = user_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Invalid username or backup code."));
+    };
+    let user_id: i64 = urow.try_get("id")?;
+    let stored_username: String = urow.try_get("username")?;
+    let is_admin: i64 = urow.try_get("is_admin")?;
+
+    let code_rows = db::query!(
+        "SELECT id, iterations, salt, digest FROM user_backup_codes
+          WHERE user_id = {user_id} AND used = 0"
+    )
+    .select()
+    .await?;
+
+    let mut matched_code_id: Option<i64> = None;
+    for crow in code_rows {
+        let cid: i64 = crow.try_get("id")?;
+        let iters_i: i64 = crow.try_get("iterations")?;
+        let salt_hex: String = crow.try_get("salt")?;
+        let digest_hex: String = crow.try_get("digest")?;
+        let Ok(salt) = auth::decode_hex(&salt_hex) else {
+            continue;
+        };
+        let Ok(digest) = auth::decode_hex(&digest_hex) else {
+            continue;
+        };
+        if auth::verify_backup_code(
+            u32::try_from(iters_i).unwrap_or(0),
+            &salt,
+            &digest,
+            raw_backup_code,
+        ) {
+            matched_code_id = Some(cid);
+            break;
+        }
+    }
+
+    let Some(code_id) = matched_code_id else {
+        return Err(laravel::Error::msg("Invalid or already-used backup code."));
+    };
+
+    let now = now_timestamp();
+    let new_iters_i = i64::from(new_iters);
+    let new_salt_hex = auth::encode_hex(&new_salt);
+    let new_digest_hex = auth::encode_hex(&new_digest);
+
+    db::query!("UPDATE user_backup_codes SET used = 1 WHERE id = {code_id}")
+        .update()
+        .await?;
+    db::query!(
+        "UPDATE users
+            SET iterations = {new_iters_i}, salt = {new_salt_hex}, digest = {new_digest_hex}, updated_at = {now}
+          WHERE id = {user_id}"
+    )
+    .update()
+    .await?;
+
+    let _ = record_history(
+        "password_reset_backup_code",
+        "user",
+        &stored_username,
+        "backup code consumed",
+    )
+    .await;
+
+    Ok(crate::domain::AuthSession {
+        username: stored_username,
+        is_admin: is_admin != 0,
+    })
 }

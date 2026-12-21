@@ -52,7 +52,9 @@ import java.util.Map;
 
 public final class DoClipActivity extends NativeActivity {
     private static final int PICK_VIDEO_REQ = 41;
+    private static final int PICK_IMAGE_REQ = 42;
     private String pendingPurpose = "vault";
+    private long pendingCoverVaultId = 0;
     private String initialSharedText = null;
     private volatile int safeTopDp = 0;
     private volatile int safeBottomDp = 0;
@@ -66,6 +68,9 @@ public final class DoClipActivity extends NativeActivity {
             int height,
             long sizeBytes
     );
+    private native void onImagePicked(long vaultId, String path);
+    private native void onGithubReleaseChecked(String jsonBody);
+    private volatile boolean updateMonitorStarted = false;
     private native void onMediaJobFinished(String kind, String jsonPayload);
     private native void onDownloadProgress(int stage, int percent, String label);
     private native void onStatusMessage(String message, boolean isError);
@@ -478,7 +483,15 @@ public final class DoClipActivity extends NativeActivity {
             try {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("video/*");
+                if ("vault".equals(pendingPurpose)) {
+                    intent.setType("*/*");
+                    intent.putExtra(
+                            Intent.EXTRA_MIME_TYPES,
+                            new String[]{"video/*", "audio/*"}
+                    );
+                } else {
+                    intent.setType("video/*");
+                }
                 intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 startActivityForResult(intent, PICK_VIDEO_REQ);
             } catch (RuntimeException ex) {
@@ -487,15 +500,73 @@ public final class DoClipActivity extends NativeActivity {
         });
     }
 
+    /**
+     * Opens the Android system image picker for selecting a playlist cover (PNG/JPG/WebP).
+     */
+    public void pickImage(String vaultIdStr) {
+        runOnUiThread(() -> {
+            try {
+                pendingCoverVaultId = Long.parseLong(vaultIdStr);
+            } catch (NumberFormatException ex) {
+                pendingCoverVaultId = 0;
+            }
+            try {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                intent.putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        new String[]{"image/png", "image/jpeg", "image/webp"}
+                );
+                intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+                startActivityForResult(intent, PICK_IMAGE_REQ);
+            } catch (RuntimeException ex) {
+                onStatusMessage("Unable to open image picker.", true);
+            }
+        });
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_VIDEO_REQ) return;
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
 
         final Uri uri = data.getData();
-        final String purpose = pendingPurpose;
-        new Thread(() -> copyAndProbeVideo(uri, purpose), "DoClip-Pick").start();
+        if (requestCode == PICK_VIDEO_REQ) {
+            final String purpose = pendingPurpose;
+            new Thread(() -> copyAndProbeVideo(uri, purpose), "DoClip-Pick").start();
+        } else if (requestCode == PICK_IMAGE_REQ) {
+            final long vaultId = pendingCoverVaultId;
+            new Thread(() -> copyPickedCoverImage(uri, vaultId), "DoClip-PickCover").start();
+        }
+    }
+
+    private void copyPickedCoverImage(Uri uri, long vaultId) {
+        try {
+            File uploadsDir = new File(getFilesDir(), "uploads");
+            uploadsDir.mkdirs();
+            File dest = new File(uploadsDir, "cover_" + System.currentTimeMillis() + ".img");
+            long total = 0;
+            final long maxAllowed = 5L * 1024L * 1024L + 1024L;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream out = new FileOutputStream(dest)) {
+                if (in == null) throw new IOException("Image unavailable");
+                byte[] buf = new byte[16384];
+                for (int r; (r = in.read(buf)) != -1; ) {
+                    total += r;
+                    if (total > maxAllowed) {
+                        out.close();
+                        dest.delete();
+                        onStatusMessage("Cover image exceeds maximum 5 MB limit.", true);
+                        return;
+                    }
+                    out.write(buf, 0, r);
+                }
+            }
+            onImagePicked(vaultId, dest.getAbsolutePath());
+        } catch (Exception ex) {
+            onStatusMessage("Error importing cover image: " + ex.getMessage(), true);
+        }
     }
 
     private void copyAndProbeVideo(Uri uri, String purpose) {
@@ -851,6 +922,58 @@ public final class DoClipActivity extends NativeActivity {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("DoClip Link", safeText));
+            }
+        });
+    }
+
+    /**
+     * Checks public GitHub Releases (`latest`) immediately at session start and every 1 hour.
+     */
+    public void startAutoUpgradeMonitor() {
+        new Thread(this::fetchLatestGithubReleaseOnce, "DoClip-UpdateOnce").start();
+        if (updateMonitorStarted) return;
+        updateMonitorStarted = true;
+        Thread hourly = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(3600_000L);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                fetchLatestGithubReleaseOnce();
+            }
+        }, "DoClip-UpdateHourly");
+        hourly.setDaemon(true);
+        hourly.start();
+    }
+
+    private void fetchLatestGithubReleaseOnce() {
+        try {
+            URL url = new URL("https://api.github.com/repos/AlexGalhardo/doclip/releases/latest");
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", "DoClip-Android-Updater");
+            if (conn.getResponseCode() == 200) {
+                String body = readAllUtf8(conn.getInputStream());
+                if (body != null && !body.trim().isEmpty()) {
+                    onGithubReleaseChecked(body);
+                }
+            }
+        } catch (Exception ignored) {
+            // Silent when offline
+        }
+    }
+
+    public void openExternalUrl(String targetUrl) {
+        runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
+                startActivity(intent);
+            } catch (RuntimeException ex) {
+                onStatusMessage("Unable to open release link: " + ex.getMessage(), true);
             }
         });
     }

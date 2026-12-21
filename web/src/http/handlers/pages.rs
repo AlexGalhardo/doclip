@@ -1,11 +1,12 @@
 use axum::body::Body;
 use http::header;
 use laravel::axum::Json as AxumJson;
-use laravel::http::{File, IntoResponse, Redirect, Request, Response, StatusCode};
+use laravel::http::{File, IntoResponse, Json, Redirect, Request, Response, StatusCode};
 use laravel::inertia::{self, props};
 use laravel::routing::Params;
 use laravel::session::Session;
 use serde::Deserialize;
+use serde_json::json;
 
 use crate::auth;
 use crate::domain::{AuthSession, MediaPlatform};
@@ -64,7 +65,17 @@ pub async fn login_page(request: Request) -> Response {
     if require_auth(&request).is_some() {
         return Redirect::to("/vault").into_response();
     }
-    inertia::render("Login", props! { error => Option::<String>::None }).into_response()
+    let prefs = store::load_prefs().await.unwrap_or_default();
+    let users = store::list_users().await.unwrap_or_default();
+    let first_setup = !prefs.setup_completed && users.len() <= 1;
+    inertia::render(
+        "Login",
+        props! {
+            error => Option::<String>::None,
+            first_setup => first_setup,
+        },
+    )
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -78,6 +89,7 @@ pub async fn login_submit(session: Session, AxumJson(payload): AxumJson<LoginPay
     if let Some(session_user) =
         auth::authenticate_with_users(&payload.username, &payload.password, &users)
     {
+        let _ = store::mark_setup_completed().await;
         session.put("auth_user", &session_user);
         return Redirect::to("/vault").into_response();
     }
@@ -85,11 +97,73 @@ pub async fn login_submit(session: Session, AxumJson(payload): AxumJson<LoginPay
     inertia::render(
         "Login",
         props! {
-            error => "Usuário ou senha inválidos. (Padrão inicial: alex / alex123)"
+            error => "Usuário ou senha inválidos. (Padrão inicial: alex / alex123)",
+            first_setup => false,
         },
     )
     .with_status(StatusCode::UNPROCESSABLE_ENTITY)
     .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct RegisterPayload {
+    pub username: String,
+    pub password: String,
+}
+
+/// Registers a new local user account with strong-password validation and returns 5 one-time backup codes.
+pub async fn register_submit(
+    session: Session,
+    AxumJson(payload): AxumJson<RegisterPayload>,
+) -> Response {
+    match store::register_user_account(&payload.username, &payload.password).await {
+        Ok(created) => {
+            session.put("auth_user", &created.session);
+            Json(json!({
+                "ok": true,
+                "session": created.session,
+                "backup_codes": created.backup_codes,
+            }))
+            .into_response()
+            .with_status(StatusCode::CREATED)
+        }
+        Err(err) => Json(json!({ "error": err.to_string() }))
+            .into_response()
+            .with_status(StatusCode::UNPROCESSABLE_ENTITY),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RecoverPasswordPayload {
+    pub username: String,
+    pub backup_code: String,
+    pub new_password: String,
+}
+
+/// Resets a user's password using one of their 5 single-use backup codes and signs them in.
+pub async fn recover_password_submit(
+    session: Session,
+    AxumJson(payload): AxumJson<RecoverPasswordPayload>,
+) -> Response {
+    match store::reset_password_with_backup_code(
+        &payload.username,
+        &payload.backup_code,
+        &payload.new_password,
+    )
+    .await
+    {
+        Ok(auth_session) => {
+            session.put("auth_user", &auth_session);
+            Json(json!({
+                "ok": true,
+                "session": auth_session,
+            }))
+            .into_response()
+        }
+        Err(err) => Json(json!({ "error": err.to_string() }))
+            .into_response()
+            .with_status(StatusCode::UNPROCESSABLE_ENTITY),
+    }
 }
 
 pub async fn logout(request: Request) -> Response {
@@ -270,4 +344,20 @@ pub async fn stream_thumb(Params(asset_id): Params<i64>) -> Response {
         return Response::new("Miniatura ausente no disco.").with_status(StatusCode::NOT_FOUND);
     }
     File::new(path).content_type("image/jpeg").into_response()
+}
+
+/// Serves a playlist's custom cover/logo artwork (PNG/JPEG/WebP).
+pub async fn stream_vault_cover(Params(vault_id): Params<i64>) -> Response {
+    let Ok(Some(vault)) = store::find_vault(vault_id).await else {
+        return Response::new("Playlist não encontrada.").with_status(StatusCode::NOT_FOUND);
+    };
+    if vault.cover_image_path.is_empty() {
+        return Response::new("Sem capa personalizada.").with_status(StatusCode::NOT_FOUND);
+    }
+    let path = std::path::PathBuf::from(&vault.cover_image_path);
+    if !path.is_file() {
+        return Response::new("Capa ausente no disco.").with_status(StatusCode::NOT_FOUND);
+    }
+    let mime = crate::domain::cover_mime_from_path(&path);
+    File::new(path).content_type(mime).into_response()
 }

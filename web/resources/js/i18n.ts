@@ -165,6 +165,92 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Exclusão bloqueada nesta sessão. Ative 'Deletar itens nessa sessão?' em Configurações para liberar os botões de exclusão.",
         es: "Eliminación bloqueada en esta sesión. Activa '¿Permitir eliminar elementos en esta sesión?' en Configuración.",
     },
+    "lib.cover_import": {
+        en: "Import Cover",
+        pt: "Importar Capa",
+        es: "Importar Portada",
+    },
+    "lib.cover_remove": {
+        en: "Remove Cover",
+        pt: "Remover Capa",
+        es: "Quitar Portada",
+    },
+    "lib.cover_hint": {
+        en: "Recommended: square 1:1 (512×512 or 1024×1024 px), PNG/JPG/WebP, 256–4096 px, max 5 MB, ratio ≤ 1.5:1.",
+        pt: "Recomendado: quadrado 1:1 (512×512 ou 1024×1024 px), PNG/JPG/WebP, 256–4096 px, máx. 5 MB, proporção ≤ 1.5:1.",
+        es: "Recomendado: cuadrado 1:1 (512×512 o 1024×1024 px), PNG/JPG/WebP, 256–4096 px, máx. 5 MB, relación ≤ 1.5:1.",
+    },
+    "upd.available_title": {
+        en: "Update Available",
+        pt: "Atualização disponível",
+        es: "Actualización disponible",
+    },
+    "upd.available_body": {
+        en: "A new DoClip release is ready on GitHub.",
+        pt: "Uma nova versão do DoClip está pronta no GitHub.",
+        es: "Hay una nueva versión de DoClip en GitHub.",
+    },
+    "upd.cta": {
+        en: "Update",
+        pt: "Atualizar",
+        es: "Actualizar",
+    },
+    "btn.upload_media": {
+        en: "Upload Video/Audio",
+        pt: "Upload Vídeo/Áudio",
+        es: "Subir Video/Audio",
+    },
+    "btn.compress_media": {
+        en: "Compress Videos",
+        pt: "Comprimir Vídeos",
+        es: "Comprimir Videos",
+    },
+    "lbl.compressed": {
+        en: "Compressed",
+        pt: "Comprimido",
+        es: "Comprimido",
+    },
+    "lbl.no_playlist": {
+        en: "No playlist (exports/outros/)",
+        pt: "Sem playlist (exports/outros/)",
+        es: "Sin playlist (exports/outros/)",
+    },
+    "cfg.auto_logout_title": {
+        en: "Auto-logout",
+        pt: "Auto-logout",
+        es: "Cierre automático",
+    },
+    "cfg.auto_logout_never": { en: "Never", pt: "Nunca", es: "Nunca" },
+    "cfg.auto_logout_5m": { en: "5 minutes", pt: "5 minutos", es: "5 minutos" },
+    "cfg.auto_logout_15m": { en: "15 minutes", pt: "15 minutos", es: "15 minutos" },
+    "cfg.auto_logout_30m": { en: "30 minutes", pt: "30 minutos", es: "30 minutos" },
+    "cfg.auto_logout_60m": { en: "1 hour", pt: "1 hora", es: "1 hora" },
+    "auth.create_account": { en: "Create Account", pt: "Criar Conta", es: "Crear Cuenta" },
+    "auth.setup_title": {
+        en: "First-Time Setup",
+        pt: "Configuração Inicial",
+        es: "Configuración Inicial",
+    },
+    "auth.back_to_login": {
+        en: "Sign In to Existing Account",
+        pt: "Ir para Login",
+        es: "Ir a Iniciar Sesión",
+    },
+    "auth.forgot_backup": {
+        en: "Recover with Backup Code",
+        pt: "Recuperar com Código de Backup",
+        es: "Recuperar con Código de Respaldo",
+    },
+    "auth.backup_codes_title": {
+        en: "Save Your 5 Backup Codes",
+        pt: "Salve seus 5 Códigos de Backup",
+        es: "Guarda tus 5 Códigos de Respaldo",
+    },
+    "auth.backup_codes_hint": {
+        en: "Each code can be used once to reset your password if you forget it. Store them safely.",
+        pt: "Cada código pode ser usado uma vez para redefinir sua senha caso você esqueça. Guarde em local seguro.",
+        es: "Cada código se puede usar una vez para restablecer tu contraseña. Guárdalos en un lugar seguro.",
+    },
 };
 
 export function t(lang: Lang, key: string): string {

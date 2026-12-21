@@ -213,7 +213,9 @@ impl DesktopBackend {
         };
         let id = self
             .rt
-            .block_on(self.app.scope(async || store::create_asset(&rec).await))
+            .block_on(self.app.scope(async || {
+                store::create_asset_with_compressed(&rec, processed.compressed).await
+            }))
             .map_err(|err| err.to_string())?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
@@ -235,6 +237,38 @@ impl DesktopBackend {
     pub fn list_users(&self) -> Result<Vec<UserAccount>, String> {
         self.rt
             .block_on(self.app.scope(store::list_users))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn mark_setup_completed(&self) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(store::mark_setup_completed))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn register_user_account(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<crate::domain::CreatedAccount, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::register_user_account(username, password).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn reset_password_with_backup_code(
+        &self,
+        username: &str,
+        backup_code: &str,
+        new_password: &str,
+    ) -> Result<crate::domain::AuthSession, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::reset_password_with_backup_code(username, backup_code, new_password).await
+            }))
             .map_err(|err| err.to_string())
     }
 
@@ -627,7 +661,9 @@ impl DesktopBackend {
         };
         let id = self
             .rt
-            .block_on(self.app.scope(async || store::create_asset(&rec).await))
+            .block_on(self.app.scope(async || {
+                store::create_asset_with_compressed(&rec, processed.compressed).await
+            }))
             .map_err(|err| err.to_string())?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
@@ -693,7 +729,9 @@ impl DesktopBackend {
         };
         let id = self
             .rt
-            .block_on(self.app.scope(async || store::create_asset(&rec).await))
+            .block_on(self.app.scope(async || {
+                store::create_asset_with_compressed(&rec, processed.compressed).await
+            }))
             .map_err(|err| err.to_string())?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
@@ -751,6 +789,147 @@ impl DesktopBackend {
             }
         }
         Ok(saved)
+    }
+
+    /// Uploads a local video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...) or audio
+    /// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a pre-created playlist OR without a
+    /// playlist (falling back to `exports/outros/`), enforcing <= 10 min and auto-compressing.
+    pub fn import_local_media(
+        &self,
+        source_path: &Path,
+        custom_name: Option<&str>,
+        vault_id: Option<i64>,
+        category_id: Option<i64>,
+    ) -> Result<MediaAsset, String> {
+        let vault = self
+            .rt
+            .block_on(
+                self.app
+                    .scope(async || store::resolve_upload_target_vault(vault_id).await),
+            )
+            .map_err(|err| err.to_string())?;
+
+        let tools = self.discover_tools();
+        let processed = media::import_local_media_to_vault(
+            &tools,
+            source_path,
+            custom_name,
+            Path::new(&vault.folder_path),
+            &self.thumb_dir,
+        )?;
+
+        let rec = NewAssetRecord {
+            vault_id: vault.id,
+            category_id,
+            title: processed.title,
+            file_name: processed.file_name,
+            file_path: processed.file_path.to_string_lossy().to_string(),
+            format: processed.format.extension().to_string(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: processed.duration_secs,
+            width: processed.width,
+            height: processed.height,
+            size_bytes: processed.size_bytes,
+            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+        };
+        let id = self
+            .rt
+            .block_on(self.app.scope(async || {
+                store::create_asset_with_compressed(&rec, processed.compressed).await
+            }))
+            .map_err(|err| err.to_string())?;
+        self.rt
+            .block_on(self.app.scope(async || store::find_asset(id).await))
+            .map_err(|err| err.to_string())?
+            .ok_or_else(|| "Failed to reload uploaded asset.".into())
+    }
+
+    /// Compresses all uncompressed `.mp4` and `.mp3` assets in `vault_id` (or the entire library when `None`),
+    /// skipping every asset already marked `compressed == true`.
+    pub fn compress_uncompressed_assets(
+        &self,
+        vault_id: Option<i64>,
+    ) -> Result<media::CompressionBatchSummary, String> {
+        let snap = self.load_snapshot()?;
+        let tools = self.discover_tools();
+        if tools.ffmpeg.is_none() {
+            return Err("FFmpeg not found. Install FFmpeg to compress videos and audios.".into());
+        }
+        let mut summary = media::CompressionBatchSummary::default();
+        for asset in snap
+            .assets
+            .into_iter()
+            .filter(|a| vault_id.is_none_or(|vid| a.vault_id == vid))
+        {
+            if asset.compressed {
+                summary.skipped_already_compressed += 1;
+                continue;
+            }
+            let fmt = if asset.format.eq_ignore_ascii_case("mp3") {
+                DownloadFormat::Mp3
+            } else {
+                DownloadFormat::Mp4
+            };
+            match media::compress_media_in_place(&tools, Path::new(&asset.file_path), fmt) {
+                Ok(res) => {
+                    let _ = self.rt.block_on(self.app.scope(async || {
+                        store::mark_asset_compressed(
+                            asset.id,
+                            res.final_bytes,
+                            res.width,
+                            res.height,
+                            res.saved_bytes,
+                        )
+                        .await
+                    }));
+                    summary.compressed_count += 1;
+                    summary.saved_bytes = summary.saved_bytes.saturating_add(res.saved_bytes);
+                }
+                Err(_) => {
+                    summary.failed_count += 1;
+                }
+            }
+        }
+        Ok(summary)
+    }
+
+    /// Validates and imports a custom playlist cover/logo image (PNG/JPG/WebP, 256..=4096 px, <= 5 MB, ratio <= 1.5:1).
+    pub fn set_vault_cover_from_file(
+        &self,
+        vault_id: i64,
+        source_path: &Path,
+    ) -> Result<(VaultFolder, crate::domain::PlaylistCoverInfo), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::set_vault_cover_from_file(vault_id, source_path).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    /// Validates raw image bytes and sets them as the playlist cover/logo image.
+    pub fn set_vault_cover_from_bytes(
+        &self,
+        vault_id: i64,
+        bytes: &[u8],
+    ) -> Result<(VaultFolder, crate::domain::PlaylistCoverInfo), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::set_vault_cover_from_bytes(vault_id, bytes).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    /// Removes a playlist's custom cover image and reverts to the default monogram tile.
+    pub fn clear_vault_cover(&self, vault_id: i64) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::clear_vault_cover(vault_id).await),
+            )
+            .map_err(|err| err.to_string())
     }
 
     pub fn probe_local(&self, path: &Path) -> Result<MediaProbe, String> {

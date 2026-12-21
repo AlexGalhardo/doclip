@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { router } from "@inertiajs/react";
-import { ArrowRightLeft, FolderKanban, Tag, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, FolderKanban, ImagePlus, Tag, Trash2, X } from "lucide-react";
 import {
     Category,
     MAX_CATEGORIES,
@@ -10,6 +10,8 @@ import {
     pushToast,
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
+    validateCoverImageFile,
+    vaultCoverUrl,
 } from "../types";
 import { Lang, t } from "../i18n";
 
@@ -53,6 +55,7 @@ export function ManageLibraryModal({
     const [vaultNameInput, setVaultNameInput] = useState("");
     const [vaultDescInput, setVaultDescInput] = useState("");
     const [alsoDeleteDisk, setAlsoDeleteDisk] = useState(false);
+    const coverInputRef = useRef<HTMLInputElement | null>(null);
 
     // Category state
     const [srcCatId, setSrcCatId] = useState<number>(initialCategoryId ?? categories[0]?.id ?? 0);
@@ -124,6 +127,56 @@ export function ManageLibraryModal({
         const found = categories.find((c) => c.id === cid);
         setCatNameInput(found?.name ?? "");
         setDstCatId(categories.find((c) => c.id !== cid)?.id ?? 0);
+    };
+
+    const handleImportCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file || !currentVault) return;
+        const validationError = await validateCoverImageFile(file);
+        if (validationError) {
+            pushToast("error", validationError);
+            return;
+        }
+        setBusy(true);
+        try {
+            const form = new FormData();
+            form.append("cover", file);
+            const res = await fetch(`/api/v1/vaults/${currentVault.id}/cover`, {
+                method: "POST",
+                body: form,
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                pushToast("error", data.error || "Failed to upload cover image.");
+                return;
+            }
+            pushToast(
+                "success",
+                `Cover imported (${data.width}×${data.height} .${data.format}) for '${currentVault.name}'.`
+            );
+            router.reload();
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleClearCover = async () => {
+        if (!currentVault) return;
+        setBusy(true);
+        try {
+            const res = await fetch(`/api/v1/vaults/${currentVault.id}/cover`, {
+                method: "DELETE",
+            });
+            if (!res.ok) {
+                pushToast("error", "Failed to remove cover.");
+                return;
+            }
+            pushToast("success", "Playlist cover reverted to default.");
+            router.reload();
+        } finally {
+            setBusy(false);
+        }
     };
 
     const handleRenameVault = async () => {
@@ -398,6 +451,59 @@ export function ManageLibraryModal({
                                 </button>
                             </div>
                         </div>
+
+                        {/* 2b. Playlist Cover / Logo Artwork */}
+                        {currentVault && (
+                            <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+                                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-300 bg-emerald-600 text-sm font-black text-white dark:border-slate-700">
+                                    {vaultCoverUrl(currentVault) ? (
+                                        <img
+                                            src={vaultCoverUrl(currentVault) ?? ""}
+                                            alt={currentVault.name}
+                                            className="h-full w-full object-cover"
+                                        />
+                                    ) : (
+                                        currentVault.name.slice(0, 2).toUpperCase()
+                                    )}
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                    <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                                        Playlist Cover / Logo
+                                    </div>
+                                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                        {t(lang, "lib.cover_hint")}
+                                    </p>
+                                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                        <input
+                                            ref={coverInputRef}
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp"
+                                            onChange={handleImportCover}
+                                            className="hidden"
+                                        />
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => coverInputRef.current?.click()}
+                                            className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3 py-1.5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50 dark:bg-white dark:text-black"
+                                        >
+                                            <ImagePlus className="h-3.5 w-3.5" />
+                                            {t(lang, "lib.cover_import")}
+                                        </button>
+                                        {currentVault.cover_image_path && (
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={handleClearCover}
+                                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                                            >
+                                                {t(lang, "lib.cover_remove")}
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* 3. Move All Items */}
                         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">

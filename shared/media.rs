@@ -46,7 +46,7 @@ pub struct RemoteProbe {
     pub local_thumbnail: Option<PathBuf>,
 }
 
-/// Result of a completed download, edit, or 60s split operation.
+/// Result of a completed download, upload, edit, or 60s split operation.
 #[derive(Debug, Clone)]
 pub struct ProcessedMedia {
     pub title: String,
@@ -58,6 +58,27 @@ pub struct ProcessedMedia {
     pub height: u32,
     pub size_bytes: u64,
     pub thumbnail_path: PathBuf,
+    pub compressed: bool,
+}
+
+/// Result of compressing a single `.mp4` or `.mp3` asset in-place.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct CompressResult {
+    pub original_bytes: u64,
+    pub final_bytes: u64,
+    pub saved_bytes: u64,
+    pub width: u32,
+    pub height: u32,
+    pub replaced: bool,
+}
+
+/// Aggregate result of a batch "Compress Videos" run across a playlist or the entire vault.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct CompressionBatchSummary {
+    pub compressed_count: usize,
+    pub skipped_already_compressed: usize,
+    pub failed_count: usize,
+    pub saved_bytes: u64,
 }
 
 /// Parameters for downloading media from a social platform.
@@ -844,6 +865,10 @@ where
         return Err(err);
     }
 
+    // Automatically compress downloaded videos & audios to save disk space (keeps smaller file)
+    let compressed = compress_media_in_place(tools, &final_path, req.format).is_ok();
+    let final_probe = probe_local_media(tools, &final_path).unwrap_or(probe.clone());
+
     let file_name = final_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -867,18 +892,19 @@ where
         file_path: final_path,
         format: req.format,
         duration_secs,
-        width: if probe.width > 0 {
-            probe.width
+        width: if final_probe.width > 0 {
+            final_probe.width
         } else {
             remote.width
         },
-        height: if probe.height > 0 {
-            probe.height
+        height: if final_probe.height > 0 {
+            final_probe.height
         } else {
             remote.height
         },
-        size_bytes: probe.size_bytes,
+        size_bytes: final_probe.size_bytes,
         thumbnail_path: thumb_path,
+        compressed,
     })
 }
 
@@ -1024,6 +1050,7 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         height: out_probe.height,
         size_bytes: out_probe.size_bytes,
         thumbnail_path,
+        compressed: true,
     })
 }
 
@@ -1122,6 +1149,7 @@ pub fn split_video_60s(
             height: probe.height,
             size_bytes: probe.size_bytes,
             thumbnail_path,
+            compressed: true,
         });
     }
 
@@ -1201,6 +1229,221 @@ pub fn extract_audio_mp3(
         height: 0,
         size_bytes: probe.size_bytes,
         thumbnail_path: PathBuf::new(),
+        compressed: true,
+    })
+}
+
+/// Compresses an existing `.mp4` video or `.mp3` audio file in-place using FFmpeg.
+/// Keeps the original file untouched when re-encoding does not reduce file size.
+///
+/// # Errors
+/// Returns an error if FFmpeg is unavailable, the file is missing, or FFmpeg fails.
+pub fn compress_media_in_place(
+    tools: &MediaTools,
+    path: &Path,
+    format: DownloadFormat,
+) -> Result<CompressResult, String> {
+    let ffmpeg = tools.ffmpeg.as_deref().ok_or_else(|| {
+        "FFmpeg not found. Install FFmpeg to compress videos and audios.".to_string()
+    })?;
+    if !path.is_file() {
+        return Err(format!("Media file not found: {}", path.display()));
+    }
+    let original_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let ts = chrono::Local::now().timestamp_millis();
+    let tmp_path = parent.join(format!(".doclip_cmp_{ts}.{}", format.extension()));
+
+    let mut cmd = new_hidden_command(ffmpeg);
+    cmd.args(["-y", "-i"]).arg(path);
+    match format {
+        DownloadFormat::Mp4 => {
+            let enc = select_video_encoder_args(ffmpeg);
+            cmd.args(["-vf", "scale='min(1920,iw)':-2"])
+                .args(&enc)
+                .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
+        }
+        DownloadFormat::Mp3 => {
+            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
+        }
+    }
+    cmd.arg(&tmp_path);
+
+    let output = cmd
+        .output()
+        .map_err(|err| format!("Failed to execute FFmpeg compression: {err}"))?;
+    if !output.status.success() || !tmp_path.is_file() {
+        let _ = std::fs::remove_file(&tmp_path);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let snippet = stderr.lines().last().unwrap_or("FFmpeg error").trim();
+        return Err(format!("Compression failed: {snippet}"));
+    }
+
+    let tmp_bytes = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
+    let (final_bytes, saved_bytes, replaced) = if tmp_bytes > 0 && tmp_bytes < original_bytes {
+        if std::fs::rename(&tmp_path, path).is_err() {
+            std::fs::copy(&tmp_path, path)
+                .map_err(|err| format!("Failed to replace file with compressed version: {err}"))?;
+            let _ = std::fs::remove_file(&tmp_path);
+        }
+        (tmp_bytes, original_bytes.saturating_sub(tmp_bytes), true)
+    } else {
+        let _ = std::fs::remove_file(&tmp_path);
+        (original_bytes, 0, false)
+    };
+
+    let probe = probe_local_media(tools, path).unwrap_or(MediaProbe {
+        duration_secs: 0.0,
+        width: 0,
+        height: 0,
+        size_bytes: final_bytes,
+    });
+    Ok(CompressResult {
+        original_bytes,
+        final_bytes,
+        saved_bytes,
+        width: probe.width,
+        height: probe.height,
+        replaced,
+    })
+}
+
+/// Imports a local video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...) or audio
+/// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a Vault folder, enforcing the 10-minute
+/// ceiling and automatically compressing it into compact `.mp4` or `.mp3` format.
+///
+/// # Errors
+/// Returns an error if the format is unsupported, duration > 10 minutes, or FFmpeg conversion fails.
+pub fn import_local_media_to_vault(
+    tools: &MediaTools,
+    source_path: &Path,
+    custom_name: Option<&str>,
+    output_dir: &Path,
+    thumb_dir: &Path,
+) -> Result<ProcessedMedia, String> {
+    if !source_path.is_file() {
+        return Err("Selected media file does not exist on disk.".into());
+    }
+    let format = crate::domain::detect_upload_format(source_path)?;
+    let src_probe = probe_local_media(tools, source_path)?;
+    if src_probe.duration_secs > 0.0 {
+        validate_duration(src_probe.duration_secs)?;
+    }
+
+    let raw_name = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| source_path.file_stem().and_then(|s| s.to_str()))
+        .unwrap_or("uploaded_clip");
+    let stem = validate_asset_name(raw_name).unwrap_or_else(|_| {
+        let fallback = sanitize_filename(raw_name, "clip");
+        if fallback.chars().count() < 4 {
+            format!("clip_{fallback}")
+        } else {
+            fallback
+        }
+    });
+
+    let target_dir = crate::domain::vault_media_subdir(output_dir, format.extension());
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|err| format!("Failed to prepare playlist folder: {err}"))?;
+    let dest_path = unique_output_path(&target_dir, &stem, format.extension());
+    let final_stem = dest_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&stem)
+        .to_string();
+
+    let src_ext = source_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let needs_transcode = src_ext != format.extension();
+
+    let compressed = if let Some(ffmpeg) = tools.ffmpeg.as_deref() {
+        let mut cmd = new_hidden_command(ffmpeg);
+        cmd.args(["-y", "-i"]).arg(source_path);
+        match format {
+            DownloadFormat::Mp4 => {
+                let enc = select_video_encoder_args(ffmpeg);
+                cmd.args(["-vf", "scale='min(1920,iw)':-2"])
+                    .args(&enc)
+                    .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
+            }
+            DownloadFormat::Mp3 => {
+                cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
+            }
+        }
+        cmd.arg(&dest_path);
+        let output = cmd
+            .output()
+            .map_err(|err| format!("FFmpeg failed during upload compression: {err}"))?;
+        if output.status.success() && dest_path.is_file() {
+            // If source was already native .mp4/.mp3 and smaller than compressed copy, keep the smaller one
+            if !needs_transcode {
+                let src_len = std::fs::metadata(source_path).map(|m| m.len()).unwrap_or(0);
+                let dst_len = std::fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
+                if src_len > 0 && dst_len > src_len {
+                    let _ = std::fs::copy(source_path, &dest_path);
+                }
+            }
+            true
+        } else if !needs_transcode {
+            let _ = std::fs::remove_file(&dest_path);
+            std::fs::copy(source_path, &dest_path)
+                .map_err(|err| format!("Failed to copy media file: {err}"))?;
+            false
+        } else {
+            let _ = std::fs::remove_file(&dest_path);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let snippet = stderr.lines().last().unwrap_or("FFmpeg error").trim();
+            return Err(format!(
+                "Failed to convert '.{src_ext}' to '.{}': {snippet}",
+                format.extension()
+            ));
+        }
+    } else if !needs_transcode {
+        std::fs::copy(source_path, &dest_path)
+            .map_err(|err| format!("Failed to copy media file: {err}"))?;
+        false
+    } else {
+        return Err(format!(
+            "FFmpeg is required to convert '.{src_ext}' uploads into '.{}'.",
+            format.extension()
+        ));
+    };
+
+    let out_probe = probe_local_media(tools, &dest_path).unwrap_or(src_probe);
+    let thumbnail_path = if format == DownloadFormat::Mp4 {
+        let _ = std::fs::create_dir_all(thumb_dir);
+        let candidate = thumb_dir.join(format!("{final_stem}.jpg"));
+        if generate_thumbnail(tools, &dest_path, &candidate) {
+            candidate
+        } else {
+            PathBuf::new()
+        }
+    } else {
+        PathBuf::new()
+    };
+
+    let file_name = dest_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("uploaded.mp4")
+        .to_string();
+
+    Ok(ProcessedMedia {
+        title: final_stem,
+        file_name,
+        file_path: dest_path,
+        format,
+        duration_secs: out_probe.duration_secs,
+        width: out_probe.width,
+        height: out_probe.height,
+        size_bytes: out_probe.size_bytes,
+        thumbnail_path,
+        compressed,
     })
 }
 
