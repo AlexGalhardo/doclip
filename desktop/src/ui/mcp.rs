@@ -4,7 +4,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION};
+use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION, MCP_RESOURCES};
 use crate::ui::DoClipApp;
 use crate::ui::common::{emerald_soft, emerald_text, indigo, indigo_soft};
 
@@ -80,8 +80,9 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                         .text_size(rems(MCP_TEXT_BODY))
                                         .text_color(muted)
                                         .child(format!(
-                                            "Protocol {MCP_PROTOCOL_VERSION} · {} autonomous tools + 2 live resources · stdio & local HTTP",
-                                            tools.len()
+                                            "Protocol {MCP_PROTOCOL_VERSION} · {} autonomous tools + {} live resources · stdio & local HTTP",
+                                            tools.len(),
+                                            MCP_RESOURCES.len()
                                         )),
                                 ),
                         )
@@ -303,7 +304,11 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                     div()
                         .text_size(rems(MCP_TEXT_HEADING))
                         .font_bold()
-                        .child(format!("Available MCP Tools ({}) & Resources (2)", tools.len())),
+                        .child(format!(
+                            "Available MCP Tools ({}) & Resources ({})",
+                            tools.len(),
+                            MCP_RESOURCES.len()
+                        )),
                 )
                 .child(
                     v_flex().gap_3().children(tools.into_iter().map(|spec| {
@@ -337,7 +342,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                         .gap_1()
                         .text_size(rems(MCP_TEXT_BODY))
                         .text_color(muted)
-                        .child("Resources: `doclip://snapshot` (full live Vault JSON) · `doclip://history` (activity audit log)"),
+                        .child("Resources: `doclip://snapshot` (live Library JSON) · `doclip://history` (audit log) · `doclip://settings` (prefs & display profile) · `doclip://stats` (disk & compression stats)"),
                 ),
         )
 }

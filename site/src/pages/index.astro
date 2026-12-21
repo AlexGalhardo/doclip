@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 
 const rawBase = import.meta.env.BASE_URL;
 const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-const releaseVersion = '0.13.0';
+const releaseVersion = '0.14.0';
 const releaseTag = `v${releaseVersion}`;
 const releaseBase = 'https://github.com/AlexGalhardo/doclip/releases/latest';
 const releaseDownloadBase = `https://github.com/AlexGalhardo/doclip/releases/download/${releaseTag}`;
@@ -559,7 +559,7 @@ const capabilities = [
                         Reels directly from your terminal.
                     </p>
                     <ul class="type-body mt-6 space-y-2 pl-5 text-[#d4d4d4]">
-                        <li>11 local MCP tools and 2 live library resources</li>
+                        <li>25 local MCP tools and 4 live library resources</li>
                         <li>Runs over stdio or http://127.0.0.1:7337/mcp</li>
                         <li>Same SQLite validation and 10-minute rules as the UI</li>
                     </ul>
