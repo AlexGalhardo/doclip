@@ -11,32 +11,39 @@ const repoUrl = 'https://github.com/AlexGalhardo/doclip';
 
 const showcaseTabs = [
     {
+        id: 'library',
+        label: 'Library Playlists',
+        image: `${base}images/doclip-library.png`,
+        alt: 'DoClip Library screen displaying exports folders as Spotify-style playlists for MP4 videos and MP3 audios',
+        caption: 'Browse your folders like playlists, filter between MP4 videos and MP3 audios, play clips from the bottom bar, and rename or move items in bulk.',
+    },
+    {
         id: 'inspector',
-        label: 'Library & Video Player',
+        label: 'Home & Video Player',
         image: `${base}images/doclip-home.png`,
-        alt: 'DoClip home screen showing folders, clip list, and video player with audio and speed controls',
-        caption: 'Browse your entire short-video library on the left while playing MP4 and MP3 clips with synced audio, timeline scrubbing, and 0.5x to 2x speed controls on the right.',
+        alt: 'DoClip home screen showing filter dropdowns, clip table, and video player with audio and speed controls',
+        caption: 'Filter by folder, category, or format on the left while playing MP4 and MP3 clips with synced audio and 0.5x to 2x speed controls on the right.',
     },
     {
         id: 'downloader',
-        label: 'Five-Platform Downloader',
+        label: 'Downloader',
         image: `${base}images/doclip-download.png`,
-        alt: 'DoClip downloader screen fetching a YouTube clip with live download progress and folder selector',
-        caption: 'Paste links from YouTube, X.com, Reddit, Instagram, or TikTok. Preview the video first, keep clips under 10 minutes, and save as MP4 or MP3.',
+        alt: 'DoClip downloader screen saving a YouTube clip with live progress and folder picker',
+        caption: 'Paste links from YouTube, X.com, Reddit, Instagram, or TikTok. Check the preview first, stay under 10 minutes, and save as MP4 or MP3.',
     },
     {
         id: 'editor',
-        label: 'Video Visual Crop & Trim',
+        label: 'Crop & Trim',
         image: `${base}images/doclip-editor.png`,
-        alt: 'DoClip visual video editor showing a 9:16 vertical crop box and trim timeline markers',
-        caption: 'Drag directly across the video preview to frame vertical 9:16 Reels or square social clips, pick exact start and end times, and save directly to your device.',
+        alt: 'DoClip visual video editor showing a 9:16 vertical crop box and trim range bar',
+        caption: 'Drag a 9:16 vertical or 1:1 square box over the preview, set start and end times, and save a new clip straight to your folder.',
     },
     {
         id: 'reels',
-        label: '60-Second Reels & Android',
+        label: '60s Reels & Android',
         image: `${base}images/doclip-reels-mobile.png`,
-        alt: 'DoClip 60-second Reels splitter next to the Android mobile app',
-        caption: 'Split longer videos up to 10 minutes into exact 60-second parts ready for Instagram Reels, and carry your clip library on Android too.',
+        alt: 'DoClip 60-second Reels splitter next to the Android mobile app showing Library playlists',
+        caption: 'Split 1 to 10 minute videos into numbered 60-second parts for Reels, and browse the same playlists on Android.',
     },
 ];
 
@@ -74,60 +81,60 @@ const osDownloads = [
 const workflowSteps = [
     {
         num: '1',
-        title: 'Download from five platforms without ads or sketchy websites',
-        body: 'Paste a link from YouTube, X.com, Reddit, Instagram, or TikTok. DoClip previews duration and quality before saving, including optional browser sign-in for private Reddit posts.',
+        title: 'Save clips from five platforms',
+        body: 'Paste a link from YouTube, X.com, Reddit, Instagram, or TikTok. Check the preview first, pick MP4 or MP3, and save clips up to 10 minutes long.',
     },
     {
         num: '2',
-        title: 'Store every clip in simple, organized folders',
-        body: 'Everything stays neatly sorted into clean folders with separate video and audio sections, nested collections like games/gta6, and matching file names that are always easy to find.',
+        title: 'Browse your folders like playlists',
+        body: 'Open Library to see every folder as a playlist with quick filters for MP4 videos and MP3 audios, plus a player bar at the bottom.',
     },
     {
         num: '3',
-        title: 'Watch with synced audio and familiar player controls',
-        body: 'Play MP4 videos and MP3 tracks side by side with your library. Jump five seconds back or forward, toggle mute, switch playback speed from 0.5x to 2x, and open the file folder in one click.',
+        title: 'Rename, move, or merge folders anytime',
+        body: 'Rename any playlist or category, move every clip to another folder in one click, or transfer files out before deleting an old folder.',
     },
     {
         num: '4',
-        title: 'Trim and visually crop without a complicated video editor',
-        body: 'Draw a crop box directly over the preview to turn wide videos into vertical 9:16 Reels, pick your start and end times, and save a clean new clip in seconds.',
+        title: 'Watch and listen side by side',
+        body: 'Click any saved file to play it next to your list. Jump 5 seconds back or forward, mute, change speed from 0.5x to 2x, or reveal the file in your folder.',
     },
     {
         num: '5',
-        title: 'Split longer videos into ready-to-post 60-second Reels',
-        body: 'Pick any video between 1 and 10 minutes in the 60 Seconds screen. DoClip automatically creates exact 60-second parts and saves them numbered right inside your chosen folder.',
+        title: 'Crop and trim right on the preview',
+        body: 'Drag a 9:16 vertical or 1:1 square box over the video, set start and end times, and save the result as a new clip.',
     },
     {
         num: '6',
-        title: 'Extract MP3 audio and track every change privately',
-        body: 'Pull a standalone MP3 from any video in one click without duplicates, see how much space each folder uses, keep delete buttons safely locked, and check your recent activity anytime.',
+        title: 'Split 60-second Reels and pull MP3 audio',
+        body: 'Turn any 1 to 10 minute video into numbered 60-second parts in one click, or save a standalone MP3 track from any video without duplicates.',
     },
 ];
 
 const capabilities = [
     {
-        title: 'Fast native app on desktop, web, and mobile',
-        body: 'Built to open instantly and play smoothly on Windows, macOS, Linux, your browser, and Android without heavy web bloat.',
+        title: 'Desktop, web, and Android',
+        body: 'Install on Windows, macOS, Linux, or Android, or open the local web app in your browser.',
     },
     {
-        title: 'Built for short clips up to 10 minutes',
-        body: 'Downloads, local uploads, trims, and 60-second splits stay under 10 minutes so your short-video library stays lean, fast, and easy to search.',
+        title: 'Made for clips up to 10 minutes',
+        body: 'Downloads, uploads, trims, and 60-second splits stay within 10 minutes so your short-video collection stays easy to browse.',
     },
     {
-        title: 'One click from video to MP3',
-        body: 'Extract clean MP3 audio straight from any video preview into your folder audio list, automatically preventing duplicate copies from the same clip.',
+        title: 'One-click MP3 extraction',
+        body: 'Pull a standalone MP3 audio track from any saved video straight into its folder, with duplicate checks built in.',
     },
     {
-        title: 'Accidental-delete protection & activity history',
-        body: 'Delete buttons stay completely hidden until you unlock them in Settings for the current session, and every saved, moved, renamed, or split clip is recorded in History.',
+        title: 'Delete lock and activity history',
+        body: 'Delete buttons stay hidden until you turn them on in Settings for the current session. History logs every save, rename, move, and split.',
     },
     {
-        title: 'Built-in dark and light monochrome themes',
-        body: 'Switch instantly between pure black and crisp white across Desktop, Web, and Mobile, with full interface support in English, Portuguese, and Spanish.',
+        title: 'Light, dark, and three languages',
+        body: 'Switch between light and dark themes anytime on every platform, with interface support in English, Portuguese, and Spanish.',
     },
     {
-        title: 'No cloud accounts, no tracking',
-        body: 'No sign-up walls, no monthly subscriptions, and no file size upsells. Your videos, folders, and backups never leave your own computer or phone.',
+        title: 'Regular files on your device',
+        body: 'No accounts, no subscriptions, and no external servers. Every video and audio track stays in normal folders you can copy or back up directly.',
     },
 ];
 ---
@@ -323,7 +330,7 @@ const capabilities = [
                     </div>
                 </div>
 
-                <div id="product-stage-panel" role="tabpanel" aria-labelledby="tab-inspector">
+                <div id="product-stage-panel" role="tabpanel" aria-labelledby="tab-library">
                     <div
                         class="stage-frame"
                         data-lightbox-trigger
@@ -357,15 +364,15 @@ const capabilities = [
             <div class="mx-auto max-w-[928px]">
                 <div class="max-w-[62ch]" data-reveal>
                     <h2 class="type-heading ink-primary">
-                        From link to finished clip in six local steps.
+                        How it works, step by step.
                     </h2>
                     <p class="type-body ink-muted mt-4">
-                        Every download, edit, and folder stays fast, organized, and completely
-                        private on your own device.
+                        Save a clip, sort it into a playlist folder, and trim or split it whenever
+                        you need it.
                     </p>
                 </div>
 
-                <!-- Steps 1-3 + Download visual -->
+                <!-- Steps 1-3 + Download & Library visuals -->
                 <div class="mt-14 grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
                     <ol class="hairline-border m-0 list-none divide-y p-0" data-reveal>
                         {workflowSteps.slice(0, 3).map((step) => (
@@ -392,14 +399,14 @@ const capabilities = [
                             <div
                                 class="stage-frame"
                                 data-lightbox-trigger
-                                data-lightbox-index="1"
+                                data-lightbox-index="2"
                                 tabindex="0"
                                 role="button"
-                                aria-label="Zoom Five-Platform Downloader screenshot"
+                                aria-label="Zoom Downloader screenshot"
                             >
                                 <img
                                     src={`${base}images/doclip-download.png`}
-                                    alt="DoClip downloader fetching a video with real-time yt-dlp progress and destination folder selection"
+                                    alt="DoClip downloader saving a video with live progress and destination folder picker"
                                     width="1440"
                                     height="900"
                                     loading="lazy"
@@ -407,8 +414,8 @@ const capabilities = [
                                 />
                             </div>
                             <figcaption class="type-sm ink-muted mt-3">
-                                Preview the video first, pick your destination folder, and save MP4
-                                or MP3 clips directly to your device.
+                                Preview the video first, pick a folder and category, and save MP4
+                                or MP3 clips directly to your computer.
                             </figcaption>
                         </figure>
 
@@ -419,11 +426,11 @@ const capabilities = [
                                 data-lightbox-index="0"
                                 tabindex="0"
                                 role="button"
-                                aria-label="Zoom Split Inspector and Player screenshot"
+                                aria-label="Zoom Library Playlists screenshot"
                             >
                                 <img
-                                    src={`${base}images/doclip-home.png`}
-                                    alt="DoClip Split Inspector showing folder tabs, searchable clip table, and YouTube-style video player with synced MP4 audio"
+                                    src={`${base}images/doclip-library.png`}
+                                    alt="DoClip Library screen organizing folders as playlists for MP4 videos and MP3 audios"
                                     width="1440"
                                     height="900"
                                     loading="lazy"
@@ -431,8 +438,8 @@ const capabilities = [
                                 />
                             </div>
                             <figcaption class="type-sm ink-muted mt-3">
-                                Organize clips into clean folders and play MP4 or MP3 previews with
-                                synced audio and 0.5x–2x speed controls.
+                                Each folder appears as a playlist with filters for MP4 videos and
+                                MP3 audios, plus quick rename and bulk-move tools.
                             </figcaption>
                         </figure>
                     </div>
@@ -445,10 +452,10 @@ const capabilities = [
                             <div
                                 class="stage-frame"
                                 data-lightbox-trigger
-                                data-lightbox-index="2"
+                                data-lightbox-index="3"
                                 tabindex="0"
                                 role="button"
-                                aria-label="Zoom Video Visual Crop and Trim screenshot"
+                                aria-label="Zoom Crop and Trim screenshot"
                             >
                                 <img
                                     src={`${base}images/doclip-editor.png`}
@@ -460,8 +467,8 @@ const capabilities = [
                                 />
                             </div>
                             <figcaption class="type-sm ink-muted mt-3">
-                                Drag to crop vertical 9:16 or square videos and pick exact start
-                                and end times directly on your device.
+                                Drag to crop vertical 9:16 or square videos and set exact start and
+                                end times.
                             </figcaption>
                         </figure>
 
@@ -469,14 +476,14 @@ const capabilities = [
                             <div
                                 class="stage-frame"
                                 data-lightbox-trigger
-                                data-lightbox-index="3"
+                                data-lightbox-index="4"
                                 tabindex="0"
                                 role="button"
                                 aria-label="Zoom 60-Second Reels Splitter and Android screenshot"
                             >
                                 <img
                                     src={`${base}images/doclip-reels-mobile.png`}
-                                    alt="DoClip 60-second Reels splitter alongside the native Android app"
+                                    alt="DoClip 60-second Reels splitter alongside the Android app showing playlists"
                                     width="1440"
                                     height="900"
                                     loading="lazy"
@@ -484,8 +491,8 @@ const capabilities = [
                                 />
                             </div>
                             <figcaption class="type-sm ink-muted mt-3">
-                                Automatic 60-second splitting for Reels paired with the native
-                                Android app.
+                                Split longer clips into 60-second Reels and browse the same
+                                playlists on Android.
                             </figcaption>
                         </figure>
                     </div>
@@ -513,16 +520,16 @@ const capabilities = [
             </div>
         </section>
 
-        <!-- Studio Capabilities Matrix -->
+        <!-- Features Overview -->
         <section id="features" class="canvas-section px-5 py-20 sm:px-6 md:py-24">
             <div class="mx-auto max-w-[928px]" data-reveal>
                 <div class="max-w-[60ch]">
                     <h2 class="type-heading ink-primary">
-                        Built for speed, privacy, and zero cloud lock-in.
+                        What you get out of the box.
                     </h2>
                     <p class="type-body ink-muted mt-4">
-                        Every design choice keeps your media portable, searchable, and under your
-                        full control.
+                        Everything runs on your computer or phone. No account required, no monthly
+                        plan.
                     </p>
                 </div>
 
@@ -596,33 +603,6 @@ const capabilities = [
 
 <span class="text-[#16a34a]">ok</span> doclip_vault_stats()
    12 folders, 48 clips, 412.6 MB total on local disk</code></pre>
-                </div>
-            </div>
-        </section>
-
-        <!-- Closing CTA -->
-        <section class="canvas-section px-5 py-20 sm:px-6 md:py-24">
-            <div class="mx-auto max-w-[624px] text-center" data-reveal>
-                <h2 class="type-heading ink-primary">
-                    Your clips belong on your disk.
-                </h2>
-                <p class="type-body ink-muted mx-auto mt-4 max-w-[50ch]">
-                    Download the latest version for Windows, macOS, Linux, or Android — free,
-                    private, and open source on GitHub.
-                </p>
-                <div class="mt-8">
-                    <a
-                        href={releaseBase}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="btn-cta no-underline"
-                    >
-                        <span>Download from GitHub Releases</span>
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="5" y1="12" x2="19" y2="12" />
-                            <polyline points="12 5 19 12 12 19" />
-                        </svg>
-                    </a>
                 </div>
             </div>
         </section>

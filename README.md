@@ -21,6 +21,20 @@
 
 </div>
 
+## Spotify-Style Library (`Biblioteca`) & Playlist Manager
+
+Organize `.mp4` videos and `.mp3` audios in a Spotify-inspired **Library** screen where every `exports/.../` folder appears as a playlist with cover tiles, format filters (`All`, `Videos .mp4`, `Audios .mp3`), category pills, inline playback, and a bottom Now Playing bar.
+
+<p align="center">
+  <img src="site/public/images/doclip-library.png" alt="DoClip Spotify-style Library screen displaying exports folders as playlists for MP4 videos and MP3 audios" width="100%">
+</p>
+
+- **Manage Playlists & Categories modal:** rename any playlist (`exports/` folder) or `UPPERCASE` category, bulk-move all items to another folder or category in one click, and safely transfer items out before deleting a folder or category (respecting the session delete guard).
+
+<p align="center">
+  <img src="design/library/library-manage-modal-dark.png" alt="DoClip Manage Playlists and Categories modal with rename, bulk-move, and transfer-before-delete controls" width="100%">
+</p>
+
 ## Split Inspector & Synced-Audio Player
 
 Browse your entire local library on the left while playing `.mp4` videos and `.mp3` tracks with synced audio, clickable timeline scrubbing, `0.5x` to `2x` speed controls, one-click `.mp3` audio extraction, live disk usage per folder, and session-guarded deletion on the right.
@@ -90,6 +104,7 @@ Read the full reference in [`docs/mcp-server.md`](docs/mcp-server.md).
 Read the technical documentation in [`docs/`](docs/):
 
 - [Architecture](docs/architecture.md)
+- [Design System & FigCraft Screens](design/) (`design/desktop/`, `design/mobile/`, `design/library/`)
 - [Database Schema](docs/database-schema.md)
 - [Domain Rules](docs/domain-doclip.md)
 - [Media Tools (`yt-dlp` & FFmpeg)](docs/media-tools.md)
