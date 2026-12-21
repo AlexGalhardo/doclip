@@ -115,6 +115,22 @@ pub async fn vault_page(request: Request) -> Response {
     .into_response()
 }
 
+pub async fn library_page(request: Request) -> Response {
+    if require_auth(&request).is_none() {
+        return Redirect::to("/login").into_response();
+    }
+    let snap = store::load_snapshot().await.unwrap_or_default();
+    inertia::render(
+        "Library",
+        props! {
+            vaults => snap.vaults,
+            assets => snap.assets,
+            categories => snap.categories,
+        },
+    )
+    .into_response()
+}
+
 pub async fn download_page(Params(platform_raw): Params<String>, request: Request) -> Response {
     if require_auth(&request).is_none() {
         return Redirect::to("/login").into_response();

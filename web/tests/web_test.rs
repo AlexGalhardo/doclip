@@ -319,4 +319,111 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .await
         .expect("history source_url & existence checks");
     assert!(dl_asset_id > 0);
+
+    // 7. Library route & Playlists/Categories rename + bulk-move + transfer-delete API endpoints
+    let lib_redirect = application.get("/biblioteca").await;
+    assert!(
+        lib_redirect.status().is_redirection() || lib_redirect.status().is_success(),
+        "GET /biblioteca should redirect unauthenticated or render Inertia"
+    );
+
+    let pl_src_resp = application
+        .post("/api/v1/vaults")
+        .json(json!({ "name": "pl_origem", "description": "Origem" }))
+        .await;
+    pl_src_resp.assert_created();
+    let pl_src_id = pl_src_resp.json()["vault"]["id"]
+        .as_i64()
+        .expect("pl_src_id");
+
+    let pl_dst_resp = application
+        .post("/api/v1/vaults")
+        .json(json!({ "name": "pl_destino", "description": "Destino" }))
+        .await;
+    pl_dst_resp.assert_created();
+    let pl_dst_id = pl_dst_resp.json()["vault"]["id"]
+        .as_i64()
+        .expect("pl_dst_id");
+
+    let cat_src_resp = application
+        .post("/api/v1/categories")
+        .json(json!({ "name": "cat origem" }))
+        .await;
+    cat_src_resp.assert_created();
+    let cat_src_id = cat_src_resp.json()["category"]["id"]
+        .as_i64()
+        .expect("cat_src_id");
+
+    let cat_dst_resp = application
+        .post("/api/v1/categories")
+        .json(json!({ "name": "cat destino" }))
+        .await;
+    cat_dst_resp.assert_created();
+    let cat_dst_id = cat_dst_resp.json()["category"]["id"]
+        .as_i64()
+        .expect("cat_dst_id");
+
+    let cat_ren_resp = application
+        .put(format!("/api/v1/categories/{cat_src_id}"))
+        .json(json!({ "name": "cat renomeada" }))
+        .await;
+    cat_ren_resp.assert_ok();
+    assert_eq!(cat_ren_resp.json()["category"]["name"], "CAT RENOMEADA");
+
+    // Seed an audio track inside pl_origem + cat_src_id, then transfer-delete both
+    let transferred_aid = application
+        .scope(async || {
+            let v_src = store::find_vault(pl_src_id).await?.expect("pl_src");
+            let mp3 = std::path::Path::new(&v_src.folder_path)
+                .join("audio")
+                .join("audio_biblioteca_api.mp3");
+            std::fs::write(&mp3, vec![0u8; 1024]).expect("write mp3");
+            store::create_asset(&NewAssetRecord {
+                vault_id: pl_src_id,
+                category_id: Some(cat_src_id),
+                title: "audio_biblioteca_api".into(),
+                file_name: "audio_biblioteca_api.mp3".into(),
+                file_path: mp3.to_string_lossy().to_string(),
+                format: "mp3".into(),
+                platform: "local".into(),
+                source_url: String::new(),
+                duration_secs: 12.0,
+                width: 0,
+                height: 0,
+                size_bytes: 1024,
+                thumbnail_path: String::new(),
+            })
+            .await
+        })
+        .await
+        .expect("seed audio asset");
+
+    let del_cat_resp = application
+        .delete(format!(
+            "/api/v1/categories/{cat_src_id}?target_category_id={cat_dst_id}"
+        ))
+        .await;
+    del_cat_resp.assert_ok();
+    assert_eq!(del_cat_resp.json()["moved"], 1);
+
+    let del_vault_resp = application
+        .delete(format!(
+            "/api/v1/vaults/{pl_src_id}?delete_disk=true&target_vault_id={pl_dst_id}"
+        ))
+        .await;
+    del_vault_resp.assert_ok();
+    assert_eq!(del_vault_resp.json()["moved"], 1);
+
+    application
+        .scope(async || {
+            let survived = store::find_asset(transferred_aid)
+                .await?
+                .expect("asset survived transfer-delete");
+            assert_eq!(survived.vault_id, pl_dst_id);
+            assert_eq!(survived.category_id, Some(cat_dst_id));
+            assert!(std::path::Path::new(&survived.file_path).is_file());
+            Ok::<(), laravel::Error>(())
+        })
+        .await
+        .expect("verify transferred asset");
 }

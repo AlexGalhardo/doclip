@@ -5,10 +5,11 @@ use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, 
 use crate::domain::{MediaPlatform, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
 
-/// All sidebar destinations (8 core DoClip sections + Configurações in footer).
+/// All sidebar destinations (Home, Library + 5 download platforms + Edit Video + 60s + History + MCP + Settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageId {
     Vault,
+    Library,
     YouTube,
     X,
     Reddit,
@@ -26,6 +27,7 @@ impl PageId {
     pub fn label_for(self, lang: Lang) -> &'static str {
         match self {
             Self::Vault => tr(lang, "nav.home"),
+            Self::Library => tr(lang, "nav.library"),
             Self::YouTube => "YouTube",
             Self::X => "X.com",
             Self::Reddit => "Reddit",
@@ -43,6 +45,7 @@ impl PageId {
     pub fn subtitle_for(self, lang: Lang) -> &'static str {
         match self {
             Self::Vault => tr(lang, "sub.home"),
+            Self::Library => tr(lang, "sub.library"),
             Self::YouTube | Self::X | Self::Reddit | Self::Instagram | Self::TikTok => {
                 tr(lang, "sub.download")
             }
@@ -63,6 +66,7 @@ impl PageId {
             Self::Instagram => Some(MediaPlatform::Instagram),
             Self::TikTok => Some(MediaPlatform::TikTok),
             Self::Vault
+            | Self::Library
             | Self::EditVideo
             | Self::Split60
             | Self::History
@@ -226,9 +230,26 @@ pub fn red_text(dark: bool) -> Hsla {
     }
 }
 
+/// Spotify-inspired green accent adapted for Dark (`#1db954`) and Light (`#15803d`) contrast.
 #[must_use]
-pub fn parse_hex_color(_hex: &str) -> Hsla {
-    Hsla::from(rgb(0x171717))
+pub fn spotify_green(dark: bool) -> Hsla {
+    if dark {
+        Hsla::from(rgb(0x1db954))
+    } else {
+        Hsla::from(rgb(0x15803d))
+    }
+}
+
+/// Parses a `#RRGGBB` hex string into an `Hsla` color (falls back to neutral slate if malformed).
+#[must_use]
+pub fn parse_hex_color(hex: &str) -> Hsla {
+    let trimmed = hex.trim().trim_start_matches('#');
+    if trimmed.len() == 6
+        && let Ok(val) = u32::from_str_radix(trimmed, 16)
+    {
+        return Hsla::from(rgb(val));
+    }
+    Hsla::from(rgb(0x10b981))
 }
 
 /// Consistent labeled input/control wrapper.

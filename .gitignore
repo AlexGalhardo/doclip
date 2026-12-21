@@ -47,9 +47,6 @@ thumbnails/
 *.m4a
 *.wav
 
-# FigCraft design explorations (local only)
-design/
-
 # Local notes & Android yt-dlp runtime download cache
 MOBILE_YTDLP.md
 mobile/.android-runtime-cache/

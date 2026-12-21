@@ -188,6 +188,51 @@ pub async fn create_category(AxumJson(payload): AxumJson<CategoryPayload>) -> Re
     }
 }
 
+/// Renames an existing UPPERCASE alphanumeric category.
+pub async fn update_category(
+    Params(id): Params<i64>,
+    AxumJson(payload): AxumJson<CategoryPayload>,
+) -> Response {
+    match store::update_category(id, &payload.name).await {
+        Ok(category) => Json(json!({ "ok": true, "category": category })).into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct MoveCategoryAssetsPayload {
+    #[serde(default)]
+    pub target_category_id: Option<i64>,
+}
+
+/// Moves every asset from one category to another category (or uncategorized).
+pub async fn move_category_assets(
+    Params(id): Params<i64>,
+    AxumJson(payload): AxumJson<MoveCategoryAssetsPayload>,
+) -> Response {
+    match store::move_all_assets_between_categories(id, payload.target_category_id).await {
+        Ok(moved) => Json(json!({ "ok": true, "moved": moved })).into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub struct DeleteCategoryQuery {
+    #[serde(default)]
+    pub target_category_id: Option<i64>,
+}
+
+/// Deletes a category, optionally moving all its assets to `target_category_id` first.
+pub async fn delete_category(
+    Params(id): Params<i64>,
+    Query(query): Query<DeleteCategoryQuery>,
+) -> Response {
+    match store::delete_category(id, query.target_category_id).await {
+        Ok(moved) => Json(json!({ "ok": true, "moved": moved })).into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
 /// Downloads official `yt-dlp.exe` into `%LOCALAPPDATA%\DoClip\bin\yt-dlp.exe`.
 pub async fn install_ytdlp() -> Response {
     let result = tokio::task::spawn_blocking(media::install_yt_dlp_windows).await;
@@ -262,6 +307,8 @@ pub async fn update_vault(
 pub struct DeleteVaultQuery {
     #[serde(default)]
     pub delete_disk: String,
+    #[serde(default)]
+    pub target_vault_id: Option<i64>,
 }
 
 pub async fn delete_vault(
@@ -273,8 +320,24 @@ pub async fn delete_vault(
     } else {
         VaultDeleteMode::DatabaseOnly
     };
-    match store::delete_vault(id, mode).await {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
+    match store::delete_vault_with_transfer(id, query.target_vault_id, mode).await {
+        Ok(moved) => Json(json!({ "ok": true, "moved": moved })).into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct MoveVaultAssetsPayload {
+    pub target_vault_id: i64,
+}
+
+/// Moves every asset from one Vault folder (playlist) to another Vault folder.
+pub async fn move_vault_assets(
+    Params(id): Params<i64>,
+    AxumJson(payload): AxumJson<MoveVaultAssetsPayload>,
+) -> Response {
+    match store::move_all_assets_between_vaults(id, payload.target_vault_id).await {
+        Ok(moved) => Json(json!({ "ok": true, "moved": moved })).into_response(),
         Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
     }
 }

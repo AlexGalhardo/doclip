@@ -1,5 +1,6 @@
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -7,15 +8,24 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    MAX_CATEGORIES, sanitize_category_name, sanitize_vault_folder_name, vault_depth,
+    MAX_CATEGORIES, format_bytes, sanitize_category_name, sanitize_vault_folder_name, vault_depth,
     vault_folder_to_category_name,
 };
 use crate::i18n::tr;
 use crate::store::VaultDeleteMode;
 use crate::ui::DoClipApp;
-use crate::ui::common::{indigo, labeled_field, red_danger, red_danger_hover};
+use crate::ui::common::{
+    indigo, labeled_field, parse_hex_color, red_danger, red_danger_hover, spotify_green,
+};
 
-/// Active modal dialog state for creation, editing/renaming, and deletion confirmation.
+/// Active tab inside the Manage Playlists & Categories modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManageTab {
+    Playlists,
+    Categories,
+}
+
+/// Active modal dialog state for creation, editing/renaming, bulk moving, and deletion confirmation.
 #[derive(Clone)]
 pub enum ActiveModal {
     VaultForm {
@@ -23,6 +33,14 @@ pub enum ActiveModal {
         parent_vault_id: Option<i64>,
     },
     CategoryForm,
+    ManageLibrary {
+        tab: ManageTab,
+        selected_vault_id: Option<i64>,
+        target_vault_id: Option<i64>,
+        also_delete_disk: bool,
+        selected_category_id: Option<i64>,
+        target_category_id: Option<i64>,
+    },
     AssetEdit {
         asset_id: i64,
         selected_category_id: Option<i64>,
@@ -44,6 +62,9 @@ pub enum ActiveModal {
 pub struct ModalInputs {
     pub asset_name_input: Entity<InputState>,
     pub category_name_input: Entity<InputState>,
+    pub manage_vault_name_input: Entity<InputState>,
+    pub manage_vault_desc_input: Entity<InputState>,
+    pub manage_category_name_input: Entity<InputState>,
 }
 
 impl ModalInputs {
@@ -52,9 +73,18 @@ impl ModalInputs {
             .new(|cx| InputState::new(window, cx).placeholder("Unified asset name (4–128 chars)"));
         let category_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("E.G. MEMES 2026"));
+        let manage_vault_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Playlist name (snake_case)"));
+        let manage_vault_desc_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Optional playlist description"));
+        let manage_category_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("UPPERCASE CATEGORY NAME"));
         Self {
             asset_name_input,
             category_name_input,
+            manage_vault_name_input,
+            manage_vault_desc_input,
+            manage_category_name_input,
         }
     }
 }
@@ -366,6 +396,983 @@ pub fn render_active_modal(
                                     })),
                             ),
                     )
+                    .into_any_element()
+            }
+            ActiveModal::ManageLibrary {
+                tab,
+                selected_vault_id,
+                target_vault_id,
+                also_delete_disk,
+                selected_category_id,
+                target_category_id,
+            } => {
+                let active_tab = *tab;
+                let cur_vid = *selected_vault_id;
+                let dst_vid = *target_vault_id;
+                let del_disk = *also_delete_disk;
+                let cur_cid = *selected_category_id;
+                let dst_cid = *target_category_id;
+                let can_delete = app.session_delete_enabled;
+                let accent = spotify_green(app.dark);
+                let accent_fg = if app.dark {
+                    gpui_kit::black()
+                } else {
+                    gpui_kit::white()
+                };
+
+                let sel_vault = cur_vid.and_then(|id| snap.vaults.iter().find(|v| v.id == id));
+                let sel_vault_count = sel_vault.map_or(0, |v| v.asset_count);
+                let sel_cat = cur_cid.and_then(|id| snap.categories.iter().find(|c| c.id == id));
+                let sel_cat_count = cur_cid.map_or(0, |cid| {
+                    snap.assets
+                        .iter()
+                        .filter(|a| a.category_id == Some(cid))
+                        .count()
+                });
+
+                v_flex()
+                    .w(px(720.))
+                    .max_h(px(740.))
+                    .overflow_y_scrollbar()
+                    .p_6()
+                    .gap_4()
+                    .rounded_2xl()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .shadow_lg()
+                    // Modal Header
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .items_center()
+                            .child(
+                                v_flex()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_lg()
+                                            .font_bold()
+                                            .child(tr(lang, "lib.manage_title")),
+                                    )
+                                    .child(div().text_xs().text_color(muted).child(
+                                        "Rename playlists/categories, bulk-move items, or transfer items before deleting.",
+                                    )),
+                            )
+                            .child(
+                                Button::new("modal-close-manage")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Close)
+                                    .label(tr(lang, "btn.close"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    // Tab Switcher: Playlists (Folders) | Categories
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("manage-tab-playlists")
+                                    .flex_1()
+                                    .when(active_tab == ManageTab::Playlists, ButtonVariants::primary)
+                                    .when(active_tab != ManageTab::Playlists, |b| b.outline())
+                                    .label(format!(
+                                        "{} / Folders ({})",
+                                        tr(lang, "lib.playlists"),
+                                        snap.vaults.len()
+                                    ))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let vid = match &this.active_modal {
+                                            Some(ActiveModal::ManageLibrary {
+                                                selected_vault_id,
+                                                ..
+                                            }) => *selected_vault_id,
+                                            _ => None,
+                                        }
+                                        .or_else(|| this.snapshot.vaults.first().map(|v| v.id));
+                                        this.open_manage_library_modal(
+                                            ManageTab::Playlists,
+                                            vid,
+                                            None,
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                Button::new("manage-tab-categories")
+                                    .flex_1()
+                                    .when(
+                                        active_tab == ManageTab::Categories,
+                                        ButtonVariants::primary,
+                                    )
+                                    .when(active_tab != ManageTab::Categories, |b| b.outline())
+                                    .label(format!(
+                                        "Categories ({}/{MAX_CATEGORIES})",
+                                        snap.categories.len()
+                                    ))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let cid = match &this.active_modal {
+                                            Some(ActiveModal::ManageLibrary {
+                                                selected_category_id,
+                                                ..
+                                            }) => *selected_category_id,
+                                            _ => None,
+                                        }
+                                        .or_else(|| this.snapshot.categories.first().map(|c| c.id));
+                                        this.open_manage_library_modal(
+                                            ManageTab::Categories,
+                                            None,
+                                            cid,
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            ),
+                    )
+                    // TAB 1: PLAYLISTS (FOLDERS)
+                    .when(active_tab == ManageTab::Playlists, |modal| {
+                        let other_vaults: Vec<_> = snap
+                            .vaults
+                            .iter()
+                            .filter(|v| Some(v.id) != cur_vid)
+                            .cloned()
+                            .collect();
+                        let src_name = sel_vault
+                            .map(|v| v.name.clone())
+                            .unwrap_or_else(|| "-".into());
+
+                        modal
+                            // 1. Source Playlist Selector
+                            .child(labeled_field(
+                                "1. Select Playlist (exports/ folder)",
+                                h_flex().flex_wrap().gap_1p5().children(snap.vaults.iter().map(
+                                    |v| {
+                                        let vid = v.id;
+                                        let vname = v.name.clone();
+                                        let vdesc = v.description.clone();
+                                        let active = cur_vid == Some(vid);
+                                        Button::new(format!("manage-src-vault-{vid}"))
+                                            .small()
+                                            .when(active, ButtonVariants::primary)
+                                            .when(!active, |b| b.outline())
+                                            .label(format!(
+                                                "{} ({}) · {}",
+                                                v.name,
+                                                v.asset_count,
+                                                format_bytes(v.size_bytes)
+                                            ))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                let leaf = vname
+                                                    .rsplit('/')
+                                                    .next()
+                                                    .unwrap_or(&vname)
+                                                    .to_string();
+                                                this.modal_inputs
+                                                    .manage_vault_name_input
+                                                    .update(cx, |s, cx| {
+                                                        s.set_value(leaf, window, cx)
+                                                    });
+                                                this.modal_inputs
+                                                    .manage_vault_desc_input
+                                                    .update(cx, |s, cx| {
+                                                        s.set_value(vdesc.clone(), window, cx)
+                                                    });
+                                                let next_dst = this
+                                                    .snapshot
+                                                    .vaults
+                                                    .iter()
+                                                    .find(|o| o.id != vid)
+                                                    .map(|o| o.id);
+                                                if let Some(ActiveModal::ManageLibrary {
+                                                    selected_vault_id,
+                                                    target_vault_id,
+                                                    ..
+                                                }) = &mut this.active_modal
+                                                {
+                                                    *selected_vault_id = Some(vid);
+                                                    *target_vault_id = next_dst;
+                                                }
+                                                cx.notify();
+                                            }))
+                                    },
+                                )),
+                                muted,
+                            ))
+                            // 2. Rename Playlist
+                            .child(
+                                v_flex()
+                                    .p_3p5()
+                                    .gap_2p5()
+                                    .rounded_xl()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.secondary)
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_bold()
+                                            .text_color(muted)
+                                            .child(format!(
+                                                "2. RENAME PLAYLIST 'exports/{src_name}/' (snake_case)"
+                                            )),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .gap_2()
+                                            .child(
+                                                Input::new(
+                                                    &app.modal_inputs.manage_vault_name_input,
+                                                )
+                                                .flex_1(),
+                                            )
+                                            .child(
+                                                Input::new(
+                                                    &app.modal_inputs.manage_vault_desc_input,
+                                                )
+                                                .flex_1(),
+                                            ),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .justify_between()
+                                            .items_center()
+                                            .child(div().text_xs().text_color(muted).child(
+                                                "Renames folder on disk under exports/ and updates all SQLite asset paths.",
+                                            ))
+                                            .child(
+                                                Button::new("manage-save-vault-name")
+                                                    .primary()
+                                                    .small()
+                                                    .disabled(cur_vid.is_none())
+                                                    .label(tr(lang, "btn.save"))
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            let Some(vid) = cur_vid else { return };
+                                                            let name = this
+                                                                .modal_inputs
+                                                                .manage_vault_name_input
+                                                                .read(cx)
+                                                                .value()
+                                                                .to_string();
+                                                            let desc = this
+                                                                .modal_inputs
+                                                                .manage_vault_desc_input
+                                                                .read(cx)
+                                                                .value()
+                                                                .to_string();
+                                                            match this.backend.update_vault(
+                                                                vid, &name, None, &desc,
+                                                            ) {
+                                                                Ok(()) => {
+                                                                    this.reload_snapshot();
+                                                                    this.toast_success(
+                                                                        "Playlist renamed and disk paths synced.",
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                }
+                                                                Err(err) => this
+                                                                    .toast_error(err, window, cx),
+                                                            }
+                                                        },
+                                                    )),
+                                            ),
+                                    ),
+                            )
+                            // 3. Move All Items to Another Playlist
+                            .child(
+                                v_flex()
+                                    .p_3p5()
+                                    .gap_2p5()
+                                    .rounded_xl()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.secondary)
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_bold()
+                                            .text_color(muted)
+                                            .child(format!(
+                                                "3. MOVE ALL ITEMS ({sel_vault_count}) TO ANOTHER PLAYLIST"
+                                            )),
+                                    )
+                                    .child(
+                                        h_flex().flex_wrap().gap_1p5().children(
+                                            other_vaults.into_iter().map(|ov| {
+                                                let oid = ov.id;
+                                                let active = dst_vid == Some(oid);
+                                                Button::new(format!("manage-dst-vault-{oid}"))
+                                                    .small()
+                                                    .when(active, ButtonVariants::primary)
+                                                    .when(!active, |b| b.outline())
+                                                    .label(format!(
+                                                        "exports/{}/ ({})",
+                                                        ov.name, ov.asset_count
+                                                    ))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if let Some(ActiveModal::ManageLibrary {
+                                                            target_vault_id,
+                                                            ..
+                                                        }) = &mut this.active_modal
+                                                        {
+                                                            *target_vault_id = Some(oid);
+                                                            cx.notify();
+                                                        }
+                                                    }))
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .justify_between()
+                                            .items_center()
+                                            .child(div().text_xs().text_color(muted).child(
+                                                "Moves .mp4 and .mp3 files into the destination folder's video/ and audio/ dirs.",
+                                            ))
+                                            .child(
+                                                h_flex()
+                                                    .id("manage-move-vault-items")
+                                                    .px_3p5()
+                                                    .py_1p5()
+                                                    .rounded_full()
+                                                    .bg(accent)
+                                                    .text_color(accent_fg)
+                                                    .text_xs()
+                                                    .font_bold()
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            let (Some(src), Some(dst)) =
+                                                                (cur_vid, dst_vid)
+                                                            else {
+                                                                this.toast_warning(
+                                                                    "Select both source and destination playlists.",
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                                return;
+                                                            };
+                                                            match this
+                                                                .backend
+                                                                .move_all_assets_between_vaults(
+                                                                    src, dst,
+                                                                ) {
+                                                                Ok(n) => {
+                                                                    this.reload_snapshot();
+                                                                    this.toast_success(
+                                                                        format!(
+                                                                            "Moved {n} item(s) to destination playlist."
+                                                                        ),
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                }
+                                                                Err(err) => this
+                                                                    .toast_error(err, window, cx),
+                                                            }
+                                                        },
+                                                    ))
+                                                    .child(format!(
+                                                        "{} ({sel_vault_count})",
+                                                        tr(lang, "lib.move_items_btn")
+                                                    )),
+                                            ),
+                                    ),
+                            )
+                            // 4. Delete Playlist (Session Delete Guard Strictly Respected)
+                            .when(!can_delete, |col| {
+                                col.child(
+                                    div()
+                                        .p_3()
+                                        .rounded_xl()
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "lib.delete_locked_hint")),
+                                )
+                            })
+                            .when(can_delete && cur_vid.is_some(), |col| {
+                                let vid = cur_vid.unwrap_or(0);
+                                col.child(
+                                    v_flex()
+                                        .p_3p5()
+                                        .gap_2p5()
+                                        .rounded_xl()
+                                        .border_1()
+                                        .border_color(red_danger())
+                                        .bg(theme.secondary)
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(red_danger())
+                                                .child(format!(
+                                                    "4. TRANSFER & DELETE PLAYLIST '{src_name}'"
+                                                )),
+                                        )
+                                        .child(
+                                            Button::new("manage-toggle-disk-del")
+                                                .small()
+                                                .when(del_disk, ButtonVariants::primary)
+                                                .when(!del_disk, |b| b.outline())
+                                                .label(if del_disk {
+                                                    "☑ Also delete folder from disk"
+                                                } else {
+                                                    "☐ Keep folder on disk (remove from database only)"
+                                                })
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    if let Some(ActiveModal::ManageLibrary {
+                                                        also_delete_disk,
+                                                        ..
+                                                    }) = &mut this.active_modal
+                                                    {
+                                                        *also_delete_disk = !*also_delete_disk;
+                                                        cx.notify();
+                                                    }
+                                                })),
+                                        )
+                                        .child(
+                                            h_flex()
+                                                .justify_end()
+                                                .gap_2()
+                                                .when_some(dst_vid, |row, target| {
+                                                    row.child(
+                                                        div()
+                                                            .id("manage-move-and-del-vault")
+                                                            .px_4()
+                                                            .py_2()
+                                                            .rounded_full()
+                                                            .bg(red_danger())
+                                                            .hover(|s| s.bg(red_danger_hover()))
+                                                            .text_xs()
+                                                            .font_bold()
+                                                            .text_color(gpui_kit::white())
+                                                            .cursor_pointer()
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    let mode = if del_disk {
+                                                                        VaultDeleteMode::AlsoRemoveDiskFiles
+                                                                    } else {
+                                                                        VaultDeleteMode::DatabaseOnly
+                                                                    };
+                                                                    this.stop_video_player(
+                                                                        window, cx,
+                                                                    );
+                                                                    match this
+                                                                        .backend
+                                                                        .delete_vault_with_transfer(
+                                                                            vid,
+                                                                            Some(target),
+                                                                            mode,
+                                                                        ) {
+                                                                        Ok(moved) => {
+                                                                            this.active_modal =
+                                                                                None;
+                                                                            if this
+                                                                                .vault_ui
+                                                                                .selected_vault_id
+                                                                                == Some(vid)
+                                                                            {
+                                                                                this.vault_ui
+                                                                                    .selected_vault_id =
+                                                                                    None;
+                                                                            }
+                                                                            if this
+                                                                                .library_ui
+                                                                                .selected_vault_id
+                                                                                == Some(vid)
+                                                                            {
+                                                                                this.library_ui
+                                                                                    .selected_vault_id =
+                                                                                    Some(target);
+                                                                            }
+                                                                            this.reload_snapshot();
+                                                                            this.toast_success(
+                                                                                format!(
+                                                                                    "Moved {moved} item(s) and deleted playlist."
+                                                                                ),
+                                                                                window,
+                                                                                cx,
+                                                                            );
+                                                                        }
+                                                                        Err(err) => this
+                                                                            .toast_error(
+                                                                                err, window, cx,
+                                                                            ),
+                                                                    }
+                                                                },
+                                                            ))
+                                                            .child(format!(
+                                                                "{} ({sel_vault_count})",
+                                                                tr(lang, "lib.move_and_delete")
+                                                            )),
+                                                    )
+                                                })
+                                                .child(
+                                                    Button::new("manage-del-vault-direct")
+                                                        .outline()
+                                                        .small()
+                                                        .icon(IconName::Delete)
+                                                        .label(tr(lang, "btn.delete"))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                let mode = if del_disk {
+                                                                    VaultDeleteMode::AlsoRemoveDiskFiles
+                                                                } else {
+                                                                    VaultDeleteMode::DatabaseOnly
+                                                                };
+                                                                this.stop_video_player(window, cx);
+                                                                match this
+                                                                    .backend
+                                                                    .delete_vault_with_transfer(
+                                                                        vid, None, mode,
+                                                                    ) {
+                                                                    Ok(_) => {
+                                                                        this.active_modal = None;
+                                                                        if this
+                                                                            .vault_ui
+                                                                            .selected_vault_id
+                                                                            == Some(vid)
+                                                                        {
+                                                                            this.vault_ui
+                                                                                .selected_vault_id =
+                                                                                None;
+                                                                        }
+                                                                        if this
+                                                                            .library_ui
+                                                                            .selected_vault_id
+                                                                            == Some(vid)
+                                                                        {
+                                                                            this.library_ui
+                                                                                .selected_vault_id =
+                                                                                None;
+                                                                        }
+                                                                        this.reload_snapshot();
+                                                                        this.toast_success(
+                                                                            "Playlist deleted.",
+                                                                            window,
+                                                                            cx,
+                                                                        );
+                                                                    }
+                                                                    Err(err) => this.toast_error(
+                                                                        err, window, cx,
+                                                                    ),
+                                                                }
+                                                            },
+                                                        )),
+                                                ),
+                                        ),
+                                )
+                            })
+                    })
+                    // TAB 2: CATEGORIES
+                    .when(active_tab == ManageTab::Categories, |modal| {
+                        let other_cats: Vec<_> = snap
+                            .categories
+                            .iter()
+                            .filter(|c| Some(c.id) != cur_cid)
+                            .cloned()
+                            .collect();
+                        let src_cat_name = sel_cat
+                            .map(|c| c.name.clone())
+                            .unwrap_or_else(|| "-".into());
+
+                        modal
+                            // 1. Source Category Selector
+                            .child(labeled_field(
+                                "1. Select Category (UPPERCASE)",
+                                h_flex().flex_wrap().gap_1p5().children(
+                                    snap.categories.iter().map(|c| {
+                                        let cid = c.id;
+                                        let cname = c.name.clone();
+                                        let active = cur_cid == Some(cid);
+                                        let cnt = snap
+                                            .assets
+                                            .iter()
+                                            .filter(|a| a.category_id == Some(cid))
+                                            .count();
+                                        let dot = parse_hex_color(&c.color);
+                                        h_flex()
+                                            .id(format!("manage-src-cat-{cid}"))
+                                            .px_2p5()
+                                            .py_1()
+                                            .gap_1p5()
+                                            .items_center()
+                                            .rounded_lg()
+                                            .border_1()
+                                            .border_color(if active {
+                                                accent
+                                            } else {
+                                                theme.border
+                                            })
+                                            .bg(if active {
+                                                theme.primary
+                                            } else {
+                                                theme.secondary
+                                            })
+                                            .text_color(if active {
+                                                theme.primary_foreground
+                                            } else {
+                                                theme.foreground
+                                            })
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.modal_inputs
+                                                    .manage_category_name_input
+                                                    .update(cx, |s, cx| {
+                                                        s.set_value(cname.clone(), window, cx)
+                                                    });
+                                                let next_dst = this
+                                                    .snapshot
+                                                    .categories
+                                                    .iter()
+                                                    .find(|o| o.id != cid)
+                                                    .map(|o| o.id);
+                                                if let Some(ActiveModal::ManageLibrary {
+                                                    selected_category_id,
+                                                    target_category_id,
+                                                    ..
+                                                }) = &mut this.active_modal
+                                                {
+                                                    *selected_category_id = Some(cid);
+                                                    *target_category_id = next_dst;
+                                                }
+                                                cx.notify();
+                                            }))
+                                            .child(
+                                                div()
+                                                    .w(px(8.))
+                                                    .h(px(8.))
+                                                    .rounded_full()
+                                                    .bg(dot),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_bold()
+                                                    .child(format!("{} ({cnt})", c.name)),
+                                            )
+                                    }),
+                                ),
+                                muted,
+                            ))
+                            // 2. Rename Category
+                            .child(
+                                v_flex()
+                                    .p_3p5()
+                                    .gap_2p5()
+                                    .rounded_xl()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.secondary)
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_bold()
+                                            .text_color(muted)
+                                            .child(format!(
+                                                "2. RENAME CATEGORY '{src_cat_name}' (UPPERCASE alphanumeric only)"
+                                            )),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .gap_2()
+                                            .child(
+                                                Input::new(
+                                                    &app.modal_inputs.manage_category_name_input,
+                                                )
+                                                .flex_1(),
+                                            )
+                                            .child(
+                                                Button::new("manage-save-cat-name")
+                                                    .primary()
+                                                    .small()
+                                                    .disabled(cur_cid.is_none())
+                                                    .label(tr(lang, "btn.save"))
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            let Some(cid) = cur_cid else { return };
+                                                            let raw = this
+                                                                .modal_inputs
+                                                                .manage_category_name_input
+                                                                .read(cx)
+                                                                .value()
+                                                                .to_string();
+                                                            match this
+                                                                .backend
+                                                                .update_category(cid, &raw)
+                                                            {
+                                                                Ok(cat) => {
+                                                                    this.reload_snapshot();
+                                                                    this.toast_success(
+                                                                        format!(
+                                                                            "Category renamed to '{}'.",
+                                                                            cat.name
+                                                                        ),
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                }
+                                                                Err(err) => this
+                                                                    .toast_error(err, window, cx),
+                                                            }
+                                                        },
+                                                    )),
+                                            ),
+                                    ),
+                            )
+                            // 3. Move All Items to Another Category
+                            .child(
+                                v_flex()
+                                    .p_3p5()
+                                    .gap_2p5()
+                                    .rounded_xl()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.secondary)
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_bold()
+                                            .text_color(muted)
+                                            .child(format!(
+                                                "3. MOVE ALL ITEMS ({sel_cat_count}) TO ANOTHER CATEGORY"
+                                            )),
+                                    )
+                                    .child(
+                                        h_flex().flex_wrap().gap_1p5().children(
+                                            other_cats.into_iter().map(|oc| {
+                                                let oid = oc.id;
+                                                let active = dst_cid == Some(oid);
+                                                Button::new(format!("manage-dst-cat-{oid}"))
+                                                    .small()
+                                                    .when(active, ButtonVariants::primary)
+                                                    .when(!active, |b| b.outline())
+                                                    .label(oc.name.clone())
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if let Some(ActiveModal::ManageLibrary {
+                                                            target_category_id,
+                                                            ..
+                                                        }) = &mut this.active_modal
+                                                        {
+                                                            *target_category_id = Some(oid);
+                                                            cx.notify();
+                                                        }
+                                                    }))
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .justify_end()
+                                            .child(
+                                                h_flex()
+                                                    .id("manage-move-cat-items")
+                                                    .px_3p5()
+                                                    .py_1p5()
+                                                    .rounded_full()
+                                                    .bg(accent)
+                                                    .text_color(accent_fg)
+                                                    .text_xs()
+                                                    .font_bold()
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            let (Some(src), Some(dst)) =
+                                                                (cur_cid, dst_cid)
+                                                            else {
+                                                                this.toast_warning(
+                                                                    "Select both source and destination categories.",
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                                return;
+                                                            };
+                                                            match this
+                                                                .backend
+                                                                .move_all_assets_between_categories(
+                                                                    src,
+                                                                    Some(dst),
+                                                                ) {
+                                                                Ok(n) => {
+                                                                    this.reload_snapshot();
+                                                                    this.toast_success(
+                                                                        format!(
+                                                                            "Moved {n} item(s) to destination category."
+                                                                        ),
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                }
+                                                                Err(err) => this
+                                                                    .toast_error(err, window, cx),
+                                                            }
+                                                        },
+                                                    ))
+                                                    .child(format!(
+                                                        "{} ({sel_cat_count})",
+                                                        tr(lang, "lib.move_items_btn")
+                                                    )),
+                                            ),
+                                    ),
+                            )
+                            // 4. Delete Category (Session Delete Guard Strictly Respected)
+                            .when(!can_delete, |col| {
+                                col.child(
+                                    div()
+                                        .p_3()
+                                        .rounded_xl()
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(tr(lang, "lib.delete_locked_hint")),
+                                )
+                            })
+                            .when(can_delete && cur_cid.is_some(), |col| {
+                                let cid = cur_cid.unwrap_or(0);
+                                col.child(
+                                    v_flex()
+                                        .p_3p5()
+                                        .gap_2p5()
+                                        .rounded_xl()
+                                        .border_1()
+                                        .border_color(red_danger())
+                                        .bg(theme.secondary)
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(red_danger())
+                                                .child(format!(
+                                                    "4. TRANSFER & DELETE CATEGORY '{src_cat_name}'"
+                                                )),
+                                        )
+                                        .child(
+                                            h_flex()
+                                                .justify_end()
+                                                .gap_2()
+                                                .when_some(dst_cid, |row, target| {
+                                                    row.child(
+                                                        div()
+                                                            .id("manage-move-and-del-cat")
+                                                            .px_4()
+                                                            .py_2()
+                                                            .rounded_full()
+                                                            .bg(red_danger())
+                                                            .hover(|s| s.bg(red_danger_hover()))
+                                                            .text_xs()
+                                                            .font_bold()
+                                                            .text_color(gpui_kit::white())
+                                                            .cursor_pointer()
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    match this
+                                                                        .backend
+                                                                        .delete_category(
+                                                                            cid,
+                                                                            Some(target),
+                                                                        ) {
+                                                                        Ok(moved) => {
+                                                                            this.active_modal =
+                                                                                None;
+                                                                            if this
+                                                                                .vault_ui
+                                                                                .selected_category_id
+                                                                                == Some(cid)
+                                                                            {
+                                                                                this.vault_ui
+                                                                                    .selected_category_id =
+                                                                                    None;
+                                                                            }
+                                                                            if this
+                                                                                .library_ui
+                                                                                .selected_category_id
+                                                                                == Some(cid)
+                                                                            {
+                                                                                this.library_ui
+                                                                                    .selected_category_id =
+                                                                                    Some(target);
+                                                                            }
+                                                                            this.reload_snapshot();
+                                                                            this.toast_success(
+                                                                                format!(
+                                                                                    "Moved {moved} item(s) and deleted category."
+                                                                                ),
+                                                                                window,
+                                                                                cx,
+                                                                            );
+                                                                        }
+                                                                        Err(err) => this
+                                                                            .toast_error(
+                                                                                err, window, cx,
+                                                                            ),
+                                                                    }
+                                                                },
+                                                            ))
+                                                            .child(format!(
+                                                                "{} ({sel_cat_count})",
+                                                                tr(lang, "lib.move_and_delete")
+                                                            )),
+                                                    )
+                                                })
+                                                .child(
+                                                    Button::new("manage-del-cat-direct")
+                                                        .outline()
+                                                        .small()
+                                                        .icon(IconName::Delete)
+                                                        .label(tr(lang, "btn.delete"))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                match this
+                                                                    .backend
+                                                                    .delete_category(cid, None)
+                                                                {
+                                                                    Ok(_) => {
+                                                                        this.active_modal = None;
+                                                                        if this
+                                                                            .vault_ui
+                                                                            .selected_category_id
+                                                                            == Some(cid)
+                                                                        {
+                                                                            this.vault_ui
+                                                                                .selected_category_id =
+                                                                                None;
+                                                                        }
+                                                                        if this
+                                                                            .library_ui
+                                                                            .selected_category_id
+                                                                            == Some(cid)
+                                                                        {
+                                                                            this.library_ui
+                                                                                .selected_category_id =
+                                                                                None;
+                                                                        }
+                                                                        this.reload_snapshot();
+                                                                        this.toast_success(
+                                                                            "Category deleted.",
+                                                                            window,
+                                                                            cx,
+                                                                        );
+                                                                    }
+                                                                    Err(err) => this.toast_error(
+                                                                        err, window, cx,
+                                                                    ),
+                                                                }
+                                                            },
+                                                        )),
+                                                ),
+                                        ),
+                                )
+                            })
+                    })
                     .into_any_element()
             }
             ActiveModal::AssetEdit {

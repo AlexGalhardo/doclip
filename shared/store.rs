@@ -383,6 +383,154 @@ pub async fn create_category(raw_name: &str) -> laravel::Result<Category> {
     })
 }
 
+/// Renames an existing category enforcing strictly UPPERCASE alphanumeric characters and uniqueness.
+pub async fn update_category(category_id: i64, raw_name: &str) -> laravel::Result<Category> {
+    let (upper_name, slug) = sanitize_category_name(raw_name).map_err(laravel::Error::msg)?;
+
+    let current_rows =
+        db::query!("SELECT id, name, color, sort_order FROM categories WHERE id = {category_id}")
+            .select()
+            .await?;
+    let Some(cur) = current_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Category not found."));
+    };
+    let old_name: String = cur.try_get("name")?;
+    let color: String = cur.try_get("color")?;
+    let sort_order: i64 = cur.try_get("sort_order")?;
+
+    let dup = db::query!(
+        "SELECT id FROM categories
+          WHERE id != {category_id}
+            AND (UPPER(name) = {upper_name} OR slug = {slug})
+          LIMIT 1"
+    )
+    .select()
+    .await?;
+    if !dup.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "Category '{upper_name}' already exists."
+        )));
+    }
+
+    db::query!("UPDATE categories SET name = {upper_name}, slug = {slug} WHERE id = {category_id}")
+        .update()
+        .await?;
+
+    let _ = record_history(
+        "category_updated",
+        "category",
+        &upper_name,
+        &format!("renamed from {old_name}"),
+    )
+    .await;
+
+    Ok(Category {
+        id: category_id,
+        name: upper_name,
+        slug,
+        color,
+        sort_order,
+    })
+}
+
+/// Moves all media assets assigned to `source_category_id` to `target_category_id` (or uncategorized when `None`).
+pub async fn move_all_assets_between_categories(
+    source_category_id: i64,
+    target_category_id: Option<i64>,
+) -> laravel::Result<usize> {
+    if target_category_id == Some(source_category_id) {
+        return Err(laravel::Error::msg(
+            "Source and destination categories must be different.",
+        ));
+    }
+
+    let src_rows = db::query!("SELECT name FROM categories WHERE id = {source_category_id}")
+        .select()
+        .await?;
+    let Some(src_row) = src_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Source category not found."));
+    };
+    let src_name: String = src_row.try_get("name")?;
+
+    let target_label = if let Some(tid) = target_category_id {
+        let dst_rows = db::query!("SELECT name FROM categories WHERE id = {tid}")
+            .select()
+            .await?;
+        let Some(dst_row) = dst_rows.into_iter().next() else {
+            return Err(laravel::Error::msg("Destination category not found."));
+        };
+        dst_row.try_get::<String>("name")?
+    } else {
+        "UNCATEGORIZED".to_string()
+    };
+
+    let count_i64 =
+        db::query!("SELECT COUNT(*) FROM assets WHERE category_id = {source_category_id}")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(0);
+    let moved = usize::try_from(count_i64).unwrap_or(0);
+
+    if moved > 0 {
+        let now = now_timestamp();
+        db::query!(
+            "UPDATE assets
+                SET category_id = {target_category_id}, updated_at = {now}
+              WHERE category_id = {source_category_id}"
+        )
+        .update()
+        .await?;
+
+        let _ = record_history(
+            "category_assets_moved",
+            "category",
+            &src_name,
+            &format!("moved {moved} item(s) to {target_label}"),
+        )
+        .await;
+    }
+
+    Ok(moved)
+}
+
+/// Deletes a category, optionally moving all its assets to `target_category_id` beforehand.
+pub async fn delete_category(
+    category_id: i64,
+    target_category_id: Option<i64>,
+) -> laravel::Result<usize> {
+    if target_category_id == Some(category_id) {
+        return Err(laravel::Error::msg(
+            "Destination category cannot be the same as the category being deleted.",
+        ));
+    }
+    let rows = db::query!("SELECT name FROM categories WHERE id = {category_id}")
+        .select()
+        .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Category not found."));
+    };
+    let name: String = row.try_get("name")?;
+
+    let moved = if target_category_id.is_some() {
+        move_all_assets_between_categories(category_id, target_category_id).await?
+    } else {
+        0
+    };
+
+    db::query!("DELETE FROM categories WHERE id = {category_id}")
+        .delete()
+        .await?;
+
+    let details = if moved > 0 {
+        format!("transferred {moved} item(s) before delete")
+    } else {
+        "deleted".to_string()
+    };
+    let _ = record_history("category_deleted", "category", &name, &details).await;
+
+    Ok(moved)
+}
+
 /// Ensures the linked UPPERCASE category for a Vault folder exists (no-op if already present or at cap).
 pub async fn ensure_category_for_vault(vault_name: &str) -> laravel::Result<Option<Category>> {
     let cat_name = vault_folder_to_category_name(vault_name);
@@ -911,19 +1059,42 @@ pub async fn update_vault(
     _new_folder_path: Option<&str>,
     new_description: &str,
 ) -> laravel::Result<()> {
-    let clean_name = sanitize_vault_folder_name(new_name).map_err(laravel::Error::msg)?;
+    let raw_leaf = new_name
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(new_name);
+    let clean_leaf = sanitize_vault_folder_name(raw_leaf).map_err(laravel::Error::msg)?;
 
-    let existing = db::query!("SELECT folder_path FROM vaults WHERE id = {vault_id}")
+    let existing = db::query!("SELECT name, folder_path FROM vaults WHERE id = {vault_id}")
         .select()
         .await?;
     let Some(row) = existing.into_iter().next() else {
         return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
     };
+    let old_name: String = row.try_get("name")?;
     let old_path: String = row.try_get("folder_path")?;
+    let clean_name = if let Some((prefix, _)) = old_name.rsplit_once('/') {
+        format!("{prefix}/{clean_leaf}")
+    } else {
+        clean_leaf.clone()
+    };
+
+    let dup = db::query!(
+        "SELECT id FROM vaults WHERE id != {vault_id} AND LOWER(name) = LOWER({clean_name}) LIMIT 1"
+    )
+    .select()
+    .await?;
+    if !dup.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "Folder '{clean_name}' already exists."
+        )));
+    }
+
     let parent = Path::new(&old_path)
         .parent()
         .unwrap_or_else(|| Path::new("exports"));
-    let final_path = parent.join(&clean_name).to_string_lossy().to_string();
+    let final_path = parent.join(&clean_leaf).to_string_lossy().to_string();
 
     if final_path != old_path {
         let src = Path::new(&old_path);
@@ -1024,6 +1195,78 @@ pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Resu
 
     let _ = record_history("vault_deleted", "vault", &vname, &folder_path).await;
     Ok(())
+}
+
+/// Moves every media asset from `source_vault_id` into `target_vault_id` (both on disk and in SQLite).
+pub async fn move_all_assets_between_vaults(
+    source_vault_id: i64,
+    target_vault_id: i64,
+) -> laravel::Result<usize> {
+    if source_vault_id == target_vault_id {
+        return Err(laravel::Error::msg(
+            "Source and destination folders must be different.",
+        ));
+    }
+
+    let src_rows = db::query!("SELECT name FROM vaults WHERE id = {source_vault_id}")
+        .select()
+        .await?;
+    let Some(src_row) = src_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Source folder not found."));
+    };
+    let src_name: String = src_row.try_get("name")?;
+
+    let dst_rows = db::query!("SELECT name FROM vaults WHERE id = {target_vault_id}")
+        .select()
+        .await?;
+    let Some(dst_row) = dst_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("Destination folder not found."));
+    };
+    let dst_name: String = dst_row.try_get("name")?;
+
+    let asset_rows =
+        db::query!("SELECT id FROM assets WHERE vault_id = {source_vault_id} ORDER BY id ASC")
+            .select()
+            .await?;
+
+    let mut moved = 0usize;
+    for row in asset_rows {
+        let aid: i64 = row.try_get("id")?;
+        move_asset(aid, target_vault_id).await?;
+        moved += 1;
+    }
+
+    if moved > 0 {
+        let _ = record_history(
+            "vault_assets_moved",
+            "vault",
+            &src_name,
+            &format!("moved {moved} item(s) to exports/{dst_name}/"),
+        )
+        .await;
+    }
+
+    Ok(moved)
+}
+
+/// Deletes a Vault folder, optionally moving all of its assets to `target_vault_id` beforehand.
+pub async fn delete_vault_with_transfer(
+    vault_id: i64,
+    target_vault_id: Option<i64>,
+    mode: VaultDeleteMode,
+) -> laravel::Result<usize> {
+    if target_vault_id == Some(vault_id) {
+        return Err(laravel::Error::msg(
+            "Destination folder cannot be the same as the folder being deleted.",
+        ));
+    }
+    let moved = if let Some(dest_id) = target_vault_id {
+        move_all_assets_between_vaults(vault_id, dest_id).await?
+    } else {
+        0
+    };
+    delete_vault(vault_id, mode).await?;
+    Ok(moved)
 }
 
 /// Inserts a new media asset record into SQLite, enforcing unified title == disk stem,

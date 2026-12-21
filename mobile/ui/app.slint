@@ -206,6 +206,10 @@ export component DoClipWindow inherits Window {
     property <color> border-strong: root.dark-mode ? #333333 : #cbd5e1;
     property <color> accent-mono: root.dark-mode ? #ffffff : #1e293b;
     property <color> accent-fg: root.dark-mode ? #000000 : #ffffff;
+    property <color> accent-green: root.dark-mode ? #1db954 : #15803d;
+    property <color> accent-green-fg: root.dark-mode ? #000000 : #ffffff;
+    property <color> hero-green-bg: root.dark-mode ? #11281b : #ecfdf3;
+    property <color> hero-green-border: root.dark-mode ? #1f4d32 : #bbf7d0;
     property <color> fg-text: root.dark-mode ? #ffffff : #1e293b;
     property <color> fg-sec: root.dark-mode ? #a3a3a3 : #475569;
     property <color> fg-muted: root.dark-mode ? #737373 : #64748b;
@@ -213,6 +217,7 @@ export component DoClipWindow inherits Window {
     // Language (i18n: "en" default, "pt", "es")
     in-out property <string> lang: "en";
     in-out property <string> lbl-home: "Home";
+    in-out property <string> lbl-library: "Library";
     in-out property <string> lbl-edit-video: "Edit Video";
     in-out property <string> lbl-split60: "60 Seconds";
     in-out property <string> lbl-history: "History";
@@ -231,10 +236,10 @@ export component DoClipWindow inherits Window {
     in-out property <string> login-username: "alex";
     in-out property <string> login-password: "";
     in-out property <string> login-error: "";
-    in-out property <string> build-display: "v0.11.0";
-    in-out property <string> app-version: "0.11.0";
+    in-out property <string> build-display: "v0.12.0";
+    in-out property <string> app-version: "0.12.0";
 
-    // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History
+    // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History, 10 Library
     in-out property <int> active-tab: 0;
     in-out property <bool> menu-open: false;
 
@@ -250,12 +255,24 @@ export component DoClipWindow inherits Window {
     in-out property <int> zoom-pct: 100;
     in-out property <string> server-url: "";
 
-    // Modals: "", "create-vault", "create-category", "edit-asset", "confirm-delete-asset", "confirm-delete-vault"
+    // Modals: "", "create-vault", "create-category", "edit-asset", "confirm-delete-asset", "confirm-delete-vault", "manage-library"
     in-out property <string> modal-kind: "";
     in-out property <int> modal-target-id: 0;
     in-out property <string> modal-target-label: "";
     in-out property <string> edit-asset-title: "";
     in-out property <string> edit-asset-stem: "";
+
+    // Spotify-style Library & Manage Playlists/Categories Modal state
+    in-out property <string> library-hero-title: "All Playlists";
+    in-out property <string> library-hero-eyebrow: "LIBRARY · exports/";
+    in-out property <string> library-hero-stats: "0 items (0 .mp4 · 0 .mp3) · 0 B";
+    in-out property <string> manage-tab: "playlists";
+    in-out property <string> manage-src-vault-label: "";
+    in-out property <string> manage-dst-vault-label: "";
+    in-out property <string> manage-vault-name: "";
+    in-out property <string> manage-src-cat-label: "";
+    in-out property <string> manage-dst-cat-label: "";
+    in-out property <string> manage-cat-name: "";
 
     // Vault data
     in-out property <[VaultItemData]> vaults;
@@ -344,6 +361,17 @@ export component DoClipWindow inherits Window {
     callback save-server-url(string);
     callback update-ytdlp();
     callback back();
+    callback open-manage-modal(string);
+    callback manage-cycle-src-vault();
+    callback manage-cycle-dst-vault();
+    callback manage-rename-vault(string);
+    callback manage-move-vault-items();
+    callback manage-delete-vault(bool);
+    callback manage-cycle-src-cat();
+    callback manage-cycle-dst-cat();
+    callback manage-rename-cat(string);
+    callback manage-move-cat-items();
+    callback manage-delete-cat(bool);
 
     background: #000000;
 
@@ -570,6 +598,7 @@ export component DoClipWindow inherits Window {
                                         spacing: 1px;
                                         Text {
                                             text: root.active-tab == 0 ? root.lbl-home + " · Vault" :
+                                                  root.active-tab == 10 ? root.lbl-library :
                                                   root.active-tab == 1 ? "YouTube Downloader" :
                                                   root.active-tab == 2 ? "X.com Downloader" :
                                                   root.active-tab == 3 ? "Reddit Downloader" :
@@ -584,6 +613,7 @@ export component DoClipWindow inherits Window {
                                         }
                                         Text {
                                             text: root.active-tab == 0 ? root.total-size-label + " · " + root.assets.length + " clips · Max 10m" :
+                                                  root.active-tab == 10 ? "Spotify Playlists (exports/) · " + root.total-size-label :
                                                   (root.active-tab >= 1 && root.active-tab <= 5) ? (root.server-url == "" ? "Built-in yt-dlp · Zero config · Max 10 min" : "PC LAN bridge · Max 10 min") :
                                                   root.active-tab == 6 ? "Trim & Visual Crop · Max 10 min" :
                                                   root.active-tab == 7 ? "Auto-split Reels (>1m, ≤10m)" :
@@ -605,6 +635,14 @@ export component DoClipWindow inherits Window {
                                         chip-height: 34px;
                                         chip-radius: 8px;
                                         clicked => { root.modal-kind = "create-vault"; }
+                                    }
+                                    if root.active-tab == 10: MonoChip {
+                                        label: "Manage";
+                                        active: true;
+                                        dark-mode: root.dark-mode;
+                                        chip-height: 34px;
+                                        chip-radius: 8px;
+                                        clicked => { root.open-manage-modal("playlists"); }
                                     }
                                     if root.active-tab >= 1 && root.active-tab <= 5: MonoChip {
                                         label: root.dark-mode ? "Light" : "Dark";
@@ -2458,6 +2496,295 @@ export component DoClipWindow inherits Window {
                                 }
                             }
                         }
+
+                        // =====================================================
+                        // SCREEN 11: SPOTIFY-STYLE LIBRARY / BIBLIOTECA (active-tab == 10)
+                        // =====================================================
+                        if root.active-tab == 10: ScrollView {
+                            width: 100%;
+                            height: 100%;
+                            horizontal-scrollbar-policy: always-off;
+                            content-width: self.visible-width;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 12px;
+
+                                // Playlist Selector Strip (exports/ folders as Playlists)
+                                Text {
+                                    text: "PLAYLISTS (exports/)";
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    color: root.fg-muted;
+                                }
+
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    for v in root.vaults: Rectangle {
+                                        height: 50px;
+                                        border-radius: 11px;
+                                        border-width: 1px;
+                                        border-color: v.selected ? root.accent-green : root.border-line;
+                                        background: v.selected ? root.hero-green-bg : root.bg-surface;
+
+                                        TouchArea {
+                                            clicked => { root.select-vault(v.id); }
+                                        }
+
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 12px;
+                                            spacing: 10px;
+                                            alignment: space-between;
+
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                Rectangle {
+                                                    width: 34px;
+                                                    height: 34px;
+                                                    border-radius: 8px;
+                                                    background: v.selected ? root.accent-green : root.accent-mono;
+                                                    Text {
+                                                        text: v.id == 0 ? "ALL" : "♫";
+                                                        font-size: 11px;
+                                                        font-weight: 800;
+                                                        color: v.selected ? root.accent-green-fg : root.accent-fg;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    spacing: 1px;
+                                                    Text {
+                                                        text: v.name;
+                                                        font-size: 13px;
+                                                        font-weight: 700;
+                                                        color: root.fg-text;
+                                                    }
+                                                    Text {
+                                                        text: (v.id == 0 ? "exports/" : "exports/" + v.name + "/") + " · " + v.count-label + " · " + v.size-label;
+                                                        font-size: 10px;
+                                                        color: root.fg-muted;
+                                                    }
+                                                }
+                                            }
+
+                                            if v.selected: Text {
+                                                text: "✓";
+                                                font-size: 13px;
+                                                font-weight: 800;
+                                                color: root.accent-green;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Active Playlist Spotify Hero Card
+                                Rectangle {
+                                    border-radius: 14px;
+                                    border-width: 1px;
+                                    border-color: root.hero-green-border;
+                                    background: root.hero-green-bg;
+
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+
+                                        Text {
+                                            text: root.library-hero-eyebrow;
+                                            font-size: 10px;
+                                            font-weight: 800;
+                                            color: root.accent-green;
+                                        }
+                                        Text {
+                                            text: root.library-hero-title;
+                                            font-size: 22px;
+                                            font-weight: 800;
+                                            color: root.fg-text;
+                                        }
+                                        Text {
+                                            text: root.library-hero-stats;
+                                            font-size: 11px;
+                                            color: root.fg-sec;
+                                            wrap: word-wrap;
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "Edit / Move";
+                                                active: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 34px;
+                                                chip-radius: 17px;
+                                                clicked => { root.open-manage-modal("playlists"); }
+                                            }
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "Categories";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 34px;
+                                                chip-radius: 17px;
+                                                clicked => { root.open-manage-modal("categories"); }
+                                            }
+                                            MonoChip {
+                                                label: "+ Folder";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 34px;
+                                                chip-radius: 17px;
+                                                clicked => { root.modal-kind = "create-vault"; }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Format Filter Pills: All | Videos (.mp4) | Audios (.mp3)
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    MonoChip {
+                                        horizontal-stretch: 1;
+                                        label: "All";
+                                        active: root.format-filter == "all";
+                                        dark-mode: root.dark-mode;
+                                        chip-height: 34px;
+                                        chip-radius: 17px;
+                                        clicked => { root.select-format-filter("all"); }
+                                    }
+                                    MonoChip {
+                                        horizontal-stretch: 1;
+                                        label: "Videos .mp4";
+                                        active: root.format-filter == "mp4";
+                                        dark-mode: root.dark-mode;
+                                        chip-height: 34px;
+                                        chip-radius: 17px;
+                                        clicked => { root.select-format-filter("mp4"); }
+                                    }
+                                    MonoChip {
+                                        horizontal-stretch: 1;
+                                        label: "Audios .mp3";
+                                        active: root.format-filter == "mp3";
+                                        dark-mode: root.dark-mode;
+                                        chip-height: 34px;
+                                        chip-radius: 17px;
+                                        clicked => { root.select-format-filter("mp3"); }
+                                    }
+                                }
+
+                                // Tracklist
+                                if root.assets.length == 0: Rectangle {
+                                    border-radius: 12px;
+                                    border-width: 1px;
+                                    border-color: root.border-line;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 20px;
+                                        Text {
+                                            text: "No .mp4 videos or .mp3 audios in this playlist yet.";
+                                            font-size: 12px;
+                                            color: root.fg-muted;
+                                            horizontal-alignment: center;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                for a in root.assets: Rectangle {
+                                    border-radius: 12px;
+                                    border-width: 1px;
+                                    border-color: root.border-line;
+                                    background: root.bg-surface;
+
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 8px;
+
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            alignment: space-between;
+
+                                            HorizontalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 10px;
+                                                Rectangle {
+                                                    width: 38px;
+                                                    height: 38px;
+                                                    border-radius: 9px;
+                                                    background: a.format == "mp3" ? #3b1f47 : #1e3a5f;
+                                                    Text {
+                                                        text: a.format == "mp3" ? "♪" : "▶";
+                                                        font-size: 14px;
+                                                        font-weight: 800;
+                                                        color: #ffffff;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    alignment: center;
+                                                    spacing: 2px;
+                                                    Text {
+                                                        text: a.title;
+                                                        font-size: 13px;
+                                                        font-weight: 700;
+                                                        color: root.fg-text;
+                                                        overflow: elide;
+                                                    }
+                                                    Text {
+                                                        text: "." + a.format + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
+                                                        font-size: 10px;
+                                                        color: root.fg-muted;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "▶ " + root.lbl-watch;
+                                                active: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 32px;
+                                                chip-radius: 8px;
+                                                clicked => { root.play-asset(a.id); }
+                                            }
+                                            MonoChip {
+                                                label: root.lbl-rename;
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 32px;
+                                                chip-radius: 8px;
+                                                clicked => { root.open-edit-asset(a.id); }
+                                            }
+                                            MonoChip {
+                                                label: "Move";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 32px;
+                                                chip-radius: 8px;
+                                                clicked => { root.move-asset-next(a.id); }
+                                            }
+                                            if root.session-delete-enabled: MonoChip {
+                                                label: "✕";
+                                                danger: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 32px;
+                                                chip-radius: 8px;
+                                                clicked => { root.request-delete-asset(a.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // APP BOTTOM NAVIGATION BAR (62px, always strictly ABOVE safe-inset-bottom)
@@ -2515,7 +2842,7 @@ export component DoClipWindow inherits Window {
                                 BottomNavTab {
                                     icon-text: "⋯";
                                     label: "More";
-                                    active: root.active-tab == 8 || root.active-tab == 9 || root.menu-open;
+                                    active: root.active-tab == 8 || root.active-tab == 9 || root.active-tab == 10 || root.menu-open;
                                     dark-mode: root.dark-mode;
                                     clicked => { root.menu-open = !root.menu-open; }
                                 }
@@ -2628,6 +2955,14 @@ export component DoClipWindow inherits Window {
                                         active: root.active-tab == 0;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(0); root.menu-open = false; }
+                                    }
+                                    DrawerRow {
+                                        icon-text: "♫";
+                                        label: root.lbl-library;
+                                        tag: "Spotify";
+                                        active: root.active-tab == 10;
+                                        dark-mode: root.dark-mode;
+                                        clicked => { root.select-tab(10); root.menu-open = false; }
                                     }
                                     DrawerRow {
                                         icon-text: "▶";
@@ -3065,6 +3400,182 @@ export component DoClipWindow inherits Window {
                                                 root.modal-kind = "";
                                             }
                                         }
+                                    }
+                                }
+
+                                // Manage Playlists (Folders) & Categories Modal (Rename, Bulk-Move, Transfer & Delete)
+                                if root.modal-kind == "manage-library": VerticalLayout {
+                                    spacing: 10px;
+                                    Text {
+                                        text: "Manage Playlists & Categories";
+                                        font-size: 16px;
+                                        font-weight: 700;
+                                        color: root.fg-text;
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        MonoChip {
+                                            horizontal-stretch: 1;
+                                            label: "Playlists";
+                                            active: root.manage-tab == "playlists";
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 34px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-tab = "playlists"; }
+                                        }
+                                        MonoChip {
+                                            horizontal-stretch: 1;
+                                            label: "Categories";
+                                            active: root.manage-tab == "categories";
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 34px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-tab = "categories"; }
+                                        }
+                                    }
+
+                                    if root.manage-tab == "playlists": VerticalLayout {
+                                        spacing: 8px;
+                                        MonoChip {
+                                            label: "Playlist: " + root.manage-src-vault-label + "  ↻";
+                                            active: false;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-cycle-src-vault(); }
+                                        }
+                                        KitTextField {
+                                            theme: root.theme;
+                                            label: "Rename Playlist (snake_case)";
+                                            text <=> root.manage-vault-name;
+                                        }
+                                        MonoChip {
+                                            label: "Save Playlist Name";
+                                            active: true;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-rename-vault(root.manage-vault-name); }
+                                        }
+                                        MonoChip {
+                                            label: "Destination: " + root.manage-dst-vault-label + "  ↻";
+                                            active: false;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-cycle-dst-vault(); }
+                                        }
+                                        MonoChip {
+                                            label: "Move All Items to Destination";
+                                            active: false;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-move-vault-items(); }
+                                        }
+                                        if root.session-delete-enabled: HorizontalLayout {
+                                            spacing: 6px;
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "Move & Delete";
+                                                danger: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => {
+                                                    root.manage-delete-vault(true);
+                                                    root.modal-kind = "";
+                                                }
+                                            }
+                                            MonoChip {
+                                                label: "Delete";
+                                                danger: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => {
+                                                    root.manage-delete-vault(false);
+                                                    root.modal-kind = "";
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if root.manage-tab == "categories": VerticalLayout {
+                                        spacing: 8px;
+                                        MonoChip {
+                                            label: "Category: " + root.manage-src-cat-label + "  ↻";
+                                            active: false;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-cycle-src-cat(); }
+                                        }
+                                        KitTextField {
+                                            theme: root.theme;
+                                            label: "Rename Category (UPPERCASE)";
+                                            text <=> root.manage-cat-name;
+                                        }
+                                        MonoChip {
+                                            label: "Save Category Name";
+                                            active: true;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-rename-cat(root.manage-cat-name); }
+                                        }
+                                        MonoChip {
+                                            label: "Destination: " + root.manage-dst-cat-label + "  ↻";
+                                            active: false;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-cycle-dst-cat(); }
+                                        }
+                                        MonoChip {
+                                            label: "Move All Items to Destination";
+                                            active: false;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.manage-move-cat-items(); }
+                                        }
+                                        if root.session-delete-enabled: HorizontalLayout {
+                                            spacing: 6px;
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: "Move & Delete";
+                                                danger: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => {
+                                                    root.manage-delete-cat(true);
+                                                    root.modal-kind = "";
+                                                }
+                                            }
+                                            MonoChip {
+                                                label: "Delete";
+                                                danger: true;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => {
+                                                    root.manage-delete-cat(false);
+                                                    root.modal-kind = "";
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    MonoChip {
+                                        label: "Close";
+                                        active: false;
+                                        dark-mode: root.dark-mode;
+                                        chip-height: 36px;
+                                        chip-radius: 8px;
+                                        clicked => { root.modal-kind = ""; }
                                     }
                                 }
                             }

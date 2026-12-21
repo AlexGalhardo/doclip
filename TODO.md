@@ -1,12 +1,5 @@
 # Tarefas
 
-- [x] 1. Nas telas de download das 5 plataformas:
-    - [x] a. Coloque os dados para salvar o arquivo (nome com título limpo `File Name` + tooltip de regras, pasta, categorias, e o path onde o arquivo vai ser salvo) direto abaixo do input do link, e deixe o vídeo por último em baixo.
-    - [x] b. Use o dropdown comum da web (clica e abre para baixo, na vertical) para o usuário selecionar pasta e categoria do asset vídeo, para deixar a tela mais clean e sem informação.
-
-- [x] 2. Na tela de histórico:
-    - [x] a. Salve também o link que o usuário usou para baixar aquele vídeo (quando for histórico de download), com um botão para copiar o link, e coloque também os botões para dar play e ver aquele asset dentro da pasta, caso ele ainda exista e esteja lá e não foi deletado.
-
-- [x] 3. Na tela de MCP, aumente o tamanho da fonte das letras em 50% no zoom normal.
-
-- [x] 4. Mobile Android standalone: embutir `yt-dlp` + Python ARM64 + QuickJS + FFmpeg dentro do próprio APK (zero PC Server URL) e documentar a arquitetura em inglês em `docs/mobile-ytdlp-architecture.md`.
+- [x] 1. Quero que você organize os videos .mp4 e audio .mp3 em uma nova tela chamado 'Biblioteca' na sidebar, muito parecido com a UI/UX do Spotify. Use o figcraft para criar essas nova tela, em light/dark theme, e salve dentro da pasta design/ -> não se esqueça de enviar a pasta design/ para o github também (retirei ela do .gitignore) e também, organize os arquivos de design/ em subpastas, para deixar mais organizado (as fotos atuais e esse novo design das telas da biblioteca)
+    - [x] 1.1 Use as pastas atuais do exports/.../ como se fosse os nomes das playlists da biblioteca
+    - [x] Também adicione a feature/botão modal para poder editar nome da playlist(pasta), das categorias, deletar, e mover itens de pastas/categorias para outra pasta/categoria antes de deletar a pasta/categoria

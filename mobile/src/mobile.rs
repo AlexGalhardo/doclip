@@ -201,6 +201,84 @@ impl MobileBackend {
             .map_err(|err| err.to_string())
     }
 
+    pub fn update_category(&self, category_id: i64, new_name: &str) -> Result<String, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::update_category(category_id, new_name)
+                    .await
+                    .map(|c| c.name)
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn move_all_assets_between_categories(
+        &self,
+        source_category_id: i64,
+        target_category_id: Option<i64>,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::move_all_assets_between_categories(source_category_id, target_category_id)
+                    .await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_category(
+        &self,
+        category_id: i64,
+        target_category_id: Option<i64>,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::delete_category(category_id, target_category_id).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn update_vault(
+        &self,
+        vault_id: i64,
+        new_name: &str,
+        new_description: &str,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::update_vault(vault_id, new_name, None, new_description).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn move_all_assets_between_vaults(
+        &self,
+        source_vault_id: i64,
+        target_vault_id: i64,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::move_all_assets_between_vaults(source_vault_id, target_vault_id).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn delete_vault_with_transfer(
+        &self,
+        vault_id: i64,
+        target_vault_id: Option<i64>,
+    ) -> Result<usize, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::delete_vault_with_transfer(
+                    vault_id,
+                    target_vault_id,
+                    VaultDeleteMode::AlsoRemoveDiskFiles,
+                )
+                .await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
     pub fn delete_vault(&self, id: i64) -> Result<(), String> {
         self.rt
             .block_on(self.app.scope(async || {
@@ -271,6 +349,10 @@ pub(crate) struct UiController {
     history: Vec<HistoryEntry>,
     selected_vault_id: i64,
     selected_category_id: i64,
+    manage_src_vault_id: i64,
+    manage_dst_vault_id: i64,
+    manage_src_cat_id: i64,
+    manage_dst_cat_id: i64,
     format_filter: String,
     history_filter: String,
     search: String,
@@ -454,6 +536,74 @@ impl UiController {
             .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id)
             .map_or_else(|| tr(lang, "vault.all_folders"), |v| v.name.as_str());
         ui.set_vault_folder_filter_label(vault_filter_label.into());
+        let selected_vault = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id);
+        let scope_assets: Vec<_> = self
+            .snapshot
+            .assets
+            .iter()
+            .filter(|a| self.selected_vault_id == 0 || a.vault_id == self.selected_vault_id)
+            .collect();
+        let mp4_cnt = scope_assets
+            .iter()
+            .filter(|a| !a.format.eq_ignore_ascii_case("mp3"))
+            .count();
+        let mp3_cnt = scope_assets
+            .iter()
+            .filter(|a| a.format.eq_ignore_ascii_case("mp3"))
+            .count();
+        let scope_bytes = selected_vault.map_or(self.snapshot.total_size_bytes, |v| v.size_bytes);
+        if let Some(v) = selected_vault {
+            ui.set_library_hero_title(v.name.clone().into());
+            ui.set_library_hero_eyebrow(format!("PLAYLIST · exports/{}/", v.name).into());
+        } else {
+            ui.set_library_hero_title(tr(lang, "lib.all_playlists").into());
+            ui.set_library_hero_eyebrow("LIBRARY · exports/".into());
+        }
+        ui.set_library_hero_stats(
+            format!(
+                "{} items ({mp4_cnt} .mp4 · {mp3_cnt} .mp3) · {}",
+                scope_assets.len(),
+                format_bytes(scope_bytes)
+            )
+            .into(),
+        );
+
+        let src_v_label = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id == self.manage_src_vault_id)
+            .map(|v| format!("exports/{}/ ({})", v.name, v.asset_count))
+            .unwrap_or_else(|| "Select".into());
+        let dst_v_label = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id == self.manage_dst_vault_id)
+            .map(|v| format!("exports/{}/ ({})", v.name, v.asset_count))
+            .unwrap_or_else(|| "Select".into());
+        let src_c_label = self
+            .snapshot
+            .categories
+            .iter()
+            .find(|c| c.id == self.manage_src_cat_id)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "Select".into());
+        let dst_c_label = self
+            .snapshot
+            .categories
+            .iter()
+            .find(|c| c.id == self.manage_dst_cat_id)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "Select".into());
+        ui.set_manage_src_vault_label(src_v_label.into());
+        ui.set_manage_dst_vault_label(dst_v_label.into());
+        ui.set_manage_src_cat_label(src_c_label.into());
+        ui.set_manage_dst_cat_label(dst_c_label.into());
         let cat_filter_label = self
             .snapshot
             .categories
@@ -591,6 +741,7 @@ fn platform_to_tab(p: MediaPlatform) -> i32 {
 fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.set_lang(lang.code().into());
     ui.set_lbl_home(tr(lang, "nav.home").into());
+    ui.set_lbl_library(tr(lang, "nav.library").into());
     ui.set_lbl_edit_video(tr(lang, "nav.edit_video").into());
     ui.set_lbl_split60(tr(lang, "nav.split60").into());
     ui.set_lbl_history(tr(lang, "nav.history").into());
@@ -636,6 +787,10 @@ pub fn run(
         history,
         selected_vault_id: 0,
         selected_category_id: 0,
+        manage_src_vault_id: 0,
+        manage_dst_vault_id: 0,
+        manage_src_cat_id: 0,
+        manage_dst_cat_id: 0,
         format_filter: "all".into(),
         history_filter: "all".into(),
         search: String::new(),
@@ -1491,6 +1646,370 @@ pub fn run(
                     ui.set_active_tab(0);
                 } else {
                     let _ = ui.hide();
+                }
+            }
+        });
+    }
+
+    // Manage Playlists (Folders) & Categories Modal Callbacks
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_open_manage_modal(move |tab| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut ctrl = st.borrow_mut();
+            let src_vid = if ctrl.selected_vault_id > 0 {
+                ctrl.selected_vault_id
+            } else {
+                ctrl.snapshot.vaults.first().map_or(0, |v| v.id)
+            };
+            let dst_vid = ctrl
+                .snapshot
+                .vaults
+                .iter()
+                .find(|v| v.id != src_vid)
+                .map_or(0, |v| v.id);
+            let src_cid = if ctrl.selected_category_id > 0 {
+                ctrl.selected_category_id
+            } else {
+                ctrl.snapshot.categories.first().map_or(0, |c| c.id)
+            };
+            let dst_cid = ctrl
+                .snapshot
+                .categories
+                .iter()
+                .find(|c| c.id != src_cid)
+                .map_or(0, |c| c.id);
+            ctrl.manage_src_vault_id = src_vid;
+            ctrl.manage_dst_vault_id = dst_vid;
+            ctrl.manage_src_cat_id = src_cid;
+            ctrl.manage_dst_cat_id = dst_cid;
+            if let Some(v) = ctrl.snapshot.vaults.iter().find(|v| v.id == src_vid) {
+                let leaf = v.name.rsplit('/').next().unwrap_or(&v.name);
+                ui.set_manage_vault_name(leaf.into());
+            }
+            if let Some(c) = ctrl.snapshot.categories.iter().find(|c| c.id == src_cid) {
+                ui.set_manage_cat_name(c.name.clone().into());
+            }
+            ui.set_manage_tab(tab);
+            ui.set_modal_kind("manage-library".into());
+            ctrl.sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_cycle_src_vault(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut ctrl = st.borrow_mut();
+            if ctrl.snapshot.vaults.is_empty() {
+                return;
+            }
+            let pos = ctrl
+                .snapshot
+                .vaults
+                .iter()
+                .position(|v| v.id == ctrl.manage_src_vault_id)
+                .unwrap_or(0);
+            let next = &ctrl.snapshot.vaults[(pos + 1) % ctrl.snapshot.vaults.len()];
+            let next_id = next.id;
+            let leaf = next
+                .name
+                .rsplit('/')
+                .next()
+                .unwrap_or(&next.name)
+                .to_string();
+            ctrl.manage_src_vault_id = next_id;
+            if ctrl.manage_dst_vault_id == next_id {
+                ctrl.manage_dst_vault_id = ctrl
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .find(|v| v.id != next_id)
+                    .map_or(0, |v| v.id);
+            }
+            ui.set_manage_vault_name(leaf.into());
+            ctrl.sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_cycle_dst_vault(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut ctrl = st.borrow_mut();
+            let others: Vec<i64> = ctrl
+                .snapshot
+                .vaults
+                .iter()
+                .filter(|v| v.id != ctrl.manage_src_vault_id)
+                .map(|v| v.id)
+                .collect();
+            if others.is_empty() {
+                return;
+            }
+            let pos = others
+                .iter()
+                .position(|&id| id == ctrl.manage_dst_vault_id)
+                .unwrap_or(0);
+            ctrl.manage_dst_vault_id = others[(pos + 1) % others.len()];
+            ctrl.sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_rename_vault(move |new_name| {
+            let Some(ui) = weak.upgrade() else { return };
+            let (vid, desc) = {
+                let ctrl = st.borrow();
+                let d = ctrl
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .find(|v| v.id == ctrl.manage_src_vault_id)
+                    .map(|v| v.description.clone())
+                    .unwrap_or_default();
+                (ctrl.manage_src_vault_id, d)
+            };
+            match st
+                .borrow()
+                .backend
+                .update_vault(vid, new_name.as_str(), &desc)
+            {
+                Ok(()) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("Playlist renamed cleanly.".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_move_vault_items(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let (src, dst) = {
+                let ctrl = st.borrow();
+                (ctrl.manage_src_vault_id, ctrl.manage_dst_vault_id)
+            };
+            match st.borrow().backend.move_all_assets_between_vaults(src, dst) {
+                Ok(n) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(
+                        format!("Moved {n} item(s) to destination playlist.").into(),
+                    );
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_delete_vault(move |transfer_first| {
+            let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_session_delete_enabled() {
+                return;
+            }
+            let (src, dst) = {
+                let ctrl = st.borrow();
+                (
+                    ctrl.manage_src_vault_id,
+                    if transfer_first && ctrl.manage_dst_vault_id > 0 {
+                        Some(ctrl.manage_dst_vault_id)
+                    } else {
+                        None
+                    },
+                )
+            };
+            match st.borrow().backend.delete_vault_with_transfer(src, dst) {
+                Ok(moved) => {
+                    let mut ctrl = st.borrow_mut();
+                    if ctrl.selected_vault_id == src {
+                        ctrl.selected_vault_id = dst.unwrap_or(0);
+                    }
+                    ctrl.reload();
+                    ctrl.sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(
+                        if moved > 0 {
+                            format!("Moved {moved} item(s) and deleted playlist.")
+                        } else {
+                            "Playlist deleted.".into()
+                        }
+                        .into(),
+                    );
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_cycle_src_cat(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut ctrl = st.borrow_mut();
+            if ctrl.snapshot.categories.is_empty() {
+                return;
+            }
+            let pos = ctrl
+                .snapshot
+                .categories
+                .iter()
+                .position(|c| c.id == ctrl.manage_src_cat_id)
+                .unwrap_or(0);
+            let next = &ctrl.snapshot.categories[(pos + 1) % ctrl.snapshot.categories.len()];
+            let next_id = next.id;
+            let next_name = next.name.clone();
+            ctrl.manage_src_cat_id = next_id;
+            if ctrl.manage_dst_cat_id == next_id {
+                ctrl.manage_dst_cat_id = ctrl
+                    .snapshot
+                    .categories
+                    .iter()
+                    .find(|c| c.id != next_id)
+                    .map_or(0, |c| c.id);
+            }
+            ui.set_manage_cat_name(next_name.into());
+            ctrl.sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_cycle_dst_cat(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut ctrl = st.borrow_mut();
+            let others: Vec<i64> = ctrl
+                .snapshot
+                .categories
+                .iter()
+                .filter(|c| c.id != ctrl.manage_src_cat_id)
+                .map(|c| c.id)
+                .collect();
+            if others.is_empty() {
+                return;
+            }
+            let pos = others
+                .iter()
+                .position(|&id| id == ctrl.manage_dst_cat_id)
+                .unwrap_or(0);
+            ctrl.manage_dst_cat_id = others[(pos + 1) % others.len()];
+            ctrl.sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_rename_cat(move |new_name| {
+            let Some(ui) = weak.upgrade() else { return };
+            let cid = st.borrow().manage_src_cat_id;
+            match st.borrow().backend.update_category(cid, new_name.as_str()) {
+                Ok(saved) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(format!("Category renamed to '{saved}'.").into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_move_cat_items(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let (src, dst) = {
+                let ctrl = st.borrow();
+                (
+                    ctrl.manage_src_cat_id,
+                    if ctrl.manage_dst_cat_id > 0 {
+                        Some(ctrl.manage_dst_cat_id)
+                    } else {
+                        None
+                    },
+                )
+            };
+            match st
+                .borrow()
+                .backend
+                .move_all_assets_between_categories(src, dst)
+            {
+                Ok(n) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(
+                        format!("Moved {n} item(s) to destination category.").into(),
+                    );
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_manage_delete_cat(move |transfer_first| {
+            let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_session_delete_enabled() {
+                return;
+            }
+            let (src, dst) = {
+                let ctrl = st.borrow();
+                (
+                    ctrl.manage_src_cat_id,
+                    if transfer_first && ctrl.manage_dst_cat_id > 0 {
+                        Some(ctrl.manage_dst_cat_id)
+                    } else {
+                        None
+                    },
+                )
+            };
+            match st.borrow().backend.delete_category(src, dst) {
+                Ok(moved) => {
+                    let mut ctrl = st.borrow_mut();
+                    if ctrl.selected_category_id == src {
+                        ctrl.selected_category_id = dst.unwrap_or(0);
+                    }
+                    ctrl.reload();
+                    ctrl.sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(
+                        if moved > 0 {
+                            format!("Moved {moved} item(s) and deleted category.")
+                        } else {
+                            "Category deleted.".into()
+                        }
+                        .into(),
+                    );
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
                 }
             }
         });

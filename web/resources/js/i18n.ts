@@ -15,6 +15,7 @@ export const LANG_OPTIONS: { code: Lang; label: string }[] = [
 
 const DICT: Record<string, Record<Lang, string>> = {
     "nav.home": { en: "Home", pt: "Início", es: "Inicio" },
+    "nav.library": { en: "Library", pt: "Biblioteca", es: "Biblioteca" },
     "nav.edit_video": { en: "Edit Video", pt: "Editar Vídeo", es: "Editar Video" },
     "nav.split60": { en: "60 Seconds", pt: "60 Segundos", es: "60 Segundos" },
     "nav.history": { en: "History", pt: "Histórico", es: "Historial" },
@@ -23,6 +24,11 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Manage snake_case folders inside exports/, rename or move media, and watch previews.",
         pt: "Gerencie pastas em exports/, renomeie ou mova mídias e assista aos previews.",
         es: "Gestiona carpetas en exports/, renombra o mueve archivos y reproduce vistas previas.",
+    },
+    "sub.library": {
+        en: "Spotify-style playlists from exports/ folders for .mp4 videos and .mp3 audios.",
+        pt: "Playlists no estilo Spotify das pastas em exports/ para vídeos .mp4 e áudios .mp3.",
+        es: "Listas estilo Spotify desde carpetas de exports/ para videos .mp4 y audios .mp3.",
     },
     "sub.download": {
         en: "Download short videos (.mp4 or .mp3, max 10 min) directly into your Vault.",
@@ -130,6 +136,35 @@ const DICT: Record<string, Record<Lang, string>> = {
     "cfg.paths_title": { en: "Default Folders & Shared SQLite", pt: "Pastas Padrão e SQLite Compartilhado", es: "Carpetas Predeterminadas y SQLite Compartido" },
     "cfg.tools_title": { en: "Media Tools", pt: "Ferramentas de Mídia", es: "Herramientas Multimedia" },
     "player.speed": { en: "Speed:", pt: "Velocidade:", es: "Velocidad:" },
+    "lib.playlists": { en: "Playlists", pt: "Playlists", es: "Playlists" },
+    "lib.all_playlists": { en: "All Playlists", pt: "Todas as Playlists", es: "Todas las Listas" },
+    "lib.videos_only": { en: "Videos (.mp4)", pt: "Vídeos (.mp4)", es: "Videos (.mp4)" },
+    "lib.audios_only": { en: "Audios (.mp3)", pt: "Áudios (.mp3)", es: "Audios (.mp3)" },
+    "lib.manage_btn": {
+        en: "Manage Playlists & Categories",
+        pt: "Gerenciar Pastas & Categorias",
+        es: "Gestionar Listas y Categorías",
+    },
+    "lib.manage_title": {
+        en: "Manage Playlists (Folders) & Categories",
+        pt: "Gerenciar Playlists (Pastas) & Categorias",
+        es: "Gestionar Playlists (Carpetas) y Categorías",
+    },
+    "lib.move_items_btn": {
+        en: "Move Items Now",
+        pt: "Mover Itens Agora",
+        es: "Mover Elementos Ahora",
+    },
+    "lib.move_and_delete": {
+        en: "Move Items & Delete",
+        pt: "Mover Itens & Excluir",
+        es: "Mover Elementos y Eliminar",
+    },
+    "lib.delete_locked_hint": {
+        en: "Deletion is locked for this session. Enable 'Allow deleting items in this session' in Settings to unlock delete controls.",
+        pt: "Exclusão bloqueada nesta sessão. Ative 'Deletar itens nessa sessão?' em Configurações para liberar os botões de exclusão.",
+        es: "Eliminación bloqueada en esta sesión. Activa '¿Permitir eliminar elementos en esta sesión?' en Configuración.",
+    },
 };
 
 export function t(lang: Lang, key: string): string {
