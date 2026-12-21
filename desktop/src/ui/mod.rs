@@ -2315,26 +2315,13 @@ impl Render for DoClipApp {
                                                                 .text_color(accent_fg(dark)),
                                                         )
                                                         .child(
-                                                            v_flex()
+                                                            div()
                                                                 .min_w_0()
+                                                                .text_xs()
+                                                                .font_semibold()
+                                                                .truncate()
                                                                 .child(
-                                                                    div()
-                                                                        .text_xs()
-                                                                        .text_color(muted)
-                                                                        .child(tr(
-                                                                            lang,
-                                                                            "auth.user",
-                                                                        )),
-                                                                )
-                                                                .child(
-                                                                    div()
-                                                                        .text_xs()
-                                                                        .font_semibold()
-                                                                        .truncate()
-                                                                        .child(format!(
-                                                                            "@{}",
-                                                                            self.session.username
-                                                                        )),
+                                                                    self.session.username.clone(),
                                                                 ),
                                                         ),
                                                 )
@@ -2416,23 +2403,31 @@ impl Render for DoClipApp {
                                                     .font_bold()
                                                     .child(active_page.label_for(lang)),
                                             )
-                                            .child(
-                                                div()
-                                                    .when(active_page == PageId::Mcp, |d| {
-                                                        d.text_size(rems(1.125))
-                                                    })
-                                                    .when(active_page != PageId::Mcp, |d| {
-                                                        d.text_xs()
-                                                    })
-                                                    .text_color(muted)
-                                                    .child(active_page.subtitle_for(lang)),
+                                            .when(
+                                                active_page != PageId::Library
+                                                    && active_page != PageId::Vault,
+                                                |col| {
+                                                    col.child(
+                                                        div()
+                                                            .when(active_page == PageId::Mcp, |d| {
+                                                                d.text_size(rems(1.125))
+                                                            })
+                                                            .when(active_page != PageId::Mcp, |d| {
+                                                                d.text_xs()
+                                                            })
+                                                            .text_color(muted)
+                                                            .child(active_page.subtitle_for(lang)),
+                                                    )
+                                                },
                                             ),
                                     )
                                     .child(
                                         h_flex()
-                                            .gap_2()
+                                            .flex_wrap()
+                                            .justify_end()
+                                            .gap(if compact { px(6.) } else { px(8.) })
                                             .items_center()
-                                            // Home & Library header actions -> Manage Playlists & Categories + Create Folder + Create Category
+                                            // Home & Library header actions -> Upload + Compress + Manage + Create Folder + Create Category
                                             .when(
                                                 active_page == PageId::Vault
                                                     || active_page == PageId::Library,
@@ -2446,7 +2441,8 @@ impl Render for DoClipApp {
                                                     hdr.child(
                                                         Button::new("hdr-btn-upload-media")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::ArrowUp)
                                                             .label(tr(lang, "btn.upload_media"))
                                                             .on_click(cx.listener(
@@ -2460,7 +2456,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-compress-media")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Check)
                                                             .label(if self.compressing_media {
                                                                 "Compressing...".to_string()
@@ -2479,7 +2476,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-manage-library")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Settings2)
                                                             .label(tr(lang, "lib.manage_btn"))
                                                             .on_click(cx.listener(
@@ -2497,7 +2495,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-create-folder")
                                                             .primary()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Plus)
                                                             .label(tr(lang, "btn.create_folder"))
                                                             .on_click(cx.listener(
@@ -2511,7 +2510,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-create-category")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Plus)
                                                             .label(tr(lang, "btn.create_category"))
                                                             .on_click(cx.listener(

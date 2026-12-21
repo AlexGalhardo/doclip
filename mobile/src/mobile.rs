@@ -386,11 +386,11 @@ impl MobileBackend {
         &self,
         requested_vault_id: Option<i64>,
     ) -> Result<crate::domain::VaultFolder, String> {
+        let vault_root = self.vault_root.clone();
         self.rt
-            .block_on(
-                self.app
-                    .scope(async || store::resolve_upload_target_vault(requested_vault_id).await),
-            )
+            .block_on(self.app.scope(async || {
+                store::resolve_upload_target_vault(requested_vault_id, &vault_root).await
+            }))
             .map_err(|err| err.to_string())
     }
 

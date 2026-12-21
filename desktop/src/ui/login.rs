@@ -14,7 +14,7 @@ use crate::services::backend::DesktopBackend;
 use crate::ui::assets::LOGO_ASSET_PATH;
 use crate::ui::common::{apply_theme_and_zoom, spotify_green};
 
-const LOGIN_FORM_WIDTH: f32 = 340.0;
+const LOGIN_FORM_WIDTH: f32 = 292.0;
 
 /// Returns `true` when the keystroke is a bare `F11` press (ignoring laptop `Fn` modifier).
 #[must_use]
@@ -45,9 +45,7 @@ enum RootState {
 #[derive(Clone)]
 enum AuthMode {
     Login,
-    Register {
-        is_first_setup: bool,
-    },
+    Register,
     BackupCodes {
         session: AuthSession,
         codes: Vec<String>,
@@ -76,9 +74,7 @@ impl DesktopRoot {
             let prefs = backend.load_prefs().unwrap_or_default();
             let users = backend.list_users().unwrap_or_default();
             let initial_mode = if !prefs.setup_completed && users.len() <= 1 {
-                AuthMode::Register {
-                    is_first_setup: true,
-                }
+                AuthMode::Register
             } else {
                 AuthMode::Login
             };
@@ -212,7 +208,7 @@ impl DesktopRoot {
             .update(cx, |s, cx| s.set_value("", window, cx));
         form.backup_code
             .update(cx, |s, cx| s.set_value("", window, cx));
-        if matches!(next_mode, AuthMode::Register { .. }) {
+        if matches!(next_mode, AuthMode::Register) {
             form.username
                 .update(cx, |s, cx| s.set_value("", window, cx));
             form.username.update(cx, |s, cx| s.focus(window, cx));
@@ -295,21 +291,19 @@ impl DesktopRoot {
                     });
                 }
             }
-            AuthMode::Register { .. } => {
-                match form.backend.register_user_account(&username, &password) {
-                    Ok(created) => {
-                        form.error_msg = None;
-                        form.mode = AuthMode::BackupCodes {
-                            session: created.session,
-                            codes: created.backup_codes,
-                            copied: false,
-                        };
-                    }
-                    Err(err) => {
-                        form.error_msg = Some(err);
-                    }
+            AuthMode::Register => match form.backend.register_user_account(&username, &password) {
+                Ok(created) => {
+                    form.error_msg = None;
+                    form.mode = AuthMode::BackupCodes {
+                        session: created.session,
+                        codes: created.backup_codes,
+                        copied: false,
+                    };
                 }
-            }
+                Err(err) => {
+                    form.error_msg = Some(err);
+                }
+            },
             AuthMode::Recover => {
                 match form.backend.reset_password_with_backup_code(
                     &username,
@@ -398,21 +392,15 @@ impl Render for DesktopRoot {
                             .gap_1p5()
                             .child(
                                 img(LOGO_ASSET_PATH)
-                                    .size(px(72.))
+                                    .size(px(56.))
                                     .rounded_md()
                                     .object_fit(ObjectFit::Contain),
                             )
-                            .child(div().text_xl().font_bold().child("DoClip"))
-                            .child(div().text_xs().text_color(muted).child(match &mode {
-                                AuthMode::Login => tr(lang, "login.submit"),
-                                AuthMode::Register {
-                                    is_first_setup: true,
-                                } => tr(lang, "auth.setup_title"),
-                                AuthMode::Register {
-                                    is_first_setup: false,
-                                } => tr(lang, "auth.create_account"),
-                                AuthMode::BackupCodes { .. } => tr(lang, "auth.backup_codes_title"),
-                                AuthMode::Recover => tr(lang, "auth.forgot_backup"),
+                            .child(div().text_xl().font_bold().child(match &mode {
+                                AuthMode::Login => "Login",
+                                AuthMode::Register => "Create Account",
+                                AuthMode::BackupCodes { .. } => "Backup Codes",
+                                AuthMode::Recover => "Recover Account",
                             })),
                     )
                     .child(match mode {
@@ -543,38 +531,50 @@ impl Render for DesktopRoot {
                                 Button::new("login-submit")
                                     .primary()
                                     .w_full()
-                                    .label(tr(lang, "login.submit"))
+                                    .label("Login")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit(window, cx);
                                     })),
                             )
                             .child(
-                                Button::new("login-goto-register")
-                                    .outline()
+                                h_flex()
                                     .w_full()
-                                    .label(tr(lang, "auth.create_account"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.switch_mode(
-                                            AuthMode::Register {
-                                                is_first_setup: false,
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("login-goto-recover")
-                                    .ghost()
-                                    .small()
-                                    .w_full()
-                                    .label(tr(lang, "auth.forgot_backup"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.switch_mode(AuthMode::Recover, window, cx);
-                                    })),
+                                    .pt_1()
+                                    .justify_center()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .id("login-goto-register")
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(theme.foreground).underline())
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.switch_mode(
+                                                    AuthMode::Register,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child("Create Account"),
+                                    )
+                                    .child(div().text_xs().text_color(muted).child("·"))
+                                    .child(
+                                        div()
+                                            .id("login-goto-recover")
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(theme.foreground).underline())
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.switch_mode(AuthMode::Recover, window, cx);
+                                            }))
+                                            .child("Recover Account"),
+                                    ),
                             )
                             .into_any_element(),
-                        AuthMode::Register { .. } => v_flex()
+                        AuthMode::Register => v_flex()
                             .w(px(LOGIN_FORM_WIDTH))
                             .gap_2p5()
                             .child(
@@ -669,19 +669,43 @@ impl Render for DesktopRoot {
                                 Button::new("reg-submit")
                                     .primary()
                                     .w_full()
-                                    .label(tr(lang, "auth.create_account"))
+                                    .label("Create Account")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit(window, cx);
                                     })),
                             )
                             .child(
-                                Button::new("reg-goto-login")
-                                    .outline()
+                                h_flex()
                                     .w_full()
-                                    .label(tr(lang, "auth.back_to_login"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.switch_mode(AuthMode::Login, window, cx);
-                                    })),
+                                    .pt_1()
+                                    .justify_center()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .id("reg-goto-login")
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(theme.foreground).underline())
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.switch_mode(AuthMode::Login, window, cx);
+                                            }))
+                                            .child("Login"),
+                                    )
+                                    .child(div().text_xs().text_color(muted).child("·"))
+                                    .child(
+                                        div()
+                                            .id("reg-goto-recover")
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(theme.foreground).underline())
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.switch_mode(AuthMode::Recover, window, cx);
+                                            }))
+                                            .child("Recover Account"),
+                                    ),
                             )
                             .into_any_element(),
                         AuthMode::Recover => v_flex()
@@ -750,19 +774,47 @@ impl Render for DesktopRoot {
                                 Button::new("rec-submit")
                                     .primary()
                                     .w_full()
-                                    .label("Reset Password & Sign In")
+                                    .label("Recover Account")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit(window, cx);
                                     })),
                             )
                             .child(
-                                Button::new("rec-goto-login")
-                                    .outline()
+                                h_flex()
                                     .w_full()
-                                    .label(tr(lang, "auth.back_to_login"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.switch_mode(AuthMode::Login, window, cx);
-                                    })),
+                                    .pt_1()
+                                    .justify_center()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .id("rec-goto-login")
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(theme.foreground).underline())
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.switch_mode(AuthMode::Login, window, cx);
+                                            }))
+                                            .child("Login"),
+                                    )
+                                    .child(div().text_xs().text_color(muted).child("·"))
+                                    .child(
+                                        div()
+                                            .id("rec-goto-register")
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(theme.foreground).underline())
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.switch_mode(
+                                                    AuthMode::Register,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child("Create Account"),
+                                    ),
                             )
                             .into_any_element(),
                     }),

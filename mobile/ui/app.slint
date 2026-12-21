@@ -524,23 +524,17 @@ export component DoClipWindow inherits Window {
                                 padding-bottom: 2px;
                                 Image {
                                     source: @image-url("../assets/logo.png");
-                                    width: 74px;
-                                    height: 74px;
+                                    width: 60px;
+                                    height: 60px;
                                     image-fit: contain;
                                 }
                             }
 
-                            if root.auth-mode == "register": Text {
-                                text: root.first-setup ? root.lbl-setup-title : root.lbl-create-account;
-                                font-size: 16px;
-                                font-weight: 700;
-                                color: root.fg-text;
-                                horizontal-alignment: center;
-                            }
-
-                            if root.auth-mode == "recover": Text {
-                                text: root.lbl-forgot-backup;
-                                font-size: 14px;
+                            Text {
+                                text: root.auth-mode == "login" ? "Login" :
+                                      root.auth-mode == "register" ? "Create Account" :
+                                      root.auth-mode == "backup-codes" ? "Backup Codes" : "Recover Account";
+                                font-size: 18px;
                                 font-weight: 700;
                                 color: root.fg-text;
                                 horizontal-alignment: center;
@@ -577,33 +571,47 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 MonoChip {
-                                    label: root.lbl-login-btn;
+                                    label: "Login";
                                     active: true;
                                     dark-mode: root.dark-mode;
                                     chip-height: 44px;
-                                    chip-radius: 10px;
+                                    chip-radius: 6px;
                                     chip-font-size: 14px;
                                     clicked => { root.login-submit(); }
                                 }
 
-                                MonoChip {
-                                    label: root.lbl-create-account;
-                                    active: false;
-                                    dark-mode: root.dark-mode;
-                                    chip-height: 38px;
-                                    chip-radius: 10px;
-                                    chip-font-size: 12px;
-                                    clicked => { root.switch-auth-mode("register"); }
-                                }
-
-                                MonoChip {
-                                    label: root.lbl-forgot-backup;
-                                    active: false;
-                                    dark-mode: root.dark-mode;
-                                    chip-height: 34px;
-                                    chip-radius: 9px;
-                                    chip-font-size: 11px;
-                                    clicked => { root.switch-auth-mode("recover"); }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 14px;
+                                    padding-top: 4px;
+                                    TouchArea {
+                                        height: 28px;
+                                        clicked => { root.switch-auth-mode("register"); }
+                                        Text {
+                                            text: "Create Account";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: "·";
+                                        font-size: 12px;
+                                        color: root.fg-muted;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        height: 28px;
+                                        clicked => { root.switch-auth-mode("recover"); }
+                                        Text {
+                                            text: "Recover Account";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
                                 }
                             }
 
@@ -681,23 +689,47 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 MonoChip {
-                                    label: root.lbl-create-account;
+                                    label: "Create Account";
                                     active: true;
                                     dark-mode: root.dark-mode;
                                     chip-height: 44px;
-                                    chip-radius: 10px;
+                                    chip-radius: 6px;
                                     chip-font-size: 14px;
                                     clicked => { root.register-submit(); }
                                 }
 
-                                MonoChip {
-                                    label: root.lbl-back-to-login;
-                                    active: false;
-                                    dark-mode: root.dark-mode;
-                                    chip-height: 38px;
-                                    chip-radius: 10px;
-                                    chip-font-size: 12px;
-                                    clicked => { root.switch-auth-mode("login"); }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 14px;
+                                    padding-top: 4px;
+                                    TouchArea {
+                                        height: 28px;
+                                        clicked => { root.switch-auth-mode("login"); }
+                                        Text {
+                                            text: "Login";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: "·";
+                                        font-size: 12px;
+                                        color: root.fg-muted;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        height: 28px;
+                                        clicked => { root.switch-auth-mode("recover"); }
+                                        Text {
+                                            text: "Recover Account";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
                                 }
                             }
 
@@ -834,23 +866,47 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 MonoChip {
-                                    label: "Reset Password & Sign In";
+                                    label: "Recover Account";
                                     active: true;
                                     dark-mode: root.dark-mode;
                                     chip-height: 44px;
-                                    chip-radius: 10px;
+                                    chip-radius: 6px;
                                     chip-font-size: 13px;
                                     clicked => { root.recover-submit(); }
                                 }
 
-                                MonoChip {
-                                    label: root.lbl-back-to-login;
-                                    active: false;
-                                    dark-mode: root.dark-mode;
-                                    chip-height: 38px;
-                                    chip-radius: 10px;
-                                    chip-font-size: 12px;
-                                    clicked => { root.switch-auth-mode("login"); }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 14px;
+                                    padding-top: 4px;
+                                    TouchArea {
+                                        height: 28px;
+                                        clicked => { root.switch-auth-mode("login"); }
+                                        Text {
+                                            text: "Login";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: "·";
+                                        font-size: 12px;
+                                        color: root.fg-muted;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        height: 28px;
+                                        clicked => { root.switch-auth-mode("register"); }
+                                        Text {
+                                            text: "Create Account";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -971,7 +1027,7 @@ export component DoClipWindow inherits Window {
                                                   root.active-tab == 6 ? "Trim & Visual Crop · Max 10 min" :
                                                   root.active-tab == 7 ? "Auto-split Reels (>1m, ≤10m)" :
                                                   root.active-tab == 9 ? "Local SQLite activity audit log" :
-                                                  "@" + root.current-user + " · " + root.build-display;
+                                                  root.current-user + " · " + root.build-display;
                                             font-size: 11px;
                                             color: root.fg-muted;
                                         }
@@ -3738,18 +3794,21 @@ export component DoClipWindow inherits Window {
                                 HorizontalLayout {
                                     padding: 12px;
                                     alignment: space-between;
-                                    VerticalLayout {
-                                        alignment: center;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
                                         Text {
-                                            text: "Signed in as";
-                                            font-size: 10px;
+                                            text: "●";
+                                            font-size: 13px;
                                             color: root.fg-muted;
+                                            vertical-alignment: center;
                                         }
                                         Text {
-                                            text: "@" + root.current-user;
+                                            text: root.current-user;
                                             font-size: 14px;
                                             font-weight: 700;
                                             color: root.fg-text;
+                                            vertical-alignment: center;
                                         }
                                     }
                                     MonoChip {

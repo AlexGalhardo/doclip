@@ -361,37 +361,13 @@ pub fn cover_mime_from_path(path: &Path) -> &'static str {
     }
 }
 
-/// Default snake_case Vault folders seeded inside `exports/` (each with `video/` and `audio/`).
-pub const DEFAULT_VAULTS: &[(&str, &str)] = &[
-    ("games", "Games clips and memes"),
-    ("risadas", "Laughs and funny reactions"),
-    ("dancando", "Dances and trends"),
-    ("comemoracao", "Celebrations and wins"),
-    ("filmes", "Movie and series clips"),
-    ("outros", "Other videos and audio"),
-    ("nao_acredito", "Disbelief and shock reactions"),
-    ("musicas", "Music clips and audio tracks"),
-    ("memes", "Classic and viral memes"),
-    ("tech", "Tech, coding, and gadgets"),
-    ("animais", "Funny pets and animals"),
-    ("engracado", "Comedy and funny moments"),
-];
+/// Fresh open-source installs do not pre-create personal Vault folders inside `exports/`.
+/// Each user creates their own playlists/folders (or lets uploads lazily create `exports/outros/`).
+pub const DEFAULT_VAULTS: &[(&str, &str)] = &[];
 
-/// Initial asset categories linked 1:1 with `DEFAULT_VAULTS` (strictly UPPERCASE alphanumeric).
-pub const DEFAULT_CATEGORIES: &[(&str, &str, &str)] = &[
-    ("GAMES", "games", "#10b981"),
-    ("RISADAS", "risadas", "#f59e0b"),
-    ("DANCANDO", "dancando", "#ec4899"),
-    ("COMEMORACAO", "comemoracao", "#14b8a6"),
-    ("FILMES", "filmes", "#3b82f6"),
-    ("OUTROS", "outros", "#64748b"),
-    ("NAO ACREDITO", "nao-acredito", "#8b5cf6"),
-    ("MUSICAS", "musicas", "#f43f5e"),
-    ("MEMES", "memes", "#f97316"),
-    ("TECH", "tech", "#06b6d4"),
-    ("ANIMAIS", "animais", "#84cc16"),
-    ("ENGRACADO", "engracado", "#eab308"),
-];
+/// Fresh open-source installs do not pre-create personal categories; categories are linked 1:1
+/// automatically whenever the user creates a Vault folder or adds a custom category.
+pub const DEFAULT_CATEGORIES: &[(&str, &str, &str)] = &[];
 
 /// Palette used when auto-assigning colors to user-created categories.
 pub const CATEGORY_COLOR_PALETTE: &[&str] = &[
@@ -1797,8 +1773,8 @@ mod tests {
         assert_eq!(vault_folder_to_category_name("games/gta6"), "GAMES GTA6");
         assert_eq!(vault_depth("games"), 1);
         assert_eq!(vault_depth("games/gta6"), 2);
-        assert_eq!(DEFAULT_VAULTS.len(), 12);
-        assert_eq!(DEFAULT_CATEGORIES.len(), 12);
+        assert!(DEFAULT_VAULTS.is_empty());
+        assert!(DEFAULT_CATEGORIES.is_empty());
 
         // Asset name 4..=128 char validation
         assert!(validate_asset_name("abc").is_err());

@@ -410,22 +410,17 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     </button>
 
                     {shared.auth && !sideMin && (
-                        <div className="mt-2 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
+                        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
                             <div className="flex min-w-0 items-center gap-2">
                                 <UserCircle className="h-4 w-4 shrink-0 text-indigo-400" />
-                                <div className="min-w-0">
-                                    <div className="text-[10px] text-slate-400">
-                                        {t(lang, "auth.user")}
-                                    </div>
-                                    <div className="truncate font-semibold text-slate-100">
-                                        @{shared.auth.username}
-                                    </div>
-                                </div>
+                                <span className="truncate font-semibold text-slate-100">
+                                    {shared.auth.username}
+                                </span>
                             </div>
                             <button
                                 type="button"
                                 onClick={handleLogout}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-slate-200 transition hover:bg-rose-600 hover:text-white"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-slate-200 transition hover:bg-rose-600 hover:text-white"
                             >
                                 <LogOut className="h-3 w-3" />
                                 {t(lang, "auth.logout")}
@@ -444,8 +439,8 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     )}
                     <div className="pt-1 text-center text-[11px] text-slate-400">
                         {sideMin
-                            ? `v${shared.app_version ?? "0.11.0"}`
-                            : `Build ${shared.app_version ?? "0.11.0"}`}
+                            ? `v${shared.app_version ?? "0.13.0"}`
+                            : `Build ${shared.app_version ?? "0.13.0"}`}
                     </div>
                 </div>
             </aside>

@@ -26,15 +26,11 @@ shared/thumbnails/
 dist/
 dist-smoke/
 
-# Local media files (uploads/ and exports/<vault>/{video,audio} stay tracked via .gitkeep)
+# Local media files (only empty uploads/ and exports/ roots stay tracked via .gitkeep)
 uploads/*
 !uploads/.gitkeep
-exports/**
-!exports/
+exports/*
 !exports/.gitkeep
-!exports/*/
-!exports/*/*/
-!exports/**/.gitkeep
 vaults/
 media/
 thumbnails/

@@ -89,8 +89,14 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
             .expect("run ffmpeg to generate sample clip");
         assert!(status.success(), "ffmpeg sample generation failed");
 
+        let extra_cat = backend
+            .create_category("Cortes")
+            .expect("create second category");
+        let snap_cats = backend.load_snapshot().expect("snapshot with categories");
+        let first_cat_id = snap_cats.categories[0].id;
+
         let scanned = backend
-            .scan_vault_folder(created.id, Some(snap.categories[0].id))
+            .scan_vault_folder(created.id, Some(first_cat_id))
             .expect("scan vault");
         assert_eq!(scanned, 1);
 
@@ -117,7 +123,7 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
                 sample_video.clone(),
                 "clip_cortado".into(),
                 created.id,
-                Some(snap.categories[1].id),
+                Some(extra_cat.id),
                 Some(TrimRange::try_new(0.0, 1.0, asset.duration_secs).expect("valid trim")),
                 Some(
                     CropRect::try_new(10, 10, 160, 160, Some(320), Some(240)).expect("valid crop"),
@@ -145,11 +151,9 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
         );
 
         // Move asset to another vault
-        let target_vault = snap2
-            .vaults
-            .iter()
-            .find(|v| v.id != created.id)
-            .expect("other vault");
+        let target_vault = backend
+            .create_vault("Destino Teste", None, "Target vault")
+            .expect("create target vault");
         backend
             .move_asset(asset.id, target_vault.id)
             .expect("move asset");
@@ -205,13 +209,10 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
     let db_path = temp_dir.join("doclip_mcp.sqlite");
     let backend = DesktopBackend::boot(db_path).expect("boot desktop backend");
 
-    // 1. Create Level-2 subfolder inside seeded 'games' vault (max depth = 2)
-    let snap = backend.load_snapshot().expect("snapshot");
-    let games = snap
-        .vaults
-        .iter()
-        .find(|v| v.name == "games")
-        .expect("seeded games vault");
+    // 1. Create parent vault 'games' and Level-2 subfolder inside it (max depth = 2)
+    let games = backend
+        .create_vault("games", None, "Games clips")
+        .expect("create games vault");
     let gta6 = backend
         .create_vault_in_parent("gta6", Some(games.id), "GTA VI clips")
         .expect("create level-2 subfolder exports/games/gta6");

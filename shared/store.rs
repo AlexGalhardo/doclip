@@ -302,6 +302,8 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         }
     }
 
+    let _ = std::fs::create_dir_all(default_vault_root);
+
     for &(name, desc) in DEFAULT_VAULTS {
         let folder = default_vault_root.join(name);
         let _ = ensure_vault_subfolders(&folder);
@@ -1720,9 +1722,10 @@ pub async fn find_vault(vault_id: i64) -> laravel::Result<Option<VaultFolder>> {
 }
 
 /// Resolves the destination playlist for uploads: uses `requested_vault_id` when provided and valid,
-/// or falls back to `exports/outros/` (or the first available vault) when uploading without a playlist.
+/// or falls back to `exports/outros/` (lazily creating it on demand when uploading without a playlist).
 pub async fn resolve_upload_target_vault(
     requested_vault_id: Option<i64>,
+    default_vault_root: &Path,
 ) -> laravel::Result<VaultFolder> {
     let snap = load_snapshot().await?;
     if let Some(vid) = requested_vault_id.filter(|&id| id > 0)
@@ -1737,10 +1740,13 @@ pub async fn resolve_upload_target_vault(
     {
         return Ok(outros.clone());
     }
-    snap.vaults
-        .into_iter()
-        .next()
-        .ok_or_else(|| laravel::Error::msg("Create at least one playlist folder before uploading."))
+    create_vault(
+        "outros",
+        None,
+        "Uploads without playlist",
+        default_vault_root,
+    )
+    .await
 }
 
 /// Marks an asset as compressed (`compressed = 1`) and updates its final file size and dimensions in SQLite.

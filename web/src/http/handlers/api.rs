@@ -626,10 +626,13 @@ pub async fn upload_media_asset(Valid(form): Valid<MediaUploadForm>) -> Response
         .as_deref()
         .and_then(|s| s.trim().parse::<i64>().ok())
         .filter(|&id| id > 0);
-    let vault = match store::resolve_upload_target_vault(requested_vault_id).await {
-        Ok(v) => v,
-        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
-    };
+    let db_path = resolve_db_path();
+    let default_vault_root = store::resolve_default_vault_root(&db_path);
+    let vault =
+        match store::resolve_upload_target_vault(requested_vault_id, &default_vault_root).await {
+            Ok(v) => v,
+            Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+        };
 
     let archived_path = archive_uploaded_file(&form.media);
     let custom_name = form
@@ -642,7 +645,6 @@ pub async fn upload_media_asset(Valid(form): Valid<MediaUploadForm>) -> Response
                 .map(ToString::to_string)
         });
     let tools = resolve_tools().await;
-    let db_path = resolve_db_path();
     let thumb_dir = store::resolve_thumb_dir(&db_path);
     let out_dir = PathBuf::from(&vault.folder_path);
 

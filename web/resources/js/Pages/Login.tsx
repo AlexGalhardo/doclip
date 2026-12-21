@@ -249,24 +249,22 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
         >
             <div />
 
-            <div className="w-full max-w-sm">
+            <div className="w-full max-w-[300px]">
                 <div className="flex flex-col items-center text-center">
                     <img
                         src="/logo.png"
                         alt="DoClip"
-                        className="mb-3 h-20 w-20 rounded-2xl object-contain"
+                        className="mb-2.5 h-14 w-14 rounded-md object-contain"
                     />
-                    <h1 className="text-2xl font-bold tracking-tight">DoClip</h1>
-                    {mode === "register" && (
-                        <p className="mt-1 text-xs text-slate-400">
-                            {first_setup ? t(lang, "auth.setup_title") : t(lang, "auth.create_account")}
-                        </p>
-                    )}
-                    {mode === "recover" && (
-                        <p className="mt-1 text-xs text-slate-400">
-                            {t(lang, "auth.forgot_backup")}
-                        </p>
-                    )}
+                    <h1 className="text-xl font-bold tracking-tight">
+                        {mode === "login"
+                            ? "Login"
+                            : mode === "register"
+                              ? "Create Account"
+                              : mode === "backup_codes"
+                                ? "Backup Codes"
+                                : "Recover Account"}
+                    </h1>
                 </div>
 
                 {error && (
@@ -321,29 +319,24 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
                             className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-60"
                         >
                             <LogIn className="h-4 w-4" />
-                            {submitting ? "..." : t(lang, "login.submit")}
+                            {submitting ? "..." : "Login"}
                         </button>
 
-                        <div className="flex flex-col gap-2 pt-2">
+                        <div className="flex items-center justify-center gap-3 pt-1 text-xs text-slate-400">
                             <button
                                 type="button"
                                 onClick={() => switchMode("register")}
-                                className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-                                    dark
-                                        ? "border-slate-700 bg-slate-900/70 text-slate-200 hover:bg-slate-800"
-                                        : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100"
-                                }`}
+                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
                             >
-                                <UserPlus className="h-3.5 w-3.5 text-indigo-400" />
-                                {t(lang, "auth.create_account")}
+                                Create Account
                             </button>
+                            <span>·</span>
                             <button
                                 type="button"
                                 onClick={() => switchMode("recover")}
-                                className="flex w-full items-center justify-center gap-1.5 py-1 text-xs font-medium text-slate-400 transition hover:text-indigo-400"
+                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
                             >
-                                <KeyRound className="h-3.5 w-3.5" />
-                                {t(lang, "auth.forgot_backup")}
+                                Recover Account
                             </button>
                         </div>
                     </form>
@@ -434,21 +427,26 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
                             className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <UserPlus className="h-4 w-4" />
-                            {submitting ? "..." : t(lang, "auth.create_account")}
+                            {submitting ? "..." : "Create Account"}
                         </button>
 
-                        <button
-                            type="button"
-                            onClick={() => switchMode("login")}
-                            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-                                dark
-                                    ? "border-slate-700 bg-slate-900/70 text-slate-200 hover:bg-slate-800"
-                                    : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100"
-                            }`}
-                        >
-                            <LogIn className="h-3.5 w-3.5 text-indigo-400" />
-                            {t(lang, "auth.back_to_login")}
-                        </button>
+                        <div className="flex items-center justify-center gap-3 pt-1 text-xs text-slate-400">
+                            <button
+                                type="button"
+                                onClick={() => switchMode("login")}
+                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
+                            >
+                                Login
+                            </button>
+                            <span>·</span>
+                            <button
+                                type="button"
+                                onClick={() => switchMode("recover")}
+                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
+                            >
+                                Recover Account
+                            </button>
+                        </div>
                     </form>
                 )}
 
@@ -598,21 +596,26 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
                             className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
                         >
                             <KeyRound className="h-4 w-4" />
-                            {submitting ? "..." : "Reset Password & Sign In"}
+                            {submitting ? "..." : "Recover Account"}
                         </button>
 
-                        <button
-                            type="button"
-                            onClick={() => switchMode("login")}
-                            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-                                dark
-                                    ? "border-slate-700 bg-slate-900/70 text-slate-200 hover:bg-slate-800"
-                                    : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100"
-                            }`}
-                        >
-                            <LogIn className="h-3.5 w-3.5 text-indigo-400" />
-                            {t(lang, "auth.back_to_login")}
-                        </button>
+                        <div className="flex items-center justify-center gap-3 pt-1 text-xs text-slate-400">
+                            <button
+                                type="button"
+                                onClick={() => switchMode("login")}
+                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
+                            >
+                                Login
+                            </button>
+                            <span>·</span>
+                            <button
+                                type="button"
+                                onClick={() => switchMode("register")}
+                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
+                            >
+                                Create Account
+                            </button>
+                        </div>
                     </form>
                 )}
             </div>

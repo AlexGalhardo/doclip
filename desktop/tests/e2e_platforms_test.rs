@@ -23,13 +23,18 @@ fn env_or(key: &str, default_val: &str) -> String {
 }
 
 fn find_vault_id(backend: &DesktopBackend, name: &str) -> i64 {
-    backend
+    if let Some(existing) = backend
         .load_snapshot()
         .expect("load snapshot")
         .vaults
         .into_iter()
         .find(|v| v.name == name)
-        .unwrap_or_else(|| panic!("expected default vault '{name}'"))
+    {
+        return existing.id;
+    }
+    backend
+        .create_vault(name, None, &format!("E2E vault {name}"))
+        .unwrap_or_else(|err| panic!("failed to create test vault '{name}': {err}"))
         .id
 }
 
@@ -121,6 +126,7 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
     let risadas_id = find_vault_id(&backend, "risadas");
     let filmes_id = find_vault_id(&backend, "filmes");
     let comemoracao_id = find_vault_id(&backend, "comemoracao");
+    let snap = backend.load_snapshot().expect("snapshot after test vaults");
     let first_cat = snap.categories.first().map(|c| c.id);
 
     // 5. Upload / Archive local video into uploads/ & import into exports/games/video/

@@ -142,17 +142,25 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         [assets, selectedVaultId]
     );
 
+    const categoryScoped = useMemo(
+        () =>
+            selectedCategoryId === "all"
+                ? playlistScope
+                : playlistScope.filter((a) => a.category_id === selectedCategoryId),
+        [playlistScope, selectedCategoryId]
+    );
+
     const mp4Count = useMemo(
-        () => playlistScope.filter((a) => a.format.toLowerCase() !== "mp3").length,
-        [playlistScope]
+        () => categoryScoped.filter((a) => a.format.toLowerCase() !== "mp3").length,
+        [categoryScoped]
     );
     const mp3Count = useMemo(
-        () => playlistScope.filter((a) => a.format.toLowerCase() === "mp3").length,
-        [playlistScope]
+        () => categoryScoped.filter((a) => a.format.toLowerCase() === "mp3").length,
+        [categoryScoped]
     );
     const scopeDuration = useMemo(
-        () => playlistScope.reduce((acc, a) => acc + Math.max(0, a.duration_secs), 0),
-        [playlistScope]
+        () => categoryScoped.reduce((acc, a) => acc + Math.max(0, a.duration_secs), 0),
+        [categoryScoped]
     );
     const uncompressedCount = useMemo(
         () => playlistScope.filter((a) => !a.compressed).length,
@@ -162,8 +170,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
     const tracks = useMemo(() => {
         const q = search.trim().toLowerCase();
-        return playlistScope.filter((a) => {
-            if (selectedCategoryId !== "all" && a.category_id !== selectedCategoryId) return false;
+        return categoryScoped.filter((a) => {
             if (formatFilter === "mp4" && a.format.toLowerCase() === "mp3") return false;
             if (formatFilter === "mp3" && a.format.toLowerCase() !== "mp3") return false;
             if (
@@ -176,7 +183,14 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             }
             return true;
         });
-    }, [playlistScope, selectedCategoryId, formatFilter, search]);
+    }, [categoryScoped, formatFilter, search]);
+
+    useEffect(() => {
+        if (tracks.length === 0) return;
+        if (!activeAsset || !tracks.some((item) => item.id === activeAsset.id)) {
+            setActiveAsset(tracks[0]);
+        }
+    }, [tracks, activeAsset]);
 
     const playTrack = (asset: MediaAsset) => {
         setActiveAsset(asset);
@@ -494,7 +508,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         <AppLayout
             active="library"
             title={t(lang, "nav.library")}
-            subtitle={t(lang, "sub.library")}
             headerActions={headerActions}
         >
             <div className="grid items-start gap-5 xl:grid-cols-12">
@@ -519,7 +532,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                     {/* All Playlists */}
                     <button
                         type="button"
-                        onClick={() => setSelectedVaultId("all")}
+                        onClick={() => {
+                            setSelectedVaultId("all");
+                            setSelectedCategoryId("all");
+                        }}
                         className={`mb-2 flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ${
                             selectedVaultId === "all"
                                 ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
@@ -555,7 +571,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                 <button
                                     key={v.id}
                                     type="button"
-                                    onClick={() => setSelectedVaultId(v.id)}
+                                    onClick={() => {
+                                        setSelectedVaultId(v.id);
+                                        setSelectedCategoryId("all");
+                                    }}
                                     className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition ${
                                         active
                                             ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
@@ -611,38 +630,63 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                 {t(lang, "btn.edit")}
                             </button>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex max-h-56 flex-col gap-1 overflow-y-auto pr-0.5">
                             <button
                                 type="button"
                                 onClick={() => setSelectedCategoryId("all")}
-                                className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${
+                                className={`flex w-full items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-xs font-bold transition ${
                                     selectedCategoryId === "all"
-                                        ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
-                                        : "border-slate-300 bg-slate-50 text-black dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                                        ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                        : "border-slate-300 bg-slate-50 text-black hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
                                 }`}
                             >
-                                ALL
+                                <span>ALL</span>
+                                <span className="text-[10px] font-semibold opacity-70">
+                                    {assets.length}
+                                </span>
                             </button>
                             {categories.map((cat) => {
                                 const active = selectedCategoryId === cat.id;
+                                const catCount = assets.filter(
+                                    (a) => a.category_id === cat.id
+                                ).length;
                                 return (
                                     <button
                                         key={cat.id}
                                         type="button"
-                                        onClick={() =>
-                                            setSelectedCategoryId(active ? "all" : cat.id)
-                                        }
-                                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${
+                                        onClick={() => {
+                                            if (active) {
+                                                setSelectedCategoryId("all");
+                                            } else {
+                                                setSelectedCategoryId(cat.id);
+                                                if (
+                                                    selectedVaultId !== "all" &&
+                                                    !assets.some(
+                                                        (a) =>
+                                                            a.vault_id === selectedVaultId &&
+                                                            a.category_id === cat.id
+                                                    )
+                                                ) {
+                                                    setSelectedVaultId("all");
+                                                }
+                                            }
+                                        }}
+                                        className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs font-semibold transition ${
                                             active
                                                 ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
                                                 : "border-slate-300 bg-white text-black hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
                                         }`}
                                     >
-                                        <span
-                                            className="h-2 w-2 rounded-full"
-                                            style={{ backgroundColor: cat.color }}
-                                        />
-                                        {cat.name}
+                                        <span className="flex min-w-0 items-center gap-2">
+                                            <span
+                                                className="h-2 w-2 shrink-0 rounded-full"
+                                                style={{ backgroundColor: cat.color }}
+                                            />
+                                            <span className="truncate">{cat.name}</span>
+                                        </span>
+                                        <span className="shrink-0 text-[10px] font-semibold opacity-70">
+                                            {catCount}
+                                        </span>
                                     </button>
                                 );
                             })}
@@ -695,7 +739,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                     {selectedVault?.description
                                         ? `${selectedVault.description} · `
                                         : ""}
-                                    {playlistScope.length} items ({mp4Count} .mp4 · {mp3Count} .mp3)
+                                    {categoryScoped.length} items ({mp4Count} .mp4 · {mp3Count} .mp3)
                                     · {formatDuration(scopeDuration)} · {formatBytes(scopeSize)}
                                 </p>
                                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -726,7 +770,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                                 : "border-slate-300 bg-white text-black dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                                         }`}
                                     >
-                                        All ({playlistScope.length})
+                                        All ({categoryScoped.length})
                                     </button>
                                     <button
                                         type="button"

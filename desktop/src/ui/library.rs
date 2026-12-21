@@ -277,6 +277,87 @@ pub fn run_batch_compress_media(
     .detach();
 }
 
+/// Keeps the always-on right Preview panel synchronized with the current Library filter selection.
+/// If the active preview asset is absent or no longer matches the filtered playlist/category/format,
+/// loads the first matching track into the preview stage (without forcing audio autoplay).
+fn sync_library_preview(app: &mut DoClipApp, window: &mut Window, cx: &mut Context<DoClipApp>) {
+    let search_q = app
+        .library_ui
+        .search_input
+        .read(cx)
+        .value()
+        .to_string()
+        .trim()
+        .to_ascii_lowercase();
+    let matching: Vec<MediaAsset> = app
+        .snapshot
+        .assets
+        .iter()
+        .filter(|a| {
+            let vault_ok = app
+                .library_ui
+                .selected_vault_id
+                .is_none_or(|vid| a.vault_id == vid);
+            let cat_ok = app
+                .library_ui
+                .selected_category_id
+                .is_none_or(|cid| a.category_id == Some(cid));
+            let fmt_ok = match app.library_ui.format_filter.as_str() {
+                "mp4" => !a.format.eq_ignore_ascii_case("mp3"),
+                "mp3" => a.format.eq_ignore_ascii_case("mp3"),
+                _ => true,
+            };
+            let q_ok = search_q.is_empty()
+                || a.title.to_ascii_lowercase().contains(&search_q)
+                || a.file_name.to_ascii_lowercase().contains(&search_q)
+                || a.category_name.to_ascii_lowercase().contains(&search_q);
+            vault_ok && cat_ok && fmt_ok && q_ok
+        })
+        .cloned()
+        .collect();
+
+    let cur_still_matches = app
+        .preview
+        .asset
+        .as_ref()
+        .is_some_and(|cur| matching.iter().any(|m| m.id == cur.id));
+    if !cur_still_matches && let Some(first) = matching.into_iter().next() {
+        app.stop_video_player(window, cx);
+        app.preview.set_asset(first);
+    }
+}
+
+/// Applies the format filter (`"all"`, `"mp4"`, `"mp3"`) in Library. If a previously selected
+/// category hides every item of the chosen format inside the active playlist, clears the stale
+/// category filter automatically so items remain immediately visible and previewable.
+fn apply_library_format_filter(
+    app: &mut DoClipApp,
+    fmt: &str,
+    window: &mut Window,
+    cx: &mut Context<DoClipApp>,
+) {
+    app.library_ui.format_filter = fmt.to_string();
+    if let Some(cid) = app.library_ui.selected_category_id {
+        let has_match = app.snapshot.assets.iter().any(|a| {
+            let vault_ok = app
+                .library_ui
+                .selected_vault_id
+                .is_none_or(|vid| a.vault_id == vid);
+            let fmt_ok = match fmt {
+                "mp4" => !a.format.eq_ignore_ascii_case("mp3"),
+                "mp3" => a.format.eq_ignore_ascii_case("mp3"),
+                _ => true,
+            };
+            vault_ok && a.category_id == Some(cid) && fmt_ok
+        });
+        if !has_match {
+            app.library_ui.selected_category_id = None;
+        }
+    }
+    sync_library_preview(app, window, cx);
+    cx.notify();
+}
+
 /// Removes a playlist's custom cover image and reverts to the default monogram tile.
 pub fn clear_playlist_cover(
     app: &mut DoClipApp,
@@ -382,16 +463,26 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
         .cloned()
         .collect();
 
-    let scope_total = playlist_scope_assets.len();
-    let scope_mp4_count = playlist_scope_assets
+    let category_scoped_assets: Vec<MediaAsset> = playlist_scope_assets
+        .iter()
+        .filter(|a| {
+            app.library_ui
+                .selected_category_id
+                .is_none_or(|cid| a.category_id == Some(cid))
+        })
+        .cloned()
+        .collect();
+
+    let scope_total = category_scoped_assets.len();
+    let scope_mp4_count = category_scoped_assets
         .iter()
         .filter(|a| !a.format.eq_ignore_ascii_case("mp3"))
         .count();
-    let scope_mp3_count = playlist_scope_assets
+    let scope_mp3_count = category_scoped_assets
         .iter()
         .filter(|a| a.format.eq_ignore_ascii_case("mp3"))
         .count();
-    let scope_duration: f64 = playlist_scope_assets
+    let scope_duration: f64 = category_scoped_assets
         .iter()
         .map(|a| a.duration_secs.max(0.0))
         .sum();
@@ -399,13 +490,9 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
         .as_ref()
         .map_or(snap.total_size_bytes, |v| v.size_bytes);
 
-    let filtered_tracks: Vec<MediaAsset> = playlist_scope_assets
+    let filtered_tracks: Vec<MediaAsset> = category_scoped_assets
         .into_iter()
         .filter(|a| {
-            let cat_ok = app
-                .library_ui
-                .selected_category_id
-                .is_none_or(|cid| a.category_id == Some(cid));
             let fmt_ok = match app.library_ui.format_filter.as_str() {
                 "mp4" => !a.format.eq_ignore_ascii_case("mp3"),
                 "mp3" => a.format.eq_ignore_ascii_case("mp3"),
@@ -415,7 +502,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                 || a.title.to_ascii_lowercase().contains(&search_q)
                 || a.file_name.to_ascii_lowercase().contains(&search_q)
                 || a.category_name.to_ascii_lowercase().contains(&search_q);
-            cat_ok && fmt_ok && q_ok
+            fmt_ok && q_ok
         })
         .collect();
 
@@ -551,8 +638,10 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                         })
                         .cursor_pointer()
                         .hover(|s| s.bg(row_active_bg))
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             this.library_ui.selected_vault_id = None;
+                            this.library_ui.selected_category_id = None;
+                            sync_library_preview(this, window, cx);
                             cx.notify();
                         }))
                         .child(
@@ -646,8 +735,10 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                         indigo_soft(dark)
                                     })
                                 })
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     this.library_ui.selected_vault_id = Some(vid);
+                                    this.library_ui.selected_category_id = None;
+                                    sync_library_preview(this, window, cx);
                                     cx.notify();
                                 }))
                                 .child(
@@ -750,34 +841,64 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                 ),
                         )
                         .child(
-                            h_flex()
-                                .flex_wrap()
+                            v_flex()
+                                .w_full()
+                                .max_h(if compact { px(180.) } else { px(240.) })
+                                .overflow_y_scrollbar()
                                 .gap_1()
                                 .child(
-                                    Button::new("lib-cat-all")
-                                        .xsmall()
-                                        .when(
-                                            app.library_ui.selected_category_id.is_none(),
-                                            ButtonVariants::primary,
+                                    h_flex()
+                                        .id("lib-cat-all")
+                                        .w_full()
+                                        .px_2()
+                                        .py_1()
+                                        .justify_between()
+                                        .items_center()
+                                        .rounded_sm()
+                                        .border_1()
+                                        .border_color(
+                                            if app.library_ui.selected_category_id.is_none() {
+                                                accent
+                                            } else {
+                                                border_col
+                                            },
                                         )
-                                        .when(app.library_ui.selected_category_id.is_some(), |b| {
-                                            b.outline()
+                                        .bg(if app.library_ui.selected_category_id.is_none() {
+                                            row_active_bg
+                                        } else {
+                                            theme.background
                                         })
-                                        .label("ALL")
-                                        .on_click(cx.listener(|this, _, _, cx| {
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(row_active_bg))
+                                        .on_click(cx.listener(|this, _, window, cx| {
                                             this.library_ui.selected_category_id = None;
+                                            sync_library_preview(this, window, cx);
                                             cx.notify();
-                                        })),
+                                        }))
+                                        .child(div().text_xs().font_bold().child("ALL"))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .child(snap.assets.len().to_string()),
+                                        ),
                                 )
                                 .children(snap.categories.iter().map(|cat| {
                                     let cid = cat.id;
                                     let active = app.library_ui.selected_category_id == Some(cid);
                                     let dot_col = parse_hex_color(&cat.color);
+                                    let cat_count = snap
+                                        .assets
+                                        .iter()
+                                        .filter(|a| a.category_id == Some(cid))
+                                        .count();
                                     h_flex()
                                         .id(format!("lib-cat-pill-{cid}"))
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .gap_1()
+                                        .w_full()
+                                        .px_2()
+                                        .py_1()
+                                        .gap_1p5()
+                                        .justify_between()
                                         .items_center()
                                         .rounded_sm()
                                         .border_1()
@@ -788,17 +909,52 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                             theme.background
                                         })
                                         .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                        .hover(|s| s.bg(row_active_bg))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
                                             if this.library_ui.selected_category_id == Some(cid) {
                                                 this.library_ui.selected_category_id = None;
                                             } else {
                                                 this.library_ui.selected_category_id = Some(cid);
+                                                // If active playlist has 0 items in this category, switch to All Playlists
+                                                if let Some(vid) = this.library_ui.selected_vault_id
+                                                    && !this.snapshot.assets.iter().any(|a| {
+                                                        a.vault_id == vid
+                                                            && a.category_id == Some(cid)
+                                                    })
+                                                {
+                                                    this.library_ui.selected_vault_id = None;
+                                                }
                                             }
+                                            sync_library_preview(this, window, cx);
                                             cx.notify();
                                         }))
-                                        .child(div().w(px(6.)).h(px(6.)).rounded_full().bg(dot_col))
                                         .child(
-                                            div().text_xs().font_semibold().child(cat.name.clone()),
+                                            h_flex()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .gap_1p5()
+                                                .items_center()
+                                                .child(
+                                                    div()
+                                                        .w(px(6.))
+                                                        .h(px(6.))
+                                                        .flex_shrink_0()
+                                                        .rounded_full()
+                                                        .bg(dot_col),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_semibold()
+                                                        .truncate()
+                                                        .child(cat.name.clone()),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .child(cat_count.to_string()),
                                         )
                                 })),
                         ),
@@ -952,9 +1108,10 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                 .when(cur_fmt == "all", ButtonVariants::primary)
                                                 .when(cur_fmt != "all", |b| b.outline())
                                                 .label(format!("All ({scope_total})"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.library_ui.format_filter = "all".into();
-                                                    cx.notify();
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    apply_library_format_filter(
+                                                        this, "all", window, cx,
+                                                    );
                                                 })),
                                         )
                                         .child(
@@ -966,9 +1123,10 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                     "{} ({scope_mp4_count})",
                                                     tr(lang, "lib.videos_only")
                                                 ))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.library_ui.format_filter = "mp4".into();
-                                                    cx.notify();
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    apply_library_format_filter(
+                                                        this, "mp4", window, cx,
+                                                    );
                                                 })),
                                         )
                                         .child(
@@ -980,9 +1138,10 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                     "{} ({scope_mp3_count})",
                                                     tr(lang, "lib.audios_only")
                                                 ))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.library_ui.format_filter = "mp3".into();
-                                                    cx.notify();
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    apply_library_format_filter(
+                                                        this, "mp3", window, cx,
+                                                    );
                                                 })),
                                         )
                                         .when_some(selected_vid_for_edit, |row, vid| {
