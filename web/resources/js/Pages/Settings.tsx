@@ -14,6 +14,7 @@ import {
     Download,
     Languages,
     Clock,
+    Monitor,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import {
@@ -27,6 +28,7 @@ import {
     subscribeSessionDelete,
 } from "../types";
 import { LANG_OPTIONS, normalizeLang, t } from "../i18n";
+import { useDisplayProfile } from "../display";
 
 interface SettingsPageProps {
     exports_dir: string;
@@ -52,7 +54,7 @@ export default function Settings({
     const [installingYtDlp, setInstallingYtDlp] = useState(false);
 
     const lang = normalizeLang(prefs.lang);
-
+    const display = useDisplayProfile();
     useEffect(() => subscribeSessionDelete(setSessionDelete), []);
 
     const savePrefs = async (patch: Partial<AppPrefs>, message?: string) => {
@@ -218,6 +220,27 @@ export default function Settings({
                     </div>
                 </section>
 
+                {/* 0c. Auto Display Profile (background monitor/viewport detection) */}
+                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-2.5">
+                            <Monitor className="h-5 w-5 text-indigo-400" />
+                            <div>
+                                <h2 className="text-base font-bold text-white">
+                                    {t(lang, "cfg.display_profile")}
+                                </h2>
+                                <p className="text-xs text-slate-400">
+                                    {t(lang, "cfg.display_profile_desc")}
+                                </p>
+                            </div>
+                        </div>
+                        <span className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 font-mono text-xs font-semibold text-slate-100">
+                            {display.width}×{display.height} · {display.tier.toUpperCase()} ·{" "}
+                            {display.baseFontPx}px · sidebar {display.sidebarPx}px
+                        </span>
+                    </div>
+                </section>
+
                 {/* 1. Session Delete Guard */}
                 <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -327,7 +350,7 @@ export default function Settings({
                                     } else {
                                         pushToast(
                                             "success",
-                                            `Up to date (v${data.current_version ?? shared.app_version ?? "0.12.0"}).`
+                                            `Up to date (v${data.current_version ?? shared.app_version ?? "0.13.0"}).`
                                         );
                                     }
                                 } catch {

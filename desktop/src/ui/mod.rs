@@ -28,15 +28,16 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    AUTO_UPGRADE_CHECK_INTERVAL_SECS, AuthSession, HistoryEntry, MAX_CATEGORIES, MediaAsset,
-    MediaPlatform, RemoteReleaseInfo, TrimRange, VaultFolder, VaultSnapshot, format_bytes,
-    format_duration, normalize_auto_logout_mins, normalize_zoom_pct, parse_timestamp,
+    AUTO_UPGRADE_CHECK_INTERVAL_SECS, AuthSession, DisplayProfile, HistoryEntry, MAX_CATEGORIES,
+    MediaAsset, MediaPlatform, RemoteReleaseInfo, TrimRange, VaultFolder, VaultSnapshot,
+    format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct, parse_timestamp,
     validate_asset_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::{self, MediaTools};
 use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::DesktopBackend;
+use crate::services::display::detect_primary_monitor;
 use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::LiveVideoStream;
@@ -84,6 +85,7 @@ pub struct DoClipApp {
     pub lang: Lang,
     pub side_min: bool,
     pub zoom_pct: u16,
+    pub display_profile: DisplayProfile,
     pub fullscreen: bool,
     pub auto_upgrade: bool,
     pub auto_logout_mins: u32,
@@ -96,6 +98,7 @@ pub struct DoClipApp {
     pub update_error: Option<String>,
     pub active_page: PageId,
     pub installing_yt_dlp: bool,
+    pub uploading_media: bool,
     pub compressing_media: bool,
 
     pub preview: PreviewState,
@@ -117,6 +120,7 @@ pub struct DoClipApp {
     _download_poll_task: Option<Task<()>>,
     _update_poll_task: Option<Task<()>>,
     _idle_logout_task: Option<Task<()>>,
+    _display_poll_task: Option<Task<()>>,
 }
 
 impl EventEmitter<LogoutRequested> for DoClipApp {}
@@ -140,8 +144,9 @@ impl DoClipApp {
         let fullscreen = prefs.fullscreen;
         let auto_upgrade = prefs.auto_upgrade;
         let auto_logout_mins = normalize_auto_logout_mins(prefs.auto_logout_mins);
+        let display_profile = detect_primary_monitor().to_display_profile();
 
-        apply_theme_and_zoom(dark, zoom_pct, window, cx);
+        apply_theme_and_zoom(dark, zoom_pct, display_profile, window, cx);
         if fullscreen != window.is_fullscreen() {
             window.toggle_fullscreen();
         }
@@ -255,6 +260,7 @@ impl DoClipApp {
             lang,
             side_min,
             zoom_pct,
+            display_profile,
             fullscreen,
             auto_upgrade,
             auto_logout_mins,
@@ -266,6 +272,7 @@ impl DoClipApp {
             update_error: None,
             active_page: PageId::Vault,
             installing_yt_dlp: false,
+            uploading_media: false,
             compressing_media: false,
             preview,
             vault_ui,
@@ -285,10 +292,48 @@ impl DoClipApp {
             _download_poll_task: None,
             _update_poll_task: None,
             _idle_logout_task: None,
+            _display_poll_task: None,
         };
         app.start_auto_upgrade_monitor(cx);
         app.start_idle_logout_monitor(cx);
+        app.start_display_monitor(window, cx);
         app
+    }
+
+    /// Watches monitor dimensions in the background so switching displays or resolution
+    /// automatically re-adapts the UI tier, sidebar width, panel proportions, and font size.
+    fn start_display_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let task = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let detected = cx
+                    .background_executor()
+                    .spawn(async move { detect_primary_monitor() })
+                    .await;
+                let keep_going = this
+                    .update_in(cx, |app, window, cx| {
+                        let vp = window.viewport_size();
+                        let vp_w = f32::from(vp.width).round().max(800.0) as u32;
+                        let vp_h = f32::from(vp.height).round().max(600.0) as u32;
+                        let eff_w = vp_w.min(detected.screen_width);
+                        let eff_h = vp_h.min(detected.screen_height);
+                        let next = DisplayProfile::for_resolution(eff_w, eff_h);
+                        if next.tier != app.display_profile.tier
+                            || (next.base_font_px - app.display_profile.base_font_px).abs() > 0.1
+                        {
+                            app.display_profile = next;
+                            apply_theme_and_zoom(app.dark, app.zoom_pct, next, window, cx);
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        });
+        self._display_poll_task = Some(task);
     }
 
     pub fn reload_snapshot(&mut self) {
@@ -752,14 +797,14 @@ impl DoClipApp {
     pub fn set_zoom_pct(&mut self, zoom_pct: u16, window: &mut Window, cx: &mut Context<Self>) {
         let normalized = normalize_zoom_pct(zoom_pct);
         self.zoom_pct = normalized;
-        apply_theme_and_zoom(self.dark, normalized, window, cx);
+        apply_theme_and_zoom(self.dark, normalized, self.display_profile, window, cx);
         self.persist_prefs();
         self.toast_success(format!("Zoom: {normalized}%"), window, cx);
     }
 
     pub fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dark = !self.dark;
-        apply_theme_and_zoom(self.dark, self.zoom_pct, window, cx);
+        apply_theme_and_zoom(self.dark, self.zoom_pct, self.display_profile, window, cx);
         self.persist_prefs();
         cx.notify();
     }
@@ -888,6 +933,21 @@ impl DoClipApp {
         }
         if page == PageId::History {
             self.reload_snapshot();
+        }
+        if page == PageId::Library && self.preview.asset.is_none() {
+            let first = self
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| {
+                    self.library_ui
+                        .selected_vault_id
+                        .is_none_or(|vid| a.vault_id == vid)
+                })
+                .cloned();
+            if let Some(asset) = first {
+                self.preview.set_asset(asset);
+            }
         }
         cx.notify();
     }
@@ -1038,13 +1098,19 @@ impl DoClipApp {
                         };
                         let dur = app.preview.active_duration();
                         let pos = player.current_secs();
+                        let notice = player.take_notice();
+                        let error = player.take_error();
+                        let ended = player.is_ended();
                         app.preview.current_secs = if dur > 0.0 { pos.min(dur) } else { pos };
-                        if let Some(err) = player.take_error() {
+                        if let Some(notice) = notice {
+                            app.toast_warning(notice, window, cx);
+                        }
+                        if let Some(err) = error {
                             app.preview.stop_stream();
                             app.toast_error(err, window, cx);
                             return false;
                         }
-                        if player.is_ended() {
+                        if ended {
                             app.preview.playing = false;
                             app.preview.audio_player = None;
                             cx.notify();
@@ -1874,7 +1940,19 @@ impl DoClipApp {
 }
 
 impl Render for DoClipApp {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Keep responsive layout synchronized with live viewport resize
+        let vp = window.viewport_size();
+        let vp_w = f32::from(vp.width).round() as u32;
+        let vp_h = f32::from(vp.height).round() as u32;
+        if vp_w >= 800 && vp_h >= 600 {
+            let live_profile = DisplayProfile::for_resolution(vp_w, vp_h);
+            if live_profile.tier != self.display_profile.tier {
+                self.display_profile = live_profile;
+                apply_theme_and_zoom(self.dark, self.zoom_pct, live_profile, window, cx);
+            }
+        }
+
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let border = theme.border;
@@ -1883,6 +1961,8 @@ impl Render for DoClipApp {
         let side_min = self.side_min;
         let active_page = self.active_page;
         let cfg_active = active_page == PageId::Configuracoes;
+        let dp = self.display_profile;
+        let compact = dp.is_compact();
 
         div()
             .relative()
@@ -1904,16 +1984,20 @@ impl Render for DoClipApp {
                     .size_full()
                     .bg(theme.background)
                     .text_color(theme.foreground)
-                    // Collapsible Sidebar (Task 3 + official icon + Patrimonio-style footer without Build info)
+                    // Collapsible Sidebar (~20% slimmer, responsive across all 10 monitor tiers)
                     .child(
                         v_flex()
-                            .w(if side_min { px(68.) } else { px(236.) })
+                            .w(if side_min {
+                                px(dp.sidebar_min_w)
+                            } else {
+                                px(dp.sidebar_w)
+                            })
                             .h_full()
                             .flex_shrink_0()
                             .border_r_1()
                             .border_color(border)
                             .bg(theme.secondary)
-                            .p_2p5()
+                            .p_2()
                             .justify_between()
                             .child(
                                 v_flex()
@@ -1934,7 +2018,7 @@ impl Render for DoClipApp {
                                                     .child(
                                                         img(LOGO_ASSET_PATH)
                                                             .size(px(32.))
-                                                            .rounded_lg()
+                                                            .rounded_sm()
                                                             .object_fit(ObjectFit::Contain),
                                                     )
                                                     .when(!side_min, |el| {
@@ -1971,7 +2055,7 @@ impl Render for DoClipApp {
                                                 .gap_2p5()
                                                 .px_2p5()
                                                 .py_2()
-                                                .rounded_lg()
+                                                .rounded_sm()
                                                 .cursor_pointer()
                                                 .bg(if is_active {
                                                     accent_fg(dark)
@@ -2043,7 +2127,7 @@ impl Render for DoClipApp {
                                                 .justify_center()
                                                 .items_center()
                                                 .py_2()
-                                                .rounded_lg()
+                                                .rounded_sm()
                                                 .bg(orange)
                                                 .hover(|s| s.bg(orange_hover))
                                                 .text_color(gpui_kit::white())
@@ -2059,7 +2143,7 @@ impl Render for DoClipApp {
                                                 .mb_2()
                                                 .p_2p5()
                                                 .gap_1p5()
-                                                .rounded_xl()
+                                                .rounded_md()
                                                 .border_2()
                                                 .border_color(orange)
                                                 .bg(orange_bg)
@@ -2105,7 +2189,7 @@ impl Render for DoClipApp {
                                                         .gap_1p5()
                                                         .items_center()
                                                         .justify_center()
-                                                        .rounded_lg()
+                                                        .rounded_sm()
                                                         .bg(orange)
                                                         .hover(|s| s.bg(orange_hover))
                                                         .text_color(gpui_kit::white())
@@ -2141,7 +2225,7 @@ impl Render for DoClipApp {
                                             .gap_2p5()
                                             .px_2p5()
                                             .py_2()
-                                            .rounded_lg()
+                                            .rounded_sm()
                                             .cursor_pointer()
                                             .bg(if cfg_active {
                                                 accent_fg(dark)
@@ -2185,7 +2269,7 @@ impl Render for DoClipApp {
                                             .gap_2p5()
                                             .px_2p5()
                                             .py_2()
-                                            .rounded_lg()
+                                            .rounded_sm()
                                             .cursor_pointer()
                                             .hover(|s| s.bg(indigo_soft(dark)))
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -2231,26 +2315,13 @@ impl Render for DoClipApp {
                                                                 .text_color(accent_fg(dark)),
                                                         )
                                                         .child(
-                                                            v_flex()
+                                                            div()
                                                                 .min_w_0()
+                                                                .text_xs()
+                                                                .font_semibold()
+                                                                .truncate()
                                                                 .child(
-                                                                    div()
-                                                                        .text_xs()
-                                                                        .text_color(muted)
-                                                                        .child(tr(
-                                                                            lang,
-                                                                            "auth.user",
-                                                                        )),
-                                                                )
-                                                                .child(
-                                                                    div()
-                                                                        .text_xs()
-                                                                        .font_semibold()
-                                                                        .truncate()
-                                                                        .child(format!(
-                                                                            "@{}",
-                                                                            self.session.username
-                                                                        )),
+                                                                    self.session.username.clone(),
                                                                 ),
                                                         ),
                                                 )
@@ -2315,8 +2386,8 @@ impl Render for DoClipApp {
                                 h_flex()
                                     .justify_between()
                                     .items_center()
-                                    .px_6()
-                                    .py_4()
+                                    .px(px(dp.page_pad_px))
+                                    .py(if compact { px(10.) } else { px(14.) })
                                     .border_b_1()
                                     .border_color(border)
                                     .child(
@@ -2332,23 +2403,31 @@ impl Render for DoClipApp {
                                                     .font_bold()
                                                     .child(active_page.label_for(lang)),
                                             )
-                                            .child(
-                                                div()
-                                                    .when(active_page == PageId::Mcp, |d| {
-                                                        d.text_size(rems(1.125))
-                                                    })
-                                                    .when(active_page != PageId::Mcp, |d| {
-                                                        d.text_xs()
-                                                    })
-                                                    .text_color(muted)
-                                                    .child(active_page.subtitle_for(lang)),
+                                            .when(
+                                                active_page != PageId::Library
+                                                    && active_page != PageId::Vault,
+                                                |col| {
+                                                    col.child(
+                                                        div()
+                                                            .when(active_page == PageId::Mcp, |d| {
+                                                                d.text_size(rems(1.125))
+                                                            })
+                                                            .when(active_page != PageId::Mcp, |d| {
+                                                                d.text_xs()
+                                                            })
+                                                            .text_color(muted)
+                                                            .child(active_page.subtitle_for(lang)),
+                                                    )
+                                                },
                                             ),
                                     )
                                     .child(
                                         h_flex()
-                                            .gap_2()
+                                            .flex_wrap()
+                                            .justify_end()
+                                            .gap(if compact { px(6.) } else { px(8.) })
                                             .items_center()
-                                            // Home & Library header actions -> Manage Playlists & Categories + Create Folder + Create Category
+                                            // Home & Library header actions -> Upload + Compress + Manage + Create Folder + Create Category
                                             .when(
                                                 active_page == PageId::Vault
                                                     || active_page == PageId::Library,
@@ -2362,7 +2441,8 @@ impl Render for DoClipApp {
                                                     hdr.child(
                                                         Button::new("hdr-btn-upload-media")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::ArrowUp)
                                                             .label(tr(lang, "btn.upload_media"))
                                                             .on_click(cx.listener(
@@ -2376,7 +2456,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-compress-media")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Check)
                                                             .label(if self.compressing_media {
                                                                 "Compressing...".to_string()
@@ -2395,7 +2476,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-manage-library")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Settings2)
                                                             .label(tr(lang, "lib.manage_btn"))
                                                             .on_click(cx.listener(
@@ -2413,7 +2495,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-create-folder")
                                                             .primary()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Plus)
                                                             .label(tr(lang, "btn.create_folder"))
                                                             .on_click(cx.listener(
@@ -2427,7 +2510,8 @@ impl Render for DoClipApp {
                                                     .child(
                                                         Button::new("hdr-btn-create-category")
                                                             .outline()
-                                                            .small()
+                                                            .when(compact, |b| b.xsmall())
+                                                            .when(!compact, |b| b.small())
                                                             .icon(IconName::Plus)
                                                             .label(tr(lang, "btn.create_category"))
                                                             .on_click(cx.listener(
@@ -2474,49 +2558,65 @@ impl Render for DoClipApp {
                                     ),
                             )
                             .child(
-                                div().flex_1().min_h_0().overflow_y_scrollbar().p_6().child(
-                                    v_flex().w_full().gap_4().child(match active_page {
-                                        PageId::Vault => {
-                                            render_vault_page(self, cx).into_any_element()
-                                        }
-                                        PageId::Library => {
-                                            render_library_page(self, cx).into_any_element()
-                                        }
-                                        PageId::YouTube => {
-                                            render_download_page(self, MediaPlatform::YouTube, cx)
-                                                .into_any_element()
-                                        }
-                                        PageId::X => {
-                                            render_download_page(self, MediaPlatform::X, cx)
-                                                .into_any_element()
-                                        }
-                                        PageId::Reddit => {
-                                            render_download_page(self, MediaPlatform::Reddit, cx)
-                                                .into_any_element()
-                                        }
-                                        PageId::Instagram => {
-                                            render_download_page(self, MediaPlatform::Instagram, cx)
-                                                .into_any_element()
-                                        }
-                                        PageId::TikTok => {
-                                            render_download_page(self, MediaPlatform::TikTok, cx)
-                                                .into_any_element()
-                                        }
-                                        PageId::EditVideo => {
-                                            render_edit_video_page(self, cx).into_any_element()
-                                        }
-                                        PageId::Split60 => {
-                                            render_split60_page(self, cx).into_any_element()
-                                        }
-                                        PageId::History => {
-                                            render_history_page(self, cx).into_any_element()
-                                        }
-                                        PageId::Mcp => render_mcp_page(self, cx).into_any_element(),
-                                        PageId::Configuracoes => {
-                                            render_configuracoes_page(self, cx).into_any_element()
-                                        }
-                                    }),
-                                ),
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scrollbar()
+                                    .p(px(dp.page_pad_px))
+                                    .child(
+                                        v_flex().w_full().gap_4().child(match active_page {
+                                            PageId::Vault => {
+                                                render_vault_page(self, cx).into_any_element()
+                                            }
+                                            PageId::Library => {
+                                                render_library_page(self, cx).into_any_element()
+                                            }
+                                            PageId::YouTube => render_download_page(
+                                                self,
+                                                MediaPlatform::YouTube,
+                                                cx,
+                                            )
+                                            .into_any_element(),
+                                            PageId::X => {
+                                                render_download_page(self, MediaPlatform::X, cx)
+                                                    .into_any_element()
+                                            }
+                                            PageId::Reddit => render_download_page(
+                                                self,
+                                                MediaPlatform::Reddit,
+                                                cx,
+                                            )
+                                            .into_any_element(),
+                                            PageId::Instagram => render_download_page(
+                                                self,
+                                                MediaPlatform::Instagram,
+                                                cx,
+                                            )
+                                            .into_any_element(),
+                                            PageId::TikTok => render_download_page(
+                                                self,
+                                                MediaPlatform::TikTok,
+                                                cx,
+                                            )
+                                            .into_any_element(),
+                                            PageId::EditVideo => {
+                                                render_edit_video_page(self, cx).into_any_element()
+                                            }
+                                            PageId::Split60 => {
+                                                render_split60_page(self, cx).into_any_element()
+                                            }
+                                            PageId::History => {
+                                                render_history_page(self, cx).into_any_element()
+                                            }
+                                            PageId::Mcp => {
+                                                render_mcp_page(self, cx).into_any_element()
+                                            }
+                                            PageId::Configuracoes => {
+                                                render_configuracoes_page(self, cx)
+                                                    .into_any_element()
+                                            }
+                                        }),
+                                    ),
                             ),
                     ),
             )

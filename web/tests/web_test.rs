@@ -77,7 +77,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
             let asset_id = store::create_asset(&NewAssetRecord {
                 vault_id: v1.id,
-                category_id: Some(snap.categories[0].id),
+                category_id: Some(snap_linked.categories[0].id),
                 title: "risada_epica".into(),
                 file_name: "risada_epica.mp4".into(),
                 file_path: fake_mp4.to_string_lossy().to_string(),
@@ -95,7 +95,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             // Global duplicate asset name across different vaults/categories must be blocked
             let dup_res = store::create_asset(&NewAssetRecord {
                 vault_id: v2.id,
-                category_id: Some(snap.categories[1].id),
+                category_id: Some(snap_linked.categories[1].id),
                 title: "risada_epica".into(),
                 file_name: "risada_epica.mp4".into(),
                 file_path: fake_mp4.to_string_lossy().to_string(),
@@ -151,7 +151,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             .as_array()
             .map(Vec::len)
             .unwrap_or(0)
-            >= 12
+            >= 2
     );
 
     let png_resp = application.get("/logo.png").await;
@@ -182,6 +182,9 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     cat_dup.assert_unprocessable();
 
     // 5. Rejects invalid platform URL via API
+    let valid_vault_id = state_json["vaults"][0]["id"]
+        .as_i64()
+        .expect("at least one vault exists");
     let bad_dl = application
         .post("/api/v1/downloads")
         .json(json!({
@@ -189,7 +192,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             "url": "https://tiktok.com/@x/video/1",
             "custom_name": "teste",
             "format": "mp4",
-            "vault_id": 1
+            "vault_id": valid_vault_id
         }))
         .await;
     bad_dl.assert_unprocessable();
@@ -202,7 +205,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             "custom_name": "   ",
             "format": "mp4",
-            "vault_id": 1
+            "vault_id": valid_vault_id
         }))
         .await;
     missing_name.assert_unprocessable();
@@ -225,14 +228,16 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     assert_eq!(prefs_json["prefs"]["lang"], "pt");
 
     // 8. Subfolder creation (max 2 levels) + History API
-    let state_after = application.get("/api/v1/state").await;
-    state_after.assert_ok();
-    let state_after_json: serde_json::Value = state_after.json();
-    let games_id = state_after_json["vaults"]
-        .as_array()
-        .and_then(|arr| arr.iter().find(|v| v["name"] == "games"))
-        .and_then(|v| v["id"].as_i64())
-        .expect("seeded games vault");
+    let games_create = application
+        .post("/api/v1/vaults")
+        .json(json!({
+            "name": "games",
+            "description": "Games parent folder"
+        }))
+        .await;
+    games_create.assert_created();
+    let games_json: serde_json::Value = games_create.json();
+    let games_id = games_json["vault"]["id"].as_i64().expect("games vault id");
 
     let sub_ok = application
         .post("/api/v1/vaults")

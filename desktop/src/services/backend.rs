@@ -801,13 +801,13 @@ impl DesktopBackend {
         vault_id: Option<i64>,
         category_id: Option<i64>,
     ) -> Result<MediaAsset, String> {
-        let vault = self
-            .rt
-            .block_on(
-                self.app
-                    .scope(async || store::resolve_upload_target_vault(vault_id).await),
-            )
-            .map_err(|err| err.to_string())?;
+        let vault_root = self.default_vault_root.clone();
+        let vault =
+            self.rt
+                .block_on(self.app.scope(async || {
+                    store::resolve_upload_target_vault(vault_id, &vault_root).await
+                }))
+                .map_err(|err| err.to_string())?;
 
         let tools = self.discover_tools();
         let processed = media::import_local_media_to_vault(

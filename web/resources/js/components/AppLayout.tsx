@@ -34,6 +34,7 @@ import {
     subscribeToasts,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { useDisplayProfile } from "../display";
 
 interface AppLayoutProps {
     active: string;
@@ -76,6 +77,8 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
         }
     };
 
+    // Automatic background monitor/viewport detection -> adaptive typography + layout tokens.
+    const display = useDisplayProfile();
     const zoomPct = shared.prefs?.zoom_pct ?? 100;
     const theme = shared.prefs?.theme ?? "dark";
     const lang = normalizeLang(shared.prefs?.lang);
@@ -192,14 +195,15 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
     }, [shared.flash?.success, shared.flash?.error]);
 
     useEffect(() => {
-        const pxSize = (16 * zoomPct) / 100;
+        const pxSize = (display.baseFontPx * zoomPct) / 100;
         document.documentElement.style.fontSize = `${pxSize}px`;
+        document.documentElement.dataset.displayTier = display.tier;
         if (!dark) {
             document.documentElement.classList.remove("dark");
         } else {
             document.documentElement.classList.add("dark");
         }
-    }, [zoomPct, dark]);
+    }, [zoomPct, dark, display.baseFontPx, display.tier]);
 
     const handleLogout = () => {
         router.post("/logout");
@@ -261,9 +265,8 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
             <aside
                 className={`${
                     mobileMenuOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden lg:flex"
-                } ${
-                    sideMin ? "w-[74px]" : "w-64"
                 } shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/95 text-slate-100 backdrop-blur transition-all duration-150`}
+                style={{ width: sideMin ? display.sidebarMinPx : display.sidebarPx }}
             >
                 <div
                     className={`flex items-center border-b border-slate-800 px-3 py-4 ${
@@ -407,22 +410,17 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     </button>
 
                     {shared.auth && !sideMin && (
-                        <div className="mt-2 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
+                        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
                             <div className="flex min-w-0 items-center gap-2">
                                 <UserCircle className="h-4 w-4 shrink-0 text-indigo-400" />
-                                <div className="min-w-0">
-                                    <div className="text-[10px] text-slate-400">
-                                        {t(lang, "auth.user")}
-                                    </div>
-                                    <div className="truncate font-semibold text-slate-100">
-                                        @{shared.auth.username}
-                                    </div>
-                                </div>
+                                <span className="truncate font-semibold text-slate-100">
+                                    {shared.auth.username}
+                                </span>
                             </div>
                             <button
                                 type="button"
                                 onClick={handleLogout}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-slate-200 transition hover:bg-rose-600 hover:text-white"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-slate-200 transition hover:bg-rose-600 hover:text-white"
                             >
                                 <LogOut className="h-3 w-3" />
                                 {t(lang, "auth.logout")}
@@ -441,8 +439,8 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     )}
                     <div className="pt-1 text-center text-[11px] text-slate-400">
                         {sideMin
-                            ? `v${shared.app_version ?? "0.11.0"}`
-                            : `Build ${shared.app_version ?? "0.11.0"}`}
+                            ? `v${shared.app_version ?? "0.13.0"}`
+                            : `Build ${shared.app_version ?? "0.13.0"}`}
                     </div>
                 </div>
             </aside>
@@ -482,7 +480,12 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     )}
                 </header>
 
-                <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 lg:p-6">{children}</main>
+                <main
+                    className="mx-auto w-full flex-1"
+                    style={{ maxWidth: display.contentMaxPx, padding: display.pagePadPx }}
+                >
+                    {children}
+                </main>
             </div>
         </div>
     );

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-21
+
+### Fixed
+
+- **desktop audio (`waveOutOpen code 2`):** Playing a `.mp3` no longer fails with *"Failed to open Windows audio output device (waveOutOpen code 2)"*. `desktop/src/services/audio_player.rs` now negotiates the output device across `WAVE_MAPPER` and every enumerated `waveOut` device (`44.1 kHz` / `48 kHz`, stereo / mono) and gracefully falls back to a silent real-time clock plus a non-fatal warning toast when Windows exposes zero active audio endpoints, instead of aborting playback.
+- **desktop upload crash:** Clicking **Upload Video/Audio** no longer closes the app. All native file pickers (`Upload Video/Audio`, `Import Cover`, `Cookies`, `Edit Video`, `60s Split`) now run on dedicated OS threads (avoiding the Win32 COM / GPUI main-thread conflict) while import and FFmpeg compression run in the background executor.
+- **site download links & release publishing:** Fixed 404 errors on the 4 OS download buttons (`Windows .exe`, `macOS .dmg`, `Linux .deb`, `Android .apk`) in `site/src/pages/index.astro` by pointing to `v0.13.0` with automatic client-side GitHub Releases asset resolution (preferring `v0.13.0` and falling back to the newest published asset per OS so buttons never 404). Hardened `.github/workflows/release.yml` so the `publish` job uploads all succeeded OS artifacts even if a single runner (e.g., macOS) experiences capacity timeouts.
+
+### Changed
+
+- **library preview always on:** The Library **Video / Audio Preview** panel is now permanently active by default across Desktop, Web, and Mobile (no more `Preview: ON/OFF` toggle or `Hide` button) and the bottom **Now Playing** footer card was removed so the tracklist uses the full height.
+- **20% slimmer sidebar & cleaner user card:** The expanded sidebar is ~20% narrower (`168px`–`240px` depending on the monitor tier, down from `236px`–`256px`) on Desktop and Web, and the Mobile drawer shrank from `310px` to `250px`. The sidebar signed-in user card now shows only the user icon + username on the left and the Logout button on the right (removed the extra `"User"` label and `"@"` prefix across Desktop, Web, and Mobile).
+- **clean fresh installs (no pre-created personal `exports/` folders):** Stopped tracking personal subfolders under `exports/` in Git (keeping only `exports/.gitkeep`) and emptied `DEFAULT_VAULTS` / `DEFAULT_CATEGORIES` so brand-new release installations start with an empty `exports/` directory without personal pre-seeded folders; existing local databases/folders remain untouched and uploads without a playlist lazily create `exports/outros/` on demand.
+- **subtle corner radii:** Cards, panels, inputs, modals, and buttons now use lightly rounded corners (`4px` controls / `6px` cards) across Desktop (`Theme.radius`, `rounded_sm` / `rounded_md`), Web (Tailwind `@theme` radius tokens), and Mobile (`app.slint`).
+- **redesigned Library & streamlined Auth screens:** Rebuilt the Desktop Library layout (playlist rail, streamlined hero, dense tracklist, always-on preview panel) for `1366×768` and the other top monitor sizes, removed the Library/Home topbar subtitle so all 5 action buttons fit cleanly without clipping, made Library category rows full-width (`100%` row width with counts), and fixed playlist/category/format filtering so switching playlists resets stale category filters and immediately syncs the Preview panel. Narrowed the Login / Create Account / Recover Account form container across Desktop (`292 px`), Web (`300 px`), and Mobile, displaying only the app logo + screen title (`Login`, `Create Account`, `Recover Account`), a single primary button, and clean text links for the other 2 modes.
+- **release:** Bump Desktop, Web, and Mobile crate versions to `0.13.0` and Android `versionCode` to `7`.
+
+### Added
+
+- **automatic monitor detection (adaptive UI):** New `DisplayTier` / `DisplayProfile` in `shared/domain.rs` (`Compact`, `Standard`, `FullHd`, `Qhd`, `UltraWide4k`) with the **top 10 worldwide PC resolutions** (`1920×1080`, `1536×864`, `1366×768`, `2560×1440`, `1280×720`, `1440×900`, `1600×900`, `2560×1600`, `3840×2160`, `3440×1440`). Desktop (`desktop/src/services/display.rs`, Win32 monitor work-area + live viewport observer in the background) and Web (`useDisplayProfile` in `web/resources/js/display.ts`) automatically scale base font, sidebar width, panel widths, stage heights, and page padding for the user's monitor. Shows the detected profile in **Settings → Auto Display Profile** (en / pt / es).
+- **design (`design/monitors/`):** FigCraft sources and PNG renders of all 9 screens (`Login`, `Home`, `Library`, `Download`, `Edit Video`, `60 Seconds`, `History`, `MCP`, `Settings`) for each of the 10 monitor resolutions, plus a refreshed `1366×768` Library in Light and Dark (`design/library/`) and `design/README.md` documenting the research and tokens.
 ## [0.12.0] - 2026-12-21
 
 ### Added

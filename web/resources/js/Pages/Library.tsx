@@ -85,7 +85,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     // Playback state
     const [activeAsset, setActiveAsset] = useState<MediaAsset | null>(assets[0] ?? null);
     const [isPlaying, setIsPlaying] = useState(false);
-    const [showVideoStage, setShowVideoStage] = useState(true);
     const [playbackRate, setPlaybackRate] = useState<number>(1);
     const [curTime, setCurTime] = useState(0);
     const [durTime, setDurTime] = useState(0);
@@ -143,17 +142,25 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         [assets, selectedVaultId]
     );
 
+    const categoryScoped = useMemo(
+        () =>
+            selectedCategoryId === "all"
+                ? playlistScope
+                : playlistScope.filter((a) => a.category_id === selectedCategoryId),
+        [playlistScope, selectedCategoryId]
+    );
+
     const mp4Count = useMemo(
-        () => playlistScope.filter((a) => a.format.toLowerCase() !== "mp3").length,
-        [playlistScope]
+        () => categoryScoped.filter((a) => a.format.toLowerCase() !== "mp3").length,
+        [categoryScoped]
     );
     const mp3Count = useMemo(
-        () => playlistScope.filter((a) => a.format.toLowerCase() === "mp3").length,
-        [playlistScope]
+        () => categoryScoped.filter((a) => a.format.toLowerCase() === "mp3").length,
+        [categoryScoped]
     );
     const scopeDuration = useMemo(
-        () => playlistScope.reduce((acc, a) => acc + Math.max(0, a.duration_secs), 0),
-        [playlistScope]
+        () => categoryScoped.reduce((acc, a) => acc + Math.max(0, a.duration_secs), 0),
+        [categoryScoped]
     );
     const uncompressedCount = useMemo(
         () => playlistScope.filter((a) => !a.compressed).length,
@@ -163,8 +170,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
     const tracks = useMemo(() => {
         const q = search.trim().toLowerCase();
-        return playlistScope.filter((a) => {
-            if (selectedCategoryId !== "all" && a.category_id !== selectedCategoryId) return false;
+        return categoryScoped.filter((a) => {
             if (formatFilter === "mp4" && a.format.toLowerCase() === "mp3") return false;
             if (formatFilter === "mp3" && a.format.toLowerCase() !== "mp3") return false;
             if (
@@ -177,12 +183,17 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             }
             return true;
         });
-    }, [playlistScope, selectedCategoryId, formatFilter, search]);
+    }, [categoryScoped, formatFilter, search]);
+
+    useEffect(() => {
+        if (tracks.length === 0) return;
+        if (!activeAsset || !tracks.some((item) => item.id === activeAsset.id)) {
+            setActiveAsset(tracks[0]);
+        }
+    }, [tracks, activeAsset]);
 
     const playTrack = (asset: MediaAsset) => {
-        const isVideo = asset.format.toLowerCase() !== "mp3";
         setActiveAsset(asset);
-        if (isVideo) setShowVideoStage(true);
         setCurTime(0);
         setDurTime(asset.duration_secs);
         setTimeout(() => {
@@ -497,7 +508,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         <AppLayout
             active="library"
             title={t(lang, "nav.library")}
-            subtitle={t(lang, "sub.library")}
             headerActions={headerActions}
         >
             <div className="grid items-start gap-5 xl:grid-cols-12">
@@ -522,7 +532,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                     {/* All Playlists */}
                     <button
                         type="button"
-                        onClick={() => setSelectedVaultId("all")}
+                        onClick={() => {
+                            setSelectedVaultId("all");
+                            setSelectedCategoryId("all");
+                        }}
                         className={`mb-2 flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ${
                             selectedVaultId === "all"
                                 ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
@@ -558,7 +571,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                 <button
                                     key={v.id}
                                     type="button"
-                                    onClick={() => setSelectedVaultId(v.id)}
+                                    onClick={() => {
+                                        setSelectedVaultId(v.id);
+                                        setSelectedCategoryId("all");
+                                    }}
                                     className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition ${
                                         active
                                             ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
@@ -614,38 +630,63 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                 {t(lang, "btn.edit")}
                             </button>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex max-h-56 flex-col gap-1 overflow-y-auto pr-0.5">
                             <button
                                 type="button"
                                 onClick={() => setSelectedCategoryId("all")}
-                                className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${
+                                className={`flex w-full items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-xs font-bold transition ${
                                     selectedCategoryId === "all"
-                                        ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
-                                        : "border-slate-300 bg-slate-50 text-black dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                                        ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                        : "border-slate-300 bg-slate-50 text-black hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
                                 }`}
                             >
-                                ALL
+                                <span>ALL</span>
+                                <span className="text-[10px] font-semibold opacity-70">
+                                    {assets.length}
+                                </span>
                             </button>
                             {categories.map((cat) => {
                                 const active = selectedCategoryId === cat.id;
+                                const catCount = assets.filter(
+                                    (a) => a.category_id === cat.id
+                                ).length;
                                 return (
                                     <button
                                         key={cat.id}
                                         type="button"
-                                        onClick={() =>
-                                            setSelectedCategoryId(active ? "all" : cat.id)
-                                        }
-                                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${
+                                        onClick={() => {
+                                            if (active) {
+                                                setSelectedCategoryId("all");
+                                            } else {
+                                                setSelectedCategoryId(cat.id);
+                                                if (
+                                                    selectedVaultId !== "all" &&
+                                                    !assets.some(
+                                                        (a) =>
+                                                            a.vault_id === selectedVaultId &&
+                                                            a.category_id === cat.id
+                                                    )
+                                                ) {
+                                                    setSelectedVaultId("all");
+                                                }
+                                            }
+                                        }}
+                                        className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs font-semibold transition ${
                                             active
                                                 ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
                                                 : "border-slate-300 bg-white text-black hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
                                         }`}
                                     >
-                                        <span
-                                            className="h-2 w-2 rounded-full"
-                                            style={{ backgroundColor: cat.color }}
-                                        />
-                                        {cat.name}
+                                        <span className="flex min-w-0 items-center gap-2">
+                                            <span
+                                                className="h-2 w-2 shrink-0 rounded-full"
+                                                style={{ backgroundColor: cat.color }}
+                                            />
+                                            <span className="truncate">{cat.name}</span>
+                                        </span>
+                                        <span className="shrink-0 text-[10px] font-semibold opacity-70">
+                                            {catCount}
+                                        </span>
                                     </button>
                                 );
                             })}
@@ -655,9 +696,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
                 {/* CENTER STAGE: Spotify Playlist Hero + Search + Tracklist */}
                 <section
-                    className={`min-w-0 space-y-4 ${
-                        showVideoStage ? "xl:col-span-5" : "xl:col-span-9"
-                    }`}
+                    className="min-w-0 space-y-4 xl:col-span-5"
                 >
                     {/* Spotify Hero Card */}
                     <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
@@ -700,7 +739,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                     {selectedVault?.description
                                         ? `${selectedVault.description} · `
                                         : ""}
-                                    {playlistScope.length} items ({mp4Count} .mp4 · {mp3Count} .mp3)
+                                    {categoryScoped.length} items ({mp4Count} .mp4 · {mp3Count} .mp3)
                                     · {formatDuration(scopeDuration)} · {formatBytes(scopeSize)}
                                 </p>
                                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -731,7 +770,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                                 : "border-slate-300 bg-white text-black dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                                         }`}
                                     >
-                                        All ({playlistScope.length})
+                                        All ({categoryScoped.length})
                                     </button>
                                     <button
                                         type="button"
@@ -789,44 +828,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                             </div>
                         </div>
                     </div>
-
-                    {/* Hidden media element fallback ONLY when right Video Preview panel is collapsed */}
-                    {!showVideoStage && activeAsset && activeIsMp4 && (
-                        <video
-                            key={activeAsset.id}
-                            ref={(el) => {
-                                if (activeIsMp4) mediaRef.current = el;
-                            }}
-                            src={`/media/${activeAsset.id}`}
-                            className="hidden"
-                            onPlay={() => setIsPlaying(true)}
-                            onPause={() => setIsPlaying(false)}
-                            onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime)}
-                            onLoadedMetadata={(e) => {
-                                e.currentTarget.playbackRate = playbackRate;
-                                setDurTime(e.currentTarget.duration || activeAsset.duration_secs);
-                            }}
-                            onEnded={() => stepTrack(1)}
-                        />
-                    )}
-                    {!showVideoStage && activeAsset && !activeIsMp4 && (
-                        <audio
-                            key={activeAsset.id}
-                            ref={(el) => {
-                                if (!activeIsMp4) mediaRef.current = el;
-                            }}
-                            src={`/media/${activeAsset.id}`}
-                            className="hidden"
-                            onPlay={() => setIsPlaying(true)}
-                            onPause={() => setIsPlaying(false)}
-                            onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime)}
-                            onLoadedMetadata={(e) => {
-                                e.currentTarget.playbackRate = playbackRate;
-                                setDurTime(e.currentTarget.duration || activeAsset.duration_secs);
-                            }}
-                            onEnded={() => stepTrack(1)}
-                        />
-                    )}
 
                     {/* Search Bar */}
                     <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900/70">
@@ -1007,105 +1008,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                         </div>
                     </div>
 
-                    {/* Sticky Spotify Now Playing Bar */}
-                    {activeAsset && (
-                        <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500 bg-white/95 px-4 py-3 shadow-xl backdrop-blur dark:bg-slate-950/95">
-                            <div className="flex min-w-0 items-center gap-3 sm:w-64">
-                                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
-                                    {activeIsMp4 ? (
-                                        <Film className="h-5 w-5" />
-                                    ) : (
-                                        <Music className="h-5 w-5" />
-                                    )}
-                                </div>
-                                <div className="min-w-0">
-                                    <div className="truncate text-xs font-bold">
-                                        {activeAsset.file_name}
-                                    </div>
-                                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                                        Playlist: {activeAsset.vault_name} ·{" "}
-                                        {activeAsset.category_name}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-1 flex-col items-center gap-1.5">
-                                <div className="flex items-center gap-3">
-                                    <button
-                                        type="button"
-                                        onClick={() => stepTrack(-1)}
-                                        className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 hover:text-black dark:hover:bg-slate-800 dark:hover:text-white"
-                                    >
-                                        <SkipBack className="h-4 w-4" />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={togglePlayPause}
-                                        className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600 text-white shadow hover:bg-emerald-500"
-                                    >
-                                        {isPlaying ? (
-                                            <Pause className="h-4 w-4" />
-                                        ) : (
-                                            <Play className="h-4 w-4" />
-                                        )}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => stepTrack(1)}
-                                        className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 hover:text-black dark:hover:bg-slate-800 dark:hover:text-white"
-                                    >
-                                        <SkipForward className="h-4 w-4" />
-                                    </button>
-                                </div>
-                                <div className="flex w-full max-w-md items-center gap-2 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                    <span>{formatDuration(curTime)}</span>
-                                    <input
-                                        type="range"
-                                        min={0}
-                                        max={Math.max(durTime, activeAsset.duration_secs, 1)}
-                                        step={0.1}
-                                        value={curTime}
-                                        onChange={(e) => {
-                                            const v = Number(e.target.value);
-                                            setCurTime(v);
-                                            if (mediaRef.current) mediaRef.current.currentTime = v;
-                                        }}
-                                        className="h-1.5 flex-1 accent-emerald-600"
-                                    />
-                                    <span>
-                                        {formatDuration(
-                                            Math.max(durTime, activeAsset.duration_secs)
-                                        )}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                                <select
-                                    value={playbackRate}
-                                    onChange={(e) => setPlaybackRate(Number(e.target.value))}
-                                    className="rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-bold text-black dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                                >
-                                    {PLAYBACK_SPEEDS.map((spd) => (
-                                        <option key={spd} value={spd}>
-                                            {spd}x
-                                        </option>
-                                    ))}
-                                </select>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowVideoStage((s) => !s)}
-                                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                                >
-                                    {showVideoStage ? "Video Preview: ON" : "Video Preview: OFF"}
-                                </button>
-                            </div>
-                        </div>
-                    )}
                 </section>
 
                 {/* RIGHT STICKY PANEL: Live Video Preview (.mp4) & Audio Player */}
-                {showVideoStage && (
+                {(
                     <aside className="space-y-4 rounded-2xl border border-emerald-500/40 bg-white p-4 shadow-sm xl:sticky xl:top-5 xl:col-span-4 dark:border-emerald-500/30 dark:bg-slate-900/80">
                         <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -1115,13 +1021,27 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                         : "NOW PLAYING · AUDIO (.MP3)"
                                     : "NOW PLAYING · VIDEO PREVIEW"}
                             </span>
-                            <button
-                                type="button"
-                                onClick={() => setShowVideoStage(false)}
-                                className="rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-                            >
-                                Hide
-                            </button>
+                            <span className="inline-flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => stepTrack(-1)}
+                                    aria-label="Previous track"
+                                    className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                                >
+                                    <SkipBack className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => stepTrack(1)}
+                                    aria-label="Next track"
+                                    className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                                >
+                                    <SkipForward className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                                    {t(lang, "lib.preview_always_on")}
+                                </span>
+                            </span>
                         </div>
 
                         {activeAsset ? (

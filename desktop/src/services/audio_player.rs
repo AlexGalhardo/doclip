@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 #[cfg(windows)]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt as _;
@@ -14,18 +14,69 @@ use std::os::windows::process::CommandExt as _;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-#[cfg(windows)]
-const SAMPLE_RATE: u32 = 44_100;
-#[cfg(windows)]
-const CHANNELS: u16 = 2;
-#[cfg(windows)]
-const BITS_PER_SAMPLE: u16 = 16;
-#[cfg(windows)]
-const BYTES_PER_SEC: u64 =
-    (SAMPLE_RATE as u64) * (CHANNELS as u64) * ((BITS_PER_SAMPLE / 8) as u64);
+/// Negotiated PCM audio format parameters for FFmpeg decoding and WinMM playback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioFormatSpec {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub bits_per_sample: u16,
+}
 
-/// Real-time background MP3/audio player backed by FFmpeg PCM decoding and Windows `winmm.dll` `waveOut`.
-/// Supports Play, Pause/Resume, Seek (restart at exact timestamp), Volume (0..100%), Mute, and Speed (0.5x–2x).
+impl AudioFormatSpec {
+    pub const DEFAULT_STEREO_44K: Self = Self {
+        sample_rate: 44_100,
+        channels: 2,
+        bits_per_sample: 16,
+    };
+
+    #[must_use]
+    pub const fn block_align(self) -> u16 {
+        self.channels * (self.bits_per_sample / 8)
+    }
+
+    #[must_use]
+    pub const fn bytes_per_sec(self) -> u64 {
+        (self.sample_rate as u64) * (self.block_align() as u64)
+    }
+}
+
+/// Ordered fallback PCM formats tried when opening Windows `waveOut`.
+pub const AUDIO_FORMAT_CANDIDATES: &[AudioFormatSpec] = &[
+    AudioFormatSpec {
+        sample_rate: 44_100,
+        channels: 2,
+        bits_per_sample: 16,
+    },
+    AudioFormatSpec {
+        sample_rate: 48_000,
+        channels: 2,
+        bits_per_sample: 16,
+    },
+    AudioFormatSpec {
+        sample_rate: 44_100,
+        channels: 1,
+        bits_per_sample: 16,
+    },
+    AudioFormatSpec {
+        sample_rate: 48_000,
+        channels: 1,
+        bits_per_sample: 16,
+    },
+];
+
+/// Builds the ordered list of WinMM device IDs to try (`WAVE_MAPPER` first, then `0..num_devs`).
+#[must_use]
+pub fn candidate_wave_device_ids(num_devs: u32) -> Vec<u32> {
+    let mut ids = Vec::with_capacity((num_devs as usize).saturating_add(1));
+    ids.push(0xFFFF_FFFF);
+    for dev_id in 0..num_devs {
+        ids.push(dev_id);
+    }
+    ids
+}
+
+/// Real-time background MP3/audio player backed by FFmpeg PCM decoding and Windows `winmm.dll` `waveOut`,
+/// with automatic sample-rate/device negotiation and silent-clock fallback when no audio endpoint is active.
 pub struct LiveAudioPlayer {
     stop_flag: Arc<AtomicBool>,
     paused_flag: Arc<AtomicBool>,
@@ -33,6 +84,7 @@ pub struct LiveAudioPlayer {
     volume_pct: Arc<AtomicU32>,
     position_ms: Arc<AtomicU64>,
     error_msg: Arc<std::sync::Mutex<Option<String>>>,
+    notice_msg: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl LiveAudioPlayer {
@@ -50,6 +102,7 @@ impl LiveAudioPlayer {
         let vol = Arc::new(AtomicU32::new(volume_pct.min(100)));
         let pos_ms = Arc::new(AtomicU64::new((start_secs.max(0.0) * 1000.0).round() as u64));
         let error_msg = Arc::new(std::sync::Mutex::new(None));
+        let notice_msg = Arc::new(std::sync::Mutex::new(None));
 
         let stop_bg = Arc::clone(&stop_flag);
         let paused_bg = Arc::clone(&paused_flag);
@@ -57,6 +110,7 @@ impl LiveAudioPlayer {
         let vol_bg = Arc::clone(&vol);
         let pos_bg = Arc::clone(&pos_ms);
         let err_bg = Arc::clone(&error_msg);
+        let notice_bg = Arc::clone(&notice_msg);
 
         std::thread::Builder::new()
             .name("doclip-audio-player".into())
@@ -70,6 +124,7 @@ impl LiveAudioPlayer {
                     &paused_bg,
                     &vol_bg,
                     &pos_bg,
+                    &notice_bg,
                 ) && let Ok(mut guard) = err_bg.lock()
                 {
                     *guard = Some(err);
@@ -85,6 +140,7 @@ impl LiveAudioPlayer {
             volume_pct: vol,
             position_ms: pos_ms,
             error_msg,
+            notice_msg,
         }
     }
 
@@ -116,6 +172,12 @@ impl LiveAudioPlayer {
         self.error_msg.lock().ok().and_then(|mut g| g.take())
     }
 
+    /// Takes a non-fatal notice (e.g., silent fallback when no speakers/headphones are plugged in).
+    #[must_use]
+    pub fn take_notice(&self) -> Option<String> {
+        self.notice_msg.lock().ok().and_then(|mut g| g.take())
+    }
+
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::Relaxed);
     }
@@ -135,7 +197,6 @@ mod winmm {
     pub type HWAVEOUT = *mut c_void;
     pub type MMRESULT = u32;
 
-    pub const WAVE_MAPPER: u32 = 0xFFFF_FFFF;
     pub const WAVE_FORMAT_PCM: u16 = 1;
     pub const WHDR_DONE: u32 = 0x0000_0001;
     pub const WHDR_PREPARED: u32 = 0x0000_0002;
@@ -165,6 +226,7 @@ mod winmm {
 
     #[link(name = "winmm")]
     unsafe extern "system" {
+        pub fn waveOutGetNumDevs() -> u32;
         pub fn waveOutOpen(
             phwo: *mut HWAVEOUT,
             uDeviceID: u32,
@@ -185,6 +247,65 @@ mod winmm {
 }
 
 #[cfg(windows)]
+enum AudioOutputMode {
+    WaveOut {
+        handle: winmm::HWAVEOUT,
+        spec: AudioFormatSpec,
+    },
+    SilentClock {
+        spec: AudioFormatSpec,
+        notice: String,
+    },
+}
+
+/// Attempts to open the best available Windows `waveOut` device across `WAVE_MAPPER` and enumerated
+/// device IDs (`44.1kHz`/`48kHz`, stereo/mono). Falls back to silent real-time playback instead of
+/// erroring with `waveOutOpen code 2` (`MMSYSERR_BADDEVICEID`) when Windows has zero active audio endpoints.
+#[cfg(windows)]
+fn open_best_wave_out() -> AudioOutputMode {
+    use winmm::{HWAVEOUT, WAVE_FORMAT_PCM, WAVEFORMATEX, waveOutGetNumDevs, waveOutOpen};
+
+    // SAFETY: `waveOutGetNumDevs` is a stateless WinMM query.
+    let num_devs = unsafe { waveOutGetNumDevs() };
+    let device_ids = candidate_wave_device_ids(num_devs);
+
+    let mut last_code: u32 = 2; // MMSYSERR_BADDEVICEID
+    for dev_id in device_ids {
+        for &spec in AUDIO_FORMAT_CANDIDATES {
+            let fmt = WAVEFORMATEX {
+                wFormatTag: WAVE_FORMAT_PCM,
+                nChannels: spec.channels,
+                nSamplesPerSec: spec.sample_rate,
+                nAvgBytesPerSec: spec.bytes_per_sec() as u32,
+                nBlockAlign: spec.block_align(),
+                wBitsPerSample: spec.bits_per_sample,
+                cbSize: 0,
+            };
+            let mut hwo: HWAVEOUT = std::ptr::null_mut();
+            // SAFETY: `fmt` is a fully initialized `WAVEFORMATEX` and `hwo` receives the opened handle.
+            let res = unsafe { waveOutOpen(&mut hwo, dev_id, &fmt, 0, 0, 0) };
+            if res == 0 && !hwo.is_null() {
+                return AudioOutputMode::WaveOut { handle: hwo, spec };
+            }
+            last_code = res;
+        }
+    }
+
+    let notice = if num_devs == 0 || last_code == 2 || last_code == 6 {
+        "No active Windows audio output device detected — playing in silent mode (connect speakers/headphones to hear sound)."
+            .to_string()
+    } else {
+        format!(
+            "Audio output device busy/unavailable (WinMM code {last_code}) — playing in silent mode."
+        )
+    };
+    AudioOutputMode::SilentClock {
+        spec: AudioFormatSpec::DEFAULT_STEREO_44K,
+        notice,
+    }
+}
+
+#[cfg(windows)]
 #[allow(clippy::too_many_arguments)]
 fn run_audio_thread(
     ffmpeg: &Path,
@@ -195,8 +316,20 @@ fn run_audio_thread(
     paused_flag: &AtomicBool,
     volume_pct: &AtomicU32,
     position_ms: &AtomicU64,
+    notice_msg: &std::sync::Mutex<Option<String>>,
 ) -> Result<(), String> {
     use winmm::*;
+
+    let mode = open_best_wave_out();
+    let spec = match &mode {
+        AudioOutputMode::WaveOut { spec, .. } => *spec,
+        AudioOutputMode::SilentClock { spec, notice } => {
+            if let Ok(mut guard) = notice_msg.lock() {
+                *guard = Some(notice.clone());
+            }
+            *spec
+        }
+    };
 
     let mut cmd = Command::new(ffmpeg);
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -218,9 +351,9 @@ fn run_audio_thread(
         "-f",
         "s16le",
         "-ar",
-        &SAMPLE_RATE.to_string(),
+        &spec.sample_rate.to_string(),
         "-ac",
-        &CHANNELS.to_string(),
+        &spec.channels.to_string(),
         "pipe:1",
     ])
     .stdout(Stdio::piped())
@@ -231,28 +364,61 @@ fn run_audio_thread(
         .map_err(|err| format!("Failed to start FFmpeg audio decoder: {err}"))?;
     let Some(mut stdout) = child.stdout.take() else {
         let _ = child.kill();
+        if let AudioOutputMode::WaveOut { handle, .. } = mode {
+            // SAFETY: `handle` is an open `HWAVEOUT` with no prepared headers yet.
+            unsafe {
+                let _ = waveOutClose(handle);
+            }
+        }
         return Err("Failed to open FFmpeg audio stdout.".into());
     };
 
-    let fmt = WAVEFORMATEX {
-        wFormatTag: WAVE_FORMAT_PCM,
-        nChannels: CHANNELS,
-        nSamplesPerSec: SAMPLE_RATE,
-        nAvgBytesPerSec: BYTES_PER_SEC as u32,
-        nBlockAlign: CHANNELS * (BITS_PER_SAMPLE / 8),
-        wBitsPerSample: BITS_PER_SAMPLE,
-        cbSize: 0,
-    };
+    let bytes_per_sec = spec.bytes_per_sec().max(1);
+    let frame_align = usize::from(spec.block_align()).max(2);
 
-    let mut hwo: HWAVEOUT = std::ptr::null_mut();
-    // SAFETY: `fmt` is a valid initialized `WAVEFORMATEX` and `hwo` receives the opened handle.
-    let res = unsafe { waveOutOpen(&mut hwo, WAVE_MAPPER, &fmt, 0, 0, 0) };
-    if res != 0 || hwo.is_null() {
-        let _ = child.kill();
-        return Err(format!(
-            "Failed to open Windows audio output device (waveOutOpen code {res})."
-        ));
-    }
+    // Silent real-time paced fallback when Windows reports zero active audio output endpoints
+    let hwo = match mode {
+        AudioOutputMode::WaveOut { handle, .. } => handle,
+        AudioOutputMode::SilentClock { .. } => {
+            const SILENT_CHUNK: usize = 8192;
+            let mut buf = [0u8; SILENT_CHUNK];
+            let mut total_bytes: u64 = 0;
+            let mut clock = Instant::now();
+
+            while !stop_flag.load(Ordering::Relaxed) {
+                if paused_flag.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(25));
+                    clock = Instant::now();
+                    continue;
+                }
+                match stdout.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let aligned = n - (n % frame_align);
+                        if aligned == 0 {
+                            continue;
+                        }
+                        total_bytes = total_bytes.saturating_add(aligned as u64);
+                        let chunk_dur =
+                            Duration::from_secs_f64((aligned as f64) / (bytes_per_sec as f64));
+                        let elapsed = clock.elapsed();
+                        if elapsed < chunk_dur {
+                            std::thread::sleep(chunk_dur - elapsed);
+                        }
+                        clock = Instant::now();
+
+                        let decoded_secs = (total_bytes as f64) / (bytes_per_sec as f64);
+                        let media_secs = start_secs + decoded_secs * f64::from(speed);
+                        position_ms.store((media_secs * 1000.0).round() as u64, Ordering::Relaxed);
+                    }
+                }
+            }
+
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(());
+        }
+    };
 
     const NUM_BUFS: usize = 4;
     const CHUNK_BYTES: usize = 8192;
@@ -363,8 +529,7 @@ fn run_audio_thread(
             continue;
         }
 
-        // Align to stereo 16-bit frame (4 bytes)
-        let aligned = filled - (filled % 4);
+        let aligned = filled - (filled % frame_align);
         if aligned == 0 {
             continue;
         }
@@ -391,7 +556,7 @@ fn run_audio_thread(
         }
 
         total_bytes_played = total_bytes_played.saturating_add(aligned as u64);
-        let decoded_secs = (total_bytes_played as f64) / (BYTES_PER_SEC as f64);
+        let decoded_secs = (total_bytes_played as f64) / (bytes_per_sec as f64);
         let media_secs = start_secs + decoded_secs * f64::from(speed);
         position_ms.store((media_secs * 1000.0).round() as u64, Ordering::Relaxed);
 
@@ -430,6 +595,26 @@ fn run_audio_thread(
     _paused_flag: &AtomicBool,
     _volume_pct: &AtomicU32,
     _position_ms: &AtomicU64,
+    _notice_msg: &std::sync::Mutex<Option<String>>,
 ) -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_audio_format_specs_and_device_candidates() {
+        let stereo_44k = AudioFormatSpec::DEFAULT_STEREO_44K;
+        assert_eq!(stereo_44k.block_align(), 4);
+        assert_eq!(stereo_44k.bytes_per_sec(), 176_400);
+
+        let stereo_48k = AUDIO_FORMAT_CANDIDATES[1];
+        assert_eq!(stereo_48k.sample_rate, 48_000);
+        assert_eq!(stereo_48k.bytes_per_sec(), 192_000);
+
+        assert_eq!(candidate_wave_device_ids(0), vec![0xFFFF_FFFF]);
+        assert_eq!(candidate_wave_device_ids(2), vec![0xFFFF_FFFF, 0, 1]);
+    }
 }
