@@ -282,6 +282,71 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
+    #[must_use]
+    pub fn load_saved_login(&self) -> Option<crate::auth::SavedLogin> {
+        let db_path = self.db_path.clone();
+        self.rt.block_on(
+            self.app
+                .scope(async || store::load_saved_login(&db_path).await),
+        )
+    }
+
+    pub fn save_saved_login(&self, username: &str, password: &str) -> Result<(), String> {
+        let db_path = self.db_path.clone();
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::save_saved_login(&db_path, username, password).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn clear_saved_login(&self) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(store::clear_saved_login))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn is_totp_enabled(&self, username: &str) -> Result<bool, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::is_totp_enabled(username).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn enable_user_totp(
+        &self,
+        username: &str,
+        secret_base32: &str,
+        verification_code: &str,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::enable_user_totp(username, secret_base32, verification_code).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn disable_user_totp(&self, username: &str, password_or_code: &str) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::disable_user_totp(username, password_or_code).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn verify_user_totp_or_backup(&self, username: &str, code: &str) -> Result<bool, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::verify_user_totp_or_backup(username, code).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
     pub fn load_prefs(&self) -> Result<AppPrefs, String> {
         self.rt
             .block_on(self.app.scope(store::load_prefs))

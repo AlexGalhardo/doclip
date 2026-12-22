@@ -1387,6 +1387,92 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "mobile.stop_playback") => "Parar reprodução",
         (Lang::Es, "mobile.stop_playback") => "Detener reproducción",
 
+        (Lang::En, "login.remember") => "Remember username & password",
+        (Lang::Pt, "login.remember") => "Salvar usuário e senha",
+        (Lang::Es, "login.remember") => "Guardar usuario y contraseña",
+
+        (Lang::En, "auth.2fa_title") => "Two-Factor Verification",
+        (Lang::Pt, "auth.2fa_title") => "Verificação em 2 Etapas (2FA)",
+        (Lang::Es, "auth.2fa_title") => "Verificación en 2 Pasos (2FA)",
+
+        (Lang::En, "auth.2fa_prompt") => {
+            "Enter the 6-digit code from Google Authenticator (or a backup code)."
+        }
+        (Lang::Pt, "auth.2fa_prompt") => {
+            "Digite o código de 6 dígitos do Google Authenticator (ou um código de backup)."
+        }
+        (Lang::Es, "auth.2fa_prompt") => {
+            "Ingresa el código de 6 dígitos de Google Authenticator (o un código de respaldo)."
+        }
+
+        (Lang::En, "auth.2fa_code_label") => "6-Digit Authenticator Code",
+        (Lang::Pt, "auth.2fa_code_label") => "Código de 6 dígitos (Authenticator)",
+        (Lang::Es, "auth.2fa_code_label") => "Código de 6 dígitos (Authenticator)",
+
+        (Lang::En, "auth.2fa_verify") => "Verify & Sign In",
+        (Lang::Pt, "auth.2fa_verify") => "Verificar e Entrar",
+        (Lang::Es, "auth.2fa_verify") => "Verificar e Iniciar Sesión",
+
+        (Lang::En, "auth.2fa_invalid") => {
+            "Invalid 2FA code. Check your authenticator app and try again."
+        }
+        (Lang::Pt, "auth.2fa_invalid") => {
+            "Código 2FA inválido. Verifique o aplicativo autenticador e tente novamente."
+        }
+        (Lang::Es, "auth.2fa_invalid") => {
+            "Código 2FA inválido. Revisa tu aplicación autenticadora e intenta de nuevo."
+        }
+
+        (Lang::En, "auth.2fa_back") => "Back to Login",
+        (Lang::Pt, "auth.2fa_back") => "Voltar ao Login",
+        (Lang::Es, "auth.2fa_back") => "Volver al Login",
+
+        (Lang::En, "cfg.2fa_title") => "Two-Factor Authentication (2FA — 100% Offline)",
+        (Lang::Pt, "cfg.2fa_title") => "Autenticação em 2 Etapas (2FA — 100% Offline)",
+        (Lang::Es, "cfg.2fa_title") => "Autenticación en 2 Pasos (2FA — 100% Offline)",
+
+        (Lang::En, "cfg.2fa_desc") => {
+            "Protect your local account with Google Authenticator, Aegis, or Authy (standard TOTP, works completely offline)."
+        }
+        (Lang::Pt, "cfg.2fa_desc") => {
+            "Proteja sua conta local com Google Authenticator, Aegis ou Authy (TOTP padrão, funciona 100% offline)."
+        }
+        (Lang::Es, "cfg.2fa_desc") => {
+            "Protege tu cuenta local con Google Authenticator, Aegis o Authy (TOTP estándar, 100% sin conexión)."
+        }
+
+        (Lang::En, "cfg.2fa_enabled") => "Enabled (Google Authenticator)",
+        (Lang::Pt, "cfg.2fa_enabled") => "Ativo (Google Authenticator)",
+        (Lang::Es, "cfg.2fa_enabled") => "Activo (Google Authenticator)",
+
+        (Lang::En, "cfg.2fa_disabled") => "Disabled",
+        (Lang::Pt, "cfg.2fa_disabled") => "Desativado",
+        (Lang::Es, "cfg.2fa_disabled") => "Desactivado",
+
+        (Lang::En, "cfg.2fa_setup_btn") => "Set Up 2FA (QR Code)",
+        (Lang::Pt, "cfg.2fa_setup_btn") => "Configurar 2FA (QR Code)",
+        (Lang::Es, "cfg.2fa_setup_btn") => "Configurar 2FA (Código QR)",
+
+        (Lang::En, "cfg.2fa_manual_key") => "Manual setup key (Base32)",
+        (Lang::Pt, "cfg.2fa_manual_key") => "Chave manual (Base32)",
+        (Lang::Es, "cfg.2fa_manual_key") => "Clave manual (Base32)",
+
+        (Lang::En, "cfg.2fa_confirm_btn") => "Verify & Enable 2FA",
+        (Lang::Pt, "cfg.2fa_confirm_btn") => "Verificar e Ativar 2FA",
+        (Lang::Es, "cfg.2fa_confirm_btn") => "Verificar y Activar 2FA",
+
+        (Lang::En, "cfg.2fa_disable_btn") => "Disable 2FA",
+        (Lang::Pt, "cfg.2fa_disable_btn") => "Desativar 2FA",
+        (Lang::Es, "cfg.2fa_disable_btn") => "Desactivar 2FA",
+
+        (Lang::En, "cfg.2fa_disable_hint") => "Enter your password or 6-digit code to disable 2FA",
+        (Lang::Pt, "cfg.2fa_disable_hint") => {
+            "Digite sua senha ou código de 6 dígitos para desativar"
+        }
+        (Lang::Es, "cfg.2fa_disable_hint") => {
+            "Ingresa tu contraseña o código de 6 dígitos para desactivar"
+        }
+
         _ => "",
     }
 }

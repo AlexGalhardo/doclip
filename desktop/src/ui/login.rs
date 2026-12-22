@@ -45,6 +45,9 @@ enum RootState {
 #[derive(Clone)]
 enum AuthMode {
     Login,
+    TwoFactor {
+        session: AuthSession,
+    },
     Register,
     BackupCodes {
         session: AuthSession,
@@ -59,7 +62,9 @@ pub struct LoginForm {
     mode: AuthMode,
     username: Entity<InputState>,
     password: Entity<InputState>,
+    totp_code: Entity<InputState>,
     backup_code: Entity<InputState>,
+    remember_login: bool,
     dark: bool,
     lang: Lang,
     accent: AccentColor,
@@ -148,14 +153,36 @@ impl DesktopRoot {
         }
 
         let is_login = matches!(mode, AuthMode::Login);
+        let saved_login = if is_login {
+            backend.load_saved_login()
+        } else {
+            None
+        };
+        let remember_login = saved_login.is_some();
+        let initial_user = saved_login
+            .as_ref()
+            .map(|s| s.username.clone())
+            .unwrap_or_default();
+        let initial_pass = saved_login
+            .as_ref()
+            .map(|s| s.password.clone())
+            .unwrap_or_default();
+
         let username = cx.new(|cx| {
             let mut input = InputState::new(window, cx).placeholder("username (4-16 lowercase)");
-            if is_login {
-                input.set_value("alex", window, cx);
+            if !initial_user.is_empty() {
+                input.set_value(initial_user.clone(), window, cx);
             }
             input
         });
-        let password = cx.new(|cx| InputState::new(window, cx).masked(true));
+        let password = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).masked(true);
+            if !initial_pass.is_empty() {
+                input.set_value(initial_pass.clone(), window, cx);
+            }
+            input
+        });
+        let totp_code = cx.new(|cx| InputState::new(window, cx).placeholder("123456"));
         let backup_code = cx.new(|cx| InputState::new(window, cx).placeholder("XXXX-XXXX"));
 
         // Live lowercase + length (max 16) normalization while typing username
@@ -187,13 +214,18 @@ impl DesktopRoot {
                 _ => {}
             },
         );
+        let totp_sub = cx.subscribe_in(&totp_code, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.submit(window, cx);
+            }
+        });
         let code_sub = cx.subscribe_in(&backup_code, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.submit(window, cx);
             }
         });
 
-        if is_login {
+        if is_login && remember_login {
             password.update(cx, |input, cx| input.focus(window, cx));
         } else {
             username.update(cx, |input, cx| input.focus(window, cx));
@@ -204,12 +236,14 @@ impl DesktopRoot {
             mode,
             username,
             password,
+            totp_code,
             backup_code,
+            remember_login,
             dark,
             lang,
             accent: prefs.accent,
             error_msg: None,
-            _subs: vec![user_change, pass_sub, code_sub],
+            _subs: vec![user_change, pass_sub, totp_sub, code_sub],
         })
     }
 
@@ -219,20 +253,36 @@ impl DesktopRoot {
         };
         form.mode = next_mode.clone();
         form.error_msg = None;
-        form.password
+        form.totp_code
             .update(cx, |s, cx| s.set_value("", window, cx));
         form.backup_code
             .update(cx, |s, cx| s.set_value("", window, cx));
         if matches!(next_mode, AuthMode::Register) {
             form.username
                 .update(cx, |s, cx| s.set_value("", window, cx));
+            form.password
+                .update(cx, |s, cx| s.set_value("", window, cx));
             form.username.update(cx, |s, cx| s.focus(window, cx));
         } else if matches!(next_mode, AuthMode::Login) {
-            if form.username.read(cx).value().trim().is_empty() {
+            if let Some(saved) = form.backend.load_saved_login() {
+                form.remember_login = true;
                 form.username
-                    .update(cx, |s, cx| s.set_value("alex", window, cx));
+                    .update(cx, |s, cx| s.set_value(saved.username, window, cx));
+                form.password
+                    .update(cx, |s, cx| s.set_value(saved.password, window, cx));
+                form.password.update(cx, |s, cx| s.focus(window, cx));
+            } else {
+                form.remember_login = false;
+                form.username
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                form.password
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                form.username.update(cx, |s, cx| s.focus(window, cx));
             }
-            form.password.update(cx, |s, cx| s.focus(window, cx));
+        } else {
+            form.password
+                .update(cx, |s, cx| s.set_value("", window, cx));
+            form.username.update(cx, |s, cx| s.focus(window, cx));
         }
         cx.notify();
     }
@@ -290,18 +340,54 @@ impl DesktopRoot {
         let mode = form.mode.clone();
         let username = form.username.read(cx).value().to_string();
         let password = form.password.read(cx).value().to_string();
+        let totp_code = form.totp_code.read(cx).value().to_string();
         let backup_code = form.backup_code.read(cx).value().to_string();
+        let remember = form.remember_login;
 
         match mode {
             AuthMode::Login => {
                 let users = form.backend.list_users().unwrap_or_default();
                 if let Some(session) = auth::authenticate_with_users(&username, &password, &users) {
                     let _ = form.backend.mark_setup_completed();
-                    let backend = form.backend.clone();
-                    self.state = Self::open_app(backend, session, true, window, cx);
+                    if remember {
+                        let _ = form.backend.save_saved_login(&username, &password);
+                    } else {
+                        let _ = form.backend.clear_saved_login();
+                    }
+                    if form
+                        .backend
+                        .is_totp_enabled(&session.username)
+                        .unwrap_or(false)
+                    {
+                        form.error_msg = None;
+                        form.totp_code.update(cx, |input, cx| {
+                            input.set_value("", window, cx);
+                            input.focus(window, cx);
+                        });
+                        form.mode = AuthMode::TwoFactor { session };
+                    } else {
+                        let backend = form.backend.clone();
+                        self.state = Self::open_app(backend, session, true, window, cx);
+                    }
                 } else {
                     form.error_msg = Some(tr(form.lang, "login.invalid").to_string());
                     form.password.update(cx, |input, cx| {
+                        input.set_value("", window, cx);
+                        input.focus(window, cx);
+                    });
+                }
+            }
+            AuthMode::TwoFactor { session } => {
+                let ok = form
+                    .backend
+                    .verify_user_totp_or_backup(&session.username, &totp_code)
+                    .unwrap_or(false);
+                if ok {
+                    let backend = form.backend.clone();
+                    self.state = Self::open_app(backend, session, true, window, cx);
+                } else {
+                    form.error_msg = Some(tr(form.lang, "auth.2fa_invalid").to_string());
+                    form.totp_code.update(cx, |input, cx| {
                         input.set_value("", window, cx);
                         input.focus(window, cx);
                     });
@@ -414,6 +500,7 @@ impl Render for DesktopRoot {
                             )
                             .child(div().text_xl().font_bold().child(match &mode {
                                 AuthMode::Login => "Login",
+                                AuthMode::TwoFactor { .. } => tr(lang, "auth.2fa_title"),
                                 AuthMode::Register => "Create Account",
                                 AuthMode::BackupCodes { .. } => "Backup Codes",
                                 AuthMode::Recover => "Recover Account",
@@ -509,19 +596,15 @@ impl Render for DesktopRoot {
                                 )
                                 .into_any_element()
                         }
-                        AuthMode::Login => v_flex()
+                        AuthMode::TwoFactor { .. } => v_flex()
                             .w(px(LOGIN_FORM_WIDTH))
                             .gap_3()
                             .child(
-                                v_flex()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_medium()
-                                            .child(tr(lang, "login.username")),
-                                    )
-                                    .child(Input::new(&form.username).id("login-username")),
+                                div()
+                                    .text_center()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(tr(lang, "auth.2fa_prompt")),
                             )
                             .child(
                                 v_flex()
@@ -530,13 +613,9 @@ impl Render for DesktopRoot {
                                         div()
                                             .text_sm()
                                             .font_medium()
-                                            .child(tr(lang, "login.password")),
+                                            .child(tr(lang, "auth.2fa_code_label")),
                                     )
-                                    .child(
-                                        Input::new(&form.password)
-                                            .id("login-password")
-                                            .mask_toggle(),
-                                    ),
+                                    .child(Input::new(&form.totp_code).id("login-totp-code")),
                             )
                             .when_some(error_msg, |col, msg| {
                                 col.child(
@@ -544,10 +623,10 @@ impl Render for DesktopRoot {
                                 )
                             })
                             .child(
-                                Button::new("login-submit")
+                                Button::new("totp-submit")
                                     .primary()
                                     .w_full()
-                                    .label("Login")
+                                    .label(tr(lang, "auth.2fa_verify"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit(window, cx);
                                     })),
@@ -557,39 +636,161 @@ impl Render for DesktopRoot {
                                     .w_full()
                                     .pt_1()
                                     .justify_center()
-                                    .items_center()
-                                    .gap_3()
                                     .child(
                                         div()
-                                            .id("login-goto-register")
+                                            .id("totp-back-login")
                                             .text_xs()
                                             .text_color(muted)
                                             .cursor_pointer()
                                             .hover(|s| s.text_color(theme.foreground).underline())
                                             .on_click(cx.listener(|this, _, window, cx| {
-                                                this.switch_mode(
-                                                    AuthMode::Register,
-                                                    window,
-                                                    cx,
-                                                );
+                                                this.switch_mode(AuthMode::Login, window, cx);
                                             }))
-                                            .child("Create Account"),
-                                    )
-                                    .child(div().text_xs().text_color(muted).child("·"))
-                                    .child(
-                                        div()
-                                            .id("login-goto-recover")
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .cursor_pointer()
-                                            .hover(|s| s.text_color(theme.foreground).underline())
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.switch_mode(AuthMode::Recover, window, cx);
-                                            }))
-                                            .child("Recover Account"),
+                                            .child(tr(lang, "auth.2fa_back")),
                                     ),
                             )
                             .into_any_element(),
+                        AuthMode::Login => {
+                            let remember_checked = form.remember_login;
+                            v_flex()
+                                .w(px(LOGIN_FORM_WIDTH))
+                                .gap_3()
+                                .child(
+                                    v_flex()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_medium()
+                                                .child(tr(lang, "login.username")),
+                                        )
+                                        .child(Input::new(&form.username).id("login-username")),
+                                )
+                                .child(
+                                    v_flex()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_medium()
+                                                .child(tr(lang, "login.password")),
+                                        )
+                                        .child(
+                                            Input::new(&form.password)
+                                                .id("login-password")
+                                                .mask_toggle(),
+                                        ),
+                                )
+                                .child(
+                                    h_flex()
+                                        .id("login-remember-toggle")
+                                        .items_center()
+                                        .gap_2()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let RootState::Auth(f) = &mut this.state {
+                                                f.remember_login = !f.remember_login;
+                                                if !f.remember_login {
+                                                    let _ = f.backend.clear_saved_login();
+                                                }
+                                                cx.notify();
+                                            }
+                                        }))
+                                        .child(
+                                            div()
+                                                .size(px(16.))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .rounded_sm()
+                                                .border_1()
+                                                .border_color(if remember_checked {
+                                                    accent
+                                                } else {
+                                                    border
+                                                })
+                                                .bg(if remember_checked {
+                                                    accent
+                                                } else {
+                                                    sec_bg
+                                                })
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(if remember_checked {
+                                                    gpui_kit::black()
+                                                } else {
+                                                    muted
+                                                })
+                                                .child(if remember_checked { "✓" } else { "" }),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .child(tr(lang, "login.remember")),
+                                        ),
+                                )
+                                .when_some(error_msg, |col, msg| {
+                                    col.child(
+                                        div()
+                                            .text_center()
+                                            .text_xs()
+                                            .text_color(danger)
+                                            .child(msg),
+                                    )
+                                })
+                                .child(
+                                    Button::new("login-submit")
+                                        .primary()
+                                        .w_full()
+                                        .label("Login")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.submit(window, cx);
+                                        })),
+                                )
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .pt_1()
+                                        .justify_center()
+                                        .items_center()
+                                        .gap_3()
+                                        .child(
+                                            div()
+                                                .id("login-goto-register")
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .cursor_pointer()
+                                                .hover(|s| {
+                                                    s.text_color(theme.foreground).underline()
+                                                })
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.switch_mode(
+                                                        AuthMode::Register,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }))
+                                                .child("Create Account"),
+                                        )
+                                        .child(div().text_xs().text_color(muted).child("·"))
+                                        .child(
+                                            div()
+                                                .id("login-goto-recover")
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .cursor_pointer()
+                                                .hover(|s| {
+                                                    s.text_color(theme.foreground).underline()
+                                                })
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.switch_mode(AuthMode::Recover, window, cx);
+                                                }))
+                                                .child("Recover Account"),
+                                        ),
+                                )
+                                .into_any_element()
+                        }
                         AuthMode::Register => v_flex()
                             .w(px(LOGIN_FORM_WIDTH))
                             .gap_2p5()

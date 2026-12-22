@@ -64,3 +64,4 @@ __pycache__/
 telemetry_token
 telemetry_state.json
 telemetry_pending_crash.json
+.doclip_local.key

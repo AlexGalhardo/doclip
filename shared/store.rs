@@ -2055,6 +2055,10 @@ pub async fn reset_password_with_backup_code(
     .update()
     .await?;
 
+    db::query!("DELETE FROM user_totp WHERE user_id = {user_id}")
+        .delete()
+        .await?;
+
     let _ = record_history(
         "password_reset_backup_code",
         "user",
@@ -2067,6 +2071,223 @@ pub async fn reset_password_with_backup_code(
         username: stored_username,
         is_admin: is_admin != 0,
     })
+}
+
+/// Loads locally remembered login credentials if the user enabled "Remember username & password".
+pub async fn load_saved_login(db_path: &Path) -> Option<auth::SavedLogin> {
+    let rows = db::query!("SELECT value FROM app_prefs WHERE key = 'saved_login_v1' LIMIT 1")
+        .select()
+        .await
+        .ok()?;
+    let blob: String = rows.into_iter().next()?.try_get("value").ok()?;
+    if blob.trim().is_empty() {
+        return None;
+    }
+    let key = auth::load_or_create_local_key(db_path).ok()?;
+    auth::open_saved_login(&key, &blob)
+}
+
+/// Encrypts and persists remembered login credentials locally (offline AES-256-GCM).
+pub async fn save_saved_login(
+    db_path: &Path,
+    username: &str,
+    password: &str,
+) -> laravel::Result<()> {
+    let key = auth::load_or_create_local_key(db_path).map_err(laravel::Error::msg)?;
+    let blob = auth::seal_saved_login(&key, username, password).map_err(laravel::Error::msg)?;
+    db::query!(
+        "INSERT INTO app_prefs (key, value)
+         VALUES ('saved_login_v1', {blob})
+         ON CONFLICT(key) DO UPDATE SET value = {blob}"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+/// Clears any locally remembered login credentials so the login form opens completely blank.
+pub async fn clear_saved_login() -> laravel::Result<()> {
+    db::query!("DELETE FROM app_prefs WHERE key = 'saved_login_v1'")
+        .delete()
+        .await?;
+    Ok(())
+}
+
+/// Returns `true` when offline 2FA (Google Authenticator / TOTP) is active for `username`.
+pub async fn is_totp_enabled(username: &str) -> laravel::Result<bool> {
+    let clean = username.trim().to_ascii_lowercase();
+    if clean.is_empty() {
+        return Ok(false);
+    }
+    let rows = db::query!(
+        "SELECT t.enabled
+           FROM user_totp t
+           INNER JOIN users u ON u.id = t.user_id
+          WHERE LOWER(u.username) = LOWER({clean})
+          LIMIT 1"
+    )
+    .select()
+    .await?;
+    let enabled: i64 = rows
+        .into_iter()
+        .next()
+        .and_then(|r| r.try_get("enabled").ok())
+        .unwrap_or(0);
+    Ok(enabled != 0)
+}
+
+/// Enables offline 2FA (TOTP) for `username` after verifying a live 6-digit code from the authenticator app.
+pub async fn enable_user_totp(
+    username: &str,
+    secret_base32: &str,
+    verification_code: &str,
+) -> laravel::Result<()> {
+    let clean_secret: String = secret_base32
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    if !auth::verify_totp_now(&clean_secret, verification_code) {
+        return Err(laravel::Error::msg(
+            "Invalid 6-digit authenticator code. Check your phone's clock and try again.",
+        ));
+    }
+
+    let clean_user = username.trim().to_ascii_lowercase();
+    let user_rows = db::query!(
+        "SELECT id, username FROM users WHERE LOWER(username) = LOWER({clean_user}) LIMIT 1"
+    )
+    .select()
+    .await?;
+    let Some(urow) = user_rows.into_iter().next() else {
+        return Err(laravel::Error::msg("User account not found."));
+    };
+    let user_id: i64 = urow.try_get("id")?;
+    let stored_username: String = urow.try_get("username")?;
+    let now = now_timestamp();
+
+    db::query!(
+        "INSERT INTO user_totp (user_id, secret_base32, enabled, created_at, updated_at)
+         VALUES ({user_id}, {clean_secret}, 1, {now}, {now})
+         ON CONFLICT(user_id) DO UPDATE SET
+             secret_base32 = {clean_secret},
+             enabled = 1,
+             updated_at = {now}"
+    )
+    .insert()
+    .await?;
+
+    let _ = record_history(
+        "totp_enabled",
+        "user",
+        &stored_username,
+        "offline 2FA enabled",
+    )
+    .await;
+    Ok(())
+}
+
+/// Disables offline 2FA for `username` after confirming either their current password or a valid 6-digit TOTP code.
+pub async fn disable_user_totp(username: &str, password_or_code: &str) -> laravel::Result<()> {
+    let clean_user = username.trim().to_ascii_lowercase();
+    let users = list_users().await?;
+    let Some(user) = users
+        .iter()
+        .find(|u| u.username.trim().to_ascii_lowercase() == clean_user)
+    else {
+        return Err(laravel::Error::msg("User account not found."));
+    };
+    let user_id = user.id;
+
+    let password_ok =
+        auth::verify_pbkdf2(user.iterations, &user.salt, &user.digest, password_or_code);
+    let totp_rows = db::query!(
+        "SELECT secret_base32 FROM user_totp WHERE user_id = {user_id} AND enabled = 1 LIMIT 1"
+    )
+    .select()
+    .await?;
+    let totp_ok = totp_rows
+        .into_iter()
+        .next()
+        .and_then(|r| r.try_get::<String>("secret_base32").ok())
+        .is_some_and(|secret| auth::verify_totp_now(&secret, password_or_code));
+
+    if !password_ok && !totp_ok {
+        return Err(laravel::Error::msg(
+            "Enter your current password or a valid 6-digit 2FA code to disable 2FA.",
+        ));
+    }
+
+    db::query!("DELETE FROM user_totp WHERE user_id = {user_id}")
+        .delete()
+        .await?;
+
+    let _ = record_history(
+        "totp_disabled",
+        "user",
+        &user.username,
+        "offline 2FA disabled",
+    )
+    .await;
+    Ok(())
+}
+
+/// Verifies either a live 6-digit TOTP code OR consumes a single-use backup recovery code for `username`.
+pub async fn verify_user_totp_or_backup(username: &str, raw_code: &str) -> laravel::Result<bool> {
+    let clean_user = username.trim().to_ascii_lowercase();
+    let rows = db::query!(
+        "SELECT u.id, t.secret_base32, t.enabled
+           FROM users u
+           LEFT JOIN user_totp t ON t.user_id = u.id
+          WHERE LOWER(u.username) = LOWER({clean_user})
+          LIMIT 1"
+    )
+    .select()
+    .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(false);
+    };
+    let user_id: i64 = row.try_get("id")?;
+    let enabled: i64 = row.try_get("enabled").unwrap_or(0);
+    if enabled == 0 {
+        return Ok(true);
+    }
+    let secret: String = row.try_get("secret_base32").unwrap_or_default();
+    if auth::verify_totp_now(&secret, raw_code) {
+        return Ok(true);
+    }
+
+    // Fallback: allow a single-use backup recovery code so the user is never locked out offline
+    let code_rows = db::query!(
+        "SELECT id, iterations, salt, digest FROM user_backup_codes
+          WHERE user_id = {user_id} AND used = 0"
+    )
+    .select()
+    .await?;
+    for crow in code_rows {
+        let cid: i64 = crow.try_get("id")?;
+        let iters_i: i64 = crow.try_get("iterations")?;
+        let salt_hex: String = crow.try_get("salt")?;
+        let digest_hex: String = crow.try_get("digest")?;
+        let Ok(salt) = auth::decode_hex(&salt_hex) else {
+            continue;
+        };
+        let Ok(digest) = auth::decode_hex(&digest_hex) else {
+            continue;
+        };
+        if auth::verify_backup_code(
+            u32::try_from(iters_i).unwrap_or(0),
+            &salt,
+            &digest,
+            raw_code,
+        ) {
+            db::query!("UPDATE user_backup_codes SET used = 1 WHERE id = {cid}")
+                .update()
+                .await?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(all(test, windows))]

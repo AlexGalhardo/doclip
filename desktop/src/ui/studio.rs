@@ -111,19 +111,24 @@ impl Workbench {
     /// `side_share` is the fraction of the width the left column asks for.
     #[must_use]
     pub fn fit(content_w: f32, content_h: f32, rem: f32, side_share: f32) -> Self {
-        let stacked = content_w < rem * 72.0;
+        let stacked = content_w < 920.0;
         let share = if stacked {
             side_share + 0.06
         } else {
             side_share
         };
-        let side_w = (content_w * share).clamp(rem * 13.0, rem * 25.0);
+        let max_side = (rem * 21.0).clamp(240.0, 340.0);
+        let side_w = (content_w * share).clamp(192.0, max_side);
         let (center_w, panel_w) = if stacked {
-            let center = content_w - side_w - COLUMN_GAP;
+            let center = (content_w - side_w - COLUMN_GAP).max(280.0);
             (center, center)
         } else {
-            let panel = (content_w * 0.24).clamp(rem * 19.0, rem * 27.0);
-            (content_w - side_w - panel - 2.0 * COLUMN_GAP, panel)
+            let max_panel = (rem * 23.0).clamp(276.0, 380.0);
+            let panel = (content_w * 0.25).clamp(240.0, max_panel);
+            (
+                (content_w - side_w - panel - 2.0 * COLUMN_GAP).max(320.0),
+                panel,
+            )
         };
         Self {
             side_w,

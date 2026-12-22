@@ -773,21 +773,29 @@ export component DoClipWindow inherits Window {
 
     // Auth state
     in-out property <bool> logged-in: false;
-    in-out property <string> auth-mode: "login"; // "login", "register", "backup-codes", "recover"
+    in-out property <string> auth-mode: "login"; // "login", "totp", "register", "backup-codes", "recover"
     in-out property <bool> first-setup: false;
     in-out property <string> current-user: "";
-    in-out property <string> login-username: "alex";
+    in-out property <string> login-username: "";
     in-out property <string> login-password: "";
+    in-out property <bool> login-remember: false;
+    in-out property <string> login-totp-code: "";
     in-out property <string> recover-backup-code: "";
     in-out property <string> login-error: "";
+    in-out property <bool> totp-enabled: false;
+    in-out property <bool> totp-setup-open: false;
+    in-out property <string> totp-manual-key: "";
+    in-out property <image> totp-qr-image;
+    in-out property <string> totp-verify-code: "";
+    in-out property <string> totp-disable-input: "";
     in-out property <bool> pw-has-len: false;
     in-out property <bool> pw-has-upper: false;
     in-out property <bool> pw-has-lower: false;
     in-out property <bool> pw-has-digit: false;
     in-out property <bool> pw-has-special: false;
     in-out property <[string]> generated-backup-codes;
-    in-out property <string> build-display: "v0.14.0";
-    in-out property <string> app-version: "0.14.0";
+    in-out property <string> build-display: "v0.15.0";
+    in-out property <string> app-version: "0.15.0";
 
     // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History, 10 Library
     in-out property <int> active-tab: 0;
@@ -941,12 +949,18 @@ export component DoClipWindow inherits Window {
     }
 
     callback login-submit();
+    callback totp-login-submit();
     callback register-submit();
     callback recover-submit();
     callback auth-inputs-changed();
     callback switch-auth-mode(string);
     callback copy-backup-codes();
     callback finish-backup-codes();
+    callback totp-start-setup();
+    callback totp-cancel-setup();
+    callback totp-confirm-setup();
+    callback totp-copy-key();
+    callback totp-disable();
     callback logout();
     callback toggle-theme();
     callback set-language(string);
@@ -1117,6 +1131,7 @@ export component DoClipWindow inherits Window {
 
                             Text {
                                 text: root.auth-mode == "login" ? "Login" :
+                                      root.auth-mode == "totp" ? "Two-Factor Verification" :
                                       root.auth-mode == "register" ? "Create Account" :
                                       root.auth-mode == "backup-codes" ? "Backup Codes" : "Recover Account";
                                 font-size: 18px;
@@ -1125,13 +1140,67 @@ export component DoClipWindow inherits Window {
                                 horizontal-alignment: center;
                             }
 
+                            if root.auth-mode == "totp": VerticalLayout {
+                                spacing: 12px;
+
+                                Text {
+                                    text: "Enter the 6-digit code from Google Authenticator (or a backup code).";
+                                    font-size: 12px;
+                                    color: root.fg-muted;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: "6-Digit Authenticator Code";
+                                    placeholder: "123456";
+                                    text <=> root.login-totp-code;
+                                }
+
+                                if root.login-error != "": Text {
+                                    text: root.login-error;
+                                    color: #f87171;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+
+                                MonoChip {
+                                    label: "Verify & Sign In";
+                                    active: true;
+                                    dark-mode: root.dark-mode;
+                                    chip-height: 44px;
+                                    chip-radius: 6px;
+                                    chip-font-size: 14px;
+                                    clicked => { root.totp-login-submit(); }
+                                }
+
+                                HorizontalLayout {
+                                    alignment: center;
+                                    padding-top: 4px;
+                                    TouchArea {
+                                        height: 28px;
+                                        clicked => { root.switch-auth-mode("login"); }
+                                        Text {
+                                            text: "Back to Login";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
                             if root.auth-mode == "login": VerticalLayout {
                                 spacing: 12px;
 
                                 KitTextField {
                                     theme: root.theme;
                                     label: root.lbl-user;
-                                    placeholder: "alex";
+                                    placeholder: "username (4-16 lowercase)";
                                     text <=> root.login-username;
                                     edited(_) => { root.auth-inputs-changed(); }
                                 }
@@ -1144,6 +1213,37 @@ export component DoClipWindow inherits Window {
                                     reveal-label: "Show";
                                     hide-label: "Hide";
                                     text <=> root.login-password;
+                                }
+
+                                TouchArea {
+                                    height: 30px;
+                                    clicked => { root.login-remember = !root.login-remember; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Rectangle {
+                                            width: 18px;
+                                            height: 18px;
+                                            border-radius: 4px;
+                                            border-width: 1px;
+                                            border-color: root.login-remember ? root.highlight : root.border-line;
+                                            background: root.login-remember ? root.highlight : root.bg-surface;
+                                            Text {
+                                                text: root.login-remember ? "✓" : "";
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                color: #000000;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        Text {
+                                            text: "Remember username & password";
+                                            font-size: 12px;
+                                            color: root.fg-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
                                 }
 
                                 if root.login-error != "": Text {
@@ -3567,6 +3667,120 @@ export component DoClipWindow inherits Window {
                                             chip-height: 36px;
                                             chip-radius: 8px;
                                             clicked => { root.toggle-theme(); }
+                                        }
+                                    }
+                                }
+
+                                // Two-Factor Authentication (100% Offline TOTP)
+                                Rectangle {
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: root.totp-enabled || root.totp-setup-open ? root.highlight : root.border-line;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Two-Factor Authentication (2FA — 100% Offline)";
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: root.fg-text;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: root.totp-enabled
+                                                ? "Enabled (Google Authenticator / TOTP)"
+                                                : "Protect your local account with Google Authenticator, Aegis, or Authy (100% offline).";
+                                            font-size: 11px;
+                                            color: root.totp-enabled ? root.highlight : root.fg-muted;
+                                            wrap: word-wrap;
+                                        }
+                                        if !root.totp-enabled && !root.totp-setup-open: MonoChip {
+                                            label: "Set Up 2FA (QR Code)";
+                                            active: true;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 38px;
+                                            chip-radius: 8px;
+                                            clicked => { root.totp-start-setup(); }
+                                        }
+                                        if root.totp-setup-open: VerticalLayout {
+                                            spacing: 8px;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 176px;
+                                                    height: 176px;
+                                                    border-radius: 8px;
+                                                    background: #ffffff;
+                                                    Image {
+                                                        source: root.totp-qr-image;
+                                                        width: 164px;
+                                                        height: 164px;
+                                                        x: 6px;
+                                                        y: 6px;
+                                                        image-fit: contain;
+                                                    }
+                                                }
+                                            }
+                                            Text {
+                                                text: "Manual setup key: " + root.totp-manual-key;
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                color: root.fg-text;
+                                                wrap: word-wrap;
+                                            }
+                                            MonoChip {
+                                                label: "Copy Setup Key";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 34px;
+                                                chip-radius: 8px;
+                                                clicked => { root.totp-copy-key(); }
+                                            }
+                                            KitTextField {
+                                                theme: root.theme;
+                                                label: "6-Digit Authenticator Code";
+                                                placeholder: "123456";
+                                                text <=> root.totp-verify-code;
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                MonoChip {
+                                                    horizontal-stretch: 1;
+                                                    label: "Verify & Enable";
+                                                    active: true;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 36px;
+                                                    chip-radius: 8px;
+                                                    clicked => { root.totp-confirm-setup(); }
+                                                }
+                                                MonoChip {
+                                                    label: "Cancel";
+                                                    active: false;
+                                                    dark-mode: root.dark-mode;
+                                                    chip-height: 36px;
+                                                    chip-radius: 8px;
+                                                    clicked => { root.totp-cancel-setup(); }
+                                                }
+                                            }
+                                        }
+                                        if root.totp-enabled: VerticalLayout {
+                                            spacing: 8px;
+                                            KitTextField {
+                                                theme: root.theme;
+                                                label: "Password or 6-digit code";
+                                                placeholder: "Enter password or 2FA code";
+                                                purpose: TextPurpose.password;
+                                                text <=> root.totp-disable-input;
+                                            }
+                                            MonoChip {
+                                                label: "Disable 2FA";
+                                                active: false;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => { root.totp-disable(); }
+                                            }
                                         }
                                     }
                                 }

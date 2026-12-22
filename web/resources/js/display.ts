@@ -78,10 +78,10 @@ function tieredProfile(width: number, height: number): DisplayProfile {
                 height: h,
                 tier,
                 ultrawide: false,
-                baseFontPx: w <= 1290 || h <= 730 ? 14.5 : 15,
-                sidebarPx: 192,
-                sidebarMinPx: 64,
-                pagePadPx: 16,
+                baseFontPx: w <= 1290 || h <= 730 ? 14 : 14.5,
+                sidebarPx: 180,
+                sidebarMinPx: 60,
+                pagePadPx: 14,
                 contentMaxPx: 1360,
             };
         case "standard":

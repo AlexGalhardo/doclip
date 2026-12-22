@@ -8,12 +8,14 @@ use axum::extract::Query;
 use laravel::axum::Json as AxumJson;
 use laravel::http::{IntoResponse, Json, Response, StatusCode, UploadedFile};
 use laravel::routing::Params;
+use laravel::session::Session;
 use laravel::validation::{Valid, Validate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::auth;
 use crate::domain::{
-    AccentColor, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange,
+    AccentColor, AuthSession, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange,
     normalize_auto_logout_mins, normalize_volume_pct, normalize_zoom_pct, parse_timestamp,
     sanitize_filename,
 };
@@ -1563,6 +1565,80 @@ pub async fn split60_upload(Valid(form): Valid<Split60UploadForm>) -> Response {
         parts,
     ))
     .await
+}
+
+fn current_session_user(session: &Session) -> Option<AuthSession> {
+    if !auth::enabled() {
+        return Some(AuthSession::direct_access());
+    }
+    session.get::<AuthSession>("auth_user")
+}
+
+/// Returns whether offline 2FA (TOTP) is currently enabled for the signed-in user.
+pub async fn get_totp_status(session: Session) -> Response {
+    let Some(user) = current_session_user(&session) else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
+    };
+    let enabled = store::is_totp_enabled(&user.username)
+        .await
+        .unwrap_or(false);
+    Json(json!({ "enabled": enabled, "username": user.username })).into_response()
+}
+
+/// Generates a fresh offline TOTP secret + inline SVG QR code for Google Authenticator enrollment.
+pub async fn start_totp_setup(session: Session) -> Response {
+    let Some(user) = current_session_user(&session) else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
+    };
+    match auth::build_totp_setup(&user.username) {
+        Ok(setup) => Json(json!({
+            "secret_base32": setup.secret_base32,
+            "formatted_secret": setup.formatted_secret,
+            "otpauth_uri": setup.otpauth_uri,
+            "qr_svg": setup.qr_svg,
+        }))
+        .into_response(),
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct EnableTotpPayload {
+    pub secret_base32: String,
+    pub code: String,
+}
+
+/// Verifies a live 6-digit Google Authenticator code and activates offline 2FA in SQLite.
+pub async fn enable_totp(
+    session: Session,
+    AxumJson(payload): AxumJson<EnableTotpPayload>,
+) -> Response {
+    let Some(user) = current_session_user(&session) else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
+    };
+    match store::enable_user_totp(&user.username, &payload.secret_base32, &payload.code).await {
+        Ok(()) => Json(json!({ "ok": true, "enabled": true })).into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DisableTotpPayload {
+    pub credential: String,
+}
+
+/// Disables offline 2FA after confirming the user's current password or a live 6-digit TOTP code.
+pub async fn disable_totp(
+    session: Session,
+    AxumJson(payload): AxumJson<DisableTotpPayload>,
+) -> Response {
+    let Some(user) = current_session_user(&session) else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
+    };
+    match store::disable_user_totp(&user.username, &payload.credential).await {
+        Ok(()) => Json(json!({ "ok": true, "enabled": false })).into_response(),
+        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    }
 }
 
 #[cfg(test)]

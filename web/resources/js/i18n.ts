@@ -58,6 +58,82 @@ const DICT: Record<string, Record<Lang, string>> = {
     "login.username": { en: "Username", pt: "Usuário", es: "Usuario" },
     "login.password": { en: "Password", pt: "Senha", es: "Contraseña" },
     "login.submit": { en: "Sign In", pt: "Entrar", es: "Entrar" },
+    "login.remember": {
+        en: "Remember username & password",
+        pt: "Salvar usuário e senha",
+        es: "Guardar usuario y contraseña",
+    },
+    "auth.2fa_title": {
+        en: "Two-Factor Verification",
+        pt: "Verificação em 2 Etapas (2FA)",
+        es: "Verificación en 2 Pasos (2FA)",
+    },
+    "auth.2fa_prompt": {
+        en: "Enter the 6-digit code from Google Authenticator (or a backup code).",
+        pt: "Digite o código de 6 dígitos do Google Authenticator (ou um código de backup).",
+        es: "Ingresa el código de 6 dígitos de Google Authenticator (o un código de respaldo).",
+    },
+    "auth.2fa_code_label": {
+        en: "6-Digit Authenticator Code",
+        pt: "Código de 6 dígitos (Authenticator)",
+        es: "Código de 6 dígitos (Authenticator)",
+    },
+    "auth.2fa_verify": {
+        en: "Verify & Sign In",
+        pt: "Verificar e Entrar",
+        es: "Verificar e Iniciar Sesión",
+    },
+    "auth.2fa_invalid": {
+        en: "Invalid 2FA code. Check your authenticator app and try again.",
+        pt: "Código 2FA inválido. Verifique o aplicativo autenticador e tente novamente.",
+        es: "Código 2FA inválido. Revisa tu aplicación autenticadora e intenta de nuevo.",
+    },
+    "auth.2fa_back": {
+        en: "Back to Login",
+        pt: "Voltar ao Login",
+        es: "Volver al Login",
+    },
+    "cfg.2fa_title": {
+        en: "Two-Factor Authentication (2FA — 100% Offline)",
+        pt: "Autenticação em 2 Etapas (2FA — 100% Offline)",
+        es: "Autenticación en 2 Pasos (2FA — 100% Offline)",
+    },
+    "cfg.2fa_desc": {
+        en: "Protect your local account with Google Authenticator, Aegis, or Authy (standard TOTP, works completely offline).",
+        pt: "Proteja sua conta local com Google Authenticator, Aegis ou Authy (TOTP padrão, funciona 100% offline).",
+        es: "Protege tu cuenta local con Google Authenticator, Aegis o Authy (TOTP estándar, 100% sin conexión).",
+    },
+    "cfg.2fa_enabled": {
+        en: "Enabled (Google Authenticator)",
+        pt: "Ativo (Google Authenticator)",
+        es: "Activo (Google Authenticator)",
+    },
+    "cfg.2fa_disabled": { en: "Disabled", pt: "Desativado", es: "Desactivado" },
+    "cfg.2fa_setup_btn": {
+        en: "Set Up 2FA (QR Code)",
+        pt: "Configurar 2FA (QR Code)",
+        es: "Configurar 2FA (Código QR)",
+    },
+    "cfg.2fa_manual_key": {
+        en: "Manual setup key (Base32)",
+        pt: "Chave manual (Base32)",
+        es: "Clave manual (Base32)",
+    },
+    "cfg.2fa_confirm_btn": {
+        en: "Verify & Enable 2FA",
+        pt: "Verificar e Ativar 2FA",
+        es: "Verificar y Activar 2FA",
+    },
+    "cfg.2fa_disable_btn": {
+        en: "Disable 2FA",
+        pt: "Desativar 2FA",
+        es: "Desactivar 2FA",
+    },
+    "cfg.2fa_disable_hint": {
+        en: "Enter your password or 6-digit code to disable 2FA",
+        pt: "Digite sua senha ou código de 6 dígitos para desativar",
+        es: "Ingresa tu contraseña o código de 6 dígitos para desactivar",
+    },
     "theme.light": { en: "Light theme", pt: "Tema claro", es: "Tema claro" },
     "theme.dark": { en: "Dark theme", pt: "Tema escuro", es: "Tema oscuro" },
     "auth.user": { en: "User", pt: "Usuário", es: "Usuario" },
