@@ -1410,6 +1410,13 @@ pub fn run(
         window.on_totp_start_setup(move || {
             let Some(ui) = weak.upgrade() else { return };
             let uname = ui.get_current_user().to_string();
+            if !ui.get_logged_in() || uname.trim().is_empty() {
+                ui.set_status_is_error(true);
+                ui.set_status_message(
+                    "Sign in with an existing account before configuring 2FA.".into(),
+                );
+                return;
+            }
             match auth::build_totp_setup(&uname) {
                 Ok(setup) => {
                     *secret_rc.borrow_mut() = setup.secret_base32.clone();
@@ -1685,6 +1692,8 @@ pub fn run(
             ui.set_generated_backup_codes(ModelRc::new(VecModel::<SharedString>::default()));
             *la.borrow_mut() = Instant::now();
             ui.set_current_user(uname.into());
+            ui.set_totp_enabled(false);
+            ui.set_totp_setup_open(false);
             ui.set_auth_mode("login".into());
             ui.set_logged_in(true);
             st.borrow().sync_window(&ui);
@@ -1708,6 +1717,8 @@ pub fn run(
                 Ok(session) => {
                     *la.borrow_mut() = Instant::now();
                     ui.set_current_user(session.username.into());
+                    ui.set_totp_enabled(false);
+                    ui.set_totp_setup_open(false);
                     ui.set_login_error("".into());
                     ui.set_login_password("".into());
                     ui.set_recover_backup_code("".into());

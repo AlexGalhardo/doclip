@@ -130,7 +130,8 @@ jobs:
 
   build-macos:
     name: Build macOS Apple Silicon (.dmg App Installer + Portable)
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

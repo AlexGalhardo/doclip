@@ -25,7 +25,11 @@ jobs:
           for rel in \
             database/migrations/2026_12_15_000001_create_doclip_tables.rs \
             database/migrations/2026_12_15_000002_create_activity_history.rs \
-            database/migrations/2026_12_18_000003_add_history_source_and_asset.rs; do
+            database/migrations/2026_12_18_000003_add_history_source_and_asset.rs \
+            database/migrations/2026_12_21_000004_add_vault_cover_image.rs \
+            database/migrations/2026_12_21_000005_add_asset_compressed.rs \
+            database/migrations/2026_12_21_000006_create_user_backup_codes.rs \
+            database/migrations/2026_12_22_000007_add_user_totp.rs; do
             cmp -s "desktop/$rel" "web/$rel" || { echo "Divergence: desktop/$rel vs web/$rel"; exit 1; }
             cmp -s "desktop/$rel" "mobile/$rel" || { echo "Divergence: desktop/$rel vs mobile/$rel"; exit 1; }
           done
@@ -209,11 +213,19 @@ jobs:
 
   desktop-macos:
     name: Desktop macOS (fmt, clippy, tests & FFmpeg E2E)
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@v7
       - name: Install FFmpeg
-        run: brew install ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+          ffmpeg -version | head -n 2
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
