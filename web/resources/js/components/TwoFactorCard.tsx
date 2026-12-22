@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Copy, ShieldCheck, ShieldOff } from "lucide-react";
 import { Lang, t } from "../i18n";
 import { pushToast } from "../types";
+import { apiFetch } from "../api";
 
 interface TotpSetupBundle {
     secret_base32: string;
@@ -16,11 +17,12 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
     const [loading, setLoading] = useState(true);
     const [setup, setSetup] = useState<TotpSetupBundle | null>(null);
     const [verifyCode, setVerifyCode] = useState("");
+    const [password, setPassword] = useState("");
     const [disableCredential, setDisableCredential] = useState("");
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
-        fetch("/api/v1/auth/2fa")
+        apiFetch("/api/v1/auth/2fa")
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
                 if (data && typeof data.enabled === "boolean") {
@@ -37,7 +39,7 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
     const startSetup = async () => {
         setBusy(true);
         try {
-            const resp = await fetch("/api/v1/auth/2fa/setup", { method: "POST" });
+            const resp = await apiFetch("/api/v1/auth/2fa/setup", { method: "POST" });
             const data = await resp.json();
             if (!resp.ok) {
                 pushToast("error", data.error || "Failed to start 2FA setup.");
@@ -45,6 +47,7 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
             }
             setSetup(data);
             setVerifyCode("");
+            setPassword("");
         } catch {
             pushToast("error", "Network error starting 2FA setup.");
         } finally {
@@ -57,13 +60,10 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
         if (!setup) return;
         setBusy(true);
         try {
-            const resp = await fetch("/api/v1/auth/2fa/enable", {
+            const resp = await apiFetch("/api/v1/auth/2fa/enable", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    secret_base32: setup.secret_base32,
-                    code: verifyCode.trim(),
-                }),
+                body: JSON.stringify({ password, code: verifyCode.trim() }),
             });
             const data = await resp.json();
             if (!resp.ok) {
@@ -73,6 +73,7 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
             setEnabled(true);
             setSetup(null);
             setVerifyCode("");
+            setPassword("");
             pushToast("success", t(lang, "cfg.2fa_enabled"));
         } catch {
             pushToast("error", "Network error enabling 2FA.");
@@ -85,7 +86,7 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
         e.preventDefault();
         setBusy(true);
         try {
-            const resp = await fetch("/api/v1/auth/2fa/disable", {
+            const resp = await apiFetch("/api/v1/auth/2fa/disable", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ credential: disableCredential }),
@@ -189,6 +190,18 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
                         </div>
 
                         <form onSubmit={confirmEnable} className="space-y-2">
+                            <label className="block text-xs font-semibold text-slate-400">
+                                {t(lang, "login.password")}
+                                <input
+                                    type="password"
+                                    name="password"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    autoComplete="current-password"
+                                    required
+                                    className="mt-1 block w-64 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                                />
+                            </label>
                             <label className="block text-xs font-semibold text-slate-400">
                                 {t(lang, "auth.2fa_code_label")}
                             </label>

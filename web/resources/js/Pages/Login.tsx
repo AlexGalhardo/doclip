@@ -23,39 +23,56 @@ import {
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { useAccent } from "../accent";
+import { apiFetch } from "../api";
 
 interface LoginProps {
     error?: string;
     first_setup?: boolean;
-    saved_username?: string;
-    saved_password?: string;
-    remember_login?: boolean;
     two_factor_required?: boolean;
     pending_username?: string;
 }
 
 type AuthMode = "login" | "totp" | "register" | "backup_codes" | "recover";
 
+/** Only the username: the password is the browser password manager's job. */
+const REMEMBERED_USERNAME_KEY = "doclip.remembered_username";
+
+function rememberedUsername(): string | null {
+    try {
+        return window.localStorage.getItem(REMEMBERED_USERNAME_KEY);
+    } catch {
+        return null;
+    }
+}
+
+function rememberUsername(username: string | null): void {
+    try {
+        if (username) window.localStorage.setItem(REMEMBERED_USERNAME_KEY, username);
+        else window.localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+    } catch {
+        // Storage blocked: the field just starts empty next time.
+    }
+}
+
 export default function Login({
     error: serverError,
     first_setup,
-    saved_username,
-    saved_password,
-    remember_login,
     two_factor_required,
 }: LoginProps) {
     const { props } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
-    const dark = (shared.prefs?.theme ?? "dark") !== "light";
+    // Nobody is signed in here, so the toggle changes this page only and saves nothing.
+    const [themeChoice, setThemeChoice] = useState<"dark" | "light" | null>(null);
+    const dark = (themeChoice ?? shared.prefs?.theme ?? "dark") !== "light";
     useAccent(shared);
 
     const [mode, setMode] = useState<AuthMode>(
         two_factor_required ? "totp" : first_setup ? "register" : "login"
     );
-    const [username, setUsername] = useState(saved_username ?? "");
-    const [password, setPassword] = useState(saved_password ?? "");
-    const [remember, setRemember] = useState(Boolean(remember_login));
+    const [username, setUsername] = useState(() => rememberedUsername() ?? "");
+    const [password, setPassword] = useState("");
+    const [remember, setRemember] = useState(() => rememberedUsername() !== null);
     const [totpCode, setTotpCode] = useState("");
     const [backupCode, setBackupCode] = useState("");
     const [generatedCodes, setGeneratedCodes] = useState<string[]>([]);
@@ -71,7 +88,7 @@ export default function Login({
         }
     }, [two_factor_required]);
 
-    const appVersion = shared.app_version ?? "0.15.0";
+    const appVersion = shared.app_version ?? "0.16.0";
     const error = localError ?? serverError ?? null;
     const pwChecks = evaluatePasswordStrength(password);
     const usernameValid =
@@ -85,15 +102,7 @@ export default function Login({
         }
     }, [dark]);
 
-    const toggleTheme = async () => {
-        const nextTheme = dark ? "light" : "dark";
-        await fetch("/api/v1/prefs", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ theme: nextTheme }),
-        });
-        router.reload({ only: ["prefs"] });
-    };
+    const toggleTheme = () => setThemeChoice(dark ? "light" : "dark");
 
     const switchMode = (next: AuthMode) => {
         setMode(next);
@@ -112,9 +121,11 @@ export default function Login({
         e.preventDefault();
         setLocalError(null);
         setSubmitting(true);
+        const cleanUser = sanitizeUsernameInput(username);
+        rememberUsername(remember ? cleanUser : null);
         router.post(
             "/login",
-            { username: sanitizeUsernameInput(username), password, remember },
+            { username: cleanUser, password },
             {
                 onFinish: () => setSubmitting(false),
             }
@@ -161,7 +172,7 @@ export default function Login({
 
         setSubmitting(true);
         try {
-            const resp = await fetch("/register", {
+            const resp = await apiFetch("/register", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ username: cleanUser, password }),
@@ -197,7 +208,7 @@ export default function Login({
         }
         setSubmitting(true);
         try {
-            const resp = await fetch("/recover-password", {
+            const resp = await apiFetch("/recover-password", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -371,6 +382,7 @@ export default function Login({
                                 <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
                                 <input
                                     type="text"
+                                    name="username"
                                     value={username}
                                     onChange={(e) =>
                                         setUsername(sanitizeUsernameInput(e.target.value))
@@ -392,6 +404,7 @@ export default function Login({
                                 <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
                                 <input
                                     type="password"
+                                    name="password"
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                     autoComplete="current-password"

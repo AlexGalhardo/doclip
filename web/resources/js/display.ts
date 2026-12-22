@@ -37,7 +37,8 @@ export const ULTRAWIDE_MIN_ASPECT = 2.3;
 export const ULTRAWIDE_MIN_WIDTH = 1600;
 /** Ultrawide desks sit farther from the eye, so 100% zoom there equals 120% elsewhere. */
 const ULTRAWIDE_TYPE_SCALE = 1.2;
-const ULTRAWIDE_SIDEBAR_SCALE = 1.25;
+/** Expanded sidebar on ultrawide monitors, at 100% zoom. */
+const ULTRAWIDE_SIDEBAR_PX = 290;
 
 export function isUltrawide(width: number, height: number): boolean {
     return height > 0 && width / height >= ULTRAWIDE_MIN_ASPECT;
@@ -61,10 +62,19 @@ export function displayProfileFor(
         ...profile,
         ultrawide: true,
         baseFontPx: profile.baseFontPx * ULTRAWIDE_TYPE_SCALE,
-        sidebarPx: profile.sidebarPx * ULTRAWIDE_SIDEBAR_SCALE,
+        sidebarPx: ULTRAWIDE_SIDEBAR_PX,
         sidebarMinPx: profile.sidebarMinPx * ULTRAWIDE_TYPE_SCALE,
         contentMaxPx: profile.contentMaxPx * ULTRAWIDE_TYPE_SCALE,
     };
+}
+
+/** Sidebar width follows the UI zoom, as its labels and icons do. */
+export function sidebarWidth(
+    profile: DisplayProfile,
+    collapsed: boolean,
+    zoomPct: number
+): number {
+    return ((collapsed ? profile.sidebarMinPx : profile.sidebarPx) * zoomPct) / 100;
 }
 
 function tieredProfile(width: number, height: number): DisplayProfile {

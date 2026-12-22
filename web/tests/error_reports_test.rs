@@ -32,15 +32,16 @@ async fn the_token_needs_a_session_and_is_never_sent_back() {
         .scope(async || store::ensure_seeded(&vault_root).await)
         .await
         .expect("seed");
-    // The address printed at startup must work; other hosts stay out of the open `/api/v1`.
+    let session = json!({ "auth_user": { "username": "alex", "is_admin": true } });
+    // The address printed at startup must work; other host names are refused (DNS rebinding).
     for (host, status) in [("127.0.0.1:8080", 200), ("192.168.0.5:8080", 400)] {
         application
             .get("/api/v1/prefs")
+            .with_session(&session)
             .header("Host", host)
             .await
             .assert_status(status);
     }
-    let session = json!({ "auth_user": { "username": "alex", "is_admin": true } });
     let token_file = tmp.path().join("telemetry_token");
 
     application
@@ -70,8 +71,14 @@ async fn the_token_needs_a_session_and_is_never_sent_back() {
     assert_eq!(status.json()["has_token"], true);
     for response in [
         status,
-        application.get("/api/v1/prefs").await,
-        application.get("/api/v1/state").await,
+        application
+            .get("/api/v1/prefs")
+            .with_session(&session)
+            .await,
+        application
+            .get("/api/v1/state")
+            .with_session(&session)
+            .await,
         application
             .get("/configuracoes")
             .with_session(&session)
@@ -82,6 +89,7 @@ async fn the_token_needs_a_session_and_is_never_sent_back() {
 
     let prefs = application
         .put("/api/v1/prefs")
+        .with_session(&session)
         .json(json!({ "error_reports": false }))
         .await;
     prefs.assert_ok();

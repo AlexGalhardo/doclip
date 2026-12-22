@@ -1042,7 +1042,8 @@ pub const ULTRAWIDE_MIN_WIDTH: u32 = 1600;
 
 /// Ultrawide desks sit farther from the eye, so 100% zoom there equals 120% elsewhere.
 const ULTRAWIDE_TYPE_SCALE: f32 = 1.2;
-const ULTRAWIDE_SIDEBAR_SCALE: f32 = 1.25;
+/// Expanded sidebar on ultrawide monitors, at 100% zoom.
+const ULTRAWIDE_SIDEBAR_W: f32 = 290.0;
 
 /// Computed responsive layout dimensions and typography scale for a detected monitor / viewport.
 /// Sidebar width is ~20% narrower than earlier releases across every tier.
@@ -1092,7 +1093,7 @@ impl DisplayProfile {
             ultrawide: true,
             base_font_px: scaled(self.base_font_px),
             mono_font_px: scaled(self.mono_font_px),
-            sidebar_w: self.sidebar_w * ULTRAWIDE_SIDEBAR_SCALE,
+            sidebar_w: ULTRAWIDE_SIDEBAR_W,
             sidebar_min_w: scaled(self.sidebar_min_w),
             library_rail_w: scaled(self.library_rail_w),
             library_preview_w: scaled(self.library_preview_w),
@@ -1219,6 +1220,17 @@ impl DisplayProfile {
         let w = target_w.min(max_w).clamp(MIN_WINDOW_WIDTH as u32, 1920);
         let h = target_h.min(max_h).clamp(580, 1100);
         (w as f32, h as f32)
+    }
+
+    /// Sidebar width follows the UI zoom, as its labels and icons do.
+    #[must_use]
+    pub fn sidebar_width(self, collapsed: bool, zoom_pct: u16) -> f32 {
+        let base = if collapsed {
+            self.sidebar_min_w
+        } else {
+            self.sidebar_w
+        };
+        base * f32::from(normalize_zoom_pct(zoom_pct)) / 100.0
     }
 
     #[must_use]
@@ -2239,12 +2251,26 @@ mod tests {
         assert_eq!(wide.tier, flat.tier);
         assert!((wide.base_font_px - flat.base_font_px * 1.2).abs() < 0.001);
         assert!((wide.mono_font_px - flat.mono_font_px * 1.2).abs() < 0.001);
-        assert!((wide.sidebar_w - flat.sidebar_w * 1.25).abs() < 0.001);
+        assert!((285.0..=300.0).contains(&wide.sidebar_w));
+        assert!(wide.sidebar_w > flat.sidebar_w);
+        for (w, h) in [(1920, 991), (2560, 1032), (3440, 1400)] {
+            let window = DisplayProfile::for_window(w, h, 2560, 1080);
+            assert!((285.0..=300.0).contains(&window.sidebar_w), "{w}x{h}");
+        }
 
         // A window that does not span the monitor still counts, unless three columns cannot fit.
         assert!(DisplayProfile::for_window(1920, 991, 2560, 1080).ultrawide);
         assert!(!DisplayProfile::for_window(1280, 720, 2560, 1080).ultrawide);
         assert!(!DisplayProfile::for_window(1920, 800, 1920, 1080).ultrawide);
+    }
+
+    #[test]
+    fn sidebar_width_grows_with_the_interface_zoom() {
+        let wide = DisplayProfile::for_resolution(2560, 1080);
+        assert!((wide.sidebar_width(false, 100) - wide.sidebar_w).abs() < 0.001);
+        assert!((wide.sidebar_width(false, 120) - wide.sidebar_w * 1.2).abs() < 0.001);
+        assert!((wide.sidebar_width(false, 80) - wide.sidebar_w * 0.8).abs() < 0.001);
+        assert!((wide.sidebar_width(true, 120) - wide.sidebar_min_w * 1.2).abs() < 0.001);
     }
 
     #[test]

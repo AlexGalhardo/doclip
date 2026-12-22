@@ -170,7 +170,9 @@ pub fn fetch_github_latest_release_json() -> Result<String, String> {
         return Err("GitHub Releases update check is disabled.".into());
     }
 
-    let mut cmd = Command::new("curl");
+    let mut cmd = Command::new(crate::services::self_update::system_tool(
+        "curl.exe", "curl",
+    ));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;

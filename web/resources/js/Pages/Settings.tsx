@@ -31,6 +31,7 @@ import {
 } from "../types";
 import { LANG_OPTIONS, normalizeLang, t } from "../i18n";
 import { useDisplayProfile } from "../display";
+import { apiFetch } from "../api";
 
 interface SettingsPageProps {
     exports_dir: string;
@@ -63,7 +64,7 @@ export default function Settings({
         const next = { ...prefs, ...patch };
         setPrefs(next);
         try {
-            const resp = await fetch("/api/v1/prefs", {
+            const resp = await apiFetch("/api/v1/prefs", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(patch),
@@ -117,7 +118,7 @@ export default function Settings({
     const handleInstallYtDlp = async () => {
         setInstallingYtDlp(true);
         try {
-            const resp = await fetch("/api/v1/tools/install-ytdlp", { method: "POST" });
+            const resp = await apiFetch("/api/v1/tools/install-ytdlp", { method: "POST" });
             const data = await resp.json();
             if (!resp.ok) {
                 pushToast("error", data.error || "Failed to download yt-dlp.");
@@ -382,7 +383,7 @@ export default function Settings({
                             type="button"
                             onClick={async () => {
                                 try {
-                                    const res = await fetch("/api/v1/updates/check?force=1");
+                                    const res = await apiFetch("/api/v1/updates/check?force=1");
                                     const data = await res.json();
                                     if (data.update_available && data.latest) {
                                         try {

@@ -7,8 +7,7 @@ use laravel::session::Session;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::auth;
-use crate::domain::AuthSession;
+use crate::http::guard::signed_in;
 use crate::telemetry::{self, Reporter, TokenError};
 
 const MAX_BROWSER_MESSAGE_CHARS: usize = 4_000;
@@ -30,7 +29,7 @@ fn reply(status: StatusCode, body: Value) -> Response {
 }
 
 fn reporter(session: &Session) -> Result<&'static Reporter, StatusCode> {
-    if auth::enabled() && session.get::<AuthSession>("auth_user").is_none() {
+    if signed_in(session).is_none() {
         return Err(StatusCode::UNAUTHORIZED);
     }
     telemetry::installed().ok_or(StatusCode::SERVICE_UNAVAILABLE)

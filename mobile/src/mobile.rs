@@ -1147,7 +1147,7 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.set_lbl_delete(tr(lang, "btn.delete").into());
     ui.set_lbl_update_title(tr(lang, "upd.available_title").into());
     ui.set_lbl_update_body(tr(lang, "upd.available_body").into());
-    ui.set_lbl_update_cta(tr(lang, "upd.cta").into());
+    ui.set_lbl_update_cta(tr(lang, "upd.cta_to").into());
     ui.set_lbl_create_account(tr(lang, "auth.create_account").into());
     ui.set_lbl_setup_title(tr(lang, "auth.setup_title").into());
     ui.set_lbl_back_to_login(tr(lang, "auth.back_to_login").into());
@@ -3170,7 +3170,7 @@ pub(crate) fn handle_github_release_json(ui: &DoClipWindow, json_body: &str) {
             info.download_url
         };
         ui.set_remote_update_available(true);
-        ui.set_remote_update_version(info.tag_name.into());
+        ui.set_remote_update_version(info.version.into());
         ui.set_remote_update_url(url.into());
     } else {
         ui.set_remote_update_available(false);

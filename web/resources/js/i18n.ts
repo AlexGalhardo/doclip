@@ -59,9 +59,9 @@ const DICT: Record<string, Record<Lang, string>> = {
     "login.password": { en: "Password", pt: "Senha", es: "Contraseña" },
     "login.submit": { en: "Sign In", pt: "Entrar", es: "Entrar" },
     "login.remember": {
-        en: "Remember username & password",
-        pt: "Salvar usuário e senha",
-        es: "Guardar usuario y contraseña",
+        en: "Remember username",
+        pt: "Lembrar usuário",
+        es: "Recordar usuario",
     },
     "auth.2fa_title": {
         en: "Two-Factor Verification",
@@ -383,15 +383,10 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Atualização disponível",
         es: "Actualización disponible",
     },
-    "upd.available_body": {
-        en: "A new DoClip release is ready on GitHub.",
-        pt: "Uma nova versão do DoClip está pronta no GitHub.",
-        es: "Hay una nueva versión de DoClip en GitHub.",
-    },
-    "upd.cta": {
-        en: "Update",
-        pt: "Atualizar",
-        es: "Actualizar",
+    "upd.cta_to": {
+        en: "Update to",
+        pt: "Atualizar para",
+        es: "Actualizar a",
     },
     "btn.upload_media": {
         en: "Upload Video/Audio",

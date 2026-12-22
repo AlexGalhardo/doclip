@@ -50,6 +50,7 @@ import {
 } from "../playerSession";
 import { MediaSlot } from "../components/MediaSlot";
 import { PlayerBar, useIsFullscreen } from "../components/PlayerControls";
+import { apiFetch } from "../api";
 
 interface LibraryPageProps {
     vaults: VaultFolder[];
@@ -252,7 +253,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     };
 
     const handleExtractMp3 = async (assetId: number) => {
-        const res = await fetch(`/api/v1/assets/${assetId}/extract-mp3`, { method: "POST" });
+        const res = await apiFetch(`/api/v1/assets/${assetId}/extract-mp3`, { method: "POST" });
         const data = await res.json();
         if (!res.ok) {
             pushToast("error", data.error || "Failed to extract .mp3 audio.");
@@ -264,7 +265,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
     const handleDeleteAsset = async (asset: MediaAsset) => {
         if (!confirm(`Delete "${asset.file_name}" permanently from disk and SQLite?`)) return;
-        const res = await fetch(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
+        const res = await apiFetch(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
         if (!res.ok) {
             pushToast("error", "Failed to delete asset.");
             return;
@@ -283,7 +284,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             pushToast("error", "Playlist folder name must use snake_case.");
             return;
         }
-        const res = await fetch("/api/v1/vaults", {
+        const res = await apiFetch("/api/v1/vaults", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: clean, description: newFolderDesc }),
@@ -307,7 +308,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             pushToast("error", "Category name cannot be empty.");
             return;
         }
-        const res = await fetch("/api/v1/categories", {
+        const res = await apiFetch("/api/v1/categories", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: clean }),
@@ -357,7 +358,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             if (uploadName.trim()) {
                 form.append("custom_name", uploadName.trim());
             }
-            const res = await fetch("/api/v1/assets/upload", {
+            const res = await apiFetch("/api/v1/assets/upload", {
                 method: "POST",
                 body: form,
             });
@@ -387,7 +388,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         }
         setCompressing(true);
         try {
-            const res = await fetch("/api/v1/assets/compress", {
+            const res = await apiFetch("/api/v1/assets/compress", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -422,7 +423,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         }
         const form = new FormData();
         form.append("cover", file);
-        const res = await fetch(`/api/v1/vaults/${selectedVault.id}/cover`, {
+        const res = await apiFetch(`/api/v1/vaults/${selectedVault.id}/cover`, {
             method: "POST",
             body: form,
         });
@@ -441,7 +442,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     const handleSaveEditAsset = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!editingAsset) return;
-        const res = await fetch(`/api/v1/assets/${editingAsset.id}`, {
+        const res = await apiFetch(`/api/v1/assets/${editingAsset.id}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

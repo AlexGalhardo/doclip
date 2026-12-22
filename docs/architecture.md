@@ -30,6 +30,16 @@ Each target includes `shared/` modules via `#[path = "../../shared/..."]` inside
 
 ## Targets
 
-1. **Desktop (`desktop/`):** Native GPUI Kit desktop application featuring a collapsible sidebar, 3-column Home workspace (Folders | Assets | Live Playable Preview), clickable YouTube-style timeline scrubber, visual mouse-drag crop, floating top-right Toast notifications, and local auto-upgrade (`services/updater.rs`).
-2. **Web (`web/`):** Full-stack `laravel-rust` + Inertia.js server embedding the compiled React + Tailwind CSS v4 bundle (`include_bytes!`), serving `/media/{id}` with HTTP Range `206` support and a complete `/api/v1/*` JSON REST API.
-3. **Mobile (`mobile/`):** Native Android APK built with Slint Kit and `cargo apk2`, using an in-process SQLite backend, native Android `VideoView` playback (with playback speed up to 2x), native `MediaMuxer` trim/60s split, a **standalone embedded `yt-dlp` + CPython 3.12 + QuickJS + FFmpeg ARM64 runtime** for zero-config on-device downloads (see [`docs/mobile-ytdlp-architecture.md`](./mobile-ytdlp-architecture.md)), and an optional PC LAN server override.
+1. **Desktop (`desktop/`):** Native GPUI Kit desktop application featuring a collapsible sidebar, 3-column Home workspace (Folders | Assets | Live Playable Preview), clickable YouTube-style timeline scrubber, visual mouse-drag crop, floating top-right Toast notifications, local auto-upgrade (`services/updater.rs`), and in-app update to newer GitHub releases on Windows (`services/self_update.rs`). The sidebar never scrolls: its rows shrink to the window height.
+2. **Web (`web/`):** Full-stack `laravel-rust` + Inertia.js server embedding the compiled React + Tailwind CSS v4 bundle (`include_bytes!`), serving `/media/{id}` with HTTP Range `206` support and a complete `/api/v1/*` JSON REST API. Access rules are in [Web access control](#web-access-control).
+3. **Mobile (`mobile/`):** Native Android APK built with Slint Kit and `cargo apk2`, using an in-process SQLite backend, native Android `VideoView` playback (with playback speed up to 2x), native `MediaMuxer` trim/60s split, a **standalone embedded `yt-dlp` + CPython 3.12 + QuickJS + FFmpeg ARM64 runtime** for zero-config on-device downloads (see [`docs/mobile-ytdlp-architecture.md`](./mobile-ytdlp-architecture.md)), and a PC LAN server override that the web server currently refuses.
+
+## Web access control
+
+- The server listens on `127.0.0.1:8080`. `--host` / `DOCLIP_HOST` and `--port` / `DOCLIP_PORT` override it; an address that cannot be bound stops the startup.
+- Only the `localhost` and `127.0.0.1` host names are accepted, which also blocks DNS rebinding. The `Host` header is chosen by the client, so this is not what protects the data.
+- `/api/v1/*`, `/media`, `/thumb`, `/filmstrip`, `/vault-cover` and `/telemetry` need a signed-in session (`401` without one). State-changing requests also need the same origin or the CSRF token (`403`); the frontend uses `apiFetch` (`web/resources/js/api.ts`).
+- Creating an account and signing in with the seeded `alex123` password work only from the computer running the server.
+- The server never sends or stores a password for the "remember" option: the browser keeps the username in `localStorage` and its password manager keeps the password.
+- Enabling 2FA needs the current password; an active secret can only be replaced after disabling it (enforced in `shared/store.rs` for all targets).
+- A build with `AUTH_ENABLED=false` skips the session requirement.

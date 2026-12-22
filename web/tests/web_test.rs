@@ -134,6 +134,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .expect("store checks");
 
     // 4. HTTP checks: embedded assets, login page, and API state
+    let session = json!({ "auth_user": { "username": "alex", "is_admin": true } });
     let js_resp = application.get("/assets/app.js").await;
     js_resp.assert_ok();
 
@@ -143,7 +144,10 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     let login_resp = application.get("/login").await;
     login_resp.assert_ok();
 
-    let state_resp = application.get("/api/v1/state").await;
+    let state_resp = application
+        .get("/api/v1/state")
+        .with_session(&session)
+        .await;
     state_resp.assert_ok();
     let state_json: serde_json::Value = state_resp.json();
     assert!(
@@ -163,6 +167,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     // Category API: UPPERCASE alphanumeric, rejects special chars and duplicates
     let cat_ok = application
         .post("/api/v1/categories")
+        .with_session(&session)
         .json(json!({ "name": "novos memes 2026" }))
         .await;
     cat_ok.assert_created();
@@ -171,12 +176,14 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
     let cat_bad = application
         .post("/api/v1/categories")
+        .with_session(&session)
         .json(json!({ "name": "invalido@2026!" }))
         .await;
     cat_bad.assert_unprocessable();
 
     let cat_dup = application
         .post("/api/v1/categories")
+        .with_session(&session)
         .json(json!({ "name": "NOVOS MEMES 2026" }))
         .await;
     cat_dup.assert_unprocessable();
@@ -187,6 +194,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .expect("at least one vault exists");
     let bad_dl = application
         .post("/api/v1/downloads")
+        .with_session(&session)
         .json(json!({
             "platform": "youtube",
             "url": "https://tiktok.com/@x/video/1",
@@ -200,6 +208,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     // 6. Rejects empty custom_name (filename is mandatory)
     let missing_name = application
         .post("/api/v1/downloads")
+        .with_session(&session)
         .json(json!({
             "platform": "youtube",
             "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -213,6 +222,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     // 7. Persists zoom, fullscreen, auto_upgrade and lang via /api/v1/prefs
     let prefs_put = application
         .put("/api/v1/prefs")
+        .with_session(&session)
         .json(json!({
             "zoom_pct": 120,
             "fullscreen": true,
@@ -234,6 +244,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     // 8. Subfolder creation (max 2 levels) + History API
     let games_create = application
         .post("/api/v1/vaults")
+        .with_session(&session)
         .json(json!({
             "name": "games",
             "description": "Games parent folder"
@@ -245,6 +256,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
     let sub_ok = application
         .post("/api/v1/vaults")
+        .with_session(&session)
         .json(json!({
             "name": "gta6",
             "parent_vault_id": games_id,
@@ -259,6 +271,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     // Level 3 must be rejected
     let sub_too_deep = application
         .post("/api/v1/vaults")
+        .with_session(&session)
         .json(json!({
             "name": "trailer",
             "parent_vault_id": sub_id,
@@ -268,7 +281,10 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     sub_too_deep.assert_unprocessable();
 
     // History API returns recorded actions
-    let hist_resp = application.get("/api/v1/history").await;
+    let hist_resp = application
+        .get("/api/v1/history")
+        .with_session(&session)
+        .await;
     hist_resp.assert_ok();
     let hist_json: serde_json::Value = hist_resp.json();
     let entries = hist_json["entries"].as_array().expect("entries array");
@@ -338,6 +354,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
     let pl_src_resp = application
         .post("/api/v1/vaults")
+        .with_session(&session)
         .json(json!({ "name": "pl_origem", "description": "Origem" }))
         .await;
     pl_src_resp.assert_created();
@@ -347,6 +364,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
     let pl_dst_resp = application
         .post("/api/v1/vaults")
+        .with_session(&session)
         .json(json!({ "name": "pl_destino", "description": "Destino" }))
         .await;
     pl_dst_resp.assert_created();
@@ -356,6 +374,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
     let cat_src_resp = application
         .post("/api/v1/categories")
+        .with_session(&session)
         .json(json!({ "name": "cat origem" }))
         .await;
     cat_src_resp.assert_created();
@@ -365,6 +384,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
     let cat_dst_resp = application
         .post("/api/v1/categories")
+        .with_session(&session)
         .json(json!({ "name": "cat destino" }))
         .await;
     cat_dst_resp.assert_created();
@@ -374,6 +394,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
 
     let cat_ren_resp = application
         .put(format!("/api/v1/categories/{cat_src_id}"))
+        .with_session(&session)
         .json(json!({ "name": "cat renomeada" }))
         .await;
     cat_ren_resp.assert_ok();
@@ -411,6 +432,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .delete(format!(
             "/api/v1/categories/{cat_src_id}?target_category_id={cat_dst_id}"
         ))
+        .with_session(&session)
         .await;
     del_cat_resp.assert_ok();
     assert_eq!(del_cat_resp.json()["moved"], 1);
@@ -419,6 +441,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .delete(format!(
             "/api/v1/vaults/{pl_src_id}?delete_disk=true&target_vault_id={pl_dst_id}"
         ))
+        .with_session(&session)
         .await;
     del_vault_resp.assert_ok();
     assert_eq!(del_vault_resp.json()["moved"], 1);
@@ -448,21 +471,29 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .await
         .expect("verify transferred asset and cover");
 
-    let cover_resp = application.get(format!("/vault-cover/{pl_dst_id}")).await;
+    let cover_resp = application
+        .get(format!("/vault-cover/{pl_dst_id}"))
+        .with_session(&session)
+        .await;
     cover_resp.assert_ok();
 
     let clear_cover_resp = application
         .delete(format!("/api/v1/vaults/{pl_dst_id}/cover"))
+        .with_session(&session)
         .await;
     clear_cover_resp.assert_ok();
 
     // 8. Auto-logout default (30 min) & API persistence + Register (strong password + 5 backup codes) + Backup Code Recovery
-    let prefs_get = application.get("/api/v1/prefs").await;
+    let prefs_get = application
+        .get("/api/v1/prefs")
+        .with_session(&session)
+        .await;
     prefs_get.assert_ok();
     assert_eq!(prefs_get.json()["prefs"]["auto_logout_mins"], 30);
 
     let prefs_put = application
         .put("/api/v1/prefs")
+        .with_session(&session)
         .json(json!({ "auto_logout_mins": 60 }))
         .await;
     prefs_put.assert_ok();

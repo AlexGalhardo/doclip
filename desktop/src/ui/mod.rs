@@ -12,9 +12,11 @@ pub mod mini_player;
 pub mod modals;
 pub mod player_controls;
 pub mod preview;
+pub mod sidebar;
 pub mod split60;
 pub mod studio;
 pub mod two_factor;
+pub mod update;
 pub mod vault;
 
 use std::path::PathBuf;
@@ -27,7 +29,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -47,8 +49,7 @@ use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::{LiveVideoStream, VideoQuality};
 use crate::telemetry;
-use crate::ui::assets::LOGO_ASSET_PATH;
-use crate::ui::common::{PageId, accent_fg, apply_theme_and_zoom, indigo_soft};
+use crate::ui::common::{PageId, apply_theme_and_zoom};
 use crate::ui::configuracoes::render_configuracoes_page;
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{
@@ -66,23 +67,11 @@ use crate::ui::mini_player::{
 use crate::ui::modals::{ActiveModal, ManageTab, ModalInputs, render_active_modal};
 use crate::ui::player_controls::{PlayerSliders, PlayerTarget};
 use crate::ui::preview::{LocalPreview, PreviewState, render_video_fullscreen};
+use crate::ui::sidebar::render_sidebar;
 use crate::ui::split60::{Split60UiState, chosen_parts, render_split60_page};
 use crate::ui::studio::Filmstrip;
+use crate::ui::update::UpdateUiState;
 use crate::ui::vault::{VaultUiState, render_vault_page};
-
-const SIDEBAR_MAIN_ITEMS: &[(PageId, IconName)] = &[
-    (PageId::Vault, IconName::FolderOpen),
-    (PageId::Library, IconName::BookOpen),
-    (PageId::YouTube, IconName::Play),
-    (PageId::X, IconName::Globe),
-    (PageId::Reddit, IconName::Inbox),
-    (PageId::Instagram, IconName::Frame),
-    (PageId::TikTok, IconName::GalleryVerticalEnd),
-    (PageId::EditVideo, IconName::Settings2),
-    (PageId::Split60, IconName::RotateCw),
-    (PageId::History, IconName::RefreshCw),
-    (PageId::Mcp, IconName::SquareTerminal),
-];
 
 pub struct LogoutRequested;
 
@@ -93,6 +82,8 @@ pub struct VideoFullscreen {
 }
 
 /// Root authenticated GPUI Kit application for DoClip Desktop.
+const UPDATE_CHECK_RETRY_SECS: u64 = 300;
+
 pub struct DoClipApp {
     pub backend: DesktopBackend,
     pub snapshot: VaultSnapshot,
@@ -117,6 +108,7 @@ pub struct DoClipApp {
     pub update_check: Option<UpdateCheckResult>,
     pub remote_update: Option<RemoteReleaseInfo>,
     pub update_error: Option<String>,
+    pub update_ui: UpdateUiState,
     pub active_page: PageId,
     pub installing_yt_dlp: bool,
     pub uploading_media: bool,
@@ -317,6 +309,7 @@ impl DoClipApp {
             update_check: None,
             remote_update: None,
             update_error: None,
+            update_ui: UpdateUiState::default(),
             active_page: PageId::Vault,
             installing_yt_dlp: false,
             uploading_media: false,
@@ -351,6 +344,7 @@ impl DoClipApp {
             _display_poll_task: None,
         };
         app.start_auto_upgrade_monitor(cx);
+        app.start_update_pulse(cx);
         app.start_idle_logout_monitor(cx);
         app.start_display_monitor(window, cx);
         app.start_report_monitor(window, cx);
@@ -512,6 +506,12 @@ impl DoClipApp {
         self.accent = accent;
         self.persist_prefs();
         cx.notify();
+    }
+
+    /// Sidebar width for the current collapse state and UI zoom.
+    pub(crate) fn sidebar_width(&self) -> f32 {
+        self.display_profile
+            .sidebar_width(self.side_min, self.zoom_pct)
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -680,6 +680,7 @@ impl DoClipApp {
     pub fn start_auto_upgrade_monitor(&mut self, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |this, cx| {
             loop {
+                let mut wait_secs = AUTO_UPGRADE_CHECK_INTERVAL_SECS;
                 let should_check = this
                     .read_with(cx, |app, _| app.auto_upgrade)
                     .unwrap_or(false);
@@ -704,10 +705,13 @@ impl DoClipApp {
                             app.remote_update = remote_opt;
                             cx.notify();
                         });
+                    } else {
+                        // Offline or over GitHub's anonymous rate limit: try again soon.
+                        wait_secs = UPDATE_CHECK_RETRY_SECS;
                     }
                 }
                 cx.background_executor()
-                    .timer(Duration::from_secs(AUTO_UPGRADE_CHECK_INTERVAL_SECS))
+                    .timer(Duration::from_secs(wait_secs))
                     .await;
             }
         });
@@ -781,32 +785,6 @@ impl DoClipApp {
             "Auto-upgrade disabled."
         };
         self.toast_success(msg, window, cx);
-    }
-
-    pub fn trigger_remote_upgrade(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(UpdateCheckResult::Available(local)) = self.update_check.clone() {
-            self.apply_local_update(local, window, cx);
-            return;
-        }
-        let url = self
-            .remote_update
-            .as_ref()
-            .map(|r| {
-                if !r.download_url.is_empty() {
-                    r.download_url.clone()
-                } else {
-                    r.html_url.clone()
-                }
-            })
-            .unwrap_or_else(|| crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL.to_string());
-        match updater::open_release_upgrade_url(&url) {
-            Ok(()) => self.toast_success(
-                "Opening GitHub Releases to download the latest DoClip version...",
-                window,
-                cx,
-            ),
-            Err(err) => self.toast_error(err, window, cx),
-        }
     }
 
     pub fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2331,11 +2309,8 @@ impl Render for DoClipApp {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let border = theme.border;
-        let dark = self.dark;
         let lang = self.lang;
-        let side_min = self.side_min;
         let active_page = self.active_page;
-        let cfg_active = active_page == PageId::Configuracoes;
         let dp = self.display_profile;
         let compact = dp.is_compact();
 
@@ -2359,410 +2334,7 @@ impl Render for DoClipApp {
                     .size_full()
                     .bg(theme.background)
                     .text_color(theme.foreground)
-                    // Collapsible Sidebar (~20% slimmer, responsive across all 10 monitor tiers)
-                    .child(
-                        v_flex()
-                            .w(if side_min {
-                                px(dp.sidebar_min_w)
-                            } else {
-                                px(dp.sidebar_w)
-                            })
-                            .h_full()
-                            .flex_shrink_0()
-                            .border_r_1()
-                            .border_color(border)
-                            .bg(theme.secondary)
-                            .p_2()
-                            .justify_between()
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .gap_3()
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .when(!side_min, |el| el.justify_between())
-                                            .when(side_min, |el| {
-                                                el.justify_center().flex_col().gap_2()
-                                            })
-                                            .px_1()
-                                            .py_1()
-                                            .child(
-                                                h_flex()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .child(
-                                                        img(LOGO_ASSET_PATH)
-                                                            .size(px(32.))
-                                                            .rounded_sm()
-                                                            .object_fit(ObjectFit::Contain),
-                                                    )
-                                                    .when(!side_min, |el| {
-                                                        el.child(
-                                                            div()
-                                                                .text_base()
-                                                                .font_bold()
-                                                                .child("DoClip"),
-                                                        )
-                                                    }),
-                                            )
-                                            .child(
-                                                Button::new("btn-toggle-sidebar")
-                                                    .ghost()
-                                                    .xsmall()
-                                                    .icon(if side_min {
-                                                        IconName::ChevronRight
-                                                    } else {
-                                                        IconName::ChevronLeft
-                                                    })
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.toggle_sidebar(cx);
-                                                    })),
-                                            ),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_h_0()
-                                            .overflow_y_scrollbar()
-                                            .gap_1()
-                                            .children(SIDEBAR_MAIN_ITEMS.iter().map(
-                                                |(page, icon)| {
-                                                    let p = *page;
-                                                    let is_active = active_page == p;
-                                                    h_flex()
-                                                        .id(format!("nav-{p:?}"))
-                                                        .items_center()
-                                                        .when(side_min, |el| el.justify_center())
-                                                        .gap_2p5()
-                                                        .px_2p5()
-                                                        .when(compact, |el| el.py_1p5())
-                                                        .when(!compact, |el| el.py_2())
-                                                        .rounded_sm()
-                                                        .cursor_pointer()
-                                                        .bg(if is_active {
-                                                            accent_fg(dark)
-                                                        } else {
-                                                            gpui_kit::transparent_black()
-                                                        })
-                                                        .text_color(if is_active {
-                                                            if dark {
-                                                                gpui_kit::black()
-                                                            } else {
-                                                                gpui_kit::white()
-                                                            }
-                                                        } else {
-                                                            theme.foreground
-                                                        })
-                                                        .hover(|s| {
-                                                            s.bg(if is_active {
-                                                                accent_fg(dark)
-                                                            } else {
-                                                                indigo_soft(dark)
-                                                            })
-                                                        })
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                this.navigate_to(p, window, cx);
-                                                            },
-                                                        ))
-                                                        .child(Icon::new(icon.clone()))
-                                                        .when(!side_min, |el| {
-                                                            el.child(
-                                                                div()
-                                                                    .text_sm()
-                                                                    .font_medium()
-                                                                    .child(p.label_for(lang)),
-                                                            )
-                                                        })
-                                                },
-                                            )),
-                                    ),
-                            )
-                            // Eye-catching vibrant orange GitHub Release update alert in sidebar
-                            .when_some(
-                                self.remote_update
-                                    .as_ref()
-                                    .map(|r| r.tag_name.clone())
-                                    .or_else(|| match &self.update_check {
-                                        Some(UpdateCheckResult::Available(u)) => {
-                                            Some(u.build_display.clone())
-                                        }
-                                        _ => None,
-                                    }),
-                                |sidebar, new_tag| {
-                                    let orange = Hsla::from(rgb(0xf97316));
-                                    let orange_hover = Hsla::from(rgb(0xea580c));
-                                    let orange_bg = if dark {
-                                        Hsla::from(rgb(0x2c1404))
-                                    } else {
-                                        Hsla::from(rgb(0xfff7ed))
-                                    };
-                                    let orange_text = if dark {
-                                        Hsla::from(rgb(0xfdba74))
-                                    } else {
-                                        Hsla::from(rgb(0xc2410c))
-                                    };
-                                    if side_min {
-                                        sidebar.child(
-                                            h_flex()
-                                                .id("side-update-cta-min")
-                                                .mb_2()
-                                                .justify_center()
-                                                .items_center()
-                                                .py_2()
-                                                .rounded_sm()
-                                                .bg(orange)
-                                                .hover(|s| s.bg(orange_hover))
-                                                .text_color(gpui_kit::white())
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.trigger_remote_upgrade(window, cx);
-                                                }))
-                                                .child(Icon::new(IconName::ArrowUp)),
-                                        )
-                                    } else {
-                                        sidebar.child(
-                                            v_flex()
-                                                .mb_2()
-                                                .p_2p5()
-                                                .gap_1p5()
-                                                .rounded_md()
-                                                .border_2()
-                                                .border_color(orange)
-                                                .bg(orange_bg)
-                                                .child(
-                                                    h_flex()
-                                                        .items_center()
-                                                        .justify_between()
-                                                        .gap_1()
-                                                        .child(
-                                                            div()
-                                                                .text_xs()
-                                                                .font_bold()
-                                                                .text_color(orange)
-                                                                .child(tr(
-                                                                    lang,
-                                                                    "upd.available_title",
-                                                                )),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .px_1p5()
-                                                                .py_0p5()
-                                                                .rounded_full()
-                                                                .bg(orange)
-                                                                .text_xs()
-                                                                .font_bold()
-                                                                .text_color(gpui_kit::white())
-                                                                .child(new_tag),
-                                                        ),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(orange_text)
-                                                        .child(tr(lang, "upd.available_body")),
-                                                )
-                                                .child(
-                                                    h_flex()
-                                                        .id("side-update-cta")
-                                                        .mt_1()
-                                                        .w_full()
-                                                        .py_1p5()
-                                                        .gap_1p5()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .rounded_sm()
-                                                        .bg(orange)
-                                                        .hover(|s| s.bg(orange_hover))
-                                                        .text_color(gpui_kit::white())
-                                                        .text_xs()
-                                                        .font_bold()
-                                                        .cursor_pointer()
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.trigger_remote_upgrade(
-                                                                    window, cx,
-                                                                );
-                                                            },
-                                                        ))
-                                                        .child(Icon::new(IconName::ArrowUp))
-                                                        .child(tr(lang, "upd.cta")),
-                                                ),
-                                        )
-                                    }
-                                },
-                            )
-                            // Patrimonio-style sidebar footer with <hr/>, Settings, Theme, User+Logout (NO Build badge!)
-                            .child(
-                                v_flex()
-                                    .when(compact, |el| el.pt_2().gap_1())
-                                    .when(!compact, |el| el.pt_3().gap_1p5())
-                                    .border_t_1()
-                                    .border_color(border)
-                                    .child(
-                                        h_flex()
-                                            .id("nav-footer-settings")
-                                            .items_center()
-                                            .when(side_min, |el| el.justify_center())
-                                            .gap_2p5()
-                                            .px_2p5()
-                                            .when(compact, |el| el.py_1p5())
-                                            .when(!compact, |el| el.py_2())
-                                            .rounded_sm()
-                                            .cursor_pointer()
-                                            .bg(if cfg_active {
-                                                accent_fg(dark)
-                                            } else {
-                                                gpui_kit::transparent_black()
-                                            })
-                                            .text_color(if cfg_active {
-                                                if dark {
-                                                    gpui_kit::black()
-                                                } else {
-                                                    gpui_kit::white()
-                                                }
-                                            } else {
-                                                theme.foreground
-                                            })
-                                            .hover(|s| {
-                                                s.bg(if cfg_active {
-                                                    accent_fg(dark)
-                                                } else {
-                                                    indigo_soft(dark)
-                                                })
-                                            })
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.navigate_to(PageId::Configuracoes, window, cx);
-                                            }))
-                                            .child(Icon::new(IconName::Settings))
-                                            .when(!side_min, |el| {
-                                                el.child(
-                                                    div()
-                                                        .text_sm()
-                                                        .font_medium()
-                                                        .child(tr(lang, "nav.settings")),
-                                                )
-                                            }),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .id("footer-theme-toggle")
-                                            .items_center()
-                                            .when(side_min, |el| el.justify_center())
-                                            .gap_2p5()
-                                            .px_2p5()
-                                            .when(compact, |el| el.py_1p5())
-                                            .when(!compact, |el| el.py_2())
-                                            .rounded_sm()
-                                            .cursor_pointer()
-                                            .hover(|s| s.bg(indigo_soft(dark)))
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.toggle_theme(window, cx);
-                                            }))
-                                            .child(Icon::new(if dark {
-                                                IconName::Sun
-                                            } else {
-                                                IconName::Moon
-                                            }))
-                                            .when(!side_min, |el| {
-                                                el.child(div().text_sm().font_medium().child(
-                                                    if dark {
-                                                        tr(lang, "theme.light")
-                                                    } else {
-                                                        tr(lang, "theme.dark")
-                                                    },
-                                                ))
-                                            }),
-                                    )
-                                    .when(!side_min, |footer| {
-                                        footer.child(
-                                            h_flex()
-                                                .mt_1()
-                                                .px_2p5()
-                                                .py_1p5()
-                                                .rounded_md()
-                                                .bg(theme.background)
-                                                .border_1()
-                                                .border_color(border)
-                                                .items_center()
-                                                .justify_between()
-                                                .gap_2()
-                                                .child(
-                                                    h_flex()
-                                                        .items_center()
-                                                        .gap_2()
-                                                        .min_w_0()
-                                                        .flex_1()
-                                                        .child(
-                                                            Icon::new(IconName::CircleUser)
-                                                                .small()
-                                                                .text_color(accent_fg(dark)),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .min_w_0()
-                                                                .text_xs()
-                                                                .font_semibold()
-                                                                .truncate()
-                                                                .child(
-                                                                    self.session.username.clone(),
-                                                                ),
-                                                        ),
-                                                )
-                                                .when(self.auth_enabled, |row| {
-                                                    row.child(
-                                                        Button::new("side-logout")
-                                                            .outline()
-                                                            .xsmall()
-                                                            .icon(IconName::ArrowLeft)
-                                                            .label(tr(lang, "auth.logout"))
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.stop_video_player(
-                                                                        window, cx,
-                                                                    );
-                                                                    this.preview.clear();
-                                                                    cx.emit(LogoutRequested);
-                                                                },
-                                                            )),
-                                                    )
-                                                }),
-                                        )
-                                    })
-                                    .when(side_min && self.auth_enabled, |footer| {
-                                        footer.child(
-                                            h_flex().justify_center().pt_1().child(
-                                                Button::new("side-logout-min")
-                                                    .outline()
-                                                    .xsmall()
-                                                    .icon(IconName::ArrowLeft)
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.stop_video_player(window, cx);
-                                                            this.preview.clear();
-                                                            cx.emit(LogoutRequested);
-                                                        },
-                                                    )),
-                                            ),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .pt_1()
-                                            .text_center()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .child(if side_min {
-                                                format!("v{}", env!("CARGO_PKG_VERSION"))
-                                            } else {
-                                                format!("Build {}", env!("CARGO_PKG_VERSION"))
-                                            }),
-                                    ),
-                            ),
-                    )
+                    .child(render_sidebar(self, window, cx))
                     // Main workspace area (NO fixed status/error banners — floating top-right Toasts only!)
                     .child(
                         v_flex()

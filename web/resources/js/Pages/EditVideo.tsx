@@ -27,6 +27,7 @@ import {
     pushToast,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { apiFetch } from "../api";
 
 interface EditVideoProps {
     vaults: VaultFolder[];
@@ -190,13 +191,13 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                 form.append("output_name", outputName);
                 form.append("vault_id", String(targetVaultId));
                 if (categoryId) form.append("category_id", String(categoryId));
-                resp = await fetch("/api/v1/edit-video/upload", { method: "POST", body: form });
+                resp = await apiFetch("/api/v1/edit-video/upload", { method: "POST", body: form });
             } else {
                 if (!selectedAsset) {
                     pushToast("warning", t(lang, "edit.pick_hint"));
                     return;
                 }
-                resp = await fetch("/api/v1/edit-video", {
+                resp = await apiFetch("/api/v1/edit-video", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({

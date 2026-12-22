@@ -2,7 +2,7 @@
 
 DoClip Mobile (`mobile/`) runs **`yt-dlp`**, **CPython 3.12**, **QuickJS**, and **FFmpeg/FFprobe** directly on the Android device (`aarch64-linux-android` / `arm64-v8a`), enabling zero-configuration downloads from all 5 supported platforms (YouTube, X.com, Reddit, Instagram, and TikTok) over Wi-Fi or mobile data (4G/5G) without requiring a PC LAN server.
 
-An optional **PC LAN Server URL** remains available in **Settings → Optional PC LAN Bridge (Override)** for users who prefer offloading downloads to a desktop `doclip-web` instance.
+**The PC LAN bridge does not work today.** The field is still in **Settings → Optional PC LAN Bridge (Override)**, but `doclip-web` refuses it: it listens on `127.0.0.1` by default, accepts only the `localhost` / `127.0.0.1` host names (so a request to the PC's LAN address gets `400`), and `/api/v1` requires a signed-in browser session, which the app does not have (`401`). Leave the field empty; downloads run on the device. Restoring the bridge needs a way to authenticate the phone, which does not exist yet.
 
 ---
 

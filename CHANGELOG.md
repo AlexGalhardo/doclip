@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-22
+
+### Added
+
+- **In-app update on Windows:** clicking **Update to X.Y.Z** downloads the release with a 0–100% progress bar, checks its size and SHA-256 against the GitHub release, replaces the app (or runs the installer silently) and starts the new version with the same arguments. It applies from 0.16.0 on; older versions still need one manual download.
+
+### Changed
+
+- **Update notice:** the sidebar card is now a single pulsing orange button (still under `prefers-reduced-motion` on the web).
+- **Sidebar:** wider on ultrawide screens, grows with the interface zoom and never scrolls, down to the 1024×600 minimum window.
+- **Web server binds `127.0.0.1` by default** (`DOCLIP_HOST` or `--host` to change it).
+
+### Security
+
+- The web login page no longer sends the saved password (or username) to the browser. "Remember" keeps only the username in that browser.
+- `/api/v1/*` and the media routes require a signed-in session and CSRF protection.
+- 2FA can only be enabled with the current password, and an active secret cannot be overwritten.
+- Creating an account and signing in with the default password work only from the computer running the server.
+
+**Upgrading:** if the 0.15.0 web server ran on a network you do not trust with "remember me" on, change that password.
+
 ## [0.15.0] - 2026-12-22
 
 ### Added

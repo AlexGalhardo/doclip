@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { pushToast } from "./types";
+import { apiFetch } from "./api";
 
 export const DEFAULT_VOLUME_PCT = 85;
 const SAVE_DELAY_MS = 400;
@@ -34,7 +35,7 @@ function scheduleSave(pct: number): void {
     window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(async () => {
         try {
-            const resp = await fetch("/api/v1/prefs", {
+            const resp = await apiFetch("/api/v1/prefs", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ volume_pct: pct }),

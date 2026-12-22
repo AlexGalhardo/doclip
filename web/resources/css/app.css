@@ -65,6 +65,35 @@ input[type="range"].player-range {
     accent-color: var(--accent);
 }
 
+/* Sidebar update button: one smooth pulse every 1.2 s, well under three flashes per second. */
+.update-pulse {
+    color: #ffffff;
+    background-color: #f97316;
+    border: 2px solid #f97316;
+    animation: update-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes update-pulse {
+    0%,
+    100% {
+        background-color: #f97316;
+        border-color: #f97316;
+        box-shadow: 0 0 0 0 rgb(249 115 22 / 0.6);
+    }
+
+    50% {
+        background-color: #9a3412;
+        border-color: #fdba74;
+        box-shadow: 0 0 0 4px rgb(249 115 22 / 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .update-pulse {
+        animation: none;
+    }
+}
+
 .bg-black input[type="range"].player-range {
     accent-color: var(--accent-on-dark);
 }

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { csrfHeaders } from "./api";
 import { Lang, t } from "./i18n";
 import { pushToast } from "./types";
 
@@ -19,16 +20,9 @@ const PROMPT_POLL_MS = 10_000;
 const EXPECTED =
     /failed to fetch|networkerror|load failed|aborterror|resizeobserver|notallowederror|play\(\) request|script error|(?:chrome|moz|safari-web)-extension:/i;
 
-/**
- * Headers for the session routes. Over plain HTTP on the LAN the browser sends no
- * `Sec-Fetch-Site`, so the CSRF check needs the token from the cookie.
- */
+/** Headers for the JSON calls to the session routes. */
 export function sessionHeaders(): Record<string, string> {
-    const token = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1];
-    return {
-        "Content-Type": "application/json",
-        ...(token ? { "X-XSRF-TOKEN": decodeURIComponent(token) } : {}),
-    };
+    return { "Content-Type": "application/json", ...csrfHeaders() };
 }
 
 /** Text of an uncaught error without the server address, or `null` when it is not worth filing. */

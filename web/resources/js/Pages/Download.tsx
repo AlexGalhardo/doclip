@@ -29,6 +29,7 @@ import {
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { useDisplayProfile } from "../display";
+import { apiFetch } from "../api";
 
 interface DownloadPageProps {
     platform: string;
@@ -85,7 +86,7 @@ export default function Download({
         setCookiesBrowser(browser);
         setCookiesFile(file);
         try {
-            const resp = await fetch("/api/v1/prefs", {
+            const resp = await apiFetch("/api/v1/prefs", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -141,7 +142,7 @@ export default function Download({
         setStage({ kind: "stage1" });
 
         try {
-            const probeResp = await fetch("/api/v1/downloads/probe", {
+            const probeResp = await apiFetch("/api/v1/downloads/probe", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ platform, url }),
@@ -155,7 +156,7 @@ export default function Download({
             setRemotePreview(probeData as RemotePreviewInfo);
             setStage({ kind: "stage2", percent: 0 });
 
-            const startResp = await fetch("/api/v1/downloads/start", {
+            const startResp = await apiFetch("/api/v1/downloads/start", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -179,7 +180,7 @@ export default function Download({
             let done = false;
             while (!done) {
                 await new Promise((r) => setTimeout(r, 250));
-                const pollResp = await fetch(`/api/v1/downloads/jobs/${jobId}`);
+                const pollResp = await apiFetch(`/api/v1/downloads/jobs/${jobId}`);
                 const pollData = await pollResp.json();
                 if (!pollResp.ok) {
                     pushToast("error", pollData.error || "Progress polling error.");
