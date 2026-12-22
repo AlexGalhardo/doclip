@@ -3681,7 +3681,7 @@ export component DoClipWindow inherits Window {
                                         padding: 14px;
                                         spacing: 8px;
                                         Text {
-                                            text: "Two-Factor Authentication (2FA — 100% Offline)";
+                                            text: "Two-Factor Authentication (2FA — Optional, 100% Offline)";
                                             font-size: 14px;
                                             font-weight: 700;
                                             color: root.fg-text;
@@ -3689,8 +3689,8 @@ export component DoClipWindow inherits Window {
                                         }
                                         Text {
                                             text: root.totp-enabled
-                                                ? "Enabled (Google Authenticator / TOTP)"
-                                                : "Protect your local account with Google Authenticator, Aegis, or Authy (100% offline).";
+                                                ? "@" + root.current-user + " · Enabled (Google Authenticator / TOTP)"
+                                                : "@" + root.current-user + " · Disabled by default (optional). Protect your signed-in account 100% offline with Google Authenticator, Aegis, or Authy.";
                                             font-size: 11px;
                                             color: root.totp-enabled ? root.highlight : root.fg-muted;
                                             wrap: word-wrap;

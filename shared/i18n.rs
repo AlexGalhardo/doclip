@@ -1427,27 +1427,27 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "auth.2fa_back") => "Voltar ao Login",
         (Lang::Es, "auth.2fa_back") => "Volver al Login",
 
-        (Lang::En, "cfg.2fa_title") => "Two-Factor Authentication (2FA — 100% Offline)",
-        (Lang::Pt, "cfg.2fa_title") => "Autenticação em 2 Etapas (2FA — 100% Offline)",
-        (Lang::Es, "cfg.2fa_title") => "Autenticación en 2 Pasos (2FA — 100% Offline)",
+        (Lang::En, "cfg.2fa_title") => "Two-Factor Authentication (2FA — Optional, 100% Offline)",
+        (Lang::Pt, "cfg.2fa_title") => "Autenticação em 2 Etapas (2FA — Opcional, 100% Offline)",
+        (Lang::Es, "cfg.2fa_title") => "Autenticación en 2 Pasos (2FA — Opcional, 100% Offline)",
 
         (Lang::En, "cfg.2fa_desc") => {
-            "Protect your local account with Google Authenticator, Aegis, or Authy (standard TOTP, works completely offline)."
+            "Optional extra security for your signed-in account (disabled by default). Works 100% offline with Google Authenticator, Aegis, or Authy."
         }
         (Lang::Pt, "cfg.2fa_desc") => {
-            "Proteja sua conta local com Google Authenticator, Aegis ou Authy (TOTP padrão, funciona 100% offline)."
+            "Segurança extra opcional para sua conta logada (desativada por padrão). Funciona 100% offline com Google Authenticator, Aegis ou Authy."
         }
         (Lang::Es, "cfg.2fa_desc") => {
-            "Protege tu cuenta local con Google Authenticator, Aegis o Authy (TOTP estándar, 100% sin conexión)."
+            "Seguridad adicional opcional para tu cuenta iniciada (desactivada por defecto). Funciona 100% sin conexión con Google Authenticator, Aegis o Authy."
         }
 
         (Lang::En, "cfg.2fa_enabled") => "Enabled (Google Authenticator)",
         (Lang::Pt, "cfg.2fa_enabled") => "Ativo (Google Authenticator)",
         (Lang::Es, "cfg.2fa_enabled") => "Activo (Google Authenticator)",
 
-        (Lang::En, "cfg.2fa_disabled") => "Disabled",
-        (Lang::Pt, "cfg.2fa_disabled") => "Desativado",
-        (Lang::Es, "cfg.2fa_disabled") => "Desactivado",
+        (Lang::En, "cfg.2fa_disabled") => "Disabled (default)",
+        (Lang::Pt, "cfg.2fa_disabled") => "Desativado (padrão)",
+        (Lang::Es, "cfg.2fa_disabled") => "Desactivado (predeterminado)",
 
         (Lang::En, "cfg.2fa_setup_btn") => "Set Up 2FA (QR Code)",
         (Lang::Pt, "cfg.2fa_setup_btn") => "Configurar 2FA (QR Code)",

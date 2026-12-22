@@ -12,6 +12,7 @@ interface TotpSetupBundle {
 
 export function TwoFactorCard({ lang }: { lang: Lang }) {
     const [enabled, setEnabled] = useState(false);
+    const [accountUsername, setAccountUsername] = useState("");
     const [loading, setLoading] = useState(true);
     const [setup, setSetup] = useState<TotpSetupBundle | null>(null);
     const [verifyCode, setVerifyCode] = useState("");
@@ -24,6 +25,9 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
             .then((data) => {
                 if (data && typeof data.enabled === "boolean") {
                     setEnabled(data.enabled);
+                }
+                if (data && typeof data.username === "string") {
+                    setAccountUsername(data.username);
                 }
             })
             .catch(() => {})
@@ -118,7 +122,10 @@ export function TwoFactorCard({ lang }: { lang: Lang }) {
                     <h2 className="text-base font-bold text-white">
                         {t(lang, "cfg.2fa_title")}
                     </h2>
-                    <p className="text-xs text-slate-400">{t(lang, "cfg.2fa_desc")}</p>
+                    <p className="text-xs text-slate-400">
+                        {accountUsername ? `@${accountUsername} · ` : ""}
+                        {t(lang, "cfg.2fa_desc")}
+                    </p>
                 </div>
 
                 <div className="flex items-center gap-2">

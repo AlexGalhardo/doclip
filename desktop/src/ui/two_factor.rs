@@ -75,6 +75,14 @@ fn build_qr_render_image(width: usize, modules: &[bool]) -> Option<Arc<RenderIma
 
 impl DoClipApp {
     pub fn begin_totp_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.username.trim().is_empty() {
+            self.toast_error(
+                "Sign in with an existing account before configuring 2FA.",
+                window,
+                cx,
+            );
+            return;
+        }
         match auth::build_totp_setup(&self.session.username) {
             Ok(setup) => {
                 let qr = build_qr_render_image(setup.qr_width, &setup.qr_modules);
@@ -190,12 +198,11 @@ pub fn render_two_factor_card(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                                 .font_semibold()
                                 .child(tr(lang, "cfg.2fa_title")),
                         )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(tr(lang, "cfg.2fa_desc")),
-                        ),
+                        .child(div().text_xs().text_color(muted).child(format!(
+                            "@{} · {}",
+                            app.session.username,
+                            tr(lang, "cfg.2fa_desc")
+                        ))),
                 )
                 .child(
                     h_flex()

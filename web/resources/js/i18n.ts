@@ -94,21 +94,25 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Volver al Login",
     },
     "cfg.2fa_title": {
-        en: "Two-Factor Authentication (2FA — 100% Offline)",
-        pt: "Autenticação em 2 Etapas (2FA — 100% Offline)",
-        es: "Autenticación en 2 Pasos (2FA — 100% Offline)",
+        en: "Two-Factor Authentication (2FA — Optional, 100% Offline)",
+        pt: "Autenticação em 2 Etapas (2FA — Opcional, 100% Offline)",
+        es: "Autenticación en 2 Pasos (2FA — Opcional, 100% Offline)",
     },
     "cfg.2fa_desc": {
-        en: "Protect your local account with Google Authenticator, Aegis, or Authy (standard TOTP, works completely offline).",
-        pt: "Proteja sua conta local com Google Authenticator, Aegis ou Authy (TOTP padrão, funciona 100% offline).",
-        es: "Protege tu cuenta local con Google Authenticator, Aegis o Authy (TOTP estándar, 100% sin conexión).",
+        en: "Optional extra security for your signed-in account (disabled by default). Works 100% offline with Google Authenticator, Aegis, or Authy.",
+        pt: "Segurança extra opcional para sua conta logada (desativada por padrão). Funciona 100% offline com Google Authenticator, Aegis ou Authy.",
+        es: "Seguridad adicional opcional para tu cuenta iniciada (desactivada por defecto). Funciona 100% sin conexión con Google Authenticator, Aegis o Authy.",
     },
     "cfg.2fa_enabled": {
         en: "Enabled (Google Authenticator)",
         pt: "Ativo (Google Authenticator)",
         es: "Activo (Google Authenticator)",
     },
-    "cfg.2fa_disabled": { en: "Disabled", pt: "Desativado", es: "Desactivado" },
+    "cfg.2fa_disabled": {
+        en: "Disabled (default)",
+        pt: "Desativado (padrão)",
+        es: "Desactivado (predeterminado)",
+    },
     "cfg.2fa_setup_btn": {
         en: "Set Up 2FA (QR Code)",
         pt: "Configurar 2FA (QR Code)",
