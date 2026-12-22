@@ -18,6 +18,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 | `docs/` | Detailed technical documentation (architecture, database, domain, media tools, release, testing) | Markdown |
 | `.agents/` | Rules (`rules/`), skills (`skills/`), and workflows (`workflows/`) | Markdown with YAML frontmatter |
 | `.githooks/` | Automated `pre-commit` and `pre-push` validations | POSIX `sh` |
+| `scripts/` | `changelog.py`: drafts, checks and prints the release notes | Python |
 
 ---
 
@@ -32,7 +33,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 3. **Formatting:** Respect `.editorconfig` (**4 spaces**, UTF-8, LF in source/docs, CRLF in `.bat`).
 4. **Zero warnings & sequential builds on Windows (8 GB RAM):** Run `cargo test` and `cargo clippy` **sequentially** (`web/` -> `desktop/` -> `mobile/`, never in parallel) and use **`-j 1`** to avoid spawning multiple concurrent `link.exe` / linker processes.
 5. **No binaries or media in Git (with mandatory local `.exe` refresh):** Never commit `.exe`, `.apk`, `.sqlite*`, `.mp4`, `.mp3`, `.env`, or `.keystore`. Publish builds to **GitHub Releases**, and **every time a GitHub Release (`vX.Y.Z`) finishes**, always update the local ignored `desktop/doclip-desktop.exe`, `desktop/doclip-desktop-vX.Y.Z.exe` (cleaning obsolete `doclip-desktop-v*.exe`), and `web/doclip-web.exe` so the user can test locally immediately.
-6. **Sequential Release-per-PR + Conventional Commits + SemVer + Keep a Changelog:** Every new PR targeting `main` must be the next sequential release (`release/vX.Y.Z`, PR title `chore(release): vX.Y.Z`), bumping all targets (`desktop/`, `web/`, `mobile/`, `AndroidManifest.xml`, `build-all-release.bat`, `site/src/pages/index.astro`), updating `CHANGELOG.md`, and cleanly overwriting `STATUS.md` with a Brasília timestamp (`America/Sao_Paulo`).
+6. **Sequential Release-per-PR + Conventional Commits + SemVer + Keep a Changelog:** Every new PR targeting `main` must be the next sequential release (`release/vX.Y.Z`, PR title `chore(release): vX.Y.Z`), bumping all targets (`desktop/`, `web/`, `mobile/`, `AndroidManifest.xml`, `build-all-release.bat`, `site/src/pages/index.astro`), updating `CHANGELOG.md`, and cleanly overwriting `STATUS.md` with a Brasília timestamp (`America/Sao_Paulo`). Cut one micro-commit per change, write each release line with its commit link and merge with a merge commit, never squash (`.agents/rules/changelog.md`).
 7. **Critical DoClip domain rules:**
     - Default seeded user: **`alex`** / **`alex123`** (PBKDF2-HMAC-SHA256).
     - Default SQLite path: **`shared/doclip.sqlite`**.
@@ -79,7 +80,7 @@ cmd /c "C:\dev\vault\build-all-release.bat --publish"
 
 ## 4. References
 
-- Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-doclip.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/landing-page-copy.md`, `.agents/rules/figcraft-design.md`
+- Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-doclip.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/landing-page-copy.md`, `.agents/rules/figcraft-design.md`, `.agents/rules/changelog.md`
 - Workflows: `.agents/workflows/rust-session.md`, `.agents/workflows/design-session.md`
 - Skills: `.agents/skills/rust-best-practices/SKILL.md`, `.agents/skills/rust-review/SKILL.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/media-pipeline/SKILL.md`, `.agents/skills/sync-release/SKILL.md`, `.agents/skills/figcraft-mcp/SKILL.md`
 - Documentation: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-doclip.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`, `docs/error-reporting.md`

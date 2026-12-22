@@ -16,8 +16,12 @@ Environment variables supported by `build-all-release.bat`:
 
 - `DOCLIP_RELEASE_TAG`: GitHub tag (e.g., `v1.3.0`)
 - `DOCLIP_BUILD_STAMP`: Optional override stamp (`dd-MM-yyyy_HH-mm`)
-- `DOCLIP_RELEASE_TITLE`: Defaults automatically to `"Build DD-MM-YYYY HH:mm"`
-- `DOCLIP_RELEASE_NOTES_FILE`: Optional Markdown file for release notes
+- `DOCLIP_RELEASE_TITLE`: Defaults to the tag
+- `DOCLIP_RELEASE_NOTES_FILE`: Optional override; by default the notes are the tag's `CHANGELOG.md` section
+
+## Release notes
+
+`CHANGELOG.md` is the source of every release's notes: one line per commit, linked, grouped in Added, Changed, Removed, Fixed and Security. The format, the `scripts/changelog.py` commands and the merge-commit requirement are in `.agents/rules/changelog.md`. Both `release.yml` and `build-all-release.bat --publish` fail when the version has no section.
 
 ## Performance Tips on Windows (8 GB RAM)
 
