@@ -10,9 +10,15 @@ if not defined DOCLIP_RELEASE_TAG set "DOCLIP_RELEASE_TAG=v0.16.0"
 if not defined DOCLIP_BUILD_STAMP (
     for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format dd-MM-yyyy_HH-mm"') do set "DOCLIP_BUILD_STAMP=%%i"
 )
-if not defined DOCLIP_RELEASE_TITLE (
-    for /f "delims=" %%i in ('powershell -NoProfile -Command "$s='%DOCLIP_BUILD_STAMP%'; $p=$s.Split('_'); if($p.Length -ge 2){'Build ' + $p[0] + ' ' + $p[1].Replace('-',':')} else {'Build ' + (Get-Date -Format 'dd-MM-yyyy HH:mm')}"') do set "DOCLIP_RELEASE_TITLE=%%i"
-)
+if not defined DOCLIP_RELEASE_TITLE set "DOCLIP_RELEASE_TITLE=%DOCLIP_RELEASE_TAG%"
+
+rem Release notes come from CHANGELOG.md; a missing section stops before the long build.
+if /I not "%PUBLISH_GH%"=="1" goto :notes_ready
+if defined DOCLIP_RELEASE_NOTES_FILE goto :notes_ready
+python "%ROOT_DIR%scripts\changelog.py" notes %DOCLIP_RELEASE_TAG% > "%TEMP%\doclip-release-notes.md"
+if errorlevel 1 exit /b 1
+set "DOCLIP_RELEASE_NOTES_FILE=%TEMP%\doclip-release-notes.md"
+:notes_ready
 
 echo Iniciando release sincronizado DoClip (Web + Desktop + Mobile) com stamp: %DOCLIP_BUILD_STAMP%
 echo Titulo da Release: %DOCLIP_RELEASE_TITLE%
@@ -35,21 +41,12 @@ echo ===========================================================================
 echo Publicando release %DOCLIP_RELEASE_TAG% ("%DOCLIP_RELEASE_TITLE%") no GitHub Releases...
 echo ============================================================================
 pushd "%ROOT_DIR%"
-if defined DOCLIP_RELEASE_NOTES_FILE (
-    "%GH_EXE%" release create "%DOCLIP_RELEASE_TAG%" ^
-        "%ASSET_DESKTOP%" ^
-        "%ASSET_WEB%" ^
-        "%ASSET_APK%" ^
-        --title "%DOCLIP_RELEASE_TITLE%" ^
-        --notes-file "%DOCLIP_RELEASE_NOTES_FILE%"
-) else (
-    "%GH_EXE%" release create "%DOCLIP_RELEASE_TAG%" ^
-        "%ASSET_DESKTOP%" ^
-        "%ASSET_WEB%" ^
-        "%ASSET_APK%" ^
-        --title "%DOCLIP_RELEASE_TITLE%" ^
-        --notes "Release sincronizada DoClip %DOCLIP_RELEASE_TAG% (%DOCLIP_RELEASE_TITLE%) Ã¢â‚¬â€ Desktop Windows 10 (GPUI Kit), Web (Laravel Rust + React + Inertia + Tailwind v4) e Mobile Android APK (Slint Kit)."
-)
+"%GH_EXE%" release create "%DOCLIP_RELEASE_TAG%" ^
+    "%ASSET_DESKTOP%" ^
+    "%ASSET_WEB%" ^
+    "%ASSET_APK%" ^
+    --title "%DOCLIP_RELEASE_TITLE%" ^
+    --notes-file "%DOCLIP_RELEASE_NOTES_FILE%"
 set "GH_EXIT=%errorlevel%"
 popd
 exit /b %GH_EXIT%

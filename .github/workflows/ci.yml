@@ -19,6 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The changelog check needs every commit the release notes link to.
+          fetch-depth: 0
+
+      - name: Verify the changelog lines and commit links of this version
+        run: |
+          python3 -m unittest discover -s scripts
+          python3 scripts/changelog.py check
 
       - name: Verify tri-target migrations & logo byte parity
         run: |
