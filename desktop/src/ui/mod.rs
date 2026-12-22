@@ -14,6 +14,7 @@ pub mod player_controls;
 pub mod preview;
 pub mod split60;
 pub mod studio;
+pub mod two_factor;
 pub mod vault;
 
 use std::path::PathBuf;
@@ -142,6 +143,7 @@ pub struct DoClipApp {
     pub filmstrip: Filmstrip,
     pub mcp_server: Option<McpHttpServer>,
     pub report_ui: ReportUiState,
+    pub totp_ui: two_factor::TotpUiState,
 
     _cat_input_sub: Subscription,
     _manage_cat_input_sub: Subscription,
@@ -287,6 +289,12 @@ impl DoClipApp {
             },
         );
 
+        let totp_ui = two_factor::TotpUiState::new(
+            backend.is_totp_enabled(&session.username).unwrap_or(false),
+            window,
+            cx,
+        );
+
         let mut app = Self {
             backend,
             snapshot,
@@ -332,6 +340,7 @@ impl DoClipApp {
             filmstrip: Filmstrip::default(),
             mcp_server: None,
             report_ui,
+            totp_ui,
             _cat_input_sub: cat_input_sub,
             _manage_cat_input_sub: manage_cat_input_sub,
             _video_pump_task: None,
@@ -2428,7 +2437,8 @@ impl Render for DoClipApp {
                                                         .when(side_min, |el| el.justify_center())
                                                         .gap_2p5()
                                                         .px_2p5()
-                                                        .py_2()
+                                                        .when(compact, |el| el.py_1p5())
+                                                        .when(!compact, |el| el.py_2())
                                                         .rounded_sm()
                                                         .cursor_pointer()
                                                         .bg(if is_active {
@@ -2588,10 +2598,10 @@ impl Render for DoClipApp {
                             // Patrimonio-style sidebar footer with <hr/>, Settings, Theme, User+Logout (NO Build badge!)
                             .child(
                                 v_flex()
-                                    .pt_3()
+                                    .when(compact, |el| el.pt_2().gap_1())
+                                    .when(!compact, |el| el.pt_3().gap_1p5())
                                     .border_t_1()
                                     .border_color(border)
-                                    .gap_1p5()
                                     .child(
                                         h_flex()
                                             .id("nav-footer-settings")
@@ -2599,7 +2609,8 @@ impl Render for DoClipApp {
                                             .when(side_min, |el| el.justify_center())
                                             .gap_2p5()
                                             .px_2p5()
-                                            .py_2()
+                                            .when(compact, |el| el.py_1p5())
+                                            .when(!compact, |el| el.py_2())
                                             .rounded_sm()
                                             .cursor_pointer()
                                             .bg(if cfg_active {
@@ -2643,7 +2654,8 @@ impl Render for DoClipApp {
                                             .when(side_min, |el| el.justify_center())
                                             .gap_2p5()
                                             .px_2p5()
-                                            .py_2()
+                                            .when(compact, |el| el.py_1p5())
+                                            .when(!compact, |el| el.py_2())
                                             .rounded_sm()
                                             .cursor_pointer()
                                             .hover(|s| s.bg(indigo_soft(dark)))
@@ -2762,16 +2774,21 @@ impl Render for DoClipApp {
                                     .justify_between()
                                     .items_center()
                                     .px(px(dp.page_pad_px))
-                                    .py(if compact { px(10.) } else { px(14.) })
+                                    .py(if compact { px(8.) } else { px(14.) })
                                     .border_b_1()
                                     .border_color(border)
                                     .child(
                                         v_flex()
                                             .child(
                                                 div()
-                                                    .when(active_page == PageId::Mcp, |d| {
-                                                        d.text_size(rems(1.6875))
-                                                    })
+                                                    .when(
+                                                        active_page == PageId::Mcp && !compact,
+                                                        |d| d.text_size(rems(1.6875)),
+                                                    )
+                                                    .when(
+                                                        active_page == PageId::Mcp && compact,
+                                                        |d| d.text_xl(),
+                                                    )
                                                     .when(active_page != PageId::Mcp, |d| {
                                                         d.text_lg()
                                                     })
@@ -2784,12 +2801,16 @@ impl Render for DoClipApp {
                                                 |col| {
                                                     col.child(
                                                         div()
-                                                            .when(active_page == PageId::Mcp, |d| {
-                                                                d.text_size(rems(1.125))
-                                                            })
-                                                            .when(active_page != PageId::Mcp, |d| {
-                                                                d.text_xs()
-                                                            })
+                                                            .when(
+                                                                active_page == PageId::Mcp
+                                                                    && !compact,
+                                                                |d| d.text_size(rems(1.125)),
+                                                            )
+                                                            .when(
+                                                                active_page != PageId::Mcp
+                                                                    || compact,
+                                                                |d| d.text_xs(),
+                                                            )
                                                             .text_color(muted)
                                                             .child(active_page.subtitle_for(lang)),
                                                     )

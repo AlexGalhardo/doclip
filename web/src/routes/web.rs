@@ -23,6 +23,7 @@ pub fn routes(route: &mut Router) {
     route.get("/", pages::root);
     route.get("/login", pages::login_page);
     route.post("/login", pages::login_submit);
+    route.post("/login/2fa", pages::login_2fa_submit);
     route.post("/register", pages::register_submit);
     route.post("/recover-password", pages::recover_password_submit);
     route.post("/logout", pages::logout);

@@ -65,19 +65,22 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
     let has_yt_dlp = app.tools.yt_dlp.is_some();
     let has_ffmpeg = app.tools.ffmpeg.is_some();
 
+    let compact = app.display_profile.is_compact();
+
     v_flex()
         .w_full()
         .max_w(px(app.display_profile.content_max_w))
-        .gap_5()
+        .when(compact, |col| col.gap_3p5())
+        .when(!compact, |col| col.gap_5())
         // Accent color of the player, Library highlights and badges
         .child(
             v_flex()
-                .p_5()
+                .when(compact, |c| c.p_4().gap_2p5())
+                .when(!compact, |c| c.p_5().gap_3())
                 .rounded_md()
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
-                .gap_3()
                 .child(
                     v_flex()
                         .gap_0p5()
@@ -94,15 +97,16 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .child(tr(lang, "cfg.accent_desc")),
                         ),
                 )
-                .child(h_flex().flex_wrap().gap_3().children(
+                .child(h_flex().flex_wrap().gap_2().children(
                     AccentColor::ALL.into_iter().map(|option| {
                         let color = highlight(option, dark).color;
                         let active = app.accent == option;
-                        v_flex()
+                        h_flex()
                             .id(format!("cfg-accent-{}", option.code()))
-                            .w(rems(8.5))
-                            .p_3()
+                            .px_3()
+                            .py_2()
                             .gap_2()
+                            .items_center()
                             .rounded_md()
                             .bg(subtle_bg)
                             .border_1()
@@ -112,30 +116,26 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_accent(option, cx);
                             }))
-                            .child(
-                                h_flex()
-                                    .justify_between()
-                                    .items_center()
-                                    .child(div().size(px(40.)).rounded_full().bg(color))
-                                    .when(active, |row| {
-                                        row.child(
-                                            div()
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(color)
-                                                .child(tr(lang, "cfg.accent_active")),
-                                        )
-                                    }),
-                            )
+                            .child(div().size(px(18.)).rounded_full().bg(color))
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_xs()
                                     .font_semibold()
                                     .child(tr(lang, option.label_key())),
                             )
+                            .when(active, |row| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .font_bold()
+                                        .text_color(color)
+                                        .child("✓"),
+                                )
+                            })
                     }),
                 )),
         )
+        .child(crate::ui::two_factor::render_two_factor_card(app, cx))
         .child(crate::ui::error_reports::render_error_reports_card(
             app, cx,
         ))

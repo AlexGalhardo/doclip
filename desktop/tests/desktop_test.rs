@@ -730,4 +730,86 @@ fn desktop_library_playlist_and_category_rename_move_and_transfer_delete() {
     // New password authenticates cleanly
     let users = backend.list_users().expect("list users");
     assert!(app::auth::authenticate_with_users("joao_dev", "NewClip$2027", &users).is_some());
+
+    // 9. Fresh install starts with NO saved login; Remember credentials encrypts/clears cleanly
+    assert!(backend.load_saved_login().is_none());
+    backend
+        .save_saved_login("joao_dev", "NewClip$2027")
+        .expect("save remembered credentials");
+    let saved = backend
+        .load_saved_login()
+        .expect("load remembered credentials");
+    assert_eq!(saved.username, "joao_dev");
+    assert_eq!(saved.password, "NewClip$2027");
+    backend.clear_saved_login().expect("clear saved login");
+    assert!(backend.load_saved_login().is_none());
+
+    // 10. 100% Offline 2FA (Google Authenticator TOTP + QR + Backup Code fallback)
+    assert!(
+        !backend
+            .is_totp_enabled("joao_dev")
+            .expect("totp disabled initially")
+    );
+    let setup = app::auth::build_totp_setup("joao_dev").expect("build offline 2fa setup");
+    assert!(setup.qr_svg.contains("<svg "));
+    // Invalid verification code must not activate 2FA
+    assert!(
+        backend
+            .enable_user_totp("joao_dev", &setup.secret_base32, "000000")
+            .is_err()
+    );
+    assert!(!backend.is_totp_enabled("joao_dev").expect("still disabled"));
+
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system time")
+        .as_secs();
+    let live_code = app::auth::totp_code_at(&setup.secret_base32, now_secs).expect("live totp");
+    backend
+        .enable_user_totp("joao_dev", &setup.secret_base32, &live_code)
+        .expect("enable offline 2fa");
+    assert!(backend.is_totp_enabled("joao_dev").expect("totp enabled"));
+
+    // Login 2FA verification accepts valid live TOTP code and rejects invalid code
+    assert!(
+        backend
+            .verify_user_totp_or_backup("joao_dev", &live_code)
+            .expect("verify live code")
+    );
+    assert!(
+        !backend
+            .verify_user_totp_or_backup("joao_dev", "999999")
+            .expect("reject invalid code")
+    );
+    // Backup code fallback also works if the authenticator phone is lost
+    let second_backup = &created.backup_codes[1];
+    assert!(
+        backend
+            .verify_user_totp_or_backup("joao_dev", second_backup)
+            .expect("backup fallback succeeds")
+    );
+    assert!(
+        !backend
+            .verify_user_totp_or_backup("joao_dev", second_backup)
+            .expect("consumed backup code cannot be reused")
+    );
+
+    // Disabling 2FA rejects wrong credentials and succeeds with valid password
+    assert!(backend.disable_user_totp("joao_dev", "wrongpass").is_err());
+    backend
+        .disable_user_totp("joao_dev", "NewClip$2027")
+        .expect("disable 2fa with password");
+    assert!(!backend.is_totp_enabled("joao_dev").expect("totp disabled"));
+
+    // 11. 1366x768 monitor window harmony & 3-column Studio fit
+    let (win_w, win_h) = app::domain::DisplayProfile::initial_window_size(1366, 728);
+    assert!(
+        win_w <= 1338.0 && win_h <= 676.0,
+        "window ({win_w}x{win_h}) must leave room for OS frame on 1366x728"
+    );
+    let bench = app::ui::studio::Workbench::fit(1123.0, 560.0, 15.6, 0.20);
+    assert!(
+        !bench.stacked,
+        "1366x768 at 120% zoom must keep 3-column Studio layout side-by-side"
+    );
 }

@@ -478,8 +478,9 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                 .child(
                     v_flex()
                         .min_w_0()
+                        .flex_1()
                         .child(div().text_sm().font_bold().truncate().child(title))
-                        .child(div().text_xs().text_color(muted).child(format!(
+                        .child(div().text_xs().text_color(muted).truncate().child(format!(
                             "{vault_label} · .{format_label} · {} · {}{}",
                             format_duration(duration),
                             format_bytes(size_bytes),
@@ -492,6 +493,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                 )
                 .child(
                     div()
+                        .flex_shrink_0()
                         .px_2p5()
                         .py_0p5()
                         .rounded_full()

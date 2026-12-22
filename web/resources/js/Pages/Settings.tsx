@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { ErrorReportsCard } from "../components/ErrorReportsCard";
+import { TwoFactorCard } from "../components/TwoFactorCard";
 import {
     AUTO_LOGOUT_OPTIONS,
     AppPrefs,
@@ -178,6 +179,8 @@ export default function Settings({
                         })}
                     </div>
                 </section>
+
+                <TwoFactorCard lang={lang} />
 
                 <ErrorReportsCard
                     lang={lang}

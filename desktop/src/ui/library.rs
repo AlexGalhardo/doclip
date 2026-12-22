@@ -592,18 +592,29 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                     h_flex()
                         .justify_between()
                         .items_center()
+                        .gap_1()
                         .px_1()
-                        .child(div().text_xs().font_bold().text_color(muted).child(format!(
-                            "{} ({})",
-                            tr(lang, "lib.playlists").to_uppercase(),
-                            snap.vaults.len()
-                        )))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .text_xs()
+                                .font_bold()
+                                .text_color(muted)
+                                .truncate()
+                                .child(format!(
+                                    "{} ({})",
+                                    tr(lang, "lib.playlists").to_uppercase(),
+                                    snap.vaults.len()
+                                )),
+                        )
                         .child(
                             Button::new("lib-rail-manage")
                                 .ghost()
                                 .xsmall()
+                                .flex_shrink_0()
                                 .icon(IconName::Settings2)
-                                .label(tr(lang, "btn.edit"))
+                                .when(!compact, |b| b.label(tr(lang, "btn.edit")))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_manage_library_modal(
                                         ManageTab::Playlists,
@@ -813,19 +824,28 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                             h_flex()
                                 .justify_between()
                                 .items_center()
+                                .gap_1()
                                 .px_1()
-                                .child(div().text_xs().font_bold().text_color(muted).child(
-                                    format!(
-                                        "CATEGORIES ({}/{MAX_CATEGORIES})",
-                                        snap.categories.len()
-                                    ),
-                                ))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .text_xs()
+                                        .font_bold()
+                                        .text_color(muted)
+                                        .truncate()
+                                        .child(format!(
+                                            "CATEGORIES ({}/{MAX_CATEGORIES})",
+                                            snap.categories.len()
+                                        )),
+                                )
                                 .child(
                                     Button::new("lib-cat-manage")
                                         .ghost()
                                         .xsmall()
+                                        .flex_shrink_0()
                                         .icon(IconName::Settings2)
-                                        .label(tr(lang, "btn.edit"))
+                                        .when(!compact, |b| b.label(tr(lang, "btn.edit")))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             let first_cid =
                                                 this.snapshot.categories.first().map(|c| c.id);

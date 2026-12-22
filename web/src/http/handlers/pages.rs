@@ -70,11 +70,30 @@ pub async fn login_page(request: Request) -> Response {
     let prefs = store::load_prefs().await.unwrap_or_default();
     let users = store::list_users().await.unwrap_or_default();
     let first_setup = !prefs.setup_completed && users.len() <= 1;
+    let saved = if first_setup {
+        None
+    } else {
+        store::load_saved_login(&resolve_db_path()).await
+    };
+    let remember_login = saved.is_some();
+    let saved_username = saved
+        .as_ref()
+        .map(|s| s.username.clone())
+        .unwrap_or_default();
+    let saved_password = saved
+        .as_ref()
+        .map(|s| s.password.clone())
+        .unwrap_or_default();
     inertia::render(
         "Login",
         props! {
             error => Option::<String>::None,
             first_setup => first_setup,
+            saved_username => saved_username,
+            saved_password => saved_password,
+            remember_login => remember_login,
+            two_factor_required => false,
+            pending_username => String::new(),
         },
     )
     .into_response()
@@ -84,6 +103,8 @@ pub async fn login_page(request: Request) -> Response {
 pub struct LoginPayload {
     pub username: String,
     pub password: String,
+    #[serde(default)]
+    pub remember: bool,
 }
 
 pub async fn login_submit(session: Session, AxumJson(payload): AxumJson<LoginPayload>) -> Response {
@@ -92,6 +113,35 @@ pub async fn login_submit(session: Session, AxumJson(payload): AxumJson<LoginPay
         auth::authenticate_with_users(&payload.username, &payload.password, &users)
     {
         let _ = store::mark_setup_completed().await;
+        if payload.remember {
+            let _ =
+                store::save_saved_login(&resolve_db_path(), &payload.username, &payload.password)
+                    .await;
+        } else {
+            let _ = store::clear_saved_login().await;
+        }
+
+        if store::is_totp_enabled(&session_user.username)
+            .await
+            .unwrap_or(false)
+        {
+            session.put("pending_2fa_user", &session_user);
+            return inertia::render(
+                "Login",
+                props! {
+                    error => Option::<String>::None,
+                    first_setup => false,
+                    saved_username => payload.username,
+                    saved_password => String::new(),
+                    remember_login => payload.remember,
+                    two_factor_required => true,
+                    pending_username => session_user.username,
+                },
+            )
+            .into_response();
+        }
+
+        session.forget("pending_2fa_user");
         session.put("auth_user", &session_user);
         return Redirect::to("/vault").into_response();
     }
@@ -99,8 +149,50 @@ pub async fn login_submit(session: Session, AxumJson(payload): AxumJson<LoginPay
     inertia::render(
         "Login",
         props! {
-            error => "Usuário ou senha inválidos. (Padrão inicial: alex / alex123)",
+            error => "Invalid username or password.",
             first_setup => false,
+            saved_username => payload.username,
+            saved_password => String::new(),
+            remember_login => payload.remember,
+            two_factor_required => false,
+            pending_username => String::new(),
+        },
+    )
+    .with_status(StatusCode::UNPROCESSABLE_ENTITY)
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct LoginTwoFactorPayload {
+    pub code: String,
+}
+
+pub async fn login_2fa_submit(
+    session: Session,
+    AxumJson(payload): AxumJson<LoginTwoFactorPayload>,
+) -> Response {
+    let Some(pending) = session.get::<AuthSession>("pending_2fa_user") else {
+        return Redirect::to("/login").into_response();
+    };
+    let ok = store::verify_user_totp_or_backup(&pending.username, &payload.code)
+        .await
+        .unwrap_or(false);
+    if ok {
+        session.forget("pending_2fa_user");
+        session.put("auth_user", &pending);
+        return Redirect::to("/vault").into_response();
+    }
+
+    inertia::render(
+        "Login",
+        props! {
+            error => "Invalid 2FA code. Check your authenticator app and try again.",
+            first_setup => false,
+            saved_username => pending.username.clone(),
+            saved_password => String::new(),
+            remember_login => false,
+            two_factor_required => true,
+            pending_username => pending.username,
         },
     )
     .with_status(StatusCode::UNPROCESSABLE_ENTITY)

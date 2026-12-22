@@ -1113,7 +1113,7 @@ impl DisplayProfile {
 
         match tier {
             DisplayTier::Compact => {
-                let extra_compact = w <= 1290 || h <= 730;
+                let extra_compact = w <= 1366 || h <= 730;
                 Self {
                     width: w,
                     height: h,
@@ -1121,16 +1121,16 @@ impl DisplayProfile {
                     ultrawide: false,
                     base_font_px: if extra_compact { 13.0 } else { 13.5 },
                     mono_font_px: if extra_compact { 11.0 } else { 11.5 },
-                    sidebar_w: if extra_compact { 168.0 } else { 172.0 },
-                    sidebar_min_w: 54.0,
-                    library_rail_w: if extra_compact { 160.0 } else { 192.0 },
-                    library_preview_w: if extra_compact { 380.0 } else { 400.0 },
-                    home_preview_w: if extra_compact { 405.0 } else { 430.0 },
-                    side_panel_w: if extra_compact { 324.0 } else { 340.0 },
-                    video_stage_h: if extra_compact { 205.0 } else { 225.0 },
-                    audio_stage_h: if extra_compact { 142.0 } else { 156.0 },
+                    sidebar_w: if extra_compact { 162.0 } else { 168.0 },
+                    sidebar_min_w: 52.0,
+                    library_rail_w: if extra_compact { 184.0 } else { 196.0 },
+                    library_preview_w: if extra_compact { 348.0 } else { 376.0 },
+                    home_preview_w: if extra_compact { 378.0 } else { 405.0 },
+                    side_panel_w: if extra_compact { 312.0 } else { 332.0 },
+                    video_stage_h: if extra_compact { 196.0 } else { 216.0 },
+                    audio_stage_h: if extra_compact { 136.0 } else { 150.0 },
                     page_pad_px: 12.0,
-                    content_max_w: 920.0,
+                    content_max_w: 980.0,
                 }
             }
             DisplayTier::Standard => Self {
@@ -1208,15 +1208,16 @@ impl DisplayProfile {
         }
     }
 
-    /// Computes an ideal centered initial window size that fits inside the detected work area.
+    /// Computes an ideal centered initial window size (client area) that fits inside the detected
+    /// taskbar-excluded work area with room for the native OS titlebar and window borders.
     #[must_use]
     pub fn initial_window_size(work_w: u32, work_h: u32) -> (f32, f32) {
-        let max_w = work_w.saturating_sub(24).max(960);
-        let max_h = work_h.saturating_sub(24).max(620);
+        let max_w = work_w.saturating_sub(28).max(960);
+        let max_h = work_h.saturating_sub(52).max(580);
         let target_w = ((work_w as f32) * 0.96).round() as u32;
-        let target_h = ((work_h as f32) * 0.96).round() as u32;
+        let target_h = ((work_h as f32) * 0.93).round() as u32;
         let w = target_w.min(max_w).clamp(MIN_WINDOW_WIDTH as u32, 1920);
-        let h = target_h.min(max_h).clamp(620, 1140);
+        let h = target_h.min(max_h).clamp(580, 1100);
         (w as f32, h as f32)
     }
 

@@ -27,20 +27,36 @@ import { useAccent } from "../accent";
 interface LoginProps {
     error?: string;
     first_setup?: boolean;
+    saved_username?: string;
+    saved_password?: string;
+    remember_login?: boolean;
+    two_factor_required?: boolean;
+    pending_username?: string;
 }
 
-type AuthMode = "login" | "register" | "backup_codes" | "recover";
+type AuthMode = "login" | "totp" | "register" | "backup_codes" | "recover";
 
-export default function Login({ error: serverError, first_setup }: LoginProps) {
+export default function Login({
+    error: serverError,
+    first_setup,
+    saved_username,
+    saved_password,
+    remember_login,
+    two_factor_required,
+}: LoginProps) {
     const { props } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
     const dark = (shared.prefs?.theme ?? "dark") !== "light";
     useAccent(shared);
 
-    const [mode, setMode] = useState<AuthMode>(first_setup ? "register" : "login");
-    const [username, setUsername] = useState(first_setup ? "" : "alex");
-    const [password, setPassword] = useState("");
+    const [mode, setMode] = useState<AuthMode>(
+        two_factor_required ? "totp" : first_setup ? "register" : "login"
+    );
+    const [username, setUsername] = useState(saved_username ?? "");
+    const [password, setPassword] = useState(saved_password ?? "");
+    const [remember, setRemember] = useState(Boolean(remember_login));
+    const [totpCode, setTotpCode] = useState("");
     const [backupCode, setBackupCode] = useState("");
     const [generatedCodes, setGeneratedCodes] = useState<string[]>([]);
     const [createdUsername, setCreatedUsername] = useState("");
@@ -48,7 +64,14 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
     const [localError, setLocalError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
-    const appVersion = shared.app_version ?? "0.14.0";
+    useEffect(() => {
+        if (two_factor_required) {
+            setMode("totp");
+            setTotpCode("");
+        }
+    }, [two_factor_required]);
+
+    const appVersion = shared.app_version ?? "0.15.0";
     const error = localError ?? serverError ?? null;
     const pwChecks = evaluatePasswordStrength(password);
     const usernameValid =
@@ -75,10 +98,13 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
     const switchMode = (next: AuthMode) => {
         setMode(next);
         setLocalError(null);
-        setPassword("");
+        setTotpCode("");
         setBackupCode("");
-        if (next === "register" && username === "alex") {
-            setUsername("");
+        if (next === "register" || next === "recover") {
+            setPassword("");
+            if (!remember) setUsername("");
+        } else if (next === "login" && !remember) {
+            setPassword("");
         }
     };
 
@@ -88,7 +114,20 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
         setSubmitting(true);
         router.post(
             "/login",
-            { username: sanitizeUsernameInput(username), password },
+            { username: sanitizeUsernameInput(username), password, remember },
+            {
+                onFinish: () => setSubmitting(false),
+            }
+        );
+    };
+
+    const handleTotpSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        setLocalError(null);
+        setSubmitting(true);
+        router.post(
+            "/login/2fa",
+            { code: totpCode.trim() },
             {
                 onFinish: () => setSubmitting(false),
             }
@@ -261,11 +300,13 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
                     <h1 className="text-xl font-bold tracking-tight">
                         {mode === "login"
                             ? "Login"
-                            : mode === "register"
-                              ? "Create Account"
-                              : mode === "backup_codes"
-                                ? "Backup Codes"
-                                : "Recover Account"}
+                            : mode === "totp"
+                              ? t(lang, "auth.2fa_title")
+                              : mode === "register"
+                                ? "Create Account"
+                                : mode === "backup_codes"
+                                  ? "Backup Codes"
+                                  : "Recover Account"}
                     </h1>
                 </div>
 
@@ -273,6 +314,51 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
                     <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-center text-xs font-medium text-rose-400">
                         {error}
                     </div>
+                )}
+
+                {mode === "totp" && (
+                    <form onSubmit={handleTotpSubmit} className="mt-6 space-y-4">
+                        <p className="text-center text-xs text-slate-400">
+                            {t(lang, "auth.2fa_prompt")}
+                        </p>
+                        <div>
+                            <label className="mb-1.5 block text-xs font-semibold">
+                                {t(lang, "auth.2fa_code_label")}
+                            </label>
+                            <div className="relative">
+                                <ShieldCheck className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
+                                <input
+                                    type="text"
+                                    value={totpCode}
+                                    onChange={(e) => setTotpCode(e.target.value)}
+                                    placeholder="123456"
+                                    autoComplete="one-time-code"
+                                    inputMode="numeric"
+                                    required
+                                    className={inputClass}
+                                />
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={submitting}
+                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-60"
+                        >
+                            <ShieldCheck className="h-4 w-4" />
+                            {submitting ? "..." : t(lang, "auth.2fa_verify")}
+                        </button>
+
+                        <div className="flex items-center justify-center pt-1 text-xs text-slate-400">
+                            <button
+                                type="button"
+                                onClick={() => switchMode("login")}
+                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
+                            >
+                                {t(lang, "auth.2fa_back")}
+                            </button>
+                        </div>
+                    </form>
                 )}
 
                 {mode === "login" && (
@@ -289,7 +375,7 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
                                     onChange={(e) =>
                                         setUsername(sanitizeUsernameInput(e.target.value))
                                     }
-                                    placeholder="alex"
+                                    placeholder="username (4-16 lowercase)"
                                     autoComplete="username"
                                     maxLength={USERNAME_MAX_LEN}
                                     required
@@ -314,6 +400,16 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
                                 />
                             </div>
                         </div>
+
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400 select-none">
+                            <input
+                                type="checkbox"
+                                checked={remember}
+                                onChange={(e) => setRemember(e.target.checked)}
+                                className="h-4 w-4 rounded border-slate-600 accent-emerald-500"
+                            />
+                            <span>{t(lang, "login.remember")}</span>
+                        </label>
 
                         <button
                             type="submit"

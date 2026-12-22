@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+### Added
+
+- **Remember username & password on Login (Desktop, Web, Android):** Added an opt-in **"Remember username & password"** checkbox on the Login screen backed by authenticated local encryption (`AES-256-GCM` via `ring` with a per-installation random 256-bit key in `.doclip_local.key`, never plaintext). Unchecking clears saved credentials immediately.
+- **100% Offline Two-Factor Authentication (2FA — Google Authenticator / TOTP RFC 6238):**
+  - Added synchronized SQLite migration `2026_12_22_000007_add_user_totp.rs` (`user_totp`) across `desktop/`, `web/`, and `mobile/`.
+  - Implemented standard RFC 6238 SHA-1 TOTP (6 digits, 30s period, ±1 step clock-skew tolerance), RFC 4648 Base32 secret generation, `otpauth://totp/DoClip:...` URI formatting, and **100% offline QR code rendering** (`qrcode`, zero network requests) across Desktop (GPU `RenderImage`), Web (inline SVG), and Android (`slint::Image`).
+  - Added a dedicated **Two-Factor Authentication (2FA — 100% Offline)** card in Settings to scan the QR code or copy the manual Base32 setup key, verify a live 6-digit code to activate, or confirm password/code to disable.
+  - Added a **Two-Factor Verification** step during Login when 2FA is active, with single-use backup code fallback so users are never locked out offline.
+- **FigCraft v0.15 Harmony Design Round:** Added versioned design mockups and generator script in `design/screens-v0.15-harmony/` for `1366×768` desktop and `412×915` mobile layouts.
+
+### Changed
+
+- **Clean fresh-install Login inputs (removed `'alex'` prefill):** Removed the hardcoded `"alex"` default value from the Login username input across Desktop (`desktop/src/ui/login.rs`), Web (`web/resources/js/Pages/Login.tsx`), and Android (`mobile/ui/app.slint` / `mobile/src/mobile.rs`). Fresh installations now open with completely blank inputs unless the user explicitly enables **"Remember username & password"**.
+- **1366×768 monitor UI harmony:**
+  - Adjusted `DisplayProfile::initial_window_size` to account for Windows DWM titlebar/border chrome so the initial window sits cleanly centered inside `1366×728` work areas with zero taskbar clipping.
+  - Tuned compact-tier proportions (`sidebar_w: 162px`, `library_rail_w: 184px`, `library_preview_w: 348px`, `home_preview_w: 378px`, `video_stage_h: 196px`) and studio 3-column breakpoints (`Workbench::fit` stacks only below `920px` content width) so **Edit Video** and **60 Seconds** keep all 3 columns (Library, Stage/Timeline, Export panel) visible above the fold on `1366×768`.
+  - Fixed `CATEGORIES (12/20)` header clipping in the Library left rail, fixed preview header timestamp wrapping, aligned the Download `Destination Folder` dropdown trigger left to match `Category`, compacted Settings Accent Color cards into sleek horizontal pills, and scaled MCP typography harmoniously on compact screens.
+- **Updated README & landing page showcase screenshots:** Refreshed all 5 showcase screenshots in `site/public/images/` (`doclip-library.png`, `doclip-home.png`, `doclip-download.png`, `doclip-editor.png`, `doclip-reels-mobile.png`) with crisp live `v0.15.0` UI captures and bumped all targets to `0.15.0` (Android `versionCode="9"`).
+
 ## [0.14.0] - 2026-12-22
 
 ### Added

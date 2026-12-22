@@ -256,7 +256,6 @@ pub fn render_download_page(
                             .outline()
                             .w_full()
                             .dropdown_caret(true)
-                            .icon(IconName::FolderOpen)
                             .label(vault_trigger_label),
                     )
                     .p_1p5()

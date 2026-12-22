@@ -113,6 +113,7 @@ impl PlatformBridge for PreviewBridge {
 pub struct MobileBackend {
     app: Application,
     rt: Arc<tokio::runtime::Runtime>,
+    db_path: PathBuf,
     vault_root: PathBuf,
 }
 
@@ -160,6 +161,7 @@ impl MobileBackend {
         Ok(Self {
             app,
             rt: Arc::new(rt),
+            db_path,
             vault_root,
         })
     }
@@ -203,6 +205,72 @@ impl MobileBackend {
             .block_on(self.app.scope(async || {
                 store::reset_password_with_backup_code(username, backup_code, new_password).await
             }))
+            .map_err(|err| err.to_string())
+    }
+
+    #[must_use]
+    pub fn load_saved_login(&self) -> Option<auth::SavedLogin> {
+        let db_path = self.db_path.clone();
+        self.rt.block_on(
+            self.app
+                .scope(async || store::load_saved_login(&db_path).await),
+        )
+    }
+
+    pub fn save_saved_login(&self, username: &str, password: &str) -> Result<(), String> {
+        let db_path = self.db_path.clone();
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::save_saved_login(&db_path, username, password).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn clear_saved_login(&self) -> Result<(), String> {
+        self.rt
+            .block_on(self.app.scope(store::clear_saved_login))
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn is_totp_enabled(&self, username: &str) -> Result<bool, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::is_totp_enabled(username).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn enable_user_totp(
+        &self,
+        username: &str,
+        secret_base32: &str,
+        code: &str,
+    ) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::enable_user_totp(username, secret_base32, code).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn disable_user_totp(&self, username: &str, credential: &str) -> Result<(), String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::disable_user_totp(username, credential).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    pub fn verify_user_totp_or_backup(&self, username: &str, code: &str) -> Result<bool, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::verify_user_totp_or_backup(username, code).await),
+            )
             .map_err(|err| err.to_string())
     }
 
@@ -1125,18 +1193,33 @@ pub fn run(
     if is_first_setup {
         window.set_auth_mode("register".into());
         window.set_login_username("".into());
+        window.set_login_password("".into());
+        window.set_login_remember(false);
     } else {
         window.set_auth_mode("login".into());
+        if let Some(saved) = backend.load_saved_login() {
+            window.set_login_username(saved.username.into());
+            window.set_login_password(saved.password.into());
+            window.set_login_remember(true);
+        } else {
+            window.set_login_username("".into());
+            window.set_login_password("".into());
+            window.set_login_remember(false);
+        }
     }
 
     if !auth::enabled() {
         window.set_logged_in(true);
         window.set_current_user("alex".into());
+        window.set_totp_enabled(backend.is_totp_enabled("alex").unwrap_or(false));
     }
 
     let last_activity = Rc::new(RefCell::new(Instant::now()));
     let pending_backup_codes: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let pending_created_user: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+    let pending_totp_session: Rc<RefCell<Option<crate::domain::AuthSession>>> =
+        Rc::new(RefCell::new(None));
+    let pending_totp_secret: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
 
     let state = Rc::new(RefCell::new(UiController {
         backend,
@@ -1205,20 +1288,34 @@ pub fn run(
         });
     }
     {
+        let st = Rc::clone(&state);
         let weak = window.as_weak();
         window.on_switch_auth_mode(move |mode| {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_auth_mode(mode.clone());
             ui.set_login_error("".into());
-            ui.set_login_password("".into());
+            ui.set_login_totp_code("".into());
             ui.set_recover_backup_code("".into());
             ui.set_pw_has_len(false);
             ui.set_pw_has_upper(false);
             ui.set_pw_has_lower(false);
             ui.set_pw_has_digit(false);
             ui.set_pw_has_special(false);
-            if mode.as_str() == "register" && ui.get_login_username().as_str() == "alex" {
-                ui.set_login_username("".into());
+            if mode.as_str() == "login" {
+                if let Some(saved) = st.borrow().backend.load_saved_login() {
+                    ui.set_login_username(saved.username.into());
+                    ui.set_login_password(saved.password.into());
+                    ui.set_login_remember(true);
+                } else {
+                    ui.set_login_username("".into());
+                    ui.set_login_password("".into());
+                    ui.set_login_remember(false);
+                }
+            } else {
+                ui.set_login_password("".into());
+                if mode.as_str() == "register" {
+                    ui.set_login_username("".into());
+                }
             }
         });
     }
@@ -1227,29 +1324,183 @@ pub fn run(
     {
         let st = Rc::clone(&state);
         let la = Rc::clone(&last_activity);
+        let pending_2fa = Rc::clone(&pending_totp_session);
         let weak = window.as_weak();
         window.on_login_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
             let user = auth::sanitize_username_input(&ui.get_login_username());
             let pass = ui.get_login_password().to_string();
+            let remember = ui.get_login_remember();
             let users = st.borrow().backend.list_users().unwrap_or_default();
             if let Some(session) = auth::authenticate_with_users(&user, &pass, &users) {
                 let _ = st.borrow().backend.mark_setup_completed();
+                if remember {
+                    let _ = st.borrow().backend.save_saved_login(&user, &pass);
+                } else {
+                    let _ = st.borrow().backend.clear_saved_login();
+                }
+                let totp_on = st
+                    .borrow()
+                    .backend
+                    .is_totp_enabled(&session.username)
+                    .unwrap_or(false);
+                if totp_on {
+                    *pending_2fa.borrow_mut() = Some(session);
+                    ui.set_login_error("".into());
+                    ui.set_login_totp_code("".into());
+                    ui.set_auth_mode("totp".into());
+                } else {
+                    *la.borrow_mut() = Instant::now();
+                    ui.set_first_setup(false);
+                    ui.set_logged_in(true);
+                    ui.set_current_user(session.username.into());
+                    ui.set_totp_enabled(false);
+                    ui.set_login_error("".into());
+                    ui.set_login_password("".into());
+                    st.borrow().sync_window(&ui);
+                }
+            } else {
+                ui.set_login_error("Invalid username or password.".into());
+                ui.set_login_password("".into());
+            }
+        });
+    }
+
+    // Offline 2FA verification during login
+    {
+        let st = Rc::clone(&state);
+        let la = Rc::clone(&last_activity);
+        let pending_2fa = Rc::clone(&pending_totp_session);
+        let weak = window.as_weak();
+        window.on_totp_login_submit(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let Some(session) = pending_2fa.borrow().clone() else {
+                ui.set_auth_mode("login".into());
+                return;
+            };
+            let code = ui.get_login_totp_code().to_string();
+            let ok = st
+                .borrow()
+                .backend
+                .verify_user_totp_or_backup(&session.username, &code)
+                .unwrap_or(false);
+            if ok {
+                *pending_2fa.borrow_mut() = None;
                 *la.borrow_mut() = Instant::now();
                 ui.set_first_setup(false);
                 ui.set_logged_in(true);
                 ui.set_current_user(session.username.into());
+                ui.set_totp_enabled(true);
                 ui.set_login_error("".into());
+                ui.set_login_totp_code("".into());
                 ui.set_login_password("".into());
+                ui.set_auth_mode("login".into());
                 st.borrow().sync_window(&ui);
             } else {
-                ui.set_login_error("Usuário ou senha incorretos. (Padrão: alex / alex123)".into());
+                ui.set_login_error("Invalid 2FA code. Check your authenticator app.".into());
+                ui.set_login_totp_code("".into());
+            }
+        });
+    }
+
+    // Offline 2FA setup & management in Settings
+    {
+        let secret_rc = Rc::clone(&pending_totp_secret);
+        let weak = window.as_weak();
+        window.on_totp_start_setup(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let uname = ui.get_current_user().to_string();
+            match auth::build_totp_setup(&uname) {
+                Ok(setup) => {
+                    *secret_rc.borrow_mut() = setup.secret_base32.clone();
+                    ui.set_totp_manual_key(setup.formatted_secret.into());
+                    ui.set_totp_verify_code("".into());
+                    if let Some(img) = build_slint_qr_image(setup.qr_width, &setup.qr_modules) {
+                        ui.set_totp_qr_image(img);
+                    }
+                    ui.set_totp_setup_open(true);
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let secret_rc = Rc::clone(&pending_totp_secret);
+        let weak = window.as_weak();
+        window.on_totp_cancel_setup(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            secret_rc.borrow_mut().clear();
+            ui.set_totp_setup_open(false);
+            ui.set_totp_verify_code("".into());
+        });
+    }
+    {
+        let br = Rc::clone(&bridge);
+        let secret_rc = Rc::clone(&pending_totp_secret);
+        let weak = window.as_weak();
+        window.on_totp_copy_key(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let key = secret_rc.borrow().clone();
+            if !key.is_empty() {
+                let _ = br.copy_to_clipboard(&key);
+                ui.set_status_is_error(false);
+                ui.set_status_message("2FA setup key copied.".into());
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let secret_rc = Rc::clone(&pending_totp_secret);
+        let weak = window.as_weak();
+        window.on_totp_confirm_setup(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let uname = ui.get_current_user().to_string();
+            let secret = secret_rc.borrow().clone();
+            let code = ui.get_totp_verify_code().to_string();
+            match st.borrow().backend.enable_user_totp(&uname, &secret, &code) {
+                Ok(()) => {
+                    secret_rc.borrow_mut().clear();
+                    ui.set_totp_enabled(true);
+                    ui.set_totp_setup_open(false);
+                    ui.set_totp_verify_code("".into());
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("2FA (Google Authenticator) enabled.".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_totp_disable(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let uname = ui.get_current_user().to_string();
+            let cred = ui.get_totp_disable_input().to_string();
+            match st.borrow().backend.disable_user_totp(&uname, &cred) {
+                Ok(()) => {
+                    ui.set_totp_enabled(false);
+                    ui.set_totp_disable_input("".into());
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("2FA disabled.".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
             }
         });
     }
 
     // Logout
     {
+        let st = Rc::clone(&state);
         let br = Rc::clone(&bridge);
         let weak = window.as_weak();
         window.on_logout(move || {
@@ -1260,7 +1511,18 @@ pub fn run(
                 }
                 ui.set_logged_in(false);
                 ui.set_current_user("".into());
-                ui.set_login_password("".into());
+                ui.set_totp_enabled(false);
+                ui.set_totp_setup_open(false);
+                ui.set_auth_mode("login".into());
+                if let Some(saved) = st.borrow().backend.load_saved_login() {
+                    ui.set_login_username(saved.username.into());
+                    ui.set_login_password(saved.password.into());
+                    ui.set_login_remember(true);
+                } else {
+                    ui.set_login_username("".into());
+                    ui.set_login_password("".into());
+                    ui.set_login_remember(false);
+                }
             }
         });
     }
@@ -2932,4 +3194,33 @@ pub(crate) fn handle_shared_link(ui: &DoClipWindow, url: &str) {
             .into(),
         );
     }
+}
+
+/// Renders an offline QR code boolean matrix into a crisp black-on-white `slint::Image`.
+fn build_slint_qr_image(width: usize, modules: &[bool]) -> Option<slint::Image> {
+    if width == 0 || modules.len() != width * width {
+        return None;
+    }
+    let quiet = 4usize;
+    let scale = 4usize;
+    let total_mods = width + quiet * 2;
+    let px_dim = u32::try_from(total_mods * scale).ok()?;
+    let mut pixel_buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(px_dim, px_dim);
+    let pixels = pixel_buf.make_mut_slice();
+    pixels.fill(slint::Rgb8Pixel::new(255, 255, 255));
+    for my in 0..width {
+        for mx in 0..width {
+            if modules[my * width + mx] {
+                let x0 = (mx + quiet) * scale;
+                let y0 = (my + quiet) * scale;
+                for dy in 0..scale {
+                    for dx in 0..scale {
+                        let idx = (y0 + dy) * (px_dim as usize) + (x0 + dx);
+                        pixels[idx] = slint::Rgb8Pixel::new(0, 0, 0);
+                    }
+                }
+            }
+        }
+    }
+    Some(slint::Image::from_rgb8(pixel_buf))
 }

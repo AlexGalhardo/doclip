@@ -12,6 +12,10 @@ pub fn routes(route: &mut Router) {
         v1.get("/history", api::list_history);
         v1.get("/prefs", api::get_prefs);
         v1.put("/prefs", api::update_prefs);
+        v1.get("/auth/2fa", api::get_totp_status);
+        v1.post("/auth/2fa/setup", api::start_totp_setup);
+        v1.post("/auth/2fa/enable", api::enable_totp);
+        v1.post("/auth/2fa/disable", api::disable_totp);
         v1.get("/updates/check", api::check_updates);
         v1.post("/tools/install-ytdlp", api::install_ytdlp);
 
