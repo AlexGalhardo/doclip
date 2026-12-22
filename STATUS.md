@@ -13,6 +13,7 @@ Release `v0.16.0` is implemented and verified across `web/`, `desktop/`, `mobile
 - **In-app update (Windows desktop):** the sidebar button downloads the official release asset with a 0–100% progress bar, checks its size and SHA-256 digest, replaces the running executable (or runs the installer for installed copies) and reopens the new version. Checked end to end on a temporary portable copy built as `0.14.0` that updated itself to the published `0.15.0`.
 - **Sidebar:** the update control is a pulsing "Update to x.y.z" button; the sidebar is wider on ultrawide screens and fits any window size without scrolling.
 - **Web security:** `/api/v1` and media routes require a session and CSRF token, the login page no longer receives saved credentials, an active 2FA cannot be overwritten, and the server listens on `127.0.0.1` by default.
+- **Release notes:** every version in `CHANGELOG.md` and on GitHub Releases is one linked line per change (`scripts/changelog.py`, `.agents/rules/changelog.md`). Merge this PR with a merge commit, not squash.
 
 ## Known limits
 
