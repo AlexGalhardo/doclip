@@ -129,12 +129,8 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
     let dp = app.display_profile;
     let type_scale = if dp.ultrawide { 1.2 } else { 1.0 };
     let col = move |width: f32| px(width * type_scale);
-    let sidebar_w = if app.side_min {
-        dp.sidebar_min_w
-    } else {
-        dp.sidebar_w
-    };
-    let table_w = dp.width as f32 - sidebar_w - dp.page_pad_px * 2.0 - dp.home_preview_w - 16.0;
+    let table_w =
+        dp.width as f32 - app.sidebar_width() - dp.page_pad_px * 2.0 - dp.home_preview_w - 16.0;
     let narrow_table = table_w < 560.0;
     let active_asset = app.preview.asset.clone();
     let fg = theme.foreground;

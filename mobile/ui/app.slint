@@ -753,7 +753,7 @@ export component DoClipWindow inherits Window {
     in-out property <string> lbl-delete: "Delete";
     in-out property <string> lbl-update-title: "Update Available";
     in-out property <string> lbl-update-body: "A new DoClip release is ready on GitHub.";
-    in-out property <string> lbl-update-cta: "Update";
+    in-out property <string> lbl-update-cta: "Update to";
     in-out property <string> lbl-create-account: "Create Account";
     in-out property <string> lbl-setup-title: "Initial Account Setup";
     in-out property <string> lbl-back-to-login: "Go to Sign In";
@@ -794,8 +794,8 @@ export component DoClipWindow inherits Window {
     in-out property <bool> pw-has-digit: false;
     in-out property <bool> pw-has-special: false;
     in-out property <[string]> generated-backup-codes;
-    in-out property <string> build-display: "v0.15.0";
-    in-out property <string> app-version: "0.15.0";
+    in-out property <string> build-display: "v0.16.0";
+    in-out property <string> app-version: "0.16.0";
 
     // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History, 10 Library
     in-out property <int> active-tab: 0;
@@ -4767,7 +4767,7 @@ export component DoClipWindow inherits Window {
                                             }
                                         }
                                         Text {
-                                            text: "↑  " + root.lbl-update-cta;
+                                            text: "↑  " + root.lbl-update-cta + " " + root.remote-update-version;
                                             font-size: 12px;
                                             font-weight: 800;
                                             color: #ffffff;

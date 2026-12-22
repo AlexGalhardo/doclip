@@ -18,7 +18,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let mut host = std::env::var("DOCLIP_HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let mut host = std::env::var("DOCLIP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let mut port: u16 = std::env::var("DOCLIP_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -101,19 +101,30 @@ fn main() -> ExitCode {
             .await?;
         telemetry::send_pending_crash();
 
-        let addr: SocketAddr = format!("{host}:{port}")
-            .parse()
-            .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], port)));
-        println!(
-            "DoClip Web ({}) ativo em http://127.0.0.1:{port} (LAN: http://{addr})",
-            app::BUILD_TAG
-        );
+        // An unusable host is an error, never a silent fallback to every interface.
+        let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
+        let local = listener.local_addr()?;
+        let url = if local.ip().is_unspecified() {
+            SocketAddr::from(([127, 0, 0, 1], local.port()))
+        } else {
+            local
+        };
+        println!("DoClip Web ({}) ativo em http://{url}", app::BUILD_TAG);
+        if !local.ip().is_loopback() {
+            println!(
+                "Atenção: escutando em {local}. A rede alcança o servidor, mas navegadores só são aceitos por localhost/127.0.0.1."
+            );
+        }
         println!("Banco SQLite: {}", db_path.display());
         println!("Login inicial: alex / alex123");
 
-        let listener = tokio::net::TcpListener::bind(addr).await?;
+        // The peer address decides what only this computer may do.
         let router = application.into_router();
-        axum::serve(listener, router).await?;
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await?;
         Ok::<(), laravel::Error>(())
     });
 

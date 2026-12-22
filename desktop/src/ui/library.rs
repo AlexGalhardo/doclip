@@ -560,13 +560,8 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
         col(96., 108.)
     };
     // Too narrow for every column: format, time and size move under the title.
-    let sidebar_w = if app.side_min {
-        dp.sidebar_min_w
-    } else {
-        dp.sidebar_w
-    };
     let list_w = dp.width as f32
-        - sidebar_w
+        - app.sidebar_width()
         - dp.page_pad_px * 2.0
         - dp.library_rail_w
         - dp.library_preview_w

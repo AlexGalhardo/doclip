@@ -144,11 +144,7 @@ impl Workbench {
     pub fn of(app: &DoClipApp, side_share: f32) -> Self {
         let dp = app.display_profile;
         let rem = dp.base_font_px * f32::from(app.zoom_pct) / 100.0;
-        let sidebar = if app.side_min {
-            dp.sidebar_min_w
-        } else {
-            dp.sidebar_w
-        };
+        let sidebar = app.sidebar_width();
         let audio_bar = if app.mini.as_ref().is_some_and(|mini| mini.is_audio()) {
             80.0
         } else {

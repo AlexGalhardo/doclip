@@ -1,4 +1,7 @@
+use std::net::SocketAddr;
+
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use http::header;
 use laravel::axum::Json as AxumJson;
 use laravel::http::{File, IntoResponse, Json, Redirect, Request, Response, StatusCode};
@@ -10,6 +13,7 @@ use serde_json::json;
 
 use crate::auth;
 use crate::domain::{AuthSession, MediaPlatform};
+use crate::http::guard::signed_in;
 use crate::http::handlers::api::{resolve_db_path, resolve_tools};
 use crate::media;
 use crate::store;
@@ -20,13 +24,21 @@ const LOGO_SVG: &[u8] = include_bytes!("../../../public/logo.svg");
 const LOGO_PNG: &[u8] = include_bytes!("../../../public/logo.png");
 
 fn require_auth(request: &Request) -> Option<AuthSession> {
-    if !auth::enabled() {
-        return Some(AuthSession::direct_access());
-    }
-    request
-        .session()
-        .ok()
-        .and_then(|s| s.get::<AuthSession>("auth_user"))
+    request.session().ok().and_then(signed_in)
+}
+
+/// Signs `user` in under a new session ID, so an ID planted before the login is worthless.
+fn sign_in(session: &Session, user: &AuthSession) -> laravel::Result<()> {
+    session.regenerate()?;
+    session.forget("pending_2fa_user");
+    session.put("auth_user", user);
+    Ok(())
+}
+
+fn session_failure(err: &laravel::Error) -> Response {
+    Json(json!({ "error": err.to_string() }))
+        .into_response()
+        .with_status(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 fn static_bytes_response(bytes: &'static [u8], content_type: &'static str) -> Response {
@@ -70,32 +82,30 @@ pub async fn login_page(request: Request) -> Response {
     let prefs = store::load_prefs().await.unwrap_or_default();
     let users = store::list_users().await.unwrap_or_default();
     let first_setup = !prefs.setup_completed && users.len() <= 1;
-    let saved = if first_setup {
-        None
+    render_login(None, first_setup, false, String::new())
+}
+
+fn render_login(
+    error: Option<&str>,
+    first_setup: bool,
+    two_factor_required: bool,
+    pending_username: String,
+) -> Response {
+    let status = if error.is_some() {
+        StatusCode::UNPROCESSABLE_ENTITY
     } else {
-        store::load_saved_login(&resolve_db_path()).await
+        StatusCode::OK
     };
-    let remember_login = saved.is_some();
-    let saved_username = saved
-        .as_ref()
-        .map(|s| s.username.clone())
-        .unwrap_or_default();
-    let saved_password = saved
-        .as_ref()
-        .map(|s| s.password.clone())
-        .unwrap_or_default();
     inertia::render(
         "Login",
         props! {
-            error => Option::<String>::None,
+            error => error,
             first_setup => first_setup,
-            saved_username => saved_username,
-            saved_password => saved_password,
-            remember_login => remember_login,
-            two_factor_required => false,
-            pending_username => String::new(),
+            two_factor_required => two_factor_required,
+            pending_username => pending_username,
         },
     )
+    .with_status(status)
     .into_response()
 }
 
@@ -103,63 +113,48 @@ pub async fn login_page(request: Request) -> Response {
 pub struct LoginPayload {
     pub username: String,
     pub password: String,
-    #[serde(default)]
-    pub remember: bool,
 }
 
-pub async fn login_submit(session: Session, AxumJson(payload): AxumJson<LoginPayload>) -> Response {
+pub async fn login_submit(
+    session: Session,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    AxumJson(payload): AxumJson<LoginPayload>,
+) -> Response {
     let users = store::list_users().await.unwrap_or_default();
-    if let Some(session_user) =
+    let Some(session_user) =
         auth::authenticate_with_users(&payload.username, &payload.password, &users)
-    {
-        let _ = store::mark_setup_completed().await;
-        if payload.remember {
-            let _ =
-                store::save_saved_login(&resolve_db_path(), &payload.username, &payload.password)
-                    .await;
-        } else {
-            let _ = store::clear_saved_login().await;
-        }
+    else {
+        return render_login(
+            Some("Invalid username or password."),
+            false,
+            false,
+            String::new(),
+        );
+    };
 
-        if store::is_totp_enabled(&session_user.username)
-            .await
-            .unwrap_or(false)
-        {
-            session.put("pending_2fa_user", &session_user);
-            return inertia::render(
-                "Login",
-                props! {
-                    error => Option::<String>::None,
-                    first_setup => false,
-                    saved_username => payload.username,
-                    saved_password => String::new(),
-                    remember_login => payload.remember,
-                    two_factor_required => true,
-                    pending_username => session_user.username,
-                },
-            )
-            .into_response();
-        }
-
-        session.forget("pending_2fa_user");
-        session.put("auth_user", &session_user);
-        return Redirect::to("/vault").into_response();
+    // The seeded password is public, so it must not open the server to the network.
+    if payload.password == auth::DEFAULT_PASSWORD && !peer.ip().to_canonical().is_loopback() {
+        return render_login(
+            Some("The default password only works on the computer running DoClip."),
+            false,
+            false,
+            String::new(),
+        );
     }
 
-    inertia::render(
-        "Login",
-        props! {
-            error => "Invalid username or password.",
-            first_setup => false,
-            saved_username => payload.username,
-            saved_password => String::new(),
-            remember_login => payload.remember,
-            two_factor_required => false,
-            pending_username => String::new(),
-        },
-    )
-    .with_status(StatusCode::UNPROCESSABLE_ENTITY)
-    .into_response()
+    let _ = store::mark_setup_completed().await;
+    if store::is_totp_enabled(&session_user.username)
+        .await
+        .unwrap_or(false)
+    {
+        session.put("pending_2fa_user", &session_user);
+        return render_login(None, false, true, session_user.username);
+    }
+
+    if let Err(err) = sign_in(&session, &session_user) {
+        return session_failure(&err);
+    }
+    Redirect::to("/vault").into_response()
 }
 
 #[derive(Deserialize)]
@@ -177,26 +172,18 @@ pub async fn login_2fa_submit(
     let ok = store::verify_user_totp_or_backup(&pending.username, &payload.code)
         .await
         .unwrap_or(false);
-    if ok {
-        session.forget("pending_2fa_user");
-        session.put("auth_user", &pending);
-        return Redirect::to("/vault").into_response();
+    if !ok {
+        return render_login(
+            Some("Invalid 2FA code. Check your authenticator app and try again."),
+            false,
+            true,
+            pending.username,
+        );
     }
-
-    inertia::render(
-        "Login",
-        props! {
-            error => "Invalid 2FA code. Check your authenticator app and try again.",
-            first_setup => false,
-            saved_username => pending.username.clone(),
-            saved_password => String::new(),
-            remember_login => false,
-            two_factor_required => true,
-            pending_username => pending.username,
-        },
-    )
-    .with_status(StatusCode::UNPROCESSABLE_ENTITY)
-    .into_response()
+    if let Err(err) = sign_in(&session, &pending) {
+        return session_failure(&err);
+    }
+    Redirect::to("/vault").into_response()
 }
 
 #[derive(Deserialize)]
@@ -212,7 +199,9 @@ pub async fn register_submit(
 ) -> Response {
     match store::register_user_account(&payload.username, &payload.password).await {
         Ok(created) => {
-            session.put("auth_user", &created.session);
+            if let Err(err) = sign_in(&session, &created.session) {
+                return session_failure(&err);
+            }
             Json(json!({
                 "ok": true,
                 "session": created.session,
@@ -247,7 +236,9 @@ pub async fn recover_password_submit(
     .await
     {
         Ok(auth_session) => {
-            session.put("auth_user", &auth_session);
+            if let Err(err) = sign_in(&session, &auth_session) {
+                return session_failure(&err);
+            }
             Json(json!({
                 "ok": true,
                 "session": auth_session,
@@ -261,8 +252,10 @@ pub async fn recover_password_submit(
 }
 
 pub async fn logout(request: Request) -> Response {
-    if let Ok(session) = request.session() {
-        session.forget("auth_user");
+    if let Ok(session) = request.session()
+        && session.invalidate().is_err()
+    {
+        session.flush();
     }
     Redirect::to("/login").into_response()
 }
@@ -441,14 +434,7 @@ pub async fn stream_thumb(Params(asset_id): Params<i64>) -> Response {
 }
 
 /// Serves one timeline thumbnail of a video, extracting and caching it on first use.
-pub async fn stream_filmstrip_frame(
-    Params((asset_id, index)): Params<(i64, usize)>,
-    request: Request,
-) -> Response {
-    // Requires a session because a cache miss spawns FFmpeg.
-    if require_auth(&request).is_none() {
-        return Response::new("Não autorizado.").with_status(StatusCode::UNAUTHORIZED);
-    }
+pub async fn stream_filmstrip_frame(Params((asset_id, index)): Params<(i64, usize)>) -> Response {
     let Ok(Some(asset)) = store::find_asset(asset_id).await else {
         return Response::new("Asset não encontrado.").with_status(StatusCode::NOT_FOUND);
     };

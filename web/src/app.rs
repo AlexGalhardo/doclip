@@ -2,10 +2,14 @@ use std::path::Path;
 
 use laravel::Application;
 use laravel::config::Env;
+use laravel::cookie::EncryptCookies;
 use laravel::crypt::{Cipher, Encrypter};
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::PreventRequestForgery;
 use laravel::inertia;
+use laravel::session::StartSession;
 
+use crate::http::guard::RequireSession;
 use crate::http::inertia::HandleInertiaRequests;
 use crate::routes;
 
@@ -17,8 +21,16 @@ pub fn configure() -> ApplicationBuilder {
         .with_migrations(migrations())
         .with_middleware(|middleware, _| {
             // The framework only trusts `localhost`, so the address printed at startup got a 400.
-            // Other hosts stay refused while `/api/v1` has no authentication.
+            // Refusing every other name also blocks DNS rebinding.
             middleware.trust_hosts(["localhost", "127.0.0.1"]);
+            // The `api` group is stateless by default: give it the session and CSRF of `web`.
+            // `RequireSession` comes before the forgery check, so an anonymous call gets a 401.
+            middleware.api(|api| {
+                api.append(EncryptCookies::default())
+                    .append(StartSession)
+                    .append(RequireSession)
+                    .append(PreventRequestForgery::new());
+            });
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });

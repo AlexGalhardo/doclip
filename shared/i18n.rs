@@ -680,9 +680,39 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "upd.available_body") => "Uma nova versão do DoClip está pronta no GitHub.",
         (Lang::Es, "upd.available_body") => "Hay una nueva versión de DoClip en GitHub.",
 
-        (Lang::En, "upd.cta") => "Update",
-        (Lang::Pt, "upd.cta") => "Atualizar",
-        (Lang::Es, "upd.cta") => "Actualizar",
+        (Lang::En, "upd.cta_to") => "Update to",
+        (Lang::Pt, "upd.cta_to") => "Atualizar para",
+        (Lang::Es, "upd.cta_to") => "Actualizar a",
+
+        (Lang::En, "upd.restart") => "Restart to update",
+        (Lang::Pt, "upd.restart") => "Reiniciar e atualizar",
+        (Lang::Es, "upd.restart") => "Reiniciar y actualizar",
+
+        (Lang::En, "upd.installing") => "Installing…",
+        (Lang::Pt, "upd.installing") => "Instalando…",
+        (Lang::Es, "upd.installing") => "Instalando…",
+
+        (Lang::En, "upd.ready") => "Update downloaded. Restart when your job finishes.",
+        (Lang::Pt, "upd.ready") => "Atualização baixada. Reinicie quando a tarefa terminar.",
+        (Lang::Es, "upd.ready") => "Actualización descargada. Reinicia cuando termine la tarea.",
+
+        (Lang::En, "upd.busy_warning") => {
+            "A job is running and will be interrupted. Click again to restart anyway."
+        }
+        (Lang::Pt, "upd.busy_warning") => {
+            "Há uma tarefa em andamento e ela será interrompida. Clique de novo para reiniciar."
+        }
+        (Lang::Es, "upd.busy_warning") => {
+            "Hay una tarea en curso y se interrumpirá. Haz clic otra vez para reiniciar."
+        }
+
+        (Lang::En, "upd.failed") => "Update failed",
+        (Lang::Pt, "upd.failed") => "Falha na atualização",
+        (Lang::Es, "upd.failed") => "Falló la actualización",
+
+        (Lang::En, "upd.release_page") => "Open release page",
+        (Lang::Pt, "upd.release_page") => "Abrir página da versão",
+        (Lang::Es, "upd.release_page") => "Abrir página de la versión",
 
         (Lang::En, "btn.upload_media") => "Upload Video/Audio",
         (Lang::Pt, "btn.upload_media") => "Upload Vídeo/Áudio",

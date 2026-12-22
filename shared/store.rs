@@ -2137,6 +2137,10 @@ pub async fn is_totp_enabled(username: &str) -> laravel::Result<bool> {
 }
 
 /// Enables offline 2FA (TOTP) for `username` after verifying a live 6-digit code from the authenticator app.
+///
+/// # Errors
+/// Fails when the code is wrong, the account does not exist, or 2FA is already enabled: an active
+/// secret is replaced only after [`disable_user_totp`].
 pub async fn enable_user_totp(
     username: &str,
     secret_base32: &str,
@@ -2166,16 +2170,22 @@ pub async fn enable_user_totp(
     let stored_username: String = urow.try_get("username")?;
     let now = now_timestamp();
 
-    db::query!(
+    let written = db::query!(
         "INSERT INTO user_totp (user_id, secret_base32, enabled, created_at, updated_at)
          VALUES ({user_id}, {clean_secret}, 1, {now}, {now})
          ON CONFLICT(user_id) DO UPDATE SET
              secret_base32 = {clean_secret},
              enabled = 1,
-             updated_at = {now}"
+             updated_at = {now}
+           WHERE user_totp.enabled = 0"
     )
-    .insert()
+    .update()
     .await?;
+    if written == 0 {
+        return Err(laravel::Error::msg(
+            "2FA is already enabled. Disable it before setting it up again.",
+        ));
+    }
 
     let _ = record_history(
         "totp_enabled",

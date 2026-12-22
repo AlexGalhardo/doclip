@@ -34,9 +34,10 @@ import {
     subscribeToasts,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
-import { useDisplayProfile } from "../display";
+import { sidebarWidth, useDisplayProfile } from "../display";
 import { useAccent } from "../accent";
 import { closeSession, isSessionPlaying, miniKind, usePlayerSession } from "../playerSession";
+import { apiFetch } from "../api";
 
 interface AppLayoutProps {
     active: string;
@@ -69,7 +70,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
         const next = !sideMin;
         setSideMin(next);
         try {
-            await fetch("/api/v1/prefs", {
+            await apiFetch("/api/v1/prefs", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ side_min: next }),
@@ -90,11 +91,11 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
     // Reserve the room taken by the mini player so it never hides page content.
     const mini = miniKind(usePlayerSession());
     const miniPadding = mini === "audio" ? "pb-24" : mini === "video" ? "pb-80" : "";
-    const sidebarWidth = sideMin ? display.sidebarMinPx : display.sidebarPx;
+    const sidebarPx = sidebarWidth(display, sideMin, zoomPct);
 
     useEffect(() => {
-        document.documentElement.style.setProperty("--app-sidebar-w", `${sidebarWidth}px`);
-    }, [sidebarWidth]);
+        document.documentElement.style.setProperty("--app-sidebar-w", `${sidebarPx}px`);
+    }, [sidebarPx]);
 
     const navLinks = [
         { id: "vault", label: t(lang, "nav.home"), href: "/vault", icon: FolderKanban },
@@ -138,7 +139,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                 }
             }
             try {
-                const res = await fetch("/api/v1/updates/check");
+                const res = await apiFetch("/api/v1/updates/check");
                 if (!res.ok) return;
                 const data = await res.json();
                 const latest = data.update_available && data.latest ? data.latest : null;
@@ -219,6 +220,10 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
         }
     }, [zoomPct, dark, display.baseFontPx, display.tier]);
 
+    const updateLabel = remoteUpdate ? `${t(lang, "upd.cta_to")} ${remoteUpdate.version}` : "";
+    // Rows follow the window height, so the sidebar fits without ever scrolling.
+    const footerRow = "h-[clamp(26px,4.6vh,2.25rem)] shrink-0";
+
     const handleLogout = () => {
         closeSession();
         router.post("/logout");
@@ -226,7 +231,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
 
     const toggleTheme = async () => {
         const nextTheme = dark ? "light" : "dark";
-        await fetch("/api/v1/prefs", {
+        await apiFetch("/api/v1/prefs", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ theme: nextTheme }),
@@ -291,19 +296,19 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
             <aside
                 className={`${
                     mobileMenuOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden lg:flex"
-                } shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/95 text-slate-100 backdrop-blur transition-all duration-150`}
-                style={{ width: sidebarWidth }}
+                } shrink-0 flex-col overflow-hidden border-r border-slate-800/80 bg-slate-900/95 text-slate-100 backdrop-blur transition-all duration-150 lg:sticky lg:top-0 lg:h-dvh`}
+                style={{ width: sidebarPx }}
             >
                 <div
-                    className={`flex items-center border-b border-slate-800 px-3 py-4 ${
-                        sideMin ? "flex-col gap-2" : "justify-between px-4"
+                    className={`flex shrink-0 items-center border-b border-slate-800 px-3 py-[clamp(0.25rem,1.6vh,1rem)] ${
+                        sideMin ? "flex-col gap-1" : "justify-between px-4"
                     }`}
                 >
                     <Link href="/vault" className="flex items-center gap-3">
                         <img
                             src="/logo.png"
                             alt="DoClip"
-                            className="h-9 w-9 shrink-0 rounded-xl object-contain"
+                            className="h-[clamp(28px,5vh,2.25rem)] w-[clamp(28px,5vh,2.25rem)] shrink-0 rounded-xl object-contain"
                         />
                         {!sideMin && (
                             <div className="text-base font-bold tracking-tight text-white">
@@ -334,7 +339,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     </div>
                 </div>
 
-                <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-4">
+                <nav className="flex min-h-0 flex-1 flex-col gap-0.5 px-2.5 py-1">
                     {navLinks.map((item) => {
                         const Icon = item.icon;
                         const isActive = active === item.id;
@@ -344,7 +349,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                                 href={item.href}
                                 title={item.label}
                                 onClick={() => setMobileMenuOpen(false)}
-                                className={`flex items-center rounded-xl py-2.5 text-sm font-medium transition ${
+                                className={`flex max-h-10 min-h-0 flex-1 items-center rounded-xl text-sm font-medium transition ${
                                     sideMin ? "justify-center px-2" : "gap-3 px-3"
                                 } ${
                                     isActive
@@ -353,60 +358,33 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                                 }`}
                             >
                                 <Icon className="h-4 w-4 shrink-0" />
-                                {!sideMin && <span>{item.label}</span>}
+                                {!sideMin && <span className="truncate">{item.label}</span>}
                             </Link>
                         );
                     })}
                 </nav>
 
-                {/* Eye-catching vibrant orange GitHub Release update alert in sidebar */}
-                {remoteUpdate && (
-                    <div className="px-2.5 pb-2">
-                        {sideMin ? (
-                            <a
-                                href={remoteUpdate.download_url || remoteUpdate.html_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={`${t(lang, "upd.available_title")} ${remoteUpdate.tag_name} — ${t(lang, "upd.cta")}`}
-                                className="flex items-center justify-center rounded-xl bg-orange-500 py-2.5 text-white shadow-lg shadow-orange-950/50 transition hover:bg-orange-600"
-                            >
-                                <ArrowUpCircle className="h-5 w-5" />
-                            </a>
-                        ) : (
-                            <div className="rounded-xl border-2 border-orange-500 bg-orange-500/15 p-3 shadow-lg shadow-orange-950/30">
-                                <div className="flex items-center justify-between gap-1.5">
-                                    <span className="text-xs font-extrabold text-orange-400">
-                                        {t(lang, "upd.available_title")}
-                                    </span>
-                                    <span className="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
-                                        {remoteUpdate.tag_name}
-                                    </span>
-                                </div>
-                                <p className="mt-1 text-[11px] leading-snug text-orange-200/90">
-                                    {t(lang, "upd.available_body")}
-                                </p>
-                                <a
-                                    href={remoteUpdate.download_url || remoteUpdate.html_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-extrabold text-white shadow transition hover:bg-orange-600"
-                                >
-                                    <ArrowUpCircle className="h-4 w-4" />
-                                    {t(lang, "upd.cta")}
-                                </a>
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {/* Patrimonio-style sidebar footer with <hr/>, Settings link, Theme toggle, User+Logout (NO Build badge) */}
-                <div className="space-y-1.5 px-2.5 pb-4">
-                    <hr className="mb-3 border-slate-800" />
+                {/* Patrimonio-style sidebar footer: update button, <hr/>, Settings, theme, user (NO Build badge) */}
+                <div className="flex shrink-0 flex-col gap-[clamp(2px,0.6vh,0.375rem)] px-2.5 pb-[clamp(0.25rem,1.5vh,1rem)]">
+                    {remoteUpdate && (
+                        <a
+                            href={remoteUpdate.download_url || remoteUpdate.html_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={updateLabel}
+                            aria-label={updateLabel}
+                            className={`update-pulse flex items-center justify-center gap-1.5 rounded-lg px-1 text-xs font-extrabold ${footerRow}`}
+                        >
+                            <ArrowUpCircle className="h-4 w-4 shrink-0" />
+                            {!sideMin && <span className="truncate">{updateLabel}</span>}
+                        </a>
+                    )}
+                    <hr className="mb-[clamp(0px,0.6vh,0.5rem)] shrink-0 border-slate-800" />
                     <Link
                         href="/configuracoes"
                         title={t(lang, "nav.settings")}
                         onClick={() => setMobileMenuOpen(false)}
-                        className={`flex items-center rounded-xl py-2 text-sm font-medium transition ${
+                        className={`flex items-center rounded-xl text-sm font-medium transition ${footerRow} ${
                             sideMin ? "justify-center px-2" : "gap-3 px-3"
                         } ${
                             active === "settings"
@@ -415,13 +393,13 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                         }`}
                     >
                         <Settings className="h-4 w-4 shrink-0" />
-                        {!sideMin && <span>{t(lang, "nav.settings")}</span>}
+                        {!sideMin && <span className="truncate">{t(lang, "nav.settings")}</span>}
                     </Link>
                     <button
                         type="button"
                         onClick={toggleTheme}
                         title={dark ? t(lang, "theme.light") : t(lang, "theme.dark")}
-                        className={`flex w-full items-center rounded-xl py-2 text-sm font-medium text-slate-300 transition hover:bg-slate-800/80 hover:text-white ${
+                        className={`flex w-full items-center rounded-xl text-sm font-medium text-slate-300 transition hover:bg-slate-800/80 hover:text-white ${footerRow} ${
                             sideMin ? "justify-center px-2" : "gap-3 px-3"
                         }`}
                     >
@@ -431,12 +409,14 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                             <Moon className="h-4 w-4 shrink-0" />
                         )}
                         {!sideMin && (
-                            <span>{dark ? t(lang, "theme.light") : t(lang, "theme.dark")}</span>
+                            <span className="truncate">
+                                {dark ? t(lang, "theme.light") : t(lang, "theme.dark")}
+                            </span>
                         )}
                     </button>
 
                     {shared.auth && !sideMin && (
-                        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
+                        <div className="flex h-[clamp(30px,5.4vh,2.75rem)] shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 text-xs">
                             <div className="flex min-w-0 items-center gap-2">
                                 <UserCircle className="h-4 w-4 shrink-0 text-indigo-400" />
                                 <span className="truncate font-semibold text-slate-100">
@@ -446,7 +426,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                             <button
                                 type="button"
                                 onClick={handleLogout}
-                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-slate-200 transition hover:bg-rose-600 hover:text-white"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2 py-0.5 text-slate-200 transition hover:bg-rose-600 hover:text-white"
                             >
                                 <LogOut className="h-3 w-3" />
                                 {t(lang, "auth.logout")}
@@ -458,12 +438,12 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                             type="button"
                             onClick={handleLogout}
                             title={t(lang, "auth.logout")}
-                            className="mt-1 flex w-full items-center justify-center rounded-xl border border-slate-700 py-2 text-slate-200 transition hover:bg-rose-600 hover:text-white"
+                            className={`flex w-full items-center justify-center rounded-xl border border-slate-700 text-slate-200 transition hover:bg-rose-600 hover:text-white ${footerRow}`}
                         >
                             <LogOut className="h-4 w-4" />
                         </button>
                     )}
-                    <div className="pt-1 text-center text-[11px] text-slate-400">
+                    <div className="shrink-0 text-center text-[11px] leading-tight text-slate-400">
                         {sideMin
                             ? `v${shared.app_version ?? "0.14.0"}`
                             : `Build ${shared.app_version ?? "0.14.0"}`}

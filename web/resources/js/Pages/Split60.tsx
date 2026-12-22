@@ -28,6 +28,7 @@ import {
     splitPartStem,
 } from "../types";
 import { Lang, normalizeLang, t } from "../i18n";
+import { apiFetch } from "../api";
 
 interface Split60Props {
     vaults: VaultFolder[];
@@ -181,13 +182,13 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                 form.append("vault_id", String(targetVaultId));
                 if (categoryId) form.append("category_id", String(categoryId));
                 if (subset) form.append("parts", subset.join(","));
-                resp = await fetch("/api/v1/split-60s/upload", { method: "POST", body: form });
+                resp = await apiFetch("/api/v1/split-60s/upload", { method: "POST", body: form });
             } else {
                 if (!selectedAsset) {
                     pushToast("warning", t(lang, "split.pick_hint"));
                     return;
                 }
-                resp = await fetch("/api/v1/split-60s", {
+                resp = await apiFetch("/api/v1/split-60s", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({

@@ -1,0 +1,374 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use app::auth;
+use app::store;
+use laravel::Application;
+use laravel::http::Method;
+use laravel::testing::{MakesConsoleRequests as _, MakesHttpRequests as _, TestResponse};
+use serde_json::{Value, json};
+
+const SESSION_COOKIE: &str = "doclip_session";
+const LAN_PEER: [u8; 4] = [192, 168, 0, 5];
+
+async fn seeded_app(tmp: &tempfile::TempDir) -> Application {
+    let db_path = tmp.path().join("doclip-test.sqlite");
+    let vault_root = tmp.path().join("vaults");
+    let db_url = store::sqlite_url_for_path(&db_path);
+    let application = app::app::configure_for_sqlite(&db_url, &db_path).create();
+    application.boot().await.expect("boot app");
+    let migrate = application.command("migrate --force").await;
+    assert_eq!(migrate.exit_code(), 0, "{}", migrate.error_output());
+    application
+        .scope(async || store::ensure_seeded(&vault_root).await)
+        .await
+        .expect("seed");
+    application
+}
+
+/// Signs `alex` in through the real form and returns the session cookie.
+async fn signed_in_cookie(application: &Application) -> String {
+    let response = application
+        .post("/login")
+        .json(json!({ "username": "alex", "password": "alex123" }))
+        .await;
+    response.assert_redirect();
+    response.cookie(SESSION_COOKIE).expect("session cookie")
+}
+
+/// The props of an Inertia page, as the browser receives them.
+async fn login_props(application: &Application) -> Value {
+    let response = application
+        .get("/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", app::BUILD_TAG)
+        .await;
+    response.assert_ok();
+    response.json()["props"].clone()
+}
+
+fn live_code(secret: &str) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after 1970")
+        .as_secs();
+    auth::totp_code_at(secret, now).expect("totp code")
+}
+
+fn percent_decode(raw: &str) -> String {
+    let mut parts = raw.split('%');
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let byte = u8::from_str_radix(&part[..2], 16).expect("percent escape");
+        out.push(char::from(byte));
+        out.push_str(&part[2..]);
+    }
+    out
+}
+
+fn xsrf_cookie(response: &TestResponse) -> String {
+    let raw = response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find_map(|cookie| cookie.strip_prefix("XSRF-TOKEN="))
+        .and_then(|cookie| cookie.split(';').next())
+        .expect("XSRF-TOKEN cookie");
+    percent_decode(raw)
+}
+
+#[tokio::test]
+async fn the_login_page_and_form_never_touch_stored_credentials() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let db_path = tmp.path().join("doclip-test.sqlite");
+    application
+        .scope(async || {
+            store::mark_setup_completed().await?;
+            store::save_saved_login(&db_path, "remembered_user", "S3cret!Remembered").await?;
+            let mut prefs = store::load_prefs().await?;
+            prefs.yt_dlp_cookies_file = "C:/private/cookies.txt".into();
+            prefs.lang = "pt".into();
+            store::save_prefs(&prefs).await
+        })
+        .await
+        .expect("remember a login");
+
+    let page = application.get("/login").await;
+    page.assert_ok();
+    for secret in ["remembered_user", "S3cret!Remembered", "cookies.txt"] {
+        page.assert_dont_see(secret);
+    }
+
+    let props = login_props(&application).await;
+    assert!(props.get("saved_username").is_none(), "{props}");
+    assert!(props.get("saved_password").is_none(), "{props}");
+    assert!(props["auth"].is_null());
+    assert!(props["tools"]["ffmpeg"].is_null());
+    assert_eq!(props["prefs"]["yt_dlp_cookies_file"], "");
+    assert_eq!(props["prefs"]["lang"], "pt");
+
+    for remember in [false, true] {
+        application
+            .post("/login")
+            .json(json!({ "username": "alex", "password": "alex123", "remember": remember }))
+            .await
+            .assert_redirect();
+    }
+    let saved = application
+        .scope(async || Ok::<_, laravel::Error>(store::load_saved_login(&db_path).await))
+        .await
+        .expect("read saved login")
+        .expect("the desktop's saved login survives web logins");
+    assert_eq!(saved.username, "remembered_user");
+    assert_eq!(saved.password, "S3cret!Remembered");
+}
+
+#[tokio::test]
+async fn anonymous_requests_cannot_read_or_change_anything() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let vault_root = tmp.path().join("vaults");
+    let vault = application
+        .scope(async || store::create_vault("kept", None, "", &vault_root).await)
+        .await
+        .expect("vault");
+    assert_eq!(vault.id, 1, "the routes below target it");
+    let routes = [
+        (Method::GET, "/api/v1/state"),
+        (Method::GET, "/api/v1/history"),
+        (Method::GET, "/api/v1/prefs"),
+        (Method::PUT, "/api/v1/prefs"),
+        (Method::GET, "/api/v1/auth/2fa"),
+        (Method::POST, "/api/v1/auth/2fa/setup"),
+        (Method::POST, "/api/v1/auth/2fa/enable"),
+        (Method::POST, "/api/v1/auth/2fa/disable"),
+        (Method::GET, "/api/v1/updates/check?force=1"),
+        (Method::POST, "/api/v1/tools/install-ytdlp"),
+        (Method::POST, "/api/v1/vaults"),
+        (Method::PUT, "/api/v1/vaults/1"),
+        (Method::POST, "/api/v1/vaults/1/cover"),
+        (Method::DELETE, "/api/v1/vaults/1/cover"),
+        (Method::POST, "/api/v1/vaults/1/move-all"),
+        (Method::DELETE, "/api/v1/vaults/1?delete_disk=1"),
+        (Method::POST, "/api/v1/categories"),
+        (Method::PUT, "/api/v1/categories/1"),
+        (Method::POST, "/api/v1/categories/1/move-all"),
+        (Method::DELETE, "/api/v1/categories/1"),
+        (Method::POST, "/api/v1/assets/upload"),
+        (Method::POST, "/api/v1/assets/compress"),
+        (Method::POST, "/api/v1/assets/1/move"),
+        (Method::POST, "/api/v1/assets/1/extract-mp3"),
+        (Method::PUT, "/api/v1/assets/1"),
+        (Method::DELETE, "/api/v1/assets/1"),
+        (Method::POST, "/api/v1/downloads"),
+        (Method::POST, "/api/v1/downloads/probe"),
+        (Method::POST, "/api/v1/downloads/start"),
+        (Method::GET, "/api/v1/downloads/jobs/1"),
+        (Method::POST, "/api/v1/edit-video"),
+        (Method::POST, "/api/v1/edit-video/upload"),
+        (Method::POST, "/api/v1/split-60s"),
+        (Method::POST, "/api/v1/split-60s/upload"),
+        (Method::GET, "/media/1"),
+        (Method::GET, "/thumb/1"),
+        (Method::GET, "/filmstrip/1/0"),
+        (Method::GET, "/vault-cover/1"),
+    ];
+    for (method, uri) in routes {
+        let response = application.request(method.clone(), uri).await;
+        assert_eq!(response.status().as_u16(), 401, "{method} {uri}");
+        assert!(response.json()["error"].is_string(), "{method} {uri}");
+    }
+    let vaults = application
+        .scope(async || store::load_snapshot().await)
+        .await
+        .expect("snapshot")
+        .vaults;
+    assert_eq!(vaults.len(), 1);
+    assert_eq!(vaults[0].name, "kept");
+}
+
+#[tokio::test]
+async fn the_session_cookie_opens_the_api_and_changes_need_the_same_origin_or_the_token() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let session = signed_in_cookie(&application).await;
+
+    let page = application
+        .get("/vault")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    let token = xsrf_cookie(&page);
+
+    application
+        .get("/api/v1/state")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_ok();
+
+    let forged = application
+        .post("/api/v1/categories")
+        .cookie(SESSION_COOKIE, &session)
+        .header("sec-fetch-site", "cross-site")
+        .json(json!({ "name": "forged" }))
+        .await;
+    assert_eq!(forged.status().as_u16(), 403);
+
+    application
+        .post("/api/v1/categories")
+        .cookie(SESSION_COOKIE, &session)
+        .header("sec-fetch-site", "cross-site")
+        .header("x-xsrf-token", &token)
+        .json(json!({ "name": "with token" }))
+        .await
+        .assert_created();
+
+    let logout = application
+        .post("/logout")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    logout.assert_redirect();
+    application
+        .get("/api/v1/state")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(401);
+}
+
+#[tokio::test]
+async fn two_factor_needs_the_password_and_an_enabled_secret_is_never_replaced() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let session = signed_in_cookie(&application).await;
+    let post = |uri: &str, body: Value| {
+        application
+            .post(uri)
+            .cookie(SESSION_COOKIE, &session)
+            .json(body)
+    };
+    let enabled = async || {
+        application
+            .scope(async || store::is_totp_enabled("alex").await)
+            .await
+            .expect("totp status")
+    };
+
+    let attacker = auth::build_totp_setup("alex")
+        .expect("secret")
+        .secret_base32;
+    let without_setup = post(
+        "/api/v1/auth/2fa/enable",
+        json!({ "password": "alex123", "secret_base32": attacker, "code": live_code(&attacker) }),
+    )
+    .await;
+    without_setup.assert_unprocessable();
+    assert!(!enabled().await);
+
+    let setup = post("/api/v1/auth/2fa/setup", json!({})).await;
+    setup.assert_ok();
+    let secret = setup.json()["secret_base32"]
+        .as_str()
+        .expect("secret")
+        .to_string();
+
+    post(
+        "/api/v1/auth/2fa/enable",
+        json!({ "password": "wrong-password", "code": live_code(&secret) }),
+    )
+    .await
+    .assert_unprocessable();
+    post(
+        "/api/v1/auth/2fa/enable",
+        json!({ "code": live_code(&secret) }),
+    )
+    .await
+    .assert_unprocessable();
+    assert!(!enabled().await);
+
+    post(
+        "/api/v1/auth/2fa/enable",
+        json!({ "password": "alex123", "code": live_code(&secret) }),
+    )
+    .await
+    .assert_ok();
+    assert!(enabled().await);
+
+    post("/api/v1/auth/2fa/setup", json!({}))
+        .await
+        .assert_unprocessable();
+    post(
+        "/api/v1/auth/2fa/enable",
+        json!({ "password": "alex123", "code": live_code(&secret) }),
+    )
+    .await
+    .assert_unprocessable();
+    let overwrite = application
+        .scope(async || store::enable_user_totp("alex", &attacker, &live_code(&attacker)).await)
+        .await;
+    assert!(overwrite.is_err(), "desktop and Android share this guard");
+    let original_still_works = application
+        .scope(async || store::verify_user_totp_or_backup("alex", &live_code(&secret)).await)
+        .await
+        .expect("verify");
+    assert!(original_still_works);
+
+    post(
+        "/api/v1/auth/2fa/disable",
+        json!({ "credential": "wrong-password" }),
+    )
+    .await
+    .assert_unprocessable();
+    assert!(enabled().await);
+    post(
+        "/api/v1/auth/2fa/disable",
+        json!({ "credential": "alex123" }),
+    )
+    .await
+    .assert_ok();
+    assert!(!enabled().await);
+}
+
+#[tokio::test]
+async fn network_peers_cannot_create_accounts_or_use_the_default_password() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let account = json!({ "username": "intruder", "password": "ClipVault#99" });
+
+    application
+        .post("/register")
+        .with_ip(LAN_PEER)
+        .json(account.clone())
+        .await
+        .assert_status(403);
+    let users = application
+        .scope(async || store::list_users().await)
+        .await
+        .expect("users");
+    assert_eq!(users.len(), 1, "no account was created");
+
+    let default_login = application
+        .post("/login")
+        .with_ip(LAN_PEER)
+        .json(json!({ "username": "alex", "password": "alex123" }))
+        .await;
+    default_login.assert_unprocessable();
+    let cookie = default_login.cookie(SESSION_COOKIE).expect("cookie");
+    application
+        .get("/api/v1/state")
+        .cookie(SESSION_COOKIE, cookie)
+        .await
+        .assert_status(401);
+
+    application
+        .post("/register")
+        .json(account.clone())
+        .await
+        .assert_created();
+    application
+        .post("/login")
+        .with_ip(LAN_PEER)
+        .json(account)
+        .await
+        .assert_redirect();
+}

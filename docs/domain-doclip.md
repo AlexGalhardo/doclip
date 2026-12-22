@@ -31,5 +31,5 @@ All core business invariants live in `shared/domain.rs` and `shared/store.rs` an
 
 ## Display profile and accent color
 
-- `DisplayProfile` (`shared/domain.rs`, mirrored in `web/resources/js/display.ts`) is tiered by width. Monitors with `width / height >= 2.3` are ultrawide: base and mono fonts x1.2 (100% zoom matches the previous 120%), sidebar x1.25, download screens in three columns (history, inputs, preview). The layout needs a window of at least 1600 px; narrower windows use the regular one. Android is not affected.
+- `DisplayProfile` (`shared/domain.rs`, mirrored in `web/resources/js/display.ts`) is tiered by width. Monitors with `width / height >= 2.3` are ultrawide: base and mono fonts x1.2 (100% zoom matches the previous 120%), sidebar 290 px (at 100% zoom; it grows and shrinks with the zoom), download screens in three columns (history, inputs, preview). The layout needs a window of at least 1600 px; narrower windows use the regular one. Android is not affected.
 - `AccentColor` (`app_prefs.accent`) paints what used to be green: player controls, Library highlights and badges. The rest of the chrome stays monochrome. Black video surfaces always use the dark-theme tone.

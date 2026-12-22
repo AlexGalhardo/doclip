@@ -37,6 +37,7 @@ import {
     subscribeSessionDelete,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { apiFetch } from "../api";
 
 interface VaultPageProps {
     vaults: VaultFolder[];
@@ -177,7 +178,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         try {
             const url = editingVault ? `/api/v1/vaults/${editingVault.id}` : "/api/v1/vaults";
             const method = editingVault ? "PUT" : "POST";
-            const resp = await fetch(url, {
+            const resp = await apiFetch(url, {
                 method,
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -209,7 +210,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         }
         setBusy(true);
         try {
-            const resp = await fetch("/api/v1/categories", {
+            const resp = await apiFetch("/api/v1/categories", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: cleaned }),
@@ -232,7 +233,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         if (!editingAsset) return;
         setBusy(true);
         try {
-            const resp = await fetch(`/api/v1/assets/${editingAsset.id}`, {
+            const resp = await apiFetch(`/api/v1/assets/${editingAsset.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -259,7 +260,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         if (!confirmDeleteVault) return;
         setBusy(true);
         try {
-            const resp = await fetch(
+            const resp = await apiFetch(
                 `/api/v1/vaults/${confirmDeleteVault.id}?delete_disk=${deleteVaultDisk ? "1" : "0"}`,
                 { method: "DELETE" }
             );
@@ -281,7 +282,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         if (!confirmDeleteAsset) return;
         setBusy(true);
         try {
-            const resp = await fetch(`/api/v1/assets/${confirmDeleteAsset.id}`, {
+            const resp = await apiFetch(`/api/v1/assets/${confirmDeleteAsset.id}`, {
                 method: "DELETE",
             });
             if (resp.ok) {

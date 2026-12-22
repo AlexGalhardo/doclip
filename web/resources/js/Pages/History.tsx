@@ -21,6 +21,7 @@ import {
     pushToast,
 } from "../types";
 import { Lang, normalizeLang, t } from "../i18n";
+import { apiFetch } from "../api";
 
 interface HistoryPageProps {
     entries: HistoryEntry[];
@@ -109,7 +110,9 @@ export default function History({ entries, assets = [] }: HistoryPageProps) {
     const extractMp3 = async (asset: MediaAsset) => {
         setExtracting(true);
         try {
-            const resp = await fetch(`/api/v1/assets/${asset.id}/extract-mp3`, { method: "POST" });
+            const resp = await apiFetch(`/api/v1/assets/${asset.id}/extract-mp3`, {
+                method: "POST",
+            });
             const data = await resp.json();
             if (!resp.ok) {
                 pushToast("error", data.error || "Failed to extract MP3 audio.");

@@ -1,5 +1,6 @@
 use laravel::prelude::*;
 
+use crate::http::guard::{LocalOnly, RequireSession};
 use crate::http::handlers::{error_reports, pages};
 
 pub fn routes(route: &mut Router) {
@@ -8,10 +9,12 @@ pub fn routes(route: &mut Router) {
     route.get("/logo.svg", pages::logo_svg);
     route.get("/logo.png", pages::logo_png);
     route.get("/favicon.ico", pages::logo_png);
-    route.get("/media/{id}", pages::stream_media);
-    route.get("/thumb/{id}", pages::stream_thumb);
-    route.get("/filmstrip/{id}/{index}", pages::stream_filmstrip_frame);
-    route.get("/vault-cover/{id}", pages::stream_vault_cover);
+    route.middleware(RequireSession).group(|files| {
+        files.get("/media/{id}", pages::stream_media);
+        files.get("/thumb/{id}", pages::stream_thumb);
+        files.get("/filmstrip/{id}/{index}", pages::stream_filmstrip_frame);
+        files.get("/vault-cover/{id}", pages::stream_vault_cover);
+    });
 
     route.get("/telemetry", error_reports::status);
     route.put("/telemetry/token", error_reports::save_token);
@@ -24,7 +27,9 @@ pub fn routes(route: &mut Router) {
     route.get("/login", pages::login_page);
     route.post("/login", pages::login_submit);
     route.post("/login/2fa", pages::login_2fa_submit);
-    route.post("/register", pages::register_submit);
+    route
+        .post("/register", pages::register_submit)
+        .middleware(LocalOnly);
     route.post("/recover-password", pages::recover_password_submit);
     route.post("/logout", pages::logout);
 

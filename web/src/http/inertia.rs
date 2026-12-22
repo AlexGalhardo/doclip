@@ -4,12 +4,12 @@ use laravel::http::Request;
 use laravel::inertia::{self, Props, RootPage, props};
 use laravel::view::Html;
 
-use crate::auth;
-use crate::domain::{AccentColor, AuthSession};
+use crate::domain::{AccentColor, AppPrefs};
+use crate::http::guard::signed_in;
 use crate::media;
 use crate::store;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ToolsStatusDto {
     pub yt_dlp: Option<String>,
     pub ffmpeg: Option<String>,
@@ -67,21 +67,25 @@ impl inertia::Middleware for HandleInertiaRequests {
     }
 
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
-        let session_user: Option<AuthSession> = if !auth::enabled() {
-            Some(AuthSession::direct_access())
-        } else {
-            request
-                .session()
-                .ok()
-                .and_then(|s| s.get::<AuthSession>("auth_user"))
-        };
+        let session_user = request.session().ok().and_then(signed_in);
+        let saved_prefs = store::load_prefs().await.unwrap_or_default();
 
-        let tools = current_tools_status().await;
-        let prefs = store::load_prefs().await.unwrap_or_default();
-        let total_size_bytes = store::load_snapshot()
-            .await
-            .map(|snap| snap.total_size_bytes)
-            .unwrap_or(0);
+        // Anonymous visitors get only what styles the login page: the rest holds local paths.
+        let (tools, prefs, total_size_bytes) = if session_user.is_some() {
+            let total = store::load_snapshot()
+                .await
+                .map(|snap| snap.total_size_bytes)
+                .unwrap_or(0);
+            (current_tools_status().await, saved_prefs, total)
+        } else {
+            let prefs = AppPrefs {
+                theme: saved_prefs.theme,
+                lang: saved_prefs.lang,
+                accent: saved_prefs.accent,
+                ..AppPrefs::default()
+            };
+            (ToolsStatusDto::default(), prefs, 0)
+        };
 
         Ok(props! {
             auth => session_user,

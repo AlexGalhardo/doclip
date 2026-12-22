@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } 
 import { PlayerTrack, adjacentTrack, playlistOf, trackFromAsset } from "./playerQueue";
 import { applyCurrentVolume } from "./playerVolume";
 import type { MediaAsset } from "./types";
+import { apiFetch } from "./api";
 
 /**
  * The single playback session. Its media element lives outside React so that Inertia page visits
@@ -188,7 +189,7 @@ export async function revalidateSession(): Promise<void> {
     if (assetId == null) return;
     let assets: MediaAsset[] | undefined;
     try {
-        const res = await fetch("/api/v1/state");
+        const res = await apiFetch("/api/v1/state");
         if (!res.ok) return;
         assets = ((await res.json()) as { assets?: MediaAsset[] }).assets;
     } catch {

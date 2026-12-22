@@ -14,6 +14,7 @@ import {
     vaultCoverUrl,
 } from "../types";
 import { Lang, t } from "../i18n";
+import { apiFetch } from "../api";
 
 export type ManageModalTab = "playlists" | "categories";
 
@@ -142,7 +143,7 @@ export function ManageLibraryModal({
         try {
             const form = new FormData();
             form.append("cover", file);
-            const res = await fetch(`/api/v1/vaults/${currentVault.id}/cover`, {
+            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}/cover`, {
                 method: "POST",
                 body: form,
             });
@@ -165,7 +166,7 @@ export function ManageLibraryModal({
         if (!currentVault) return;
         setBusy(true);
         try {
-            const res = await fetch(`/api/v1/vaults/${currentVault.id}/cover`, {
+            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}/cover`, {
                 method: "DELETE",
             });
             if (!res.ok) {
@@ -188,7 +189,7 @@ export function ManageLibraryModal({
         }
         setBusy(true);
         try {
-            const res = await fetch(`/api/v1/vaults/${currentVault.id}`, {
+            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: clean, description: vaultDescInput }),
@@ -212,7 +213,7 @@ export function ManageLibraryModal({
         }
         setBusy(true);
         try {
-            const res = await fetch(`/api/v1/vaults/${currentVault.id}/move-all`, {
+            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}/move-all`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ target_vault_id: dstVaultId }),
@@ -240,7 +241,7 @@ export function ManageLibraryModal({
             const params = new URLSearchParams();
             if (alsoDeleteDisk) params.set("delete_disk", "true");
             if (transferFirst && dstVaultId) params.set("target_vault_id", String(dstVaultId));
-            const res = await fetch(`/api/v1/vaults/${currentVault.id}?${params.toString()}`, {
+            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}?${params.toString()}`, {
                 method: "DELETE",
             });
             const data = await res.json();
@@ -271,7 +272,7 @@ export function ManageLibraryModal({
         }
         setBusy(true);
         try {
-            const res = await fetch(`/api/v1/categories/${currentCat.id}`, {
+            const res = await apiFetch(`/api/v1/categories/${currentCat.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: clean }),
@@ -295,7 +296,7 @@ export function ManageLibraryModal({
         }
         setBusy(true);
         try {
-            const res = await fetch(`/api/v1/categories/${currentCat.id}/move-all`, {
+            const res = await apiFetch(`/api/v1/categories/${currentCat.id}/move-all`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ target_category_id: dstCatId }),
@@ -322,7 +323,7 @@ export function ManageLibraryModal({
         try {
             const params = new URLSearchParams();
             if (transferFirst && dstCatId) params.set("target_category_id", String(dstCatId));
-            const res = await fetch(
+            const res = await apiFetch(
                 `/api/v1/categories/${currentCat.id}?${params.toString()}`,
                 { method: "DELETE" }
             );

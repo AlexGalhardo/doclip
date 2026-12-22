@@ -30,3 +30,12 @@ Environment variables supported by `build-all-release.bat`:
 - `desktop/doclip-desktop_<stamp>.exe` — Windows 10 GPUI Desktop app (embedded official `.ico` + version metadata)
 - `web/doclip-web_<stamp>.exe` — Self-contained Laravel Rust + React Web server
 - `mobile/doclip-mobile_<stamp>.apk` — Signed Android APK (Slint Kit + native `VideoView`/`MediaMuxer`)
+
+## In-app update (Windows desktop)
+
+`desktop/src/services/self_update.rs` installs a newer GitHub release from inside the app, so these rules are part of the release contract:
+
+- The asset names `doclip-desktop-windows-x64.exe` (portable copy) and `doclip-setup-<version>-windows-x64.exe` (installed copy) must not change.
+- Each asset needs the `digest` (`sha256:...`) and `size` that the GitHub releases API publishes. Without them the app refuses to install and offers the release page.
+- The installed copy is recognised by the `AppId` of `packaging/windows/doclip.iss` in its uninstall log; changing it breaks that detection (a unit test compares the two).
+- The portable copy is replaced in place: the running `.exe` is renamed to `.old` (deleted on the next start) and the verified download takes its path.

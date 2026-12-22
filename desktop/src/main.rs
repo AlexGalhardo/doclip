@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use app::services::backend::DesktopBackend;
+use app::services::self_update;
 use app::services::updater::{self, UpdateCheckResult};
 use app::store::resolve_default_db_path;
 use app::telemetry::{self, ErrorReport, ProcessTransport, ReportTarget, Reporter};
@@ -75,6 +76,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    self_update::cleanup_in_background();
+
     if !no_auto_upgrade
         && auto_upgrade
         && let Ok(UpdateCheckResult::Available(update)) = updater::check_for_update()
@@ -115,5 +118,7 @@ fn main() -> ExitCode {
             cx.activate(true);
         });
 
+    // Closing the window mid-update must not leave a partial download behind.
+    self_update::cancel_and_wait();
     ExitCode::SUCCESS
 }

@@ -15,6 +15,7 @@ use crate::ui::DoClipApp;
 use crate::ui::common::{
     amber_text, highlight, indigo, indigo_soft, red_soft, red_text, status_soft, status_text,
 };
+use crate::ui::update::{UpdatePhase, render_update_control};
 
 pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
     let theme = cx.theme();
@@ -45,6 +46,15 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .unwrap_or_else(|| "executable folder".to_string());
     let update_check = app.update_check.clone();
     let remote_update = app.remote_update.clone();
+    // A local build has its own card below.
+    let offers_release =
+        remote_update.is_some() || !matches!(app.update_ui.phase, UpdatePhase::Idle);
+    let update_control = offers_release
+        .then(|| render_update_control(app, "cfg-apply-remote-update", 34.0, false, cx));
+    let update_failure = match &app.update_ui.phase {
+        UpdatePhase::Failed(err) => Some(err.clone()),
+        _ => None,
+    };
     let update_error = app.update_error.clone();
 
     let exports_path = app.backend.default_vault_root().to_path_buf();
@@ -234,7 +244,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                     app.display_profile.height,
                                     app.display_profile.tier.label(),
                                     app.display_profile.base_font_px,
-                                    app.display_profile.sidebar_w,
+                                    app.display_profile.sidebar_width(false, app.zoom_pct),
                                 )),
                         ),
                 ),
@@ -588,7 +598,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             format!("GitHub Releases ({GITHUB_REPO}): Disabled")
                         }),
                 )
-                .when_some(remote_update, |card, remote| {
+                .when_some(update_control, |card, control| {
                     let orange = Hsla::from(rgb(0xf97316));
                     let orange_bg = if dark {
                         Hsla::from(rgb(0x2c1404))
@@ -607,49 +617,52 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             .gap_3()
                             .child(
                                 v_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .gap_0p5()
                                     .child(
-                                        div()
-                                            .text_sm()
-                                            .font_bold()
-                                            .text_color(orange)
-                                            .child(format!(
-                                                "{}: {}",
-                                                tr(lang, "upd.available_title"),
-                                                remote.tag_name
-                                            )),
+                                        div().text_sm().font_bold().text_color(orange).child(
+                                            match &remote_update {
+                                                Some(remote) => format!(
+                                                    "{}: {}",
+                                                    tr(lang, "upd.available_title"),
+                                                    remote.tag_name
+                                                ),
+                                                None => tr(lang, "upd.available_title").to_string(),
+                                            },
+                                        ),
                                     )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .child(if remote.asset_name.is_empty() {
+                                    .when_some(remote_update.as_ref(), |col, remote| {
+                                        col.child(div().text_xs().text_color(muted).child(
+                                            if remote.asset_name.is_empty() {
                                                 remote.html_url.clone()
                                             } else {
                                                 remote.asset_name.clone()
-                                            }),
-                                    ),
+                                            },
+                                        ))
+                                    }),
                             )
-                            .child(
-                                h_flex()
-                                    .id("cfg-apply-remote-update")
-                                    .px_3p5()
-                                    .py_1p5()
-                                    .gap_1p5()
-                                    .items_center()
-                                    .rounded_sm()
-                                    .bg(orange)
-                                    .text_color(gpui_kit::white())
-                                    .text_xs()
-                                    .font_bold()
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.trigger_remote_upgrade(window, cx);
-                                    }))
-                                    .child(Icon::new(IconName::ArrowUp))
-                                    .child(tr(lang, "upd.cta")),
-                            ),
+                            .child(div().w(px(260.)).flex_shrink_0().child(control)),
                     )
+                })
+                .when_some(update_failure, |card, err| {
+                    card.child(div().text_xs().text_color(danger).child(err))
+                        .child(
+                            h_flex().child(
+                                Button::new("cfg-update-release-page")
+                                    .outline()
+                                    .small()
+                                    .icon(IconName::ExternalLink)
+                                    .label(tr(lang, "upd.release_page"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if let Err(err) = updater::open_release_upgrade_url(
+                                            crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL,
+                                        ) {
+                                            this.toast_error(err, window, cx);
+                                        }
+                                    })),
+                            ),
+                        )
                 })
                 .when_some(update_error, |card, err| {
                     card.child(div().text_xs().text_color(danger).child(err))

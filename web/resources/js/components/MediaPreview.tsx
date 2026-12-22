@@ -30,6 +30,7 @@ import { setSpeed, useElementState, usePreviewMedia } from "../playerSession";
 import { applyVolume, usePlayerVolume } from "../playerVolume";
 import { MediaSlot } from "./MediaSlot";
 import { FullscreenButton, SeekBar, VolumeControl, useIsFullscreen } from "./PlayerControls";
+import { apiFetch } from "../api";
 
 export interface CropOverlay {
     x: number;
@@ -301,7 +302,9 @@ export function MediaPreview({
         if (!asset || extractingMp3) return;
         setExtractingMp3(true);
         try {
-            const resp = await fetch(`/api/v1/assets/${asset.id}/extract-mp3`, { method: "POST" });
+            const resp = await apiFetch(`/api/v1/assets/${asset.id}/extract-mp3`, {
+                method: "POST",
+            });
             const data = await resp.json();
             if (!resp.ok) {
                 pushToast("error", data.error || "Failed to extract MP3 audio.");
