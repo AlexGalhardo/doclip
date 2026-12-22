@@ -13,6 +13,8 @@ pub mod media;
 pub mod mobile;
 #[path = "../../shared/store.rs"]
 pub mod store;
+#[path = "../../shared/telemetry.rs"]
+pub mod telemetry;
 
 slint::include_modules!();
 

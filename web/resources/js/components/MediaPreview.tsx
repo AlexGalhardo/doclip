@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
     Film,
@@ -13,13 +13,9 @@ import {
     Gauge,
     Calendar,
     Download,
-    Volume2,
-    VolumeX,
-    SkipBack,
-    SkipForward,
-    Maximize,
 } from "lucide-react";
 import {
+    MAX_DURATION_SECS,
     MediaAsset,
     PLAYBACK_SPEEDS,
     RemotePreviewInfo,
@@ -29,6 +25,11 @@ import {
     pushToast,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { PlayerTrack, pathOf, trackFromAsset } from "../playerQueue";
+import { setSpeed, useElementState, usePreviewMedia } from "../playerSession";
+import { applyVolume, usePlayerVolume } from "../playerVolume";
+import { MediaSlot } from "./MediaSlot";
+import { FullscreenButton, SeekBar, VolumeControl, useIsFullscreen } from "./PlayerControls";
 
 export interface CropOverlay {
     x: number;
@@ -45,8 +46,13 @@ export interface TrimWindow {
 export interface SeekRequest {
     time: number;
     autoPlay?: boolean;
+    pause?: boolean;
+    /** Media the request is for, when the preview is about to change to it. */
+    src?: string;
     nonce: number;
 }
+
+const CORNER_PX = 12;
 
 type CropDragState =
     | { kind: "create"; originX: number; originY: number }
@@ -54,6 +60,8 @@ type CropDragState =
 
 interface MediaPreviewProps {
     asset?: MediaAsset | null;
+    /** The list `asset` belongs to, used by previous/next in the mini player. */
+    queue?: readonly MediaAsset[];
     remotePreview?: RemotePreviewInfo | null;
     localUrl?: string | null;
     localName?: string;
@@ -69,10 +77,14 @@ interface MediaPreviewProps {
     onPlaybackTime?: (currentTime: number, playing: boolean) => void;
     onTimeCapture?: (kind: "start" | "end", currentTime: number) => void;
     onMetadataLoaded?: (meta: { duration: number; width: number; height: number }) => void;
+    onUserSeek?: () => void;
+    /** Lets the video grow with the window, for the editor screens. */
+    tall?: boolean;
 }
 
 export function MediaPreview({
     asset,
+    queue,
     remotePreview,
     localUrl,
     localName,
@@ -88,69 +100,123 @@ export function MediaPreview({
     onPlaybackTime,
     onTimeCapture,
     onMetadataLoaded,
+    onUserSeek,
+    tall = false,
 }: MediaPreviewProps) {
-    const { props } = usePage<{ [key: string]: unknown }>();
+    const { props, url } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
 
-    const videoRef = useRef<HTMLVideoElement | null>(null);
-    const audioRef = useRef<HTMLAudioElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const stageRef = useRef<HTMLDivElement | null>(null);
     const cropDragRef = useRef<CropDragState | null>(null);
     const [movingCrop, setMovingCrop] = useState(false);
 
-    const [playing, setPlaying] = useState(false);
-    const [speed, setSpeed] = useState<number>(1);
-    const [volume, setVolume] = useState<number>(0.85);
-    const [muted, setMuted] = useState<boolean>(false);
-    const [currentTime, setCurrentTime] = useState<number>(0);
-    const [mediaDuration, setMediaDuration] = useState<number>(0);
+    const volume = usePlayerVolume(shared.prefs?.volume_pct);
+    const isFullscreen = useIsFullscreen(stageRef);
     const [extractingMp3, setExtractingMp3] = useState(false);
 
     const src = localUrl || (asset ? `/media/${asset.id}` : null);
     const isAudio = asset ? asset.format.toLowerCase() === "mp3" : false;
     const title = localName || asset?.title || "DoClip Player";
+    const originUrl = pathOf(url);
+
+    let track: PlayerTrack | null = null;
+    if (!remotePreview && localUrl) {
+        track = {
+            src: localUrl,
+            assetId: null,
+            vaultId: null,
+            kind: "video",
+            title,
+            folder: "Local",
+            posterUrl: null,
+            durationSecs: localDuration ?? 0,
+            originUrl,
+        };
+    } else if (!remotePreview && asset) {
+        track = trackFromAsset(asset, originUrl);
+    }
+    const queueTracks = useMemo(
+        () => (queue ?? []).map((item) => trackFromAsset(item, originUrl)),
+        [queue, originUrl]
+    );
+    const element = usePreviewMedia(track, queueTracks);
+    const { playing, currentTime, duration: mediaDuration, speed } = useElementState(element);
+
     const sizeBytes = localSizeBytes ?? asset?.size_bytes ?? 0;
     const duration = mediaDuration || localDuration || asset?.duration_secs || 0;
     const width = localWidth ?? asset?.width ?? 0;
     const height = localHeight ?? asset?.height ?? 0;
 
     useEffect(() => {
-        setPlaying(false);
-        setCurrentTime(0);
-        setMediaDuration(0);
-    }, [src]);
+        if (element) applyVolume(element, volume);
+    }, [element, volume]);
 
+    // Handled once: a new element must not replay an old request and take over the session.
+    const handledSeek = useRef(0);
     useEffect(() => {
-        if (videoRef.current) videoRef.current.playbackRate = speed;
-        if (audioRef.current) audioRef.current.playbackRate = speed;
-    }, [speed, src]);
-
-    useEffect(() => {
-        const vol = muted ? 0 : volume;
-        if (videoRef.current) {
-            videoRef.current.volume = vol;
-            videoRef.current.muted = muted;
+        if (!seekRequest || !element || handledSeek.current === seekRequest.nonce) return;
+        const { src: target } = seekRequest;
+        if (target && element.src !== new URL(target, window.location.href).href) return;
+        handledSeek.current = seekRequest.nonce;
+        if (seekRequest.pause) {
+            element.pause();
+            return;
         }
-        if (audioRef.current) {
-            audioRef.current.volume = vol;
-            audioRef.current.muted = muted;
-        }
-    }, [volume, muted, src]);
-
-    useEffect(() => {
-        if (!seekRequest) return;
-        const el = isAudio ? audioRef.current : videoRef.current;
-        if (!el) return;
-        const maxDur = el.duration || duration || 600;
-        const clamped = Math.max(0, Math.min(maxDur, seekRequest.time));
-        el.currentTime = clamped;
-        setCurrentTime(clamped);
+        const maxDur = element.duration || duration || MAX_DURATION_SECS;
+        element.currentTime = Math.max(0, Math.min(maxDur, seekRequest.time));
         if (seekRequest.autoPlay) {
-            void el.play().catch(() => {});
+            void element.play().catch(() => {});
         }
-    }, [seekRequest, isAudio, duration]);
+    }, [seekRequest, element]);
+
+    const handlers = useRef({ trimRange, onPlaybackTime, onMetadataLoaded });
+    handlers.current = { trimRange, onPlaybackTime, onMetadataLoaded };
+
+    useEffect(() => {
+        if (!element || isAudio) return;
+        const loop = (): TrimWindow | null => {
+            const range = handlers.current.trimRange;
+            return range && range.end > range.start + 0.1 ? range : null;
+        };
+        const report = () =>
+            handlers.current.onPlaybackTime?.(element.currentTime, !element.paused);
+        const onTimeUpdate = () => {
+            const range = loop();
+            if (range && !element.paused && element.currentTime >= range.end) {
+                element.currentTime = range.start;
+            }
+            report();
+        };
+        const onEnded = () => {
+            const range = loop();
+            if (range) {
+                element.currentTime = range.start;
+                void element.play().catch(() => {});
+                return;
+            }
+            report();
+        };
+        const onMetadata = () =>
+            handlers.current.onMetadataLoaded?.({
+                duration: element.duration || 0,
+                width: element.videoWidth || 0,
+                height: element.videoHeight || 0,
+            });
+        const events = [
+            ["play", report],
+            ["pause", report],
+            ["timeupdate", onTimeUpdate],
+            ["ended", onEnded],
+            ["loadedmetadata", onMetadata],
+        ] as const;
+        events.forEach(([name, listener]) => element.addEventListener(name, listener));
+        if (element.readyState >= HTMLMediaElement.HAVE_METADATA) onMetadata();
+        return () => {
+            events.forEach(([name, listener]) => element.removeEventListener(name, listener));
+        };
+    }, [element, isAudio]);
 
     // Stage 1 remote URL preview
     if (remotePreview) {
@@ -199,11 +265,8 @@ export function MediaPreview({
         );
     }
 
-    const activeMediaEl = (): HTMLMediaElement | null =>
-        isAudio ? audioRef.current : videoRef.current;
-
     const togglePlayPause = () => {
-        const el = activeMediaEl();
+        const el = element;
         if (!el) return;
         if (el.paused) {
             if (trimRange && trimRange.end > trimRange.start + 0.1) {
@@ -211,57 +274,27 @@ export function MediaPreview({
                     el.currentTime = trimRange.start;
                 }
             }
-            void el.play();
+            void el.play().catch(() => {});
         } else {
             el.pause();
         }
     };
 
-    const seekBy = (delta: number) => {
-        const el = activeMediaEl();
-        if (!el) return;
-        el.currentTime = Math.max(
-            0,
-            Math.min(el.duration || duration || 600, el.currentTime + delta)
-        );
+    const seekTo = (time: number) => {
+        onUserSeek?.();
+        if (element) element.currentTime = time;
     };
 
-    const seekToStart = () => {
-        const el = activeMediaEl();
-        if (el) el.currentTime = 0;
-    };
-
-    const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        e.stopPropagation();
-        const el = activeMediaEl();
-        const dur = el?.duration || duration;
-        if (!el || !dur || dur <= 0) return;
-        const rect = e.currentTarget.getBoundingClientRect();
-        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        el.currentTime = ratio * dur;
-        setCurrentTime(el.currentTime);
-    };
+    const stageHeight = tall ? "max-h-[min(62vh,48rem)]" : "max-h-[440px]";
 
     const applySpeed = (nextSpeed: number) => {
-        setSpeed(nextSpeed);
-        if (videoRef.current) videoRef.current.playbackRate = nextSpeed;
-        if (audioRef.current) audioRef.current.playbackRate = nextSpeed;
+        if (element) setSpeed(element, nextSpeed);
     };
 
     const cycleSpeed = () => {
         const idx = PLAYBACK_SPEEDS.findIndex((s) => Math.abs(s - speed) < 0.05);
         const next = PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
         applySpeed(next);
-    };
-
-    const toggleFullscreen = () => {
-        const target = stageRef.current || videoRef.current;
-        if (!target) return;
-        if (!document.fullscreenElement) {
-            void target.requestFullscreen?.();
-        } else {
-            void document.exitFullscreen?.();
-        }
     };
 
     const handleExtractMp3 = async () => {
@@ -285,6 +318,8 @@ export function MediaPreview({
 
     // Visual mouse-drag crop handlers (click inside existing box to move, outside to draw new)
     const handleCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        // The overlay is laid out on the inline video box, which fullscreen letterboxes.
+        if (isFullscreen) return;
         if (!interactiveCrop || !onCropChange || !containerRef.current || width <= 0 || height <= 0)
             return;
         e.preventDefault();
@@ -294,7 +329,26 @@ export function MediaPreview({
         const px = nx * width;
         const py = ny * height;
 
-        if (
+        // A press on a corner resizes the box from the opposite one.
+        const opposite = (at: number, start: number, size: number, tolerance: number) => {
+            if (Math.abs(at - start) <= tolerance) return start + size;
+            return Math.abs(at - start - size) <= tolerance ? start : null;
+        };
+        const originX = cropOverlay
+            ? opposite(px, cropOverlay.x, cropOverlay.width, (CORNER_PX * width) / rect.width)
+            : null;
+        const originY = cropOverlay
+            ? opposite(py, cropOverlay.y, cropOverlay.height, (CORNER_PX * height) / rect.height)
+            : null;
+
+        if (originX !== null && originY !== null) {
+            cropDragRef.current = {
+                kind: "create",
+                originX: originX / width,
+                originY: originY / height,
+            };
+            setMovingCrop(false);
+        } else if (
             cropOverlay &&
             cropOverlay.width >= 16 &&
             cropOverlay.height >= 16 &&
@@ -361,11 +415,9 @@ export function MediaPreview({
         setMovingCrop(false);
     };
 
-    const progressPct =
-        duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
-
     const showOverlay =
         !isAudio &&
+        !isFullscreen &&
         cropOverlay &&
         width > 0 &&
         height > 0 &&
@@ -439,99 +491,45 @@ export function MediaPreview({
                         <div className="max-w-full text-center">
                             <div className="truncate text-sm font-bold text-white">{title}</div>
                             <div className="mt-0.5 text-xs text-neutral-300">
-                                {playing ? "Now Playing" : "Paused"} · MP3 Audio ·{" "}
-                                {muted ? "Muted" : `${Math.round(volume * 100)}%`}
+                                {playing ? "Now Playing" : "Paused"} · MP3 Audio
                             </div>
                         </div>
-                        <audio
-                            ref={audioRef}
-                            key={src}
-                            preload="metadata"
-                            src={src}
-                            className="hidden"
-                            onPlay={() => setPlaying(true)}
-                            onPause={() => setPlaying(false)}
-                            onEnded={() => setPlaying(false)}
-                            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-                            onLoadedMetadata={(e) => {
-                                const el = e.currentTarget;
-                                el.playbackRate = speed;
-                                el.volume = muted ? 0 : volume;
-                                setMediaDuration(el.duration || 0);
-                            }}
-                        />
+                        <MediaSlot element={element} className="hidden" />
                     </div>
                 ) : (
                     /* YouTube-style Video Stage with ALL controls directly overlaid inside the video! */
-                    <div className="relative flex w-full items-center justify-center bg-black">
+                    <div
+                        className={`relative flex w-full items-center justify-center bg-black ${
+                            isFullscreen ? "h-full" : ""
+                        }`}
+                    >
                         <div
                             ref={containerRef}
                             onPointerDown={handleCropPointerDown}
                             onPointerMove={handleCropPointerMove}
                             onPointerUp={handleCropPointerUp}
                             onClick={() => {
-                                if (!interactiveCrop) togglePlayPause();
+                                if (!interactiveCrop || isFullscreen) togglePlayPause();
                             }}
-                            className={`relative inline-block max-h-[440px] max-w-full select-none ${
-                                interactiveCrop ? "cursor-crosshair" : "cursor-pointer"
+                            className={`relative select-none ${
+                                isFullscreen
+                                    ? "h-full w-full cursor-pointer"
+                                    : `inline-block ${stageHeight} max-w-full ${
+                                          interactiveCrop ? "cursor-crosshair" : "cursor-pointer"
+                                      }`
                             }`}
                         >
-                            <video
-                                ref={videoRef}
-                                key={src}
-                                preload="metadata"
-                                playsInline
-                                src={src}
-                                className="max-h-[440px] max-w-full bg-black"
-                                onPlay={() => {
-                                    setPlaying(true);
-                                    onPlaybackTime?.(videoRef.current?.currentTime ?? currentTime, true);
-                                }}
-                                onPause={() => {
-                                    setPlaying(false);
-                                    onPlaybackTime?.(videoRef.current?.currentTime ?? currentTime, false);
-                                }}
-                                onEnded={(e) => {
-                                    const el = e.currentTarget;
-                                    if (trimRange && trimRange.end > trimRange.start + 0.1) {
-                                        el.currentTime = trimRange.start;
-                                        void el.play().catch(() => {});
-                                        return;
-                                    }
-                                    setPlaying(false);
-                                    onPlaybackTime?.(el.currentTime, false);
-                                }}
-                                onTimeUpdate={(e) => {
-                                    const el = e.currentTarget;
-                                    let t = el.currentTime;
-                                    if (
-                                        trimRange &&
-                                        trimRange.end > trimRange.start + 0.1 &&
-                                        !el.paused &&
-                                        t >= trimRange.end
-                                    ) {
-                                        el.currentTime = trimRange.start;
-                                        t = trimRange.start;
-                                    }
-                                    setCurrentTime(t);
-                                    onPlaybackTime?.(t, !el.paused);
-                                }}
-                                onLoadedMetadata={(e) => {
-                                    const el = e.currentTarget;
-                                    el.playbackRate = speed;
-                                    el.volume = muted ? 0 : volume;
-                                    el.muted = muted;
-                                    setMediaDuration(el.duration || 0);
-                                    onMetadataLoaded?.({
-                                        duration: el.duration || 0,
-                                        width: el.videoWidth || 0,
-                                        height: el.videoHeight || 0,
-                                    });
-                                }}
+                            <MediaSlot
+                                element={element}
+                                className={`bg-black ${
+                                    isFullscreen
+                                        ? "h-full w-full object-contain"
+                                        : `${stageHeight} max-w-full`
+                                }`}
                             />
                             {overlayStyle && cropOverlay && (
                                 <div
-                                    className={`absolute flex items-start justify-center border-2 border-white bg-white/15 pt-1 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] ${
+                                    className={`absolute flex items-start justify-center border-2 border-[var(--accent-on-dark)] bg-white/10 pt-1 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] ${
                                         interactiveCrop
                                             ? movingCrop
                                                 ? "cursor-grabbing"
@@ -545,12 +543,24 @@ export function MediaPreview({
                                         {cropOverlay.y})
                                         {interactiveCrop ? " · Drag to move" : ""}
                                     </span>
+                                    {interactiveCrop &&
+                                        [
+                                            "-top-1.5 -left-1.5 cursor-nwse-resize",
+                                            "-top-1.5 -right-1.5 cursor-nesw-resize",
+                                            "-bottom-1.5 -left-1.5 cursor-nesw-resize",
+                                            "-right-1.5 -bottom-1.5 cursor-nwse-resize",
+                                        ].map((corner) => (
+                                            <span
+                                                key={corner}
+                                                className={`absolute h-3 w-3 rounded-sm bg-[var(--accent-on-dark)] ${corner}`}
+                                            />
+                                        ))}
                                 </div>
                             )}
                         </div>
 
                         {/* Center Play Overlay when Paused */}
-                        {!playing && !interactiveCrop && (
+                        {!playing && (!interactiveCrop || isFullscreen) && (
                             <button
                                 type="button"
                                 onClick={togglePlayPause}
@@ -565,21 +575,19 @@ export function MediaPreview({
                         <div
                             onClick={(e) => e.stopPropagation()}
                             onPointerDown={(e) => e.stopPropagation()}
-                            className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pt-6 pb-2.5 text-white"
+                            className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pt-6 pb-2.5 text-white ${
+                                isFullscreen && playing
+                                    ? "opacity-0 transition-opacity hover:opacity-100 has-[:focus-visible]:opacity-100"
+                                    : ""
+                            }`}
                         >
-                            {/* Clickable YouTube Timeline Scrubber */}
-                            <div
-                                onClick={handleTimelineClick}
-                                title="Click anywhere on the timeline to seek"
-                                className="group/bar relative mb-2 h-2 w-full cursor-pointer rounded-full bg-white/30 transition-all hover:h-2.5"
-                            >
-                                <div
-                                    className="relative h-full rounded-full bg-white transition-all duration-75"
-                                    style={{ width: `${progressPct}%` }}
-                                >
-                                    <span className="absolute top-1/2 -right-1.5 h-3 w-3 -translate-y-1/2 rounded-full bg-white shadow" />
-                                </div>
-                            </div>
+                            <SeekBar
+                                lang={lang}
+                                currentTime={currentTime}
+                                duration={duration}
+                                onSeek={seekTo}
+                                className="mb-2"
+                            />
 
                             {/* Direct Controls Row */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -596,47 +604,7 @@ export function MediaPreview({
                                             <Play className="h-4 w-4 fill-white" />
                                         )}
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => seekBy(-5)}
-                                        title="Back 5 seconds"
-                                        className="rounded-md px-1.5 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
-                                    >
-                                        -5s
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => seekBy(5)}
-                                        title="Forward 5 seconds"
-                                        className="rounded-md px-1.5 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
-                                    >
-                                        +5s
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setMuted((m) => !m)}
-                                        title={muted ? "Unmute" : "Mute"}
-                                        className="rounded-md p-1.5 text-white transition hover:bg-white/20"
-                                    >
-                                        {muted || volume === 0 ? (
-                                            <VolumeX className="h-4 w-4" />
-                                        ) : (
-                                            <Volume2 className="h-4 w-4" />
-                                        )}
-                                    </button>
-                                    <input
-                                        type="range"
-                                        min={0}
-                                        max={100}
-                                        value={muted ? 0 : Math.round(volume * 100)}
-                                        onChange={(e) => {
-                                            const v = Number(e.target.value) / 100;
-                                            setVolume(v);
-                                            if (v > 0 && muted) setMuted(false);
-                                        }}
-                                        title="Volume"
-                                        className="h-1 w-16 cursor-pointer accent-white"
-                                    />
+                                    <VolumeControl lang={lang} volume={volume} />
                                     <span className="ml-1 font-mono text-xs text-white/90">
                                         {formatDuration(currentTime)} / {formatDuration(duration)}
                                     </span>
@@ -663,14 +631,11 @@ export function MediaPreview({
                                             {extractingMp3 ? "..." : "MP3"}
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={toggleFullscreen}
-                                        title="Fullscreen"
-                                        className="rounded-md p-1.5 text-white transition hover:bg-white/20"
-                                    >
-                                        <Maximize className="h-4 w-4" />
-                                    </button>
+                                    <FullscreenButton
+                                        lang={lang}
+                                        targetRef={stageRef}
+                                        active={isFullscreen}
+                                    />
                                 </div>
                             </div>
                         </div>
@@ -682,16 +647,12 @@ export function MediaPreview({
             {isAudio && (
                 <div className="space-y-3 border-t border-neutral-800 bg-black px-4 py-3.5 text-white">
                     <div className="space-y-1">
-                        <div
-                            onClick={handleTimelineClick}
-                            title="Click anywhere on the timeline to jump"
-                            className="group relative h-2 w-full cursor-pointer overflow-hidden rounded-full bg-white/25"
-                        >
-                            <div
-                                className="h-full rounded-full bg-white transition-all duration-75"
-                                style={{ width: `${progressPct}%` }}
-                            />
-                        </div>
+                        <SeekBar
+                            lang={lang}
+                            currentTime={currentTime}
+                            duration={duration}
+                            onSeek={seekTo}
+                        />
                         <div className="flex items-center justify-between text-xs text-neutral-300">
                             <span>
                                 {formatDuration(currentTime)} / {formatDuration(duration)}
@@ -706,19 +667,11 @@ export function MediaPreview({
                         <div className="flex items-center gap-1.5">
                             <button
                                 type="button"
-                                onClick={seekToStart}
+                                onClick={() => seekTo(0)}
                                 title="Restart from 0:00"
                                 className="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-black px-2.5 py-1.5 text-xs text-white hover:bg-neutral-900"
                             >
                                 <RotateCcw className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => seekBy(-10)}
-                                title="Rewind 10 seconds"
-                                className="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-black px-2.5 py-1.5 text-xs text-white hover:bg-neutral-900"
-                            >
-                                <SkipBack className="h-3.5 w-3.5" /> -10s
                             </button>
                             <button
                                 type="button"
@@ -736,43 +689,9 @@ export function MediaPreview({
                                     </>
                                 )}
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => seekBy(10)}
-                                title="Forward 10 seconds"
-                                className="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-black px-2.5 py-1.5 text-xs text-white hover:bg-neutral-900"
-                            >
-                                +10s <SkipForward className="h-3.5 w-3.5" />
-                            </button>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setMuted((m) => !m)}
-                                title={muted ? "Unmute" : "Mute"}
-                                className="rounded-lg border border-neutral-700 bg-black p-1.5 text-white hover:bg-neutral-900"
-                            >
-                                {muted || volume === 0 ? (
-                                    <VolumeX className="h-4 w-4" />
-                                ) : (
-                                    <Volume2 className="h-4 w-4" />
-                                )}
-                            </button>
-                            <input
-                                type="range"
-                                min={0}
-                                max={100}
-                                value={muted ? 0 : Math.round(volume * 100)}
-                                onChange={(e) => {
-                                    const v = Number(e.target.value) / 100;
-                                    setVolume(v);
-                                    if (v > 0 && muted) setMuted(false);
-                                }}
-                                title="Volume"
-                                className="h-1.5 w-24 cursor-pointer accent-white"
-                            />
-                        </div>
+                        <VolumeControl lang={lang} volume={volume} />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -789,7 +708,7 @@ export function MediaPreview({
                                     onClick={() => applySpeed(spd)}
                                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                                         active
-                                            ? "bg-white text-black"
+                                            ? "accent-chip"
                                             : "border border-neutral-700 bg-black text-white hover:bg-neutral-900"
                                     }`}
                                 >
@@ -808,7 +727,7 @@ export function MediaPreview({
                         <button
                             type="button"
                             onClick={() =>
-                                onTimeCapture("start", videoRef.current?.currentTime ?? 0)
+                                onTimeCapture("start", element?.currentTime ?? 0)
                             }
                             className="rounded-lg bg-black px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-85 dark:bg-white dark:text-black"
                         >
@@ -816,7 +735,7 @@ export function MediaPreview({
                         </button>
                         <button
                             type="button"
-                            onClick={() => onTimeCapture("end", videoRef.current?.currentTime ?? 0)}
+                            onClick={() => onTimeCapture("end", element?.currentTime ?? 0)}
                             className="rounded-lg border border-black px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-neutral-100 dark:border-white dark:text-white dark:hover:bg-neutral-900"
                         >
                             Mark End

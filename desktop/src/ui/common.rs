@@ -2,7 +2,7 @@ use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, px, rgb};
 
-use crate::domain::{DisplayProfile, MediaPlatform, normalize_zoom_pct};
+use crate::domain::{AccentColor, DisplayProfile, MediaPlatform, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
 
 /// All sidebar destinations (Home, Library + 5 download platforms + Edit Video + 60s + History + MCP + Settings).
@@ -49,9 +49,9 @@ impl PageId {
             Self::YouTube | Self::X | Self::Reddit | Self::Instagram | Self::TikTok => {
                 tr(lang, "sub.download")
             }
-            Self::EditVideo => tr(lang, "sub.edit_video"),
-            Self::Split60 => tr(lang, "sub.split60"),
-            Self::History => tr(lang, "sub.history"),
+            Self::EditVideo => tr(lang, "edit.steps"),
+            Self::Split60 => tr(lang, "split.intro"),
+            Self::History => tr(lang, "history.intro"),
             Self::Mcp => tr(lang, "sub.mcp"),
             Self::Configuracoes => tr(lang, "sub.settings"),
         }
@@ -184,21 +184,44 @@ pub fn indigo_soft(dark: bool) -> Hsla {
     }
 }
 
+/// The accent chosen in Settings, resolved for one theme.
+#[derive(Debug, Clone, Copy)]
+pub struct Highlight {
+    pub color: Hsla,
+    pub foreground: Hsla,
+    pub soft: Hsla,
+    pub outline: Hsla,
+}
+
+/// Pass `dark = true` over black video, whatever the app theme is.
 #[must_use]
-pub fn emerald_text(dark: bool) -> Hsla {
+pub fn highlight(accent: AccentColor, dark: bool) -> Highlight {
+    let tone = accent.tone(dark);
+    let color = |value: u32| Hsla::from(rgb(value));
+    Highlight {
+        color: color(tone.accent),
+        foreground: color(tone.foreground),
+        soft: color(tone.soft),
+        outline: color(tone.outline),
+    }
+}
+
+/// Status text: monochrome in dark mode, accented in light mode.
+#[must_use]
+pub fn status_text(accent: AccentColor, dark: bool) -> Hsla {
     if dark {
         gpui_kit::white()
     } else {
-        Hsla::from(rgb(0x047857))
+        highlight(accent, false).color
     }
 }
 
 #[must_use]
-pub fn emerald_soft(dark: bool) -> Hsla {
+pub fn status_soft(accent: AccentColor, dark: bool) -> Hsla {
     if dark {
         Hsla::from(rgb(0x171717))
     } else {
-        Hsla::from(rgb(0xecfdf5))
+        highlight(accent, false).soft
     }
 }
 
@@ -236,16 +259,6 @@ pub fn red_text(dark: bool) -> Hsla {
         gpui_kit::white()
     } else {
         Hsla::from(rgb(0xdc2626))
-    }
-}
-
-/// Spotify-inspired green accent adapted for Dark (`#1db954`) and Light (`#15803d`) contrast.
-#[must_use]
-pub fn spotify_green(dark: bool) -> Hsla {
-    if dark {
-        Hsla::from(rgb(0x1db954))
-    } else {
-        Hsla::from(rgb(0x15803d))
     }
 }
 

@@ -44,6 +44,9 @@ Key-value store for user preferences:
 - `zoom_pct` (`80` | `100` | `120`)
 - `fullscreen` (`0` | `1`)
 - `auto_upgrade` (`0` | `1`)
+- `volume_pct` (`0`..`100`, player volume, default `85`)
+- `accent` (`green` default, `blue`, `red`, `orange`, `mono`, `purple`: color of the player controls, Library highlights and badges)
+- `error_reports` (`1` default, `0`): automatic error reports; the GitHub token is not stored here (see [`error-reporting.md`](./error-reporting.md))
 - `yt_dlp_path`, `ffmpeg_path`, `ffprobe_path`
 - `yt_dlp_cookies_browser`, `yt_dlp_cookies_file`
 - `default_vault_root`, `server_url`

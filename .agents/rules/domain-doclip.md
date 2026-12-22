@@ -16,6 +16,6 @@ description: Core product and domain invariants for DoClip.
     - `title` and disk `file_stem` are ALWAYS identical (`4` to `128` characters).
     - Duplicate asset names are blocked globally across ALL folders and ALL categories.
     - Extracting `.mp3` audio from the same video twice is blocked.
-6. **10-Minute Ceiling:** Strict maximum duration of **10 minutes (`600` seconds)** across downloads, uploads, edits, and 60-second splits.
+6. **2-Hour Ceiling:** Strict maximum duration of **2 hours (`7200` seconds)** across downloads, uploads, edits, and 60-second splits.
 7. **Session Delete Protection:** Deletion is disabled by default on startup; all Delete buttons stay completely hidden from the UI until explicitly enabled in Settings.
 8. **i18n:** English (default), Português, and Español selectable in Settings.

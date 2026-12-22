@@ -6,7 +6,7 @@ use gpui_kit::*;
 
 use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION, MCP_RESOURCES};
 use crate::ui::DoClipApp;
-use crate::ui::common::{emerald_soft, emerald_text, indigo, indigo_soft};
+use crate::ui::common::{indigo, indigo_soft, status_soft, status_text};
 
 // MCP screen typography scaled +50% relative to standard GPUI sizes at 100% zoom:
 // text_xs (0.75rem = 12px) -> 1.125rem (18px)
@@ -92,14 +92,14 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                 .py_1p5()
                                 .rounded_full()
                                 .bg(if running {
-                                    emerald_soft(dark)
+                                    status_soft(app.accent, dark)
                                 } else {
                                     indigo_soft(dark)
                                 })
                                 .text_size(rems(MCP_TEXT_BODY))
                                 .font_semibold()
                                 .text_color(if running {
-                                    emerald_text(dark)
+                                    status_text(app.accent, dark)
                                 } else {
                                     indigo()
                                 })

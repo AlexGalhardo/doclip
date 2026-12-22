@@ -11,6 +11,8 @@ export interface DisplayProfile {
     width: number;
     height: number;
     tier: DisplayTier;
+    /** 21:9 or wider monitor with room for the three-column download layout. */
+    ultrawide: boolean;
     /** Root font size in px (before the user's Settings zoom is applied). */
     baseFontPx: number;
     /** Expanded sidebar width in px (~20% slimmer than the old 256px `w-64`). */
@@ -31,7 +33,41 @@ export function tierFromWidth(width: number): DisplayTier {
     return "uw4k";
 }
 
-export function displayProfileFor(width: number, height: number): DisplayProfile {
+export const ULTRAWIDE_MIN_ASPECT = 2.3;
+export const ULTRAWIDE_MIN_WIDTH = 1600;
+/** Ultrawide desks sit farther from the eye, so 100% zoom there equals 120% elsewhere. */
+const ULTRAWIDE_TYPE_SCALE = 1.2;
+const ULTRAWIDE_SIDEBAR_SCALE = 1.25;
+
+export function isUltrawide(width: number, height: number): boolean {
+    return height > 0 && width / height >= ULTRAWIDE_MIN_ASPECT;
+}
+
+/**
+ * The ultrawide decision follows the monitor, not the browser viewport, whose height shrinks with
+ * toolbars and would turn a 16:9 screen into a "21:9" one.
+ */
+export function displayProfileFor(
+    width: number,
+    height: number,
+    screenWidth: number = width,
+    screenHeight: number = height
+): DisplayProfile {
+    const profile = tieredProfile(width, height);
+    if (!isUltrawide(screenWidth, screenHeight) || profile.width < ULTRAWIDE_MIN_WIDTH) {
+        return profile;
+    }
+    return {
+        ...profile,
+        ultrawide: true,
+        baseFontPx: profile.baseFontPx * ULTRAWIDE_TYPE_SCALE,
+        sidebarPx: profile.sidebarPx * ULTRAWIDE_SIDEBAR_SCALE,
+        sidebarMinPx: profile.sidebarMinPx * ULTRAWIDE_TYPE_SCALE,
+        contentMaxPx: profile.contentMaxPx * ULTRAWIDE_TYPE_SCALE,
+    };
+}
+
+function tieredProfile(width: number, height: number): DisplayProfile {
     const w = Math.max(width, 320);
     const h = Math.max(height, 480);
     const tier = tierFromWidth(w);
@@ -41,6 +77,7 @@ export function displayProfileFor(width: number, height: number): DisplayProfile
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 baseFontPx: w <= 1290 || h <= 730 ? 14.5 : 15,
                 sidebarPx: 192,
                 sidebarMinPx: 64,
@@ -52,6 +89,7 @@ export function displayProfileFor(width: number, height: number): DisplayProfile
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 baseFontPx: 15.5,
                 sidebarPx: 204,
                 sidebarMinPx: 68,
@@ -63,6 +101,7 @@ export function displayProfileFor(width: number, height: number): DisplayProfile
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 baseFontPx: 16,
                 sidebarPx: 208,
                 sidebarMinPx: 72,
@@ -74,6 +113,7 @@ export function displayProfileFor(width: number, height: number): DisplayProfile
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 baseFontPx: 17.5,
                 sidebarPx: 224,
                 sidebarMinPx: 76,
@@ -85,6 +125,7 @@ export function displayProfileFor(width: number, height: number): DisplayProfile
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 baseFontPx: 19,
                 sidebarPx: 240,
                 sidebarMinPx: 82,
@@ -96,7 +137,12 @@ export function displayProfileFor(width: number, height: number): DisplayProfile
 
 function currentProfile(): DisplayProfile {
     if (typeof window === "undefined") return displayProfileFor(1366, 768);
-    return displayProfileFor(window.innerWidth, window.innerHeight);
+    return displayProfileFor(
+        window.innerWidth,
+        window.innerHeight,
+        window.screen.width,
+        window.screen.height
+    );
 }
 
 /** Watches the viewport in the background and returns the adaptive display profile. */
@@ -110,7 +156,11 @@ export function useDisplayProfile(): DisplayProfile {
             frame = window.requestAnimationFrame(() => {
                 const next = currentProfile();
                 setProfile((prev) =>
-                    prev.width === next.width && prev.height === next.height ? prev : next
+                    prev.width === next.width &&
+                    prev.height === next.height &&
+                    prev.ultrawide === next.ultrawide
+                        ? prev
+                        : next
                 );
             });
         };

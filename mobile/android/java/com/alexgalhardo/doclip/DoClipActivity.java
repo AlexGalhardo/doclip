@@ -1,7 +1,6 @@
 package com.alexgalhardo.doclip;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -14,27 +13,19 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaMuxer;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.util.Log;
 import android.view.DisplayCutout;
-import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.graphics.Insets;
-import android.graphics.drawable.GradientDrawable;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.MediaController;
-import android.widget.TextView;
-import android.widget.VideoView;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -47,17 +38,29 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class DoClipActivity extends NativeActivity {
     private static final int PICK_VIDEO_REQ = 41;
     private static final int PICK_IMAGE_REQ = 42;
     private String pendingPurpose = "vault";
     private long pendingCoverVaultId = 0;
-    private String initialSharedText = null;
+    private volatile String initialSharedText = null;
     private volatile int safeTopDp = 0;
     private volatile int safeBottomDp = 0;
+    private PlayerSession playerSession;
+    private Thumbnails thumbnails;
+
+    static {
+        // NativeActivity dlopens libapp.so without registering it with this ClassLoader,
+        // so without this every `native` method below throws UnsatisfiedLinkError.
+        System.loadLibrary("app");
+    }
 
     private native void onVideoPicked(
             String purpose,
@@ -74,16 +77,40 @@ public final class DoClipActivity extends NativeActivity {
     private native void onMediaJobFinished(String kind, String jsonPayload);
     private native void onDownloadProgress(int stage, int percent, String label);
     private native void onStatusMessage(String message, boolean isError);
+    private native void onFailure(String area, String message);
     private native void onSharedLink(String url);
     private native void onBackKey();
     private native void onSafeInsetsChanged(int topDp, int bottomDp);
+    private native void onPlayerVolumeChanged(int volumePct);
+    private native void onPlayerState(
+            int mode, String title, boolean playing, int positionMs, int durationMs);
+    private native void onThumbnail(String kind, String videoPath, int index, String imagePath);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Before super.onCreate: it starts the Rust thread, which asks for the pending share.
+        captureShareIntent(getIntent());
+        CrashReport.install(getApplicationContext());
         super.onCreate(savedInstanceState);
         configureNonFullscreenSystemBars(getWindow());
         installSafeAreaInsetListener();
-        captureShareIntent(getIntent());
+    }
+
+    @Override
+    protected void onStop() {
+        // There is no foreground service, so playback waits for the app to be visible again.
+        if (playerSession != null) playerSession.pause();
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        // Player windows must be gone before the activity window they are attached to.
+        if (playerSession != null) playerSession.release();
+        super.onDestroy();
+        // Slint's event loop can only be initialised once per process, so a relaunch that
+        // reused this process would panic inside android_main.
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     /**
@@ -91,7 +118,7 @@ public final class DoClipActivity extends NativeActivity {
      * top header and bottom navigation never overlap the punch-hole camera cutout or native
      * 3-button Android navigation bar (e.g. Samsung Galaxy S20 FE).
      */
-    private void configureNonFullscreenSystemBars(Window window) {
+    void configureNonFullscreenSystemBars(Window window) {
         if (window == null) return;
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -107,7 +134,7 @@ public final class DoClipActivity extends NativeActivity {
         return resId > 0 ? getResources().getDimensionPixelSize(resId) : 0;
     }
 
-    private int[] extractSafeInsetsPx(WindowInsets insets) {
+    int[] extractSafeInsetsPx(WindowInsets insets) {
         int topPx = readSystemDimenPx("status_bar_height");
         int bottomPx = readSystemDimenPx("navigation_bar_height");
         if (insets != null) {
@@ -142,11 +169,7 @@ public final class DoClipActivity extends NativeActivity {
         int measuredBottom = Math.round(px[1] / density);
         safeTopDp = Math.max(38, measuredTop > 0 ? measuredTop + 4 : 42);
         safeBottomDp = Math.max(48, measuredBottom > 0 ? measuredBottom + 4 : 52);
-        try {
-            onSafeInsetsChanged(safeTopDp, safeBottomDp);
-        } catch (UnsatisfiedLinkError ignored) {
-            // Native library not bound yet; querySafeInsets() will sync once Slint boots.
-        }
+        onSafeInsetsChanged(safeTopDp, safeBottomDp);
     }
 
     private void installSafeAreaInsetListener() {
@@ -221,257 +244,124 @@ public final class DoClipActivity extends NativeActivity {
         onBackKey();
     }
 
-    private GradientDrawable roundedBox(int fillColor, int strokeColor, int radiusDp) {
-        float density = getResources().getDisplayMetrics().density;
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(fillColor);
-        gd.setCornerRadius(radiusDp * density);
-        if (strokeColor != 0) {
-            gd.setStroke(Math.max(1, Math.round(density)), strokeColor);
-        }
-        return gd;
+    /**
+     * Plays a file or URL in the {@link PlayerSession}; {@code optionsJson} carries the saved volume
+     * and the localized control labels.
+     */
+    public void playVideo(String pathOrUrl, String title, String optionsJson) {
+        runOnUiThread(() -> {
+            try {
+                session().play(pathOrUrl, title, new JSONObject(optionsJson));
+            } catch (JSONException | RuntimeException ex) {
+                fail("playback", "Error opening video player: " + ex.getMessage(), ex);
+            }
+        });
     }
 
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+    /** Commands from the Slint audio bar and shell: toggle, seek, expand, stop, suppress, restore. */
+    public void playerCommand(String command, String value) {
+        runOnUiThread(() -> {
+            if (playerSession == null) return;
+            try {
+                switch (command) {
+                    case "toggle":
+                        playerSession.toggle();
+                        break;
+                    case "seek":
+                        playerSession.seekToFraction(Float.parseFloat(value));
+                        break;
+                    case "expand":
+                        playerSession.openFull(false);
+                        break;
+                    case "stop":
+                        playerSession.stop();
+                        break;
+                    case "suppress":
+                        playerSession.setSuppressed(true);
+                        break;
+                    case "restore":
+                        playerSession.setSuppressed(false);
+                        break;
+                    default:
+                        break;
+                }
+            } catch (RuntimeException ex) {
+                fail("playback", "Player error: " + ex.getMessage(), ex);
+            }
+        });
+    }
+
+    /** Queues poster or filmstrip extraction; frames come back through {@code onThumbnail}. */
+    public void requestThumbnail(String kind, String videoPath) {
+        runOnUiThread(() -> {
+            if (thumbnails == null) {
+                thumbnails = new Thumbnails(getCacheDir(), this::onThumbnail);
+            }
+            thumbnails.request(kind, videoPath);
+        });
+    }
+
+    private PlayerSession session() {
+        if (playerSession == null) playerSession = new PlayerSession(this);
+        return playerSession;
+    }
+
+    int safeBottomDp() {
+        return Math.max(48, safeBottomDp);
+    }
+
+    void reportPlayerState(int mode, String title, boolean playing, int positionMs, int durationMs) {
+        onPlayerState(mode, title, playing, positionMs, durationMs);
+    }
+
+    void reportPlayerVolume(int volumePct) {
+        onPlayerVolumeChanged(volumePct);
+    }
+
+    void reportPlayerError(String message, String detail) {
+        onFailure("playback", message + " " + detail);
+        onStatusMessage(message, true);
+    }
+
+    /** Shows the failure and files an error report with its stack trace. */
+    private void fail(String area, String message, Throwable error) {
+        onFailure(area, message + "\n" + Log.getStackTraceString(error));
+        onStatusMessage(message, true);
     }
 
     /**
-     * Opens a NON-FULLSCREEN native Android VideoView + MediaController dialog respecting
-     * top status bar / punch-hole camera cutout and bottom 3-button Android navigation bar,
-     * styled in DoClip's pure monochrome theme with 0.5x..2x speed pills and -5s/+5s seek controls.
+     * GitHub REST call for the Rust error reporter, which has no curl on Android. Blocking, and
+     * never called from the UI thread. The token must not appear in any exception message.
      */
-    public void playVideo(String pathOrUrl, String title) {
-        runOnUiThread(() -> {
-            try {
-                Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
-                dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-                configureNonFullscreenSystemBars(dialog.getWindow());
-
-                LinearLayout root = new LinearLayout(this);
-                root.setOrientation(LinearLayout.VERTICAL);
-                root.setBackgroundColor(Color.BLACK);
-                root.setFitsSystemWindows(true);
-                root.setOnApplyWindowInsetsListener((view, insets) -> {
-                    int[] safe = extractSafeInsetsPx(insets);
-                    view.setPadding(0, safe[0], 0, safe[1]);
-                    return insets;
-                });
-
-                // Safe Header strictly below punch-hole camera / status bar
-                LinearLayout header = new LinearLayout(this);
-                header.setOrientation(LinearLayout.HORIZONTAL);
-                header.setPadding(dp(16), dp(12), dp(16), dp(12));
-                header.setBackgroundColor(Color.BLACK);
-                header.setGravity(Gravity.CENTER_VERTICAL);
-
-                TextView titleView = new TextView(this);
-                titleView.setText(title == null || title.isEmpty() ? "DoClip Preview" : title);
-                titleView.setTextColor(Color.WHITE);
-                titleView.setTextSize(15f);
-                titleView.setSingleLine(true);
-                titleView.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                Button closeBtn = new Button(this);
-                closeBtn.setText("Close");
-                closeBtn.setAllCaps(false);
-                closeBtn.setTextColor(Color.BLACK);
-                closeBtn.setTextSize(12f);
-                closeBtn.setBackground(roundedBox(Color.WHITE, 0, 8));
-                closeBtn.setPadding(dp(16), dp(6), dp(16), dp(6));
-                closeBtn.setMinimumHeight(dp(34));
-                closeBtn.setMinHeight(dp(34));
-                closeBtn.setOnClickListener(v -> dialog.dismiss());
-
-                header.addView(titleView);
-                header.addView(closeBtn);
-                root.addView(header);
-
-                // Divider
-                View topDivider = new View(this);
-                topDivider.setBackgroundColor(Color.parseColor("#1F1F1F"));
-                topDivider.setLayoutParams(new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
-                root.addView(topDivider);
-
-                // Monochrome Playback Speed Bar (0.5x, 1x, 1.25x, 1.5x, 2x)
-                LinearLayout speedBar = new LinearLayout(this);
-                speedBar.setOrientation(LinearLayout.HORIZONTAL);
-                speedBar.setPadding(dp(12), dp(10), dp(12), dp(10));
-                speedBar.setBackgroundColor(Color.parseColor("#0A0A0A"));
-                speedBar.setGravity(Gravity.CENTER);
-                LinearLayout.LayoutParams speedWrap = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                speedWrap.setMargins(dp(16), dp(10), dp(16), dp(10));
-                speedBar.setLayoutParams(speedWrap);
-                speedBar.setBackground(roundedBox(Color.parseColor("#0A0A0A"), Color.parseColor("#262626"), 10));
-
-                final MediaPlayer[] activePlayer = new MediaPlayer[1];
-                final float[] currentSpeed = new float[]{1.0f};
-                final float[] speeds = new float[]{0.5f, 1.0f, 1.25f, 1.5f, 2.0f};
-                final String[] speedLabels = new String[]{"0.5x", "1x", "1.25x", "1.5x", "2x"};
-                final Button[] speedButtons = new Button[speeds.length];
-
-                for (int i = 0; i < speeds.length; i++) {
-                    final int idx = i;
-                    final float spd = speeds[i];
-                    Button btn = new Button(this);
-                    btn.setText(speedLabels[i]);
-                    btn.setAllCaps(false);
-                    btn.setTextSize(11f);
-                    btn.setMinimumHeight(dp(32));
-                    btn.setMinHeight(dp(32));
-                    btn.setPadding(dp(4), dp(4), dp(4), dp(4));
-                    btn.setTextColor(spd == 1.0f ? Color.BLACK : Color.WHITE);
-                    btn.setBackground(spd == 1.0f
-                            ? roundedBox(Color.WHITE, 0, 7)
-                            : roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 7));
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            0, dp(32), 1f);
-                    lp.setMargins(dp(3), 0, dp(3), 0);
-                    btn.setLayoutParams(lp);
-                    btn.setOnClickListener(v -> {
-                        currentSpeed[0] = spd;
-                        for (int j = 0; j < speedButtons.length; j++) {
-                            speedButtons[j].setBackground(j == idx
-                                    ? roundedBox(Color.WHITE, 0, 7)
-                                    : roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 7));
-                            speedButtons[j].setTextColor(j == idx ? Color.BLACK : Color.WHITE);
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && activePlayer[0] != null) {
-                            try {
-                                activePlayer[0].setPlaybackParams(
-                                        activePlayer[0].getPlaybackParams().setSpeed(spd));
-                            } catch (RuntimeException ignored) {
-                            }
-                        }
-                    });
-                    speedButtons[i] = btn;
-                    speedBar.addView(btn);
+    public String githubRequest(String method, String path, String token, String body)
+            throws IOException {
+        URL url = new URL("https://api.github.com/" + path);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        try {
+            conn.setRequestMethod(method);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", "DoClip-Telemetry");
+            if (!body.isEmpty()) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body.getBytes(StandardCharsets.UTF_8));
                 }
-                root.addView(speedBar);
-
-                // Safe Video Viewport Stage
-                FrameLayout videoContainer = new FrameLayout(this);
-                LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-                stageLp.setMargins(dp(16), 0, dp(16), dp(12));
-                videoContainer.setLayoutParams(stageLp);
-                videoContainer.setBackground(roundedBox(Color.parseColor("#090909"), Color.parseColor("#333333"), 12));
-                videoContainer.setClipToPadding(true);
-
-                VideoView videoView = new VideoView(this);
-                FrameLayout.LayoutParams vParams = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        Gravity.CENTER);
-                videoView.setLayoutParams(vParams);
-
-                MediaController controller = new MediaController(this);
-                controller.setAnchorView(videoContainer);
-                videoView.setMediaController(controller);
-
-                if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
-                    videoView.setVideoURI(Uri.parse(pathOrUrl));
-                } else {
-                    videoView.setVideoPath(pathOrUrl);
-                }
-
-                // Bottom Monochrome Transport Controls strictly ABOVE the 48dp Android 3-button nav bar
-                LinearLayout transportBar = new LinearLayout(this);
-                transportBar.setOrientation(LinearLayout.HORIZONTAL);
-                transportBar.setGravity(Gravity.CENTER);
-                transportBar.setPadding(dp(12), dp(10), dp(12), dp(10));
-                LinearLayout.LayoutParams transLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                transLp.setMargins(dp(16), 0, dp(16), dp(16));
-                transportBar.setLayoutParams(transLp);
-                transportBar.setBackground(roundedBox(Color.parseColor("#0A0A0A"), Color.parseColor("#262626"), 12));
-
-                Button back5Btn = new Button(this);
-                back5Btn.setText("\u21BA -5s");
-                back5Btn.setAllCaps(false);
-                back5Btn.setTextSize(12f);
-                back5Btn.setTextColor(Color.WHITE);
-                back5Btn.setBackground(roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 9));
-                LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-                seekLp.setMargins(dp(4), 0, dp(4), 0);
-                back5Btn.setLayoutParams(seekLp);
-                back5Btn.setOnClickListener(v -> {
-                    int pos = Math.max(0, videoView.getCurrentPosition() - 5000);
-                    videoView.seekTo(pos);
-                });
-
-                Button playPauseBtn = new Button(this);
-                playPauseBtn.setText("\u275A\u275A Pause");
-                playPauseBtn.setAllCaps(false);
-                playPauseBtn.setTextSize(13f);
-                playPauseBtn.setTextColor(Color.BLACK);
-                playPauseBtn.setBackground(roundedBox(Color.WHITE, 0, 9));
-                LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, dp(42), 1.6f);
-                ppLp.setMargins(dp(4), 0, dp(4), 0);
-                playPauseBtn.setLayoutParams(ppLp);
-                playPauseBtn.setOnClickListener(v -> {
-                    if (videoView.isPlaying()) {
-                        videoView.pause();
-                        playPauseBtn.setText("\u25B6 Play");
-                    } else {
-                        videoView.start();
-                        playPauseBtn.setText("\u275A\u275A Pause");
-                    }
-                });
-
-                Button fwd5Btn = new Button(this);
-                fwd5Btn.setText("\u21BB +5s");
-                fwd5Btn.setAllCaps(false);
-                fwd5Btn.setTextSize(12f);
-                fwd5Btn.setTextColor(Color.WHITE);
-                fwd5Btn.setBackground(roundedBox(Color.parseColor("#121212"), Color.parseColor("#333333"), 9));
-                LinearLayout.LayoutParams fwdLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-                fwdLp.setMargins(dp(4), 0, dp(4), 0);
-                fwd5Btn.setLayoutParams(fwdLp);
-                fwd5Btn.setOnClickListener(v -> {
-                    int dur = videoView.getDuration();
-                    int pos = videoView.getCurrentPosition() + 5000;
-                    videoView.seekTo(dur > 0 ? Math.min(dur, pos) : pos);
-                });
-
-                transportBar.addView(back5Btn);
-                transportBar.addView(playPauseBtn);
-                transportBar.addView(fwd5Btn);
-
-                videoView.setOnPreparedListener(mp -> {
-                    activePlayer[0] = mp;
-                    mp.setLooping(false);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        try {
-                            mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(currentSpeed[0]));
-                        } catch (RuntimeException ignored) {
-                        }
-                    }
-                    videoView.start();
-                    playPauseBtn.setText("\u275A\u275A Pause");
-                    controller.show(2500);
-                });
-                videoView.setOnCompletionListener(mp -> playPauseBtn.setText("\u25B6 Replay"));
-                videoView.setOnErrorListener((mp, what, extra) -> {
-                    onStatusMessage("Unable to play this file in native player.", true);
-                    dialog.dismiss();
-                    return true;
-                });
-
-                videoContainer.addView(videoView);
-                root.addView(videoContainer);
-                root.addView(transportBar);
-
-                dialog.setContentView(root);
-                dialog.show();
-                root.requestApplyInsets();
-            } catch (RuntimeException ex) {
-                onStatusMessage("Error opening video player: " + ex.getMessage(), true);
             }
-        });
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) {
+                throw new IOException("GitHub HTTP " + status);
+            }
+            try (InputStream in = conn.getInputStream()) {
+                return readAllUtf8(in);
+            }
+        } finally {
+            conn.disconnect();
+        }
     }
 
     /**
@@ -565,7 +455,7 @@ public final class DoClipActivity extends NativeActivity {
             }
             onImagePicked(vaultId, dest.getAbsolutePath());
         } catch (Exception ex) {
-            onStatusMessage("Error importing cover image: " + ex.getMessage(), true);
+            fail("upload", "Error importing cover image: " + ex.getMessage(), ex);
         }
     }
 
@@ -600,15 +490,15 @@ public final class DoClipActivity extends NativeActivity {
                 retriever.release();
             }
 
-            if (durationSecs > 600.0) {
+            if (durationSecs > LocalYtDlpEngine.MAX_DURATION_SECS) {
                 dest.delete();
-                onStatusMessage("Vídeo excede o limite máximo de 10 minutos (10:00).", true);
+                onStatusMessage("Vídeo excede o limite máximo de 2 horas (02:00:00).", true);
                 return;
             }
 
             onVideoPicked(purpose, dest.getAbsolutePath(), displayName, durationSecs, width, height, dest.length());
         } catch (Exception ex) {
-            onStatusMessage("Erro ao importar vídeo do celular: " + ex.getMessage(), true);
+            fail("upload", "Erro ao importar vídeo do celular: " + ex.getMessage(), ex);
         }
     }
 
@@ -643,20 +533,30 @@ public final class DoClipActivity extends NativeActivity {
                 obj.put("size_bytes", outFile.length());
                 onMediaJobFinished("edit", obj.toString());
             } catch (Exception ex) {
-                onStatusMessage("Erro ao cortar vídeo no Android: " + ex.getMessage(), true);
+                new File(outputPath).delete();
+                onMediaJobFinished("edit_failed", "{}");
+                fail("edit", "Erro ao cortar vídeo no Android: " + ex.getMessage(), ex);
             }
         }, "DoClip-Trim").start();
     }
 
     /**
      * Native Android automatic 60-second Reels splitter using MediaExtractor + MediaMuxer.
+     * {@code selectedCsv} lists the 1-based part numbers to generate.
      */
-    public void splitVideo60Local(String inputPath, String outputDir, String baseName, String totalDurStr) {
+    public void splitVideo60Local(
+            String inputPath, String outputDir, String baseName, String totalDurStr, String selectedCsv) {
         new Thread(() -> {
+            List<File> written = new ArrayList<>();
             try {
                 double totalDur = Double.parseDouble(totalDurStr);
-                if (totalDur <= 60.0 || totalDur > 600.0) {
-                    onStatusMessage("O vídeo deve ter entre 1 e 10 minutos para corte de 60 segundos.", true);
+                Set<Integer> selected = new HashSet<>();
+                for (String index : selectedCsv.split(",")) {
+                    selected.add(Integer.parseInt(index.trim()));
+                }
+                if (totalDur <= 60.0 || totalDur > LocalYtDlpEngine.MAX_DURATION_SECS) {
+                    onMediaJobFinished("split60_failed", "{}");
+                    onStatusMessage("O vídeo deve ter mais de 1 minuto e no máximo 2 horas para corte de 60 segundos.", true);
                     return;
                 }
                 File dir = new File(outputDir);
@@ -665,15 +565,25 @@ public final class DoClipActivity extends NativeActivity {
                 org.json.JSONArray arr = new org.json.JSONArray();
                 double cursor = 0.0;
                 int part = 1;
+                // Same padding as domain::split_part_stem so 100+ parts still sort by name.
+                int totalParts = (int) Math.ceil((totalDur - 0.05) / 60.0);
+                String partFormat = "%s_parte%0" + Math.max(2, String.valueOf(totalParts).length()) + "d";
                 while (cursor < totalDur - 0.05) {
                     double end = Math.min(cursor + 60.0, totalDur);
-                    String fileName = String.format("%s_parte%02d.mp4", baseName, part);
+                    if (!selected.contains(part)) {
+                        cursor = end;
+                        part++;
+                        continue;
+                    }
+                    String stem = String.format(partFormat, baseName, part);
+                    String fileName = stem + ".mp4";
                     File outFile = new File(dir, fileName);
+                    written.add(outFile);
                     muxSegment(inputPath, outFile.getAbsolutePath(),
                             (long) (cursor * 1_000_000.0),
                             (long) (end * 1_000_000.0));
                     JSONObject item = new JSONObject();
-                    item.put("title", String.format("%s_parte%02d", baseName, part));
+                    item.put("title", stem);
                     item.put("file_name", fileName);
                     item.put("file_path", outFile.getAbsolutePath());
                     item.put("duration_secs", end - cursor);
@@ -686,7 +596,10 @@ public final class DoClipActivity extends NativeActivity {
                 payload.put("clips", arr);
                 onMediaJobFinished("split60", payload.toString());
             } catch (Exception ex) {
-                onStatusMessage("Erro no corte automático 60s: " + ex.getMessage(), true);
+                // The library records nothing on failure, and leftovers would block a new attempt.
+                for (File part : written) part.delete();
+                onMediaJobFinished("split60_failed", "{}");
+                fail("split", "Erro no corte automático 60s: " + ex.getMessage(), ex);
             }
         }, "DoClip-Split60").start();
     }
@@ -707,6 +620,7 @@ public final class DoClipActivity extends NativeActivity {
 
                     @Override
                     public void onStatus(String message, boolean isError) {
+                        if (isError) onFailure("download", message);
                         onStatusMessage(message, isError);
                     }
 
@@ -732,6 +646,7 @@ public final class DoClipActivity extends NativeActivity {
 
                     @Override
                     public void onStatus(String message, boolean isError) {
+                        if (isError) onFailure("update", message);
                         onStatusMessage(message, isError);
                     }
 
@@ -759,7 +674,8 @@ public final class DoClipActivity extends NativeActivity {
                 probePayload.put("platform", reqObj.optString("platform", "youtube"));
                 probePayload.put("url", reqObj.optString("url", ""));
 
-                String probeBody = postJson(base + "/api/v1/downloads/probe", probePayload.toString(), 60000);
+                // Generous: the server may spend up to 5 yt-dlp attempts on an HTTP 403.
+                String probeBody = postJson(base + "/api/v1/downloads/probe", probePayload.toString(), 180000);
                 JSONObject probeJson = new JSONObject(probeBody);
                 String previewTitle = probeJson.optString("title", "Vídeo");
                 onDownloadProgress(2, 0, "Etapa 2/2: Preview OK (" + previewTitle + ") — baixando 0%");
@@ -782,6 +698,7 @@ public final class DoClipActivity extends NativeActivity {
                     } else {
                         String err = job.optString("error", "Falha no download.");
                         onDownloadProgress(0, 0, "");
+                        onFailure("download", "Servidor PC: " + err);
                         onStatusMessage("Servidor PC: " + err, true);
                         return;
                     }
@@ -813,7 +730,7 @@ public final class DoClipActivity extends NativeActivity {
                 onMediaJobFinished("download", asset.toString());
             } catch (Exception ex) {
                 onDownloadProgress(0, 0, "");
-                onStatusMessage("Falha no download via servidor PC LAN: " + ex.getMessage(), true);
+                fail("download", "Falha no download via servidor PC LAN: " + ex.getMessage(), ex);
             }
         }, "DoClip-Download").start();
     }

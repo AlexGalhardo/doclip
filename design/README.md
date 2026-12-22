@@ -39,3 +39,9 @@ Synthesized from **StatCounter Global Desktop Stats** and the **Steam Hardware S
   - In `03-1366x768-wxga-current/`, individual 1× PNGs for all 9 screens (`01-login.png` .. `09-settings.png`).
 - `design/desktop/` — Core desktop exploration studies.
 - `design/mobile/` — Android mobile screen designs.
+
+## `screens-v0.15/` (approved 2026-12-21)
+
+Redesign of **Edit Video**, **60 Seconds** and **History** at `2560×1080` (21:9) plus Android `412×915`: the library picker lives inside each screen, the timeline gets thumbnails, 60s parts can be unchecked, and History offers Edit / Cut 60s per item.
+
+Regenerate with `python design/screens-v0.15/build_screens.py`. How the FigCraft MCP is used: [`.agents/skills/figcraft-mcp/SKILL.md`](../.agents/skills/figcraft-mcp/SKILL.md).

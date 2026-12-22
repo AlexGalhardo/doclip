@@ -99,13 +99,13 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         }
 
         (Lang::En, "sub.download") => {
-            "Download short videos (.mp4 or .mp3, max 10 min) directly into your Vault."
+            "Download videos (.mp4 or .mp3, max 2 h) directly into your Vault."
         }
         (Lang::Pt, "sub.download") => {
-            "Baixe vídeos curtos (.mp4 ou .mp3, máx. 10 min) diretamente para sua pasta Vault."
+            "Baixe vídeos (.mp4 ou .mp3, máx. 2 h) diretamente para sua pasta Vault."
         }
         (Lang::Es, "sub.download") => {
-            "Descarga videos cortos (.mp4 o .mp3, máx. 10 min) directamente en tu carpeta Vault."
+            "Descarga videos (.mp4 o .mp3, máx. 2 h) directamente en tu carpeta Vault."
         }
 
         (Lang::En, "sub.edit_video") => {
@@ -119,13 +119,13 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         }
 
         (Lang::En, "sub.split60") => {
-            "Automatic 60-second splitting for Instagram Reels (1 click, max 10 min)."
+            "Automatic 60-second splitting for Instagram Reels (1 click, max 2 h)."
         }
         (Lang::Pt, "sub.split60") => {
-            "Corte automático em blocos de 60 segundos para Instagram Reels (1 clique, máx. 10 min)."
+            "Corte automático em blocos de 60 segundos para Instagram Reels (1 clique, máx. 2 h)."
         }
         (Lang::Es, "sub.split60") => {
-            "Corte automático en bloques de 60 segundos para Instagram Reels (1 clic, máx. 10 min)."
+            "Corte automático en bloques de 60 segundos para Instagram Reels (1 clic, máx. 2 h)."
         }
 
         (Lang::En, "sub.history") => {
@@ -194,9 +194,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "auth.logout") => "Sair",
         (Lang::Es, "auth.logout") => "Salir",
 
-        (Lang::En, "header.limit") => "Max video length: 10 minutes",
-        (Lang::Pt, "header.limit") => "Limite por vídeo: 10 minutos",
-        (Lang::Es, "header.limit") => "Límite por video: 10 minutos",
+        (Lang::En, "header.limit") => "Max video length: 2 hours",
+        (Lang::Pt, "header.limit") => "Limite por vídeo: 2 horas",
+        (Lang::Es, "header.limit") => "Límite por video: 2 horas",
 
         // Common buttons & labels
         (Lang::En, "btn.create_folder") => "Create Folder",
@@ -573,6 +573,34 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "player.speed") => "Velocidade:",
         (Lang::Es, "player.speed") => "Velocidad:",
 
+        (Lang::En, "player.volume") => "Volume",
+        (Lang::Pt, "player.volume") => "Volume",
+        (Lang::Es, "player.volume") => "Volumen",
+
+        (Lang::En, "player.mute") => "Mute",
+        (Lang::Pt, "player.mute") => "Silenciar",
+        (Lang::Es, "player.mute") => "Silenciar",
+
+        (Lang::En, "player.unmute") => "Unmute",
+        (Lang::Pt, "player.unmute") => "Ativar som",
+        (Lang::Es, "player.unmute") => "Activar sonido",
+
+        (Lang::En, "player.open") => "Open",
+        (Lang::Pt, "player.open") => "Abrir",
+        (Lang::Es, "player.open") => "Abrir",
+
+        (Lang::En, "player.fullscreen") => "Fullscreen",
+        (Lang::Pt, "player.fullscreen") => "Tela cheia",
+        (Lang::Es, "player.fullscreen") => "Pantalla completa",
+
+        (Lang::En, "player.exit_fullscreen") => "Exit fullscreen",
+        (Lang::Pt, "player.exit_fullscreen") => "Sair da tela cheia",
+        (Lang::Es, "player.exit_fullscreen") => "Salir de pantalla completa",
+
+        (Lang::En, "player.replay") => "Replay",
+        (Lang::Pt, "player.replay") => "Repetir",
+        (Lang::Es, "player.replay") => "Repetir",
+
         (Lang::En, "player.timeline_hint") => {
             "Click anywhere on the timeline to jump to that point"
         }
@@ -743,6 +771,621 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "lib.preview_always_on") => "PREVIEW · ALWAYS ON",
         (Lang::Pt, "lib.preview_always_on") => "PREVIEW · SEMPRE ATIVO",
         (Lang::Es, "lib.preview_always_on") => "VISTA PREVIA · SIEMPRE ACTIVA",
+
+        (Lang::En, "report.title") => "Automatic error reports",
+        (Lang::Pt, "report.title") => "Relatório automático de erros",
+        (Lang::Es, "report.title") => "Informe automático de errores",
+
+        (Lang::En, "report.desc") => {
+            "Errors become GitHub issues, without paths, links or cookies. Repeated errors become a comment."
+        }
+        (Lang::Pt, "report.desc") => {
+            "Erros viram issues no GitHub, sem caminhos, links ou cookies. Erros repetidos viram um comentário."
+        }
+        (Lang::Es, "report.desc") => {
+            "Los errores se convierten en issues de GitHub, sin rutas, enlaces ni cookies. Los repetidos se vuelven un comentario."
+        }
+
+        (Lang::En, "report.on") => "On",
+        (Lang::Pt, "report.on") => "Ligado",
+        (Lang::Es, "report.on") => "Activado",
+
+        (Lang::En, "report.off") => "Off",
+        (Lang::Pt, "report.off") => "Desligado",
+        (Lang::Es, "report.off") => "Desactivado",
+
+        (Lang::En, "report.token_label") => "GitHub token (fine-grained, Issues only)",
+        (Lang::Pt, "report.token_label") => "Token do GitHub (fine-grained, só Issues)",
+        (Lang::Es, "report.token_label") => "Token de GitHub (fine-grained, solo Issues)",
+
+        (Lang::En, "report.token_placeholder") => "Paste the token",
+        (Lang::Pt, "report.token_placeholder") => "Cole o token",
+        (Lang::Es, "report.token_placeholder") => "Pegue el token",
+
+        (Lang::En, "report.token_saved") => "Token saved",
+        (Lang::Pt, "report.token_saved") => "Token salvo",
+        (Lang::Es, "report.token_saved") => "Token guardado",
+
+        (Lang::En, "report.token_save") => "Save",
+        (Lang::Pt, "report.token_save") => "Salvar",
+        (Lang::Es, "report.token_save") => "Guardar",
+
+        (Lang::En, "report.token_remove") => "Remove",
+        (Lang::Pt, "report.token_remove") => "Remover",
+        (Lang::Es, "report.token_remove") => "Quitar",
+
+        (Lang::En, "report.token_test") => "Test",
+        (Lang::Pt, "report.token_test") => "Testar",
+        (Lang::Es, "report.token_test") => "Probar",
+
+        (Lang::En, "report.token_ok") => "The token can read the repository.",
+        (Lang::Pt, "report.token_ok") => "O token consegue ler o repositório.",
+        (Lang::Es, "report.token_ok") => "El token puede leer el repositorio.",
+
+        (Lang::En, "report.token_removed") => "Token removed.",
+        (Lang::Pt, "report.token_removed") => "Token removido.",
+        (Lang::Es, "report.token_removed") => "Token eliminado.",
+
+        (Lang::En, "report.token_missing") => "Paste a token first.",
+        (Lang::Pt, "report.token_missing") => "Cole um token antes.",
+        (Lang::Es, "report.token_missing") => "Pegue un token primero.",
+
+        (Lang::En, "report.token_malformed") => "That does not look like a GitHub token.",
+        (Lang::Pt, "report.token_malformed") => "Isso não parece um token do GitHub.",
+        (Lang::Es, "report.token_malformed") => "Eso no parece un token de GitHub.",
+
+        (Lang::En, "report.token_rejected") => {
+            "GitHub did not accept the token, or there is no connection."
+        }
+        (Lang::Pt, "report.token_rejected") => "O GitHub não aceitou o token, ou não há conexão.",
+        (Lang::Es, "report.token_rejected") => "GitHub no aceptó el token, o no hay conexión.",
+
+        (Lang::En, "report.token_storage") => "Could not write the token file.",
+        (Lang::Pt, "report.token_storage") => "Não foi possível gravar o arquivo do token.",
+        (Lang::Es, "report.token_storage") => "No se pudo escribir el archivo del token.",
+
+        (Lang::En, "report.hint") => {
+            "Without a token, DoClip shows a Report button that opens the pre-filled issue in your browser."
+        }
+        (Lang::Pt, "report.hint") => {
+            "Sem token, o app mostra o botão Reportar e abre a issue já preenchida no navegador."
+        }
+        (Lang::Es, "report.hint") => {
+            "Sin token, la app muestra el botón Reportar y abre la issue ya rellenada en el navegador."
+        }
+
+        (Lang::En, "report.recent") => "Latest errors",
+        (Lang::Pt, "report.recent") => "Últimos erros",
+        (Lang::Es, "report.recent") => "Últimos errores",
+
+        (Lang::En, "report.none") => "No errors recorded.",
+        (Lang::Pt, "report.none") => "Nenhum erro registrado.",
+        (Lang::Es, "report.none") => "No hay errores registrados.",
+
+        (Lang::En, "report.action") => "Report",
+        (Lang::Pt, "report.action") => "Reportar",
+        (Lang::Es, "report.action") => "Reportar",
+
+        (Lang::En, "report.view") => "Open issue",
+        (Lang::Pt, "report.view") => "Abrir issue",
+        (Lang::Es, "report.view") => "Abrir issue",
+
+        (Lang::En, "report.prompt") => "Something failed. You can report it on GitHub.",
+        (Lang::Pt, "report.prompt") => "Algo falhou. Você pode reportar no GitHub.",
+        (Lang::Es, "report.prompt") => "Algo falló. Puede reportarlo en GitHub.",
+
+        (Lang::En, "report.status_created") => "issue opened",
+        (Lang::Pt, "report.status_created") => "issue aberta",
+        (Lang::Es, "report.status_created") => "issue abierta",
+
+        (Lang::En, "report.status_commented") => "comment added",
+        (Lang::Pt, "report.status_commented") => "comentário adicionado",
+        (Lang::Es, "report.status_commented") => "comentario añadido",
+
+        (Lang::En, "report.status_manual") => "not sent",
+        (Lang::Pt, "report.status_manual") => "não enviado",
+        (Lang::Es, "report.status_manual") => "no enviado",
+
+        (Lang::En, "report.status_failed") => "sending failed",
+        (Lang::Pt, "report.status_failed") => "envio falhou",
+        (Lang::Es, "report.status_failed") => "envío fallido",
+
+        (Lang::En, "cfg.accent_title") => "Player and highlight color",
+        (Lang::Pt, "cfg.accent_title") => "Cor do player e destaques",
+        (Lang::Es, "cfg.accent_title") => "Color del reproductor y destacados",
+
+        (Lang::En, "cfg.accent_desc") => "Applies to the player, the Library and the badges",
+        (Lang::Pt, "cfg.accent_desc") => "Vale para o player, a Biblioteca e os selos",
+        (Lang::Es, "cfg.accent_desc") => "Se aplica al reproductor, la Biblioteca y las insignias",
+
+        (Lang::En, "cfg.accent_active") => "Active",
+        (Lang::Pt, "cfg.accent_active") => "Ativa",
+        (Lang::Es, "cfg.accent_active") => "Activo",
+
+        (Lang::En, "accent.green") => "Green (default)",
+        (Lang::Pt, "accent.green") => "Verde (padrão)",
+        (Lang::Es, "accent.green") => "Verde (predeterminado)",
+
+        (Lang::En, "accent.blue") => "Blue",
+        (Lang::Pt, "accent.blue") => "Azul",
+        (Lang::Es, "accent.blue") => "Azul",
+
+        (Lang::En, "accent.red") => "Red",
+        (Lang::Pt, "accent.red") => "Vermelho",
+        (Lang::Es, "accent.red") => "Rojo",
+
+        (Lang::En, "accent.orange") => "Orange",
+        (Lang::Pt, "accent.orange") => "Laranja",
+        (Lang::Es, "accent.orange") => "Naranja",
+
+        (Lang::En, "accent.mono") => "Black/white",
+        (Lang::Pt, "accent.mono") => "Preto/branco",
+        (Lang::Es, "accent.mono") => "Negro/blanco",
+
+        (Lang::En, "accent.purple") => "Purple",
+        (Lang::Pt, "accent.purple") => "Roxo",
+        (Lang::Es, "accent.purple") => "Morado",
+
+        (Lang::En, "dl.new_title") => "New download",
+        (Lang::Pt, "dl.new_title") => "Novo download",
+        (Lang::Es, "dl.new_title") => "Nueva descarga",
+
+        (Lang::En, "dl.history_title") => "History",
+        (Lang::Pt, "dl.history_title") => "Histórico",
+        (Lang::Es, "dl.history_title") => "Historial",
+
+        (Lang::En, "dl.download") => "Download",
+        (Lang::Pt, "dl.download") => "Baixar",
+        (Lang::Es, "dl.download") => "Descargar",
+
+        // Edit Video, 60 Seconds and History studios
+        (Lang::En, "edit.steps") => "1. Pick the video   2. Cut and frame   3. Export",
+        (Lang::Pt, "edit.steps") => "1. Escolha o vídeo   2. Corte e enquadre   3. Exporte",
+        (Lang::Es, "edit.steps") => "1. Elige el video   2. Corta y encuadra   3. Exporta",
+
+        (Lang::En, "split.intro") => {
+            "Split a long video into 1-minute parts for Reels, Shorts and TikTok"
+        }
+        (Lang::Pt, "split.intro") => {
+            "Divida um vídeo longo em partes de 1 minuto para Reels, Shorts e TikTok"
+        }
+        (Lang::Es, "split.intro") => {
+            "Divide un video largo en partes de 1 minuto para Reels, Shorts y TikTok"
+        }
+
+        (Lang::En, "history.intro") => "Everything you downloaded, cut and edited, ready to reopen",
+        (Lang::Pt, "history.intro") => "Tudo que você baixou, cortou e editou, pronto para reabrir",
+        (Lang::Es, "history.intro") => {
+            "Todo lo que descargaste, cortaste y editaste, listo para reabrir"
+        }
+
+        (Lang::En, "picker.title") => "Your library",
+        (Lang::Pt, "picker.title") => "Sua biblioteca",
+        (Lang::Es, "picker.title") => "Tu biblioteca",
+
+        (Lang::En, "picker.upload") => "+ Upload file",
+        (Lang::Pt, "picker.upload") => "+ Enviar arquivo",
+        (Lang::Es, "picker.upload") => "+ Subir archivo",
+
+        (Lang::En, "picker.search") => "Search by name...",
+        (Lang::Pt, "picker.search") => "Buscar por nome...",
+        (Lang::Es, "picker.search") => "Buscar por nombre...",
+
+        (Lang::En, "picker.recent") => "Recent",
+        (Lang::Pt, "picker.recent") => "Recentes",
+        (Lang::Es, "picker.recent") => "Recientes",
+
+        (Lang::En, "picker.all") => "All",
+        (Lang::Pt, "picker.all") => "Todas",
+        (Lang::Es, "picker.all") => "Todas",
+
+        (Lang::En, "picker.selected") => "Selected",
+        (Lang::Pt, "picker.selected") => "Selecionado",
+        (Lang::Es, "picker.selected") => "Seleccionado",
+
+        (Lang::En, "picker.only_long") => "Only videos longer than 1 minute",
+        (Lang::Pt, "picker.only_long") => "Só vídeos com mais de 1 minuto",
+        (Lang::Es, "picker.only_long") => "Solo videos de más de 1 minuto",
+
+        (Lang::En, "picker.empty") => "No video found.",
+        (Lang::Pt, "picker.empty") => "Nenhum vídeo encontrado.",
+        (Lang::Es, "picker.empty") => "No se encontró ningún video.",
+
+        (Lang::En, "picker.more") => "+ {n} more · search to narrow down",
+        (Lang::Pt, "picker.more") => "+ {n} vídeos · busque para filtrar",
+        (Lang::Es, "picker.more") => "+ {n} más · busca para filtrar",
+
+        (Lang::En, "picker.local") => "Local file",
+        (Lang::Pt, "picker.local") => "Arquivo local",
+        (Lang::Es, "picker.local") => "Archivo local",
+
+        (Lang::En, "edit.export_title") => "Export cut",
+        (Lang::Pt, "edit.export_title") => "Exportar corte",
+        (Lang::Es, "edit.export_title") => "Exportar corte",
+
+        (Lang::En, "edit.format") => "Format",
+        (Lang::Pt, "edit.format") => "Formato",
+        (Lang::Es, "edit.format") => "Formato",
+
+        (Lang::En, "edit.format_original") => "Original",
+        (Lang::Pt, "edit.format_original") => "Original",
+        (Lang::Es, "edit.format_original") => "Original",
+
+        (Lang::En, "edit.format_free") => "Free",
+        (Lang::Pt, "edit.format_free") => "Livre",
+        (Lang::Es, "edit.format_free") => "Libre",
+
+        (Lang::En, "edit.start") => "Start",
+        (Lang::Pt, "edit.start") => "Início",
+        (Lang::Es, "edit.start") => "Inicio",
+
+        (Lang::En, "edit.end") => "End",
+        (Lang::Pt, "edit.end") => "Fim",
+        (Lang::Es, "edit.end") => "Fin",
+
+        (Lang::En, "edit.cut_duration") => "Cut duration: {t}",
+        (Lang::Pt, "edit.cut_duration") => "Duração do corte: {t}",
+        (Lang::Es, "edit.cut_duration") => "Duración del corte: {t}",
+
+        (Lang::En, "edit.name") => "New video name",
+        (Lang::Pt, "edit.name") => "Nome do novo vídeo",
+        (Lang::Es, "edit.name") => "Nombre del nuevo video",
+
+        (Lang::En, "edit.folder") => "Save to folder",
+        (Lang::Pt, "edit.folder") => "Salvar na pasta",
+        (Lang::Es, "edit.folder") => "Guardar en la carpeta",
+
+        (Lang::En, "edit.category") => "Category",
+        (Lang::Pt, "edit.category") => "Categoria",
+        (Lang::Es, "edit.category") => "Categoría",
+
+        (Lang::En, "edit.original_kept") => "The original is not changed.",
+        (Lang::Pt, "edit.original_kept") => "O original não é alterado.",
+        (Lang::Es, "edit.original_kept") => "El original no se modifica.",
+
+        (Lang::En, "edit.preview_cut") => "Preview only the selection",
+        (Lang::Pt, "edit.preview_cut") => "Pré-visualizar só o trecho",
+        (Lang::Es, "edit.preview_cut") => "Previsualizar solo el tramo",
+
+        (Lang::En, "edit.pause_preview") => "Pause preview",
+        (Lang::Pt, "edit.pause_preview") => "Pausar pré-visualização",
+        (Lang::Es, "edit.pause_preview") => "Pausar previsualización",
+
+        (Lang::En, "edit.timeline") => "Timeline",
+        (Lang::Pt, "edit.timeline") => "Linha do tempo",
+        (Lang::Es, "edit.timeline") => "Línea de tiempo",
+
+        (Lang::En, "edit.drag_hint") => "Drag the handles to cut",
+        (Lang::Pt, "edit.drag_hint") => "Arraste as alças para cortar",
+        (Lang::Es, "edit.drag_hint") => "Arrastra los tiradores para cortar",
+
+        (Lang::En, "edit.pick_hint") => "Pick a video in your library or upload a file.",
+        (Lang::Pt, "edit.pick_hint") => "Escolha um vídeo da sua biblioteca ou envie um arquivo.",
+        (Lang::Es, "edit.pick_hint") => "Elige un video de tu biblioteca o sube un archivo.",
+
+        (Lang::En, "edit.saved") => "Saved: {name}",
+        (Lang::Pt, "edit.saved") => "Salvo: {name}",
+        (Lang::Es, "edit.saved") => "Guardado: {name}",
+
+        (Lang::En, "edit.back_to_source") => "Back to the original",
+        (Lang::Pt, "edit.back_to_source") => "Voltar ao original",
+        (Lang::Es, "edit.back_to_source") => "Volver al original",
+
+        (Lang::En, "split.parts_title") => "Generated parts",
+        (Lang::Pt, "split.parts_title") => "Partes geradas",
+        (Lang::Es, "split.parts_title") => "Partes generadas",
+
+        (Lang::En, "split.uncheck_hint") => "Uncheck what you don't want to generate",
+        (Lang::Pt, "split.uncheck_hint") => "Desmarque o que não quiser gerar",
+        (Lang::Es, "split.uncheck_hint") => "Desmarca lo que no quieras generar",
+
+        (Lang::En, "split.view") => "View",
+        (Lang::Pt, "split.view") => "Ver",
+        (Lang::Es, "split.view") => "Ver",
+
+        (Lang::En, "split.include") => "Generate part {n}",
+        (Lang::Pt, "split.include") => "Gerar a parte {n}",
+        (Lang::Es, "split.include") => "Generar la parte {n}",
+
+        (Lang::En, "split.strip_title") => "Where the video will be split",
+        (Lang::Pt, "split.strip_title") => "Onde o vídeo será dividido",
+        (Lang::Es, "split.strip_title") => "Dónde se dividirá el video",
+
+        (Lang::En, "split.summary_even") => "{n} parts of 60 s",
+        (Lang::Pt, "split.summary_even") => "{n} partes de 60 s",
+        (Lang::Es, "split.summary_even") => "{n} partes de 60 s",
+
+        (Lang::En, "split.summary") => "{n} parts: {full} of 60 s and the last one of {last} s",
+        (Lang::Pt, "split.summary") => "{n} partes: {full} de 60 s e a última com {last} s",
+        (Lang::Es, "split.summary") => "{n} partes: {full} de 60 s y la última de {last} s",
+
+        (Lang::En, "split.base_name") => "Base name",
+        (Lang::Pt, "split.base_name") => "Nome base",
+        (Lang::Es, "split.base_name") => "Nombre base",
+
+        (Lang::En, "split.generate") => "Generate {n} clips",
+        (Lang::Pt, "split.generate") => "Gerar {n} clipes",
+        (Lang::Es, "split.generate") => "Generar {n} clips",
+
+        (Lang::En, "split.generate_one") => "Generate 1 clip",
+        (Lang::Pt, "split.generate_one") => "Gerar 1 clipe",
+        (Lang::Es, "split.generate_one") => "Generar 1 clip",
+
+        (Lang::En, "split.viewing") => "Showing part {n}",
+        (Lang::Pt, "split.viewing") => "Mostrando a parte {n}",
+        (Lang::Es, "split.viewing") => "Mostrando la parte {n}",
+
+        (Lang::En, "split.full_video") => "Play full video",
+        (Lang::Pt, "split.full_video") => "Ver vídeo completo",
+        (Lang::Es, "split.full_video") => "Ver video completo",
+
+        (Lang::En, "split.saved") => "{n} clips saved to the vault",
+        (Lang::Pt, "split.saved") => "{n} clipes salvos no Vault",
+        (Lang::Es, "split.saved") => "{n} clips guardados en el Vault",
+
+        (Lang::En, "split.pick_hint") => "Pick a video longer than 1 minute (max 2 h).",
+        (Lang::Pt, "split.pick_hint") => "Escolha um vídeo com mais de 1 minuto (máx. 2 h).",
+        (Lang::Es, "split.pick_hint") => "Elige un video de más de 1 minuto (máx. 2 h).",
+
+        (Lang::En, "history.filter_title") => "Filter",
+        (Lang::Pt, "history.filter_title") => "Filtrar",
+        (Lang::Es, "history.filter_title") => "Filtrar",
+
+        (Lang::En, "history.search") => "Search history...",
+        (Lang::Pt, "history.search") => "Buscar no histórico...",
+        (Lang::Es, "history.search") => "Buscar en el historial...",
+
+        (Lang::En, "history.today") => "Today",
+        (Lang::Pt, "history.today") => "Hoje",
+        (Lang::Es, "history.today") => "Hoy",
+
+        (Lang::En, "history.yesterday") => "Yesterday",
+        (Lang::Pt, "history.yesterday") => "Ontem",
+        (Lang::Es, "history.yesterday") => "Ayer",
+
+        (Lang::En, "history.refresh") => "Refresh",
+        (Lang::Pt, "history.refresh") => "Atualizar",
+        (Lang::Es, "history.refresh") => "Actualizar",
+
+        (Lang::En, "history.edit_this") => "Edit this video",
+        (Lang::Pt, "history.edit_this") => "Editar este vídeo",
+        (Lang::Es, "history.edit_this") => "Editar este video",
+
+        (Lang::En, "history.split_this") => "Split into 60 seconds",
+        (Lang::Pt, "history.split_this") => "Dividir em 60 segundos",
+        (Lang::Es, "history.split_this") => "Dividir en 60 segundos",
+
+        (Lang::En, "history.cut60") => "Cut 60s",
+        (Lang::Pt, "history.cut60") => "Cortar 60s",
+        (Lang::Es, "history.cut60") => "Cortar 60s",
+
+        (Lang::En, "history.extract_mp3") => "Extract MP3 audio",
+        (Lang::Pt, "history.extract_mp3") => "Extrair áudio MP3",
+        (Lang::Es, "history.extract_mp3") => "Extraer audio MP3",
+
+        (Lang::En, "history.empty") => "No activity recorded yet.",
+        (Lang::Pt, "history.empty") => "Nenhuma atividade registrada.",
+        (Lang::Es, "history.empty") => "Aún no hay actividad.",
+
+        (Lang::En, "history.no_match") => "Nothing matches this filter.",
+        (Lang::Pt, "history.no_match") => "Nada encontrado com esse filtro.",
+        (Lang::Es, "history.no_match") => "Nada coincide con este filtro.",
+
+        (Lang::En, "history.pick_preview") => "Select an item to preview it.",
+        (Lang::Pt, "history.pick_preview") => "Selecione um item para ver a prévia.",
+        (Lang::Es, "history.pick_preview") => "Selecciona un elemento para previsualizarlo.",
+
+        (Lang::En, "history.gone") => "This file is no longer in the library.",
+        (Lang::Pt, "history.gone") => "Este arquivo não está mais na biblioteca.",
+        (Lang::Es, "history.gone") => "Este archivo ya no está en la biblioteca.",
+
+        (Lang::En, "history.f_all") => "All",
+        (Lang::Pt, "history.f_all") => "Tudo",
+        (Lang::Es, "history.f_all") => "Todo",
+
+        (Lang::En, "history.f_downloads") => "Downloads",
+        (Lang::Pt, "history.f_downloads") => "Downloads",
+        (Lang::Es, "history.f_downloads") => "Descargas",
+
+        (Lang::En, "history.f_edits") => "Edits",
+        (Lang::Pt, "history.f_edits") => "Edições",
+        (Lang::Es, "history.f_edits") => "Ediciones",
+
+        (Lang::En, "history.f_splits") => "60s cuts",
+        (Lang::Pt, "history.f_splits") => "Cortes 60s",
+        (Lang::Es, "history.f_splits") => "Cortes 60s",
+
+        (Lang::En, "history.f_audio") => "MP3 audio",
+        (Lang::Pt, "history.f_audio") => "Áudios MP3",
+        (Lang::Es, "history.f_audio") => "Audios MP3",
+
+        (Lang::En, "history.f_uploads") => "Uploads",
+        (Lang::Pt, "history.f_uploads") => "Uploads",
+        (Lang::Es, "history.f_uploads") => "Subidas",
+
+        (Lang::En, "history.f_folders") => "Folders",
+        (Lang::Pt, "history.f_folders") => "Pastas",
+        (Lang::Es, "history.f_folders") => "Carpetas",
+
+        (Lang::En, "history.f_categories") => "Categories",
+        (Lang::Pt, "history.f_categories") => "Categorias",
+        (Lang::Es, "history.f_categories") => "Categorías",
+
+        (Lang::En, "history.f_renames") => "Renames",
+        (Lang::Pt, "history.f_renames") => "Renomeações",
+        (Lang::Es, "history.f_renames") => "Cambios de nombre",
+
+        (Lang::En, "history.f_moves") => "Moves",
+        (Lang::Pt, "history.f_moves") => "Movimentações",
+        (Lang::Es, "history.f_moves") => "Movimientos",
+
+        (Lang::En, "history.f_deletions") => "Deletions",
+        (Lang::Pt, "history.f_deletions") => "Exclusões",
+        (Lang::Es, "history.f_deletions") => "Eliminaciones",
+
+        (Lang::En, "history.k_download") => "Download",
+        (Lang::Pt, "history.k_download") => "Download",
+        (Lang::Es, "history.k_download") => "Descarga",
+
+        (Lang::En, "history.k_edit") => "Edit",
+        (Lang::Pt, "history.k_edit") => "Edição",
+        (Lang::Es, "history.k_edit") => "Edición",
+
+        (Lang::En, "history.k_split") => "60s cut",
+        (Lang::Pt, "history.k_split") => "Corte 60s",
+        (Lang::Es, "history.k_split") => "Corte 60s",
+
+        (Lang::En, "history.k_audio") => "MP3 audio",
+        (Lang::Pt, "history.k_audio") => "Áudio MP3",
+        (Lang::Es, "history.k_audio") => "Audio MP3",
+
+        (Lang::En, "history.k_upload") => "Upload",
+        (Lang::Pt, "history.k_upload") => "Upload",
+        (Lang::Es, "history.k_upload") => "Subida",
+
+        (Lang::En, "history.k_other") => "Activity",
+        (Lang::Pt, "history.k_other") => "Atividade",
+        (Lang::Es, "history.k_other") => "Actividad",
+
+        // Android redesigned screens and mini player (`{}` is filled in by the caller).
+        (Lang::En, "mobile.edit_subtitle") => "Pick a video from your library",
+        (Lang::Pt, "mobile.edit_subtitle") => "Escolha um vídeo da sua biblioteca",
+        (Lang::Es, "mobile.edit_subtitle") => "Elige un video de tu biblioteca",
+        (Lang::En, "mobile.split_subtitle") => "Split a long video into 1-minute parts",
+        (Lang::Pt, "mobile.split_subtitle") => "Divida um vídeo longo em partes de 1 minuto",
+        (Lang::Es, "mobile.split_subtitle") => "Divide un video largo en partes de 1 minuto",
+        (Lang::En, "mobile.search") => "Search by name...",
+        (Lang::Pt, "mobile.search") => "Buscar por nome...",
+        (Lang::Es, "mobile.search") => "Buscar por nombre...",
+        (Lang::En, "mobile.recent") => "Recent",
+        (Lang::Pt, "mobile.recent") => "Recentes",
+        (Lang::Es, "mobile.recent") => "Recientes",
+        (Lang::En, "mobile.all") => "All",
+        (Lang::Pt, "mobile.all") => "Todas",
+        (Lang::Es, "mobile.all") => "Todas",
+        (Lang::En, "mobile.upload") => "+ Upload a file from the phone",
+        (Lang::Pt, "mobile.upload") => "+ Enviar arquivo do celular",
+        (Lang::Es, "mobile.upload") => "+ Subir archivo del celular",
+        (Lang::En, "mobile.only_long") => "Only videos longer than 1 minute",
+        (Lang::Pt, "mobile.only_long") => "Só vídeos com mais de 1 minuto",
+        (Lang::Es, "mobile.only_long") => "Solo videos de más de 1 minuto",
+        (Lang::En, "mobile.empty") => "No videos here yet.",
+        (Lang::Pt, "mobile.empty") => "Nenhum vídeo aqui ainda.",
+        (Lang::Es, "mobile.empty") => "Aún no hay videos aquí.",
+        (Lang::En, "mobile.trim_title") => "Trim",
+        (Lang::Pt, "mobile.trim_title") => "Cortar",
+        (Lang::Es, "mobile.trim_title") => "Recortar",
+        (Lang::En, "mobile.change") => "Change",
+        (Lang::Pt, "mobile.change") => "Trocar",
+        (Lang::Es, "mobile.change") => "Cambiar",
+        (Lang::En, "mobile.start") => "Start",
+        (Lang::Pt, "mobile.start") => "Início",
+        (Lang::Es, "mobile.start") => "Inicio",
+        (Lang::En, "mobile.end") => "End",
+        (Lang::Pt, "mobile.end") => "Fim",
+        (Lang::Es, "mobile.end") => "Fin",
+        (Lang::En, "mobile.original") => "Original",
+        (Lang::Pt, "mobile.original") => "Original",
+        (Lang::Es, "mobile.original") => "Original",
+        (Lang::En, "mobile.crop_note") => {
+            "Framing is a preview only: the export keeps the original frame."
+        }
+        (Lang::Pt, "mobile.crop_note") => {
+            "O enquadramento é só prévia: a exportação mantém o quadro original."
+        }
+        (Lang::Es, "mobile.crop_note") => {
+            "El encuadre es solo vista previa: la exportación mantiene el cuadro original."
+        }
+        (Lang::En, "mobile.new_name") => "New video name",
+        (Lang::Pt, "mobile.new_name") => "Nome do novo vídeo",
+        (Lang::Es, "mobile.new_name") => "Nombre del nuevo video",
+        (Lang::En, "mobile.save_to") => "Save to folder",
+        (Lang::Pt, "mobile.save_to") => "Salvar na pasta",
+        (Lang::Es, "mobile.save_to") => "Guardar en la carpeta",
+        (Lang::En, "mobile.export_clip") => "Export {} clip",
+        (Lang::Pt, "mobile.export_clip") => "Exportar corte de {}",
+        (Lang::Es, "mobile.export_clip") => "Exportar recorte de {}",
+        (Lang::En, "mobile.processing") => "Processing...",
+        (Lang::Pt, "mobile.processing") => "Processando...",
+        (Lang::Es, "mobile.processing") => "Procesando...",
+        (Lang::En, "mobile.base_name") => "Base name",
+        (Lang::Pt, "mobile.base_name") => "Nome base",
+        (Lang::Es, "mobile.base_name") => "Nombre base",
+        (Lang::En, "mobile.parts_title") => "Generated parts",
+        (Lang::Pt, "mobile.parts_title") => "Partes geradas",
+        (Lang::Es, "mobile.parts_title") => "Partes generadas",
+        (Lang::En, "mobile.parts_hint") => "Uncheck what you do not want to generate",
+        (Lang::Pt, "mobile.parts_hint") => "Desmarque o que não quiser gerar",
+        (Lang::Es, "mobile.parts_hint") => "Desmarca lo que no quieras generar",
+        (Lang::En, "mobile.parts_summary") => "{} parts of up to 60 s",
+        (Lang::Pt, "mobile.parts_summary") => "{} partes de até 60 s",
+        (Lang::Es, "mobile.parts_summary") => "{} partes de hasta 60 s",
+        (Lang::En, "mobile.generate") => "Generate {} clips",
+        (Lang::Pt, "mobile.generate") => "Gerar {} clipes",
+        (Lang::Es, "mobile.generate") => "Generar {} clips",
+        (Lang::En, "mobile.pick_first") => "Pick a video first.",
+        (Lang::Pt, "mobile.pick_first") => "Escolha um vídeo primeiro.",
+        (Lang::Es, "mobile.pick_first") => "Elige un video primero.",
+        (Lang::En, "mobile.need_folder") => "Create a folder first.",
+        (Lang::Pt, "mobile.need_folder") => "Crie uma pasta primeiro.",
+        (Lang::Es, "mobile.need_folder") => "Crea una carpeta primero.",
+        (Lang::En, "mobile.no_parts") => "Check at least one part.",
+        (Lang::Pt, "mobile.no_parts") => "Marque pelo menos uma parte.",
+        (Lang::Es, "mobile.no_parts") => "Marca al menos una parte.",
+        (Lang::En, "mobile.name_taken") => "A video with this name already exists.",
+        (Lang::Pt, "mobile.name_taken") => "Já existe um vídeo com esse nome.",
+        (Lang::Es, "mobile.name_taken") => "Ya existe un video con ese nombre.",
+        (Lang::En, "mobile.missing_file") => "The file of this video no longer exists.",
+        (Lang::Pt, "mobile.missing_file") => "O arquivo deste vídeo não existe mais.",
+        (Lang::Es, "mobile.missing_file") => "El archivo de este video ya no existe.",
+        (Lang::En, "mobile.history_all") => "All",
+        (Lang::Pt, "mobile.history_all") => "Tudo",
+        (Lang::Es, "mobile.history_all") => "Todo",
+        (Lang::En, "mobile.history_downloads") => "Downloads",
+        (Lang::Pt, "mobile.history_downloads") => "Downloads",
+        (Lang::Es, "mobile.history_downloads") => "Descargas",
+        (Lang::En, "mobile.history_edits") => "Edits",
+        (Lang::Pt, "mobile.history_edits") => "Edições",
+        (Lang::Es, "mobile.history_edits") => "Ediciones",
+        (Lang::En, "mobile.history_splits") => "60s",
+        (Lang::Pt, "mobile.history_splits") => "60s",
+        (Lang::Es, "mobile.history_splits") => "60s",
+        (Lang::En, "mobile.history_folders") => "Folders",
+        (Lang::Pt, "mobile.history_folders") => "Pastas",
+        (Lang::Es, "mobile.history_folders") => "Carpetas",
+        (Lang::En, "mobile.history_deletions") => "Deletions",
+        (Lang::Pt, "mobile.history_deletions") => "Exclusões",
+        (Lang::Es, "mobile.history_deletions") => "Eliminaciones",
+        (Lang::En, "mobile.history_empty") => "No activity recorded yet.",
+        (Lang::Pt, "mobile.history_empty") => "Nenhuma atividade registrada ainda.",
+        (Lang::Es, "mobile.history_empty") => "Aún no hay actividad registrada.",
+        (Lang::En, "mobile.edit") => "Edit",
+        (Lang::Pt, "mobile.edit") => "Editar",
+        (Lang::Es, "mobile.edit") => "Editar",
+        (Lang::En, "mobile.cut60") => "Cut 60s",
+        (Lang::Pt, "mobile.cut60") => "Cortar 60s",
+        (Lang::Es, "mobile.cut60") => "Cortar 60s",
+        (Lang::En, "mobile.view") => "View",
+        (Lang::Pt, "mobile.view") => "Ver",
+        (Lang::Es, "mobile.view") => "Ver",
+        (Lang::En, "mobile.copy_link") => "Copy link",
+        (Lang::Pt, "mobile.copy_link") => "Copiar link",
+        (Lang::Es, "mobile.copy_link") => "Copiar enlace",
+        (Lang::En, "mobile.show_folder") => "Show in folder",
+        (Lang::Pt, "mobile.show_folder") => "Ver na pasta",
+        (Lang::Es, "mobile.show_folder") => "Ver en la carpeta",
+        (Lang::En, "mobile.refresh") => "Refresh",
+        (Lang::Pt, "mobile.refresh") => "Atualizar",
+        (Lang::Es, "mobile.refresh") => "Actualizar",
+        (Lang::En, "mobile.minimize") => "Minimize",
+        (Lang::Pt, "mobile.minimize") => "Minimizar",
+        (Lang::Es, "mobile.minimize") => "Minimizar",
+        (Lang::En, "mobile.expand_player") => "Expand player",
+        (Lang::Pt, "mobile.expand_player") => "Expandir player",
+        (Lang::Es, "mobile.expand_player") => "Expandir reproductor",
+        (Lang::En, "mobile.stop_playback") => "Stop playback",
+        (Lang::Pt, "mobile.stop_playback") => "Parar reprodução",
+        (Lang::Es, "mobile.stop_playback") => "Detener reproducción",
 
         _ => "",
     }

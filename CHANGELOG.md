@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.14.0] - 2026-12-21
+## [0.14.0] - 2026-12-22
 
 ### Added
 
+- **Persistent mini player (Desktop, Web, Android):** audio keeps playing in a bottom bar and video in a floating bottom-right window while you use other screens.
+- **Player controls:** draggable 0–100 volume (persisted), seek bar, and a real fullscreen mode on all targets.
+- **Accent color setting:** green (default), blue, red, orange, black/white and purple for everything that used to be green.
+- **Redesigned Edit Video, 60 Seconds and History:** library picker inside the screen, thumbnail timeline, selectable 60s parts, History entries grouped by day with Edit / Cut 60s actions.
+- **Ultrawide layout (>= 2.3:1):** three-column Download screens, 25% wider sidebar and a 20% larger base font.
+- **Automatic retry on HTTP 403:** up to 5 sequential `yt-dlp` attempts (desktop, web, MCP and Android).
+- **Design history:** mockups and generator scripts in `design/screens-v0.15/`, plus FigCraft MCP rule, skill and workflow in `.agents/`.
+- **Automatic error reports:** unexpected failures become sanitized, de-duplicated GitHub issues when a token is saved in Settings (or, in release builds, when `gh` is signed in as the owner); otherwise a **Report** button opens the pre-filled issue. See `docs/error-reporting.md`.
 - **MCP Server full feature parity (25 tools + 4 live resources):** Expanded `desktop/src/services/mcp.rs` from 11 tools / 2 resources to **25 autonomous JSON-RPC 2.0 tools** and **4 live resources** covering every `v0.12.0` and `v0.13.0` capability:
   - **Playlists & Covers:** `rename_vault`, `move_all_assets_between_vaults`, `delete_vault` (with optional `transfer_to_vault_id` and safe `remove_disk_files: false` default), `set_playlist_cover`, and `clear_playlist_cover`.
   - **Categories:** `rename_category`, `move_all_assets_between_categories`, and `delete_category` (with optional `transfer_to_category_id`).
@@ -20,7 +28,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Duration ceiling raised from 10 minutes to 2 hours** for downloads, imports, edits and 60s splits; web upload limit raised to 8 GB.
+- **Window title** is now `DoClip <version>` and the desktop/web window has a 1024×600 minimum.
+- **Wider preview** in Library and Home.
+- **Removed** the fixed skip buttons (±5s on video, ±10s on audio).
 - **MCP UI, docs & site:** Updated `desktop/src/ui/mcp.rs`, `docs/mcp-server.md`, and `site/src/pages/index.astro` to reflect all 25 MCP tools and 4 live resources, and bumped all targets to `0.14.0` (Android `versionCode="8"`).
+
+### Fixed
+
+- **Editing and 60s splitting** refuse audio files and a trim end past the video (MCP used to accept it).
+- **Web theme:** `dark:` styles follow the app theme instead of the operating system, fixing the unreadable Library with a dark app on a light Windows; two missing translations added.
+- **Web server** answers on `http://127.0.0.1:8080`, the address it prints (it returned 400).
+- **File in use:** deleting or renaming media right after playback retries instead of leaving the file behind.
+- **60s split failures** remove the parts already written.
+- **Auto-logout** no longer fires while media is playing.
+- **Desktop playback:** video no longer drifts from audio on long files; several stale-state bugs after switching screens fixed.
+- **Android:** a download with an existing name is refused instead of overwriting it.
+- **Android crash on first launch (signup screen):** the Java side never called `System.loadLibrary("app")`, so the update check's native callback threw `UnsatisfiedLinkError` and killed the app. Related native callbacks (back key, shared links, media jobs) now work.
+- **Web background downloads** run with the application context, so the asset can be saved.
+- **Trim validation** no longer rejects the default end time when `MM:SS` rounds up.
 
 ## [0.13.0] - 2026-12-21
 

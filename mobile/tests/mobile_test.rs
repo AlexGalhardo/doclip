@@ -2,6 +2,10 @@ use app::auth;
 use app::domain::{
     DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
 };
+use app::mobile::screens::{
+    PickerFilter, free_asset_name, free_split_base, media_meta, name_taken, output_destination,
+    picker_assets, player_clock, selected_parts_csv,
+};
 use app::mobile::{MobileBackend, build_split_part_rows, matches_history_filter};
 
 #[test]
@@ -36,8 +40,8 @@ fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
     assert_eq!(created_cat, "CORTES TOP 2026");
     assert!(backend.create_category("bad@cat!").is_err());
 
-    assert!(validate_duration(600.0).is_ok());
-    assert!(validate_duration(601.0).is_err());
+    assert!(validate_duration(7200.0).is_ok());
+    assert!(validate_duration(7201.0).is_err());
     assert_eq!(plan_60s_splits(145.0).expect("split 2m25s").len(), 3);
     assert_eq!(
         MediaPlatform::detect_from_url("https://www.tiktok.com/@user/video/123"),
@@ -193,6 +197,27 @@ fn mobile_library_playlist_and_category_rename_move_and_transfer_delete() {
         5
     );
 
+    backend.save_volume(-3).expect("save muted volume");
+    assert_eq!(backend.load_prefs().expect("prefs").volume_pct, 0);
+    backend.save_volume(42).expect("save volume");
+    let options: serde_json::Value =
+        serde_json::from_str(&backend.player_options()).expect("player options JSON");
+    assert_eq!(options["volume"], 42);
+    assert_eq!(options["accent"], "#1db954");
+    assert_eq!(options["onAccent"], "#000000");
+    for key in [
+        "close",
+        "mute",
+        "fullscreen",
+        "exitFullscreen",
+        "volumeLabel",
+    ] {
+        assert!(
+            options[key].as_str().is_some_and(|label| !label.is_empty()),
+            "missing player label {key}"
+        );
+    }
+
     assert!(backend.register_user_account("ab", "Strong1!").is_err());
     assert!(
         backend
@@ -215,4 +240,109 @@ fn mobile_library_playlist_and_category_rename_move_and_transfer_delete() {
             .reset_password_with_backup_code("mobuser_7", first_code, "ReuseFail!2028")
             .is_err()
     );
+}
+
+#[test]
+fn library_picker_lists_splittable_videos_and_names_never_collide() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let backend = MobileBackend::boot(tmp.path().join("picker.sqlite")).expect("boot");
+    backend.create_vault("pl_picker").expect("create vault");
+    let vault = backend
+        .load_snapshot()
+        .expect("snapshot")
+        .vaults
+        .into_iter()
+        .find(|v| v.name == "pl_picker")
+        .expect("vault");
+
+    let add = |title: &str, format: &str, duration_secs: f64| {
+        let file_name = format!("{title}.{format}");
+        backend
+            .create_asset(&app::store::NewAssetRecord {
+                vault_id: vault.id,
+                category_id: None,
+                title: title.into(),
+                file_name: file_name.clone(),
+                file_path: format!("{}/video/{file_name}", vault.folder_path),
+                format: format.into(),
+                platform: "local".into(),
+                source_url: String::new(),
+                duration_secs,
+                width: 1920,
+                height: 1080,
+                size_bytes: 1024,
+                thumbnail_path: String::new(),
+            })
+            .expect("create asset")
+    };
+    add("short_cat", "mp4", 40.0);
+    add("long_match", "mp4", 300.0);
+    add("long_match_parte01", "mp4", 61.0);
+    add("a_song_track", "mp3", 200.0);
+
+    let snap = backend.load_snapshot().expect("snapshot");
+    let titles = |filter, search: &str, longer_than| -> Vec<String> {
+        picker_assets(&snap.assets, filter, search, longer_than)
+            .iter()
+            .map(|a| a.title.clone())
+            .collect()
+    };
+    assert_eq!(
+        titles(PickerFilter::Recent, "", None),
+        ["long_match_parte01", "long_match", "short_cat"]
+    );
+    assert_eq!(
+        titles(PickerFilter::Vault(vault.id), "", Some(60.0)),
+        ["long_match_parte01", "long_match"]
+    );
+    assert_eq!(titles(PickerFilter::All, " CAT ", None), ["short_cat"]);
+    assert!(titles(PickerFilter::Vault(vault.id + 1000), "", None).is_empty());
+
+    assert_eq!(PickerFilter::from_chip_id(-1), PickerFilter::Recent);
+    assert_eq!(PickerFilter::from_chip_id(0), PickerFilter::All);
+    assert_eq!(PickerFilter::from_chip_id(7), PickerFilter::Vault(7));
+
+    assert!(name_taken(&snap.assets, "LONG_MATCH"));
+    assert_eq!(free_asset_name(&snap.assets, "short cat"), "short_cat_edit");
+    assert_eq!(free_split_base(&snap.assets, "long_match"), "long_match_2");
+    assert_eq!(free_split_base(&snap.assets, "short_cat"), "short_cat");
+    add("short_cat_edit", "mp4", 10.0);
+    let snap_after = backend.load_snapshot().expect("snapshot");
+    assert_eq!(
+        free_asset_name(&snap_after.assets, "short_cat"),
+        "short_cat_edit_2"
+    );
+
+    let output = std::path::Path::new(&vault.folder_path)
+        .join("video")
+        .join("trimmed.mp4");
+    let (vault_id, category_id) =
+        output_destination(&snap, &output.to_string_lossy()).expect("output belongs to the vault");
+    assert_eq!(vault_id, vault.id);
+    let linked = snap
+        .categories
+        .iter()
+        .find(|c| c.name == "PL PICKER")
+        .map(|c| c.id);
+    assert!(linked.is_some());
+    assert_eq!(category_id, linked);
+    assert!(output_destination(&snap, "/elsewhere/video/x.mp4").is_none());
+}
+
+#[test]
+fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
+    let mut rows = build_split_part_rows("podcast", 200.0);
+    assert_eq!(selected_parts_csv(&rows), "1,2,3,4");
+    rows[1].selected = false;
+    assert_eq!(selected_parts_csv(&rows), "1,3,4");
+    for row in &mut rows {
+        row.selected = false;
+    }
+    assert_eq!(selected_parts_csv(&rows), "");
+
+    assert_eq!(player_clock(0, 848_900), "00:00 / 14:08");
+    assert_eq!(player_clock(3_725_999, 7_200_000), "01:02:05 / 02:00:00");
+
+    assert_eq!(media_meta(1080, 1920, 0), "1080p · 0 B");
+    assert_eq!(media_meta(0, 0, 0), "0 B");
 }

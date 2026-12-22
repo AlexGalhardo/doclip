@@ -41,15 +41,161 @@ export struct HistoryItemData {
     vault-id: int,
     asset-exists: bool,
     created-at: string,
+    folder: string,
+    meta: string,
+    duration: string,
+    is-video: bool,
+    can-split: bool,
+    has-thumb: bool,
+    thumb: image,
 }
 
 export struct SplitPartData {
+    index: int,
     index-label: string,
     file-name: string,
     range-label: string,
+    selected: bool,
+}
+
+export struct MediaCardData {
+    id: int,
+    title: string,
+    folder: string,
+    duration: string,
+    has-thumb: bool,
+    thumb: image,
+}
+
+export struct ReportText {
+    title: string,
+    description: string,
+    on: string,
+    off: string,
+    token-label: string,
+    token-placeholder: string,
+    token-saved: string,
+    save: string,
+    remove: string,
+    test: string,
+    hint: string,
+    recent: string,
+    none: string,
+    action: string,
+    prompt: string,
+}
+
+export struct ReportItemData {
+    line: string,
+    url: string,
+    action: string,
+}
+
+export struct FilterChipData {
+    id: int,
+    name: string,
+    active: bool,
+}
+
+// Localized strings of the media screens and the mini player, filled by `screens::media_text`.
+export struct MediaText {
+    edit-subtitle: string,
+    split-subtitle: string,
+    search: string,
+    upload: string,
+    only-long: string,
+    empty: string,
+    trim-title: string,
+    change: string,
+    fullscreen: string,
+    start: string,
+    end: string,
+    original: string,
+    crop-note: string,
+    new-name: string,
+    save-to: string,
+    processing: string,
+    base-name: string,
+    parts-title: string,
+    parts-hint: string,
+    history-all: string,
+    history-downloads: string,
+    history-edits: string,
+    history-splits: string,
+    history-folders: string,
+    history-deletions: string,
+    history-empty: string,
+    edit: string,
+    cut60: string,
+    view: string,
+    copy-link: string,
+    show-folder: string,
+    refresh: string,
+    play: string,
+    pause: string,
+    stop: string,
+    expand: string,
 }
 
 // Reusable compact monochrome pill/chip button matching DoClip v0.8.0 FigCraft design
+// Accent chosen in Settings; the colors come from `AccentColor` in `shared/domain.rs`.
+export struct AccentOption {
+    code: string,
+    name: string,
+    dark: color,
+    dark-on: color,
+    dark-soft: color,
+    dark-outline: color,
+    light: color,
+    light-on: color,
+    light-soft: color,
+    light-outline: color,
+}
+
+component AccentTile inherits Rectangle {
+    in property <string> label;
+    in property <color> swatch;
+    in property <bool> active;
+    in property <color> idle-border;
+    in property <color> fg;
+    callback clicked();
+
+    border-radius: 8px;
+    border-width: root.active ? 2px : 1px;
+    border-color: root.active ? root.swatch : root.idle-border;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: root.idle-border;
+                background: root.swatch;
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: 10px;
+            font-weight: 600;
+            color: root.fg;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 component MonoChip inherits Rectangle {
     in property <string> label: "";
     in property <bool> active: false;
@@ -186,6 +332,364 @@ component BottomNavTab inherits Rectangle {
     }
 }
 
+// Colors shared by the media components, bound once per use from the window theme.
+struct MediaPalette {
+    accent: color,
+    accent-fg: color,
+    accent-soft: color,
+    surface: color,
+    surface-2: color,
+    line: color,
+    fg: color,
+    fg-muted: color,
+}
+
+component Pill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <MediaPalette> palette;
+    callback clicked();
+
+    height: 34px;
+    border-radius: 17px;
+    border-width: 1px;
+    border-color: root.active ? root.palette.accent : root.palette.line;
+    background: root.active ? root.palette.accent-soft : root.palette.surface-2;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? root.palette.accent : root.palette.fg;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <MediaPalette> palette;
+    callback clicked();
+
+    height: 38px;
+    horizontal-stretch: 1;
+    border-radius: 6px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.palette.line;
+    background: root.primary ? root.palette.accent : root.palette.surface-2;
+    opacity: root.enabled ? 1.0 : 0.5;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: 700;
+        color: root.primary ? root.palette.accent-fg : root.palette.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Poster inherits Rectangle {
+    in property <bool> has-thumb;
+    in property <image> thumb;
+    in property <string> duration;
+    in property <MediaPalette> palette;
+
+    border-radius: 5px;
+    background: root.palette.surface-2;
+    clip: true;
+
+    if root.has-thumb: Image {
+        width: 100%;
+        height: 100%;
+        source: root.thumb;
+        image-fit: cover;
+    }
+
+    Text {
+        text: "▶";
+        font-size: 18px;
+        color: #ffffffcc;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.duration != "": Rectangle {
+        x: parent.width - self.width - 5px;
+        y: parent.height - self.height - 5px;
+        width: badge.preferred-width + 10px;
+        height: 18px;
+        border-radius: 4px;
+        background: #000000cc;
+        badge := Text {
+            text: root.duration;
+            font-size: 10px;
+            font-weight: 700;
+            color: #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Two-column library picker shared by the trim and 60-second screens.
+component LibraryGrid inherits Rectangle {
+    in property <[MediaCardData]> cards;
+    in property <length> grid-width;
+    in property <MediaPalette> palette;
+    callback picked(int);
+
+    property <length> cell-w: (root.grid-width - 10px) / 2;
+    property <length> thumb-h: root.cell-w * 0.6;
+    property <length> cell-h: root.thumb-h + 42px;
+
+    height: ceil(root.cards.length / 2) * (root.cell-h + 10px);
+
+    for card[i] in root.cards: Rectangle {
+        x: mod(i, 2) * (root.cell-w + 10px);
+        y: floor(i / 2) * (root.cell-h + 10px);
+        width: root.cell-w;
+        height: root.cell-h;
+        accessible-role: button;
+        accessible-label: card.title;
+        accessible-action-default => { root.picked(card.id); }
+
+        Poster {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: root.thumb-h;
+            has-thumb: card.has-thumb;
+            thumb: card.thumb;
+            duration: card.duration;
+            palette: root.palette;
+        }
+        Text {
+            x: 0px;
+            y: root.thumb-h + 6px;
+            width: parent.width;
+            text: card.title;
+            font-size: 12px;
+            font-weight: 700;
+            color: root.palette.fg;
+            overflow: elide;
+        }
+        Text {
+            x: 0px;
+            y: root.thumb-h + 24px;
+            width: parent.width;
+            text: card.folder;
+            font-size: 10px;
+            color: root.palette.fg-muted;
+            overflow: elide;
+        }
+        TouchArea {
+            clicked => { root.picked(card.id); }
+        }
+    }
+}
+
+component FolderSelect inherits VerticalLayout {
+    in property <string> label;
+    in property <string> current;
+    in property <bool> open;
+    in property <[FilterChipData]> folders;
+    in property <MediaPalette> palette;
+    callback toggle();
+    callback picked(int);
+
+    spacing: 5px;
+
+    Text {
+        text: root.label;
+        font-size: 12px;
+        font-weight: 700;
+        color: root.palette.fg-muted;
+    }
+    Rectangle {
+        height: 44px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: root.palette.line;
+        background: root.palette.surface;
+        accessible-role: button;
+        accessible-label: root.label + ": " + root.current;
+        accessible-action-default => { root.toggle(); }
+        TouchArea {
+            clicked => { root.toggle(); }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.current;
+                font-size: 13px;
+                color: root.palette.fg;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.open ? "▴" : "▾";
+                font-size: 13px;
+                color: root.palette.fg-muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.open: VerticalLayout {
+        spacing: 4px;
+        for folder in root.folders: ActionButton {
+            label: folder.name;
+            primary: folder.active;
+            palette: root.palette;
+            clicked => { root.picked(folder.id); }
+        }
+    }
+}
+
+// Audio keeps playing while the user browses; this bar is docked above the bottom navigation.
+component MiniAudioBar inherits Rectangle {
+    in property <string> title;
+    in property <string> clock;
+    in property <bool> playing;
+    in property <float> progress;
+    in property <MediaText> text;
+    in property <MediaPalette> palette;
+    callback toggle();
+    callback seek(float);
+    callback expand();
+    callback stop();
+
+    height: 66px;
+    background: root.palette.surface;
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: root.palette.line;
+    }
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 4px;
+        spacing: 2px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                background: root.palette.accent;
+                accessible-role: button;
+                accessible-label: root.playing ? root.text.pause : root.text.play;
+                accessible-action-default => { root.toggle(); }
+                TouchArea {
+                    clicked => { root.toggle(); }
+                }
+                Text {
+                    text: root.playing ? "❚❚" : "▶";
+                    font-size: 13px;
+                    color: root.palette.accent-fg;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                accessible-role: button;
+                accessible-label: root.text.expand;
+                accessible-action-default => { root.expand(); }
+                TouchArea {
+                    clicked => { root.expand(); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: root.title;
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: root.palette.fg;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.clock;
+                        font-size: 10px;
+                        color: root.palette.fg-muted;
+                    }
+                }
+            }
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                accessible-role: button;
+                accessible-label: root.text.stop;
+                accessible-action-default => { root.stop(); }
+                TouchArea {
+                    clicked => { root.stop(); }
+                }
+                Text {
+                    text: "✕";
+                    font-size: 15px;
+                    color: root.palette.fg-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 16px;
+            seek-area := TouchArea {
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.up && self.width > 1px) {
+                        root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                }
+            }
+            Rectangle {
+                y: 6px;
+                height: 4px;
+                border-radius: 2px;
+                background: root.palette.line;
+            }
+            Rectangle {
+                x: 0px;
+                y: 6px;
+                height: 4px;
+                border-radius: 2px;
+                width: parent.width * (seek-area.pressed && seek-area.width > 1px ? clamp(seek-area.mouse-x / seek-area.width, 0.0, 1.0) : root.progress);
+                background: root.palette.accent;
+            }
+        }
+    }
+}
+
 export component DoClipWindow inherits Window {
     title: "DoClip";
     min-width: 360px;
@@ -209,10 +713,25 @@ export component DoClipWindow inherits Window {
     property <color> border-strong: root.dark-mode ? #333333 : #cbd5e1;
     property <color> accent-mono: root.dark-mode ? #ffffff : #1e293b;
     property <color> accent-fg: root.dark-mode ? #000000 : #ffffff;
-    property <color> accent-green: root.dark-mode ? #1db954 : #15803d;
-    property <color> accent-green-fg: root.dark-mode ? #000000 : #ffffff;
-    property <color> hero-green-bg: root.dark-mode ? #11281b : #ecfdf3;
-    property <color> hero-green-border: root.dark-mode ? #1f4d32 : #bbf7d0;
+    in property <[AccentOption]> accent-options;
+    in property <AccentOption> accent: {
+        code: "green",
+        dark: #1db954,
+        dark-on: #000000,
+        dark-soft: #0d2616,
+        dark-outline: #103f22,
+        light: #15803d,
+        light-on: #ffffff,
+        light-soft: #eff6f1,
+        light-outline: #b9d9c5,
+    };
+    callback set-accent(string);
+    in-out property <string> lbl-accent-title: "Player and highlight color";
+    in-out property <string> lbl-accent-desc: "Applies to the player, the Library and the badges";
+    property <color> highlight: root.dark-mode ? root.accent.dark : root.accent.light;
+    property <color> highlight-fg: root.dark-mode ? root.accent.dark-on : root.accent.light-on;
+    property <color> highlight-soft: root.dark-mode ? root.accent.dark-soft : root.accent.light-soft;
+    property <color> highlight-border: root.dark-mode ? root.accent.dark-outline : root.accent.light-outline;
     property <color> fg-text: root.dark-mode ? #ffffff : #1e293b;
     property <color> fg-sec: root.dark-mode ? #a3a3a3 : #475569;
     property <color> fg-muted: root.dark-mode ? #737373 : #64748b;
@@ -281,6 +800,18 @@ export component DoClipWindow inherits Window {
     in-out property <string> total-size-label: "0 B";
 
     // Settings
+    in property <ReportText> report-text;
+    in property <[ReportItemData]> report-items;
+    in property <bool> error-reports-enabled: true;
+    in property <bool> report-has-token: false;
+    in property <bool> report-testing: false;
+    in property <string> report-url: "";
+    in-out property <string> report-token: "";
+    callback toggle-error-reports();
+    callback save-report-token();
+    callback remove-report-token();
+    callback test-report-token();
+    callback open-report(string);
     in-out property <bool> session-delete-enabled: false;
     in-out property <bool> auto-upgrade: true;
     in-out property <int> auto-logout-mins: 30;
@@ -346,8 +877,23 @@ export component DoClipWindow inherits Window {
     in-out property <int> download-progress: 0;
     in-out property <string> download-progress-label: "";
 
+    // Library picker shared by the trim and 60-second screens
+    in-out property <MediaText> media-text;
+    in-out property <string> picker-search: "";
+    in-out property <[FilterChipData]> picker-filters;
+    in-out property <[MediaCardData]> picker-cards;
+    in-out property <[FilterChipData]> target-folders;
+    in-out property <string> target-folder-label: "";
+    in-out property <bool> target-open: false;
+
     // Edit Video form (visual movable crop + interactive trim bar — no manual X/Y/W/H!)
-    in-out property <string> edit-source-label: "No video selected";
+    in-out property <bool> edit-ready: false;
+    in-out property <string> edit-source-label: "";
+    in-out property <bool> edit-has-thumb: false;
+    in-out property <image> edit-thumb;
+    in-out property <[image]> strip-frames;
+    in-out property <string> edit-duration-label: "00:00";
+    in-out property <string> edit-clip-label: "";
     in-out property <string> edit-start: "00:00";
     in-out property <string> edit-end: "00:30";
     in-out property <float> edit-trim-start-frac: 0.0;
@@ -359,11 +905,40 @@ export component DoClipWindow inherits Window {
     in-out property <bool> edit-busy: false;
 
     // 60 seconds form + structured plan list
-    in-out property <string> split-source-label: "Pick a video > 1 min (max 10 min)";
+    in-out property <bool> split-ready: false;
+    in-out property <string> split-source-label: "";
+    in-out property <string> split-source-meta: "";
+    in-out property <bool> split-has-thumb: false;
+    in-out property <image> split-thumb;
     in-out property <string> split-plan-summary: "";
     in-out property <string> split-base-name: "";
     in-out property <[SplitPartData]> split-parts;
+    in-out property <int> split-selected-count: 0;
+    in-out property <string> split-generate-label: "";
     in-out property <bool> split-busy: false;
+
+    // Playback session mirrored from Java: 0 idle, 1 audio bar, 2 floating video, 3 full player
+    in-out property <int> player-mode: 0;
+    in-out property <string> player-title: "";
+    in-out property <bool> player-playing: false;
+    in-out property <float> player-progress: 0.0;
+    in-out property <string> player-clock: "";
+
+    property <MediaPalette> media-palette: {
+        accent: root.highlight,
+        accent-fg: root.highlight-fg,
+        accent-soft: root.highlight-soft,
+        surface: root.bg-surface,
+        surface-2: root.bg-surface-2,
+        line: root.border-line,
+        fg: root.fg-text,
+        fg-muted: root.fg-muted,
+    };
+    // The floating video is a separate window that would otherwise cover drawers and modals.
+    property <bool> overlay-open: root.menu-open || root.modal-kind != "";
+    changed overlay-open => {
+        root.player-command(root.overlay-open ? "suppress" : "restore", "");
+    }
 
     callback login-submit();
     callback register-submit();
@@ -405,7 +980,17 @@ export component DoClipWindow inherits Window {
     callback start-download();
     callback start-edit();
     callback edit-trim-changed(float, float);
-    callback preview-edit-video();
+    callback preview-source(bool);
+    callback edit-range-typed();
+    callback pick-library-video(int);
+    callback open-history-asset(int, int);
+    callback media-search-changed(string);
+    callback select-media-filter(int);
+    callback change-source();
+    callback select-target-vault(int);
+    callback split-name-edited();
+    callback toggle-split-part(int);
+    callback player-command(string, string);
     callback start-split60();
     callback save-server-url(string);
     callback update-ytdlp();
@@ -650,31 +1235,31 @@ export component DoClipWindow inherits Window {
                                             text: (root.pw-has-len ? "✓ " : "○ ") + "Min 8 characters";
                                             font-size: 11px;
                                             font-weight: root.pw-has-len ? 700 : 500;
-                                            color: root.pw-has-len ? #34d399 : root.fg-muted;
+                                            color: root.pw-has-len ? root.highlight : root.fg-muted;
                                         }
                                         Text {
                                             text: (root.pw-has-upper ? "✓ " : "○ ") + "1 uppercase letter (A-Z)";
                                             font-size: 11px;
                                             font-weight: root.pw-has-upper ? 700 : 500;
-                                            color: root.pw-has-upper ? #34d399 : root.fg-muted;
+                                            color: root.pw-has-upper ? root.highlight : root.fg-muted;
                                         }
                                         Text {
                                             text: (root.pw-has-lower ? "✓ " : "○ ") + "1 lowercase letter (a-z)";
                                             font-size: 11px;
                                             font-weight: root.pw-has-lower ? 700 : 500;
-                                            color: root.pw-has-lower ? #34d399 : root.fg-muted;
+                                            color: root.pw-has-lower ? root.highlight : root.fg-muted;
                                         }
                                         Text {
                                             text: (root.pw-has-digit ? "✓ " : "○ ") + "1 number (0-9)";
                                             font-size: 11px;
                                             font-weight: root.pw-has-digit ? 700 : 500;
-                                            color: root.pw-has-digit ? #34d399 : root.fg-muted;
+                                            color: root.pw-has-digit ? root.highlight : root.fg-muted;
                                         }
                                         Text {
                                             text: (root.pw-has-special ? "✓ " : "○ ") + "1 special character (!@#$%...)";
                                             font-size: 11px;
                                             font-weight: root.pw-has-special ? 700 : 500;
-                                            color: root.pw-has-special ? #34d399 : root.fg-muted;
+                                            color: root.pw-has-special ? root.highlight : root.fg-muted;
                                         }
                                     }
                                 }
@@ -736,7 +1321,7 @@ export component DoClipWindow inherits Window {
                             if root.auth-mode == "backup-codes": Rectangle {
                                 border-radius: 6px;
                                 border-width: 1px;
-                                border-color: #10b981;
+                                border-color: root.highlight;
                                 background: root.bg-surface;
                                 VerticalLayout {
                                     padding: 14px;
@@ -746,7 +1331,7 @@ export component DoClipWindow inherits Window {
                                         text: root.lbl-backup-title;
                                         font-size: 15px;
                                         font-weight: 700;
-                                        color: #34d399;
+                                        color: root.highlight;
                                         horizontal-alignment: center;
                                     }
 
@@ -778,7 +1363,7 @@ export component DoClipWindow inherits Window {
                                                 text: code;
                                                 font-size: 14px;
                                                 font-weight: 700;
-                                                color: #34d399;
+                                                color: root.highlight;
                                                 vertical-alignment: center;
                                             }
                                         }
@@ -846,12 +1431,12 @@ export component DoClipWindow inherits Window {
                                         Text {
                                             text: (root.pw-has-len ? "✓ " : "○ ") + "Min 8 characters · " + (root.pw-has-upper ? "✓ A-Z" : "○ A-Z") + " · " + (root.pw-has-lower ? "✓ a-z" : "○ a-z");
                                             font-size: 10px;
-                                            color: (root.pw-has-len && root.pw-has-upper && root.pw-has-lower) ? #34d399 : root.fg-muted;
+                                            color: (root.pw-has-len && root.pw-has-upper && root.pw-has-lower) ? root.highlight : root.fg-muted;
                                         }
                                         Text {
                                             text: (root.pw-has-digit ? "✓ 0-9" : "○ 0-9") + " · " + (root.pw-has-special ? "✓ Special char" : "○ Special char");
                                             font-size: 10px;
-                                            color: (root.pw-has-digit && root.pw-has-special) ? #34d399 : root.fg-muted;
+                                            color: (root.pw-has-digit && root.pw-has-special) ? root.highlight : root.fg-muted;
                                         }
                                     }
                                 }
@@ -1013,7 +1598,7 @@ export component DoClipWindow inherits Window {
                                                   root.active-tab == 3 ? "Reddit Downloader" :
                                                   root.active-tab == 4 ? "Instagram Downloader" :
                                                   root.active-tab == 5 ? "TikTok Downloader" :
-                                                  root.active-tab == 6 ? root.lbl-edit-video :
+                                                  root.active-tab == 6 ? (root.edit-ready ? root.media-text.trim-title : root.lbl-edit-video) :
                                                   root.active-tab == 7 ? root.lbl-split60 :
                                                   root.active-tab == 9 ? root.lbl-history : root.lbl-settings;
                                             font-size: 15px;
@@ -1021,15 +1606,16 @@ export component DoClipWindow inherits Window {
                                             color: root.fg-text;
                                         }
                                         Text {
-                                            text: root.active-tab == 0 ? root.total-size-label + " · " + root.assets.length + " clips · Max 10m" :
+                                            text: root.active-tab == 0 ? root.total-size-label + " · " + root.assets.length + " clips · Max 2h" :
                                                   root.active-tab == 10 ? "Spotify Playlists (exports/) · " + root.total-size-label :
-                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? (root.server-url == "" ? "Built-in yt-dlp · Zero config · Max 10 min" : "PC LAN bridge · Max 10 min") :
-                                                  root.active-tab == 6 ? "Trim & Visual Crop · Max 10 min" :
-                                                  root.active-tab == 7 ? "Auto-split Reels (>1m, ≤10m)" :
+                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? (root.server-url == "" ? "Built-in yt-dlp · Zero config · Max 2 h" : "PC LAN bridge · Max 2 h") :
+                                                  root.active-tab == 6 ? (root.edit-ready ? root.edit-source-label : root.media-text.edit-subtitle) :
+                                                  root.active-tab == 7 ? (root.split-ready ? root.split-source-label : root.media-text.split-subtitle) :
                                                   root.active-tab == 9 ? "Local SQLite activity audit log" :
                                                   root.current-user + " · " + root.build-display;
                                             font-size: 11px;
                                             color: root.fg-muted;
+                                            overflow: elide;
                                         }
                                     }
                                 }
@@ -1061,24 +1647,14 @@ export component DoClipWindow inherits Window {
                                         chip-radius: 8px;
                                         clicked => { root.toggle-theme(); }
                                     }
-                                    if root.active-tab == 6: MonoChip {
-                                        label: "Pick Video";
-                                        active: false;
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 34px;
-                                        chip-radius: 8px;
-                                        clicked => { root.import-local-video("edit"); }
-                                    }
-                                    if root.active-tab == 7: MonoChip {
-                                        label: "Pick Video";
-                                        active: false;
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 34px;
-                                        chip-radius: 8px;
-                                        clicked => { root.import-local-video("split60"); }
+                                    if (root.active-tab == 6 && root.edit-ready && !root.edit-busy) || (root.active-tab == 7 && root.split-ready && !root.split-busy): Pill {
+                                        label: root.media-text.change;
+                                        active: true;
+                                        palette: root.media-palette;
+                                        clicked => { root.change-source(); }
                                     }
                                     if root.active-tab == 9: MonoChip {
-                                        label: "Refresh";
+                                        label: root.media-text.refresh;
                                         active: false;
                                         dark-mode: root.dark-mode;
                                         chip-height: 34px;
@@ -1109,9 +1685,14 @@ export component DoClipWindow inherits Window {
                         horizontal-scrollbar-policy: always-off;
                         content-width: self.visible-width;
 
+                        property <int> screen-key: root.active-tab + (root.edit-ready ? 100 : 0) + (root.split-ready ? 200 : 0);
+                        changed screen-key => { self.content-y = 0px; }
+
                         VerticalLayout {
                             alignment: start;
                             padding: 14px;
+                            // Leaves room to scroll content out from under the floating video.
+                            padding-bottom: root.player-mode == 2 ? 176px : 14px;
                             spacing: 12px;
 
                             // =================================================
@@ -1465,7 +2046,7 @@ export component DoClipWindow inherits Window {
                                         text: root.session-delete-enabled ? "Delete guard: UNLOCKED" : "Delete guard: Protected";
                                         font-size: 10px;
                                         font-weight: 700;
-                                        color: root.session-delete-enabled ? #f87171 : #34d399;
+                                        color: root.session-delete-enabled ? #f87171 : root.highlight;
                                         vertical-alignment: center;
                                     }
                                 }
@@ -1500,8 +2081,8 @@ export component DoClipWindow inherits Window {
                                 for a in root.assets: Rectangle {
                                     border-radius: 6px;
                                     border-width: 1px;
-                                    border-color: a.id == root.library-active-id ? root.accent-green : root.border-line;
-                                    background: a.id == root.library-active-id ? root.hero-green-bg : root.bg-surface;
+                                    border-color: a.id == root.library-active-id ? root.highlight : root.border-line;
+                                    background: a.id == root.library-active-id ? root.highlight-soft : root.bg-surface;
 
                                     VerticalLayout {
                                         padding: 12px;
@@ -2072,175 +2653,235 @@ export component DoClipWindow inherits Window {
                             }
 
                             // =================================================
-                            // SCREEN 05: EDIT VIDEO — TRIM & VISUAL CROP
+                            // LIBRARY PICKER (trim and 60-second screens)
                             // =================================================
-                            if root.active-tab == 6: VerticalLayout {
+                            if (root.active-tab == 6 && !root.edit-ready) || (root.active-tab == 7 && !root.split-ready): VerticalLayout {
                                 alignment: start;
-                                spacing: 12px;
+                                spacing: 10px;
 
-                                // Interactive Movable Visual Crop Preview Stage
-                                Rectangle {
-                                    height: 196px;
+                                KitTextField {
+                                    theme: root.theme;
+                                    placeholder: root.media-text.search;
+                                    text <=> root.picker-search;
+                                    edited(val) => { root.media-search-changed(val); }
+                                }
+
+                                ScrollView {
+                                    height: 38px;
+                                    horizontal-scrollbar-policy: always-off;
+                                    vertical-scrollbar-policy: always-off;
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        spacing: 8px;
+                                        for chip in root.picker-filters: Pill {
+                                            label: chip.name;
+                                            active: chip.active;
+                                            palette: root.media-palette;
+                                            clicked => { root.select-media-filter(chip.id); }
+                                        }
+                                    }
+                                }
+
+                                if root.active-tab == 7: Text {
+                                    text: root.media-text.only-long;
+                                    font-size: 11px;
+                                    color: root.fg-muted;
+                                }
+
+                                if root.picker-cards.length == 0: Text {
+                                    text: root.media-text.empty;
+                                    font-size: 13px;
+                                    color: root.fg-muted;
+                                    horizontal-alignment: center;
+                                }
+
+                                LibraryGrid {
+                                    cards: root.picker-cards;
+                                    grid-width: root.width - 28px;
+                                    palette: root.media-palette;
+                                    picked(id) => { root.pick-library-video(id); }
+                                }
+                            }
+
+                            // =================================================
+                            // SCREEN 05: TRIM & VISUAL CROP
+                            // =================================================
+                            if root.active-tab == 6 && root.edit-ready: VerticalLayout {
+                                alignment: start;
+                                spacing: 10px;
+
+                                // Poster stage: tap plays, drag moves the framing preview
+                                stage := Rectangle {
+                                    height: 220px;
                                     border-radius: 6px;
-                                    border-width: 1px;
-                                    border-color: root.border-strong;
                                     background: root.dark-mode ? #070707 : #eef1f6;
                                     clip: true;
 
-                                    property <length> crop-w: root.edit-crop-preset == "9:16" ? 104px :
-                                                              root.edit-crop-preset == "1:1" ? 156px : parent.width - 20px;
-                                    property <length> crop-h: root.edit-crop-preset == "9:16" ? 168px :
-                                                              root.edit-crop-preset == "1:1" ? 156px : 172px;
+                                    property <int> poster-index: root.strip-frames.length > 0 ?
+                                        min(root.strip-frames.length - 1, floor(root.edit-trim-start-frac * root.strip-frames.length)) : 0;
+
+                                    if root.edit-has-thumb: Image {
+                                        width: 100%;
+                                        height: 100%;
+                                        source: root.edit-thumb;
+                                        image-fit: contain;
+                                    }
+                                    if root.edit-trim-start-frac > 0.0 && root.strip-frames.length > 0 && root.strip-frames[stage.poster-index].width > 0: Image {
+                                        width: 100%;
+                                        height: 100%;
+                                        source: root.strip-frames[stage.poster-index];
+                                        image-fit: contain;
+                                    }
 
                                     TouchArea {
                                         moved => {
-                                            if (self.pressed && parent.width > 1px && parent.height > 1px) {
-                                                root.edit-crop-pos-x = clamp(self.mouse-x / parent.width, 0.0, 1.0);
-                                                root.edit-crop-pos-y = clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                            if (self.pressed && self.width > 1px && self.height > 1px) {
+                                                root.edit-crop-pos-x = clamp(self.mouse-x / self.width, 0.0, 1.0);
+                                                root.edit-crop-pos-y = clamp(self.mouse-y / self.height, 0.0, 1.0);
                                             }
                                         }
-                                        clicked => { root.preview-edit-video(); }
+                                        clicked => { root.preview-source(false); }
                                     }
 
+                                    if root.edit-crop-preset != "none": Rectangle {
+                                        width: root.edit-crop-preset == "9:16" ? (parent.height - 36px) * 0.5625 :
+                                               root.edit-crop-preset == "1:1" ? parent.height - 36px :
+                                               min(parent.width - 36px, (parent.height - 36px) * 1.7778);
+                                        height: root.edit-crop-preset == "16:9" ? self.width * 0.5625 : parent.height - 36px;
+                                        x: 8px + max(0px, parent.width - 16px - self.width) * root.edit-crop-pos-x;
+                                        y: 8px + max(0px, parent.height - 16px - self.height) * root.edit-crop-pos-y;
+                                        border-radius: 4px;
+                                        border-width: 2px;
+                                        border-color: root.highlight;
+                                    }
+
+                                    Text {
+                                        text: "▶";
+                                        font-size: 40px;
+                                        color: #ffffffcc;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.edit-start + " / " + root.edit-duration-label;
+                                        font-size: 12px;
+                                        color: root.fg-text;
+                                        vertical-alignment: center;
+                                    }
                                     Rectangle {
-                                        width: parent.crop-w;
-                                        height: parent.crop-h;
-                                        x: 10px + max(0px, parent.width - 20px - self.width) * root.edit-crop-pos-x;
-                                        y: 10px + max(0px, parent.height - 20px - self.height) * root.edit-crop-pos-y;
-                                        border-radius: 6px;
-                                        border-width: 1.5px;
-                                        border-color: root.accent-mono;
-                                        background: root.bg-surface-2;
-
-                                        VerticalLayout {
-                                            padding: 8px;
-                                            alignment: space-between;
-
-                                            Rectangle {
-                                                height: 22px;
-                                                border-radius: 6px;
-                                                border-width: 1px;
-                                                border-color: root.border-strong;
-                                                background: root.bg-canvas;
-                                                Text {
-                                                    text: root.edit-crop-preset == "9:16" ? "9:16 · Drag to move" :
-                                                          root.edit-crop-preset == "1:1" ? "1:1 · Drag to move" : "16:9 Original";
-                                                    font-size: 10px;
-                                                    font-weight: 700;
-                                                    color: root.fg-text;
-                                                    horizontal-alignment: center;
-                                                    vertical-alignment: center;
-                                                }
-                                            }
-
+                                        height: 30px;
+                                        accessible-role: button;
+                                        accessible-label: root.media-text.fullscreen;
+                                        accessible-action-default => { root.preview-source(true); }
+                                        TouchArea {
+                                            clicked => { root.preview-source(true); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 8px;
                                             Text {
-                                                text: "▶";
-                                                font-size: 20px;
+                                                text: root.media-text.fullscreen;
+                                                font-size: 12px;
+                                                font-weight: 700;
                                                 color: root.fg-text;
-                                                horizontal-alignment: center;
-                                            }
-
-                                            Text {
-                                                text: root.edit-source-label;
-                                                font-size: 10px;
-                                                color: root.fg-sec;
-                                                horizontal-alignment: center;
-                                                wrap: word-wrap;
+                                                vertical-alignment: center;
                                             }
                                         }
                                     }
                                 }
 
-                                // Interactive Trim Range Bar (touch/drag handles — auto-updates Start/End)
+                                // Filmstrip timeline with draggable trim handles
                                 Rectangle {
-                                    border-radius: 9px;
+                                    height: 66px;
+                                    border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.border-line;
                                     background: root.bg-surface;
-                                    VerticalLayout {
-                                        padding: 10px;
-                                        spacing: 8px;
 
-                                        HorizontalLayout {
-                                            alignment: space-between;
-                                            Text {
-                                                text: "Trim Range (drag bar)";
-                                                font-size: 11px;
-                                                font-weight: 700;
-                                                color: root.fg-text;
+                                    Rectangle {
+                                        x: 8px;
+                                        y: 6px;
+                                        width: parent.width - 16px;
+                                        height: parent.height - 12px;
+
+                                        property <int> drag-target: 0; // 1 = start, 2 = end
+
+                                        for frame[i] in root.strip-frames: Rectangle {
+                                            x: i * (parent.width / root.strip-frames.length);
+                                            width: parent.width / root.strip-frames.length - 2px;
+                                            height: parent.height;
+                                            border-radius: 3px;
+                                            background: root.bg-surface-2;
+                                            clip: true;
+                                            Image {
+                                                width: 100%;
+                                                height: 100%;
+                                                source: frame;
+                                                image-fit: cover;
                                             }
-                                            Text {
-                                                text: root.edit-start + " → " + root.edit-end;
-                                                font-size: 11px;
-                                                font-weight: 700;
-                                                color: root.fg-sec;
+                                        }
+
+                                        TouchArea {
+                                            pointer-event(ev) => {
+                                                if (ev.kind == PointerEventKind.down && parent.width > 1px) {
+                                                    let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                    let ds = abs(frac - root.edit-trim-start-frac);
+                                                    let de = abs(frac - root.edit-trim-end-frac);
+                                                    parent.drag-target = ds <= de ? 1 : 2;
+                                                    if (parent.drag-target == 1) {
+                                                        root.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, root.edit-trim-end-frac - 0.05));
+                                                    } else {
+                                                        root.edit-trim-end-frac = clamp(frac, min(1.0, root.edit-trim-start-frac + 0.05), 1.0);
+                                                    }
+                                                    root.edit-trim-changed(root.edit-trim-start-frac, root.edit-trim-end-frac);
+                                                } else if (ev.kind == PointerEventKind.up) {
+                                                    parent.drag-target = 0;
+                                                }
+                                            }
+                                            moved => {
+                                                if (self.pressed && parent.width > 1px) {
+                                                    let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                    if (parent.drag-target == 1) {
+                                                        root.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, root.edit-trim-end-frac - 0.05));
+                                                    } else if (parent.drag-target == 2) {
+                                                        root.edit-trim-end-frac = clamp(frac, min(1.0, root.edit-trim-start-frac + 0.05), 1.0);
+                                                    }
+                                                    root.edit-trim-changed(root.edit-trim-start-frac, root.edit-trim-end-frac);
+                                                }
                                             }
                                         }
 
                                         Rectangle {
-                                            height: 36px;
-                                            border-radius: 8px;
-                                            border-width: 1px;
-                                            border-color: root.border-line;
-                                            background: root.bg-canvas;
-                                            clip: true;
-
-                                            property <int> drag-target: 0; // 1 = start, 2 = end
-
-                                            TouchArea {
-                                                pointer-event(ev) => {
-                                                    if (ev.kind == PointerEventKind.down && parent.width > 1px) {
-                                                        let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
-                                                        let ds = abs(frac - root.edit-trim-start-frac);
-                                                        let de = abs(frac - root.edit-trim-end-frac);
-                                                        parent.drag-target = ds <= de ? 1 : 2;
-                                                        if (parent.drag-target == 1) {
-                                                            root.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, root.edit-trim-end-frac - 0.05));
-                                                        } else {
-                                                            root.edit-trim-end-frac = clamp(frac, min(1.0, root.edit-trim-start-frac + 0.05), 1.0);
-                                                        }
-                                                        root.edit-trim-changed(root.edit-trim-start-frac, root.edit-trim-end-frac);
-                                                    } else if (ev.kind == PointerEventKind.up) {
-                                                        parent.drag-target = 0;
-                                                    }
-                                                }
-                                                moved => {
-                                                    if (self.pressed && parent.width > 1px) {
-                                                        let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
-                                                        if (parent.drag-target == 1) {
-                                                            root.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, root.edit-trim-end-frac - 0.05));
-                                                        } else if (parent.drag-target == 2) {
-                                                            root.edit-trim-end-frac = clamp(frac, min(1.0, root.edit-trim-start-frac + 0.05), 1.0);
-                                                        }
-                                                        root.edit-trim-changed(root.edit-trim-start-frac, root.edit-trim-end-frac);
-                                                    }
-                                                }
-                                            }
+                                            x: 0px;
+                                            width: parent.width * root.edit-trim-start-frac;
+                                            background: #000000aa;
+                                        }
+                                        Rectangle {
+                                            x: parent.width * root.edit-trim-end-frac;
+                                            width: parent.width - self.x;
+                                            background: #000000aa;
+                                        }
+                                        Rectangle {
+                                            x: parent.width * root.edit-trim-start-frac;
+                                            width: max(20px, parent.width * (root.edit-trim-end-frac - root.edit-trim-start-frac));
+                                            border-width: 2px;
+                                            border-color: root.highlight;
+                                            border-radius: 4px;
 
                                             Rectangle {
-                                                x: parent.width * root.edit-trim-start-frac;
-                                                y: 0px;
-                                                width: max(20px, parent.width * (root.edit-trim-end-frac - root.edit-trim-start-frac));
-                                                height: 100%;
-                                                background: root.dark-mode ? #ffffff22 : #1e293b20;
-                                                border-width: 1.5px;
-                                                border-color: root.accent-mono;
-                                                border-radius: 6px;
-
-                                                Rectangle {
-                                                    x: 0px;
-                                                    y: 0px;
-                                                    width: 8px;
-                                                    height: 100%;
-                                                    background: root.accent-mono;
-                                                }
-                                                Rectangle {
-                                                    x: parent.width - 8px;
-                                                    y: 0px;
-                                                    width: 8px;
-                                                    height: 100%;
-                                                    background: root.accent-mono;
-                                                }
+                                                x: 0px;
+                                                width: 9px;
+                                                border-radius: 3px;
+                                                background: root.highlight;
+                                            }
+                                            Rectangle {
+                                                x: parent.width - 9px;
+                                                width: 9px;
+                                                border-radius: 3px;
+                                                background: root.highlight;
                                             }
                                         }
                                     }
@@ -2250,178 +2891,201 @@ export component DoClipWindow inherits Window {
                                     spacing: 8px;
                                     KitTextField {
                                         theme: root.theme;
-                                        label: "Start (MM:SS)";
+                                        label: root.media-text.start;
                                         text <=> root.edit-start;
+                                        edited(_) => { root.edit-range-typed(); }
                                     }
                                     KitTextField {
                                         theme: root.theme;
-                                        label: "End (MM:SS)";
+                                        label: root.media-text.end;
                                         text <=> root.edit-end;
+                                        edited(_) => { root.edit-range-typed(); }
                                     }
-                                }
-
-                                Text {
-                                    text: "Visual Crop Mode";
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                    color: root.fg-sec;
                                 }
 
                                 HorizontalLayout {
-                                    spacing: 6px;
-                                    MonoChip {
-                                        horizontal-stretch: 1;
-                                        label: "9:16 Reels";
-                                        active: root.edit-crop-preset == "9:16";
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 38px;
-                                        chip-radius: 9px;
-                                        chip-font-size: 12px;
-                                        clicked => { root.edit-crop-preset = "9:16"; }
-                                    }
-                                    MonoChip {
-                                        horizontal-stretch: 1;
-                                        label: "1:1 Square";
-                                        active: root.edit-crop-preset == "1:1";
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 38px;
-                                        chip-radius: 9px;
-                                        chip-font-size: 12px;
-                                        clicked => { root.edit-crop-preset = "1:1"; }
-                                    }
-                                    MonoChip {
-                                        horizontal-stretch: 1;
-                                        label: "Original";
+                                    alignment: start;
+                                    spacing: 8px;
+                                    Pill {
+                                        label: root.media-text.original;
                                         active: root.edit-crop-preset == "none";
-                                        dark-mode: root.dark-mode;
-                                        chip-height: 38px;
-                                        chip-radius: 9px;
-                                        chip-font-size: 12px;
+                                        palette: root.media-palette;
                                         clicked => { root.edit-crop-preset = "none"; }
                                     }
+                                    Pill {
+                                        label: "9:16";
+                                        active: root.edit-crop-preset == "9:16";
+                                        palette: root.media-palette;
+                                        clicked => { root.edit-crop-preset = "9:16"; }
+                                    }
+                                    Pill {
+                                        label: "1:1";
+                                        active: root.edit-crop-preset == "1:1";
+                                        palette: root.media-palette;
+                                        clicked => { root.edit-crop-preset = "1:1"; }
+                                    }
+                                    Pill {
+                                        label: "16:9";
+                                        active: root.edit-crop-preset == "16:9";
+                                        palette: root.media-palette;
+                                        clicked => { root.edit-crop-preset = "16:9"; }
+                                    }
+                                }
+
+                                if root.edit-crop-preset != "none": Text {
+                                    text: root.media-text.crop-note;
+                                    font-size: 10px;
+                                    color: root.fg-muted;
+                                    wrap: word-wrap;
                                 }
 
                                 KitTextField {
                                     theme: root.theme;
-                                    label: "Output File Name (title = file_stem)";
-                                    placeholder: "video_edit";
+                                    label: root.media-text.new-name;
                                     text <=> root.edit-output-name;
                                 }
 
-                                if root.edit-busy: Text {
-                                    text: "Processing video trim via native MediaMuxer...";
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                    color: root.fg-text;
-                                    wrap: word-wrap;
+                                FolderSelect {
+                                    label: root.media-text.save-to;
+                                    current: root.target-folder-label;
+                                    open: root.target-open;
+                                    folders: root.target-folders;
+                                    palette: root.media-palette;
+                                    toggle => { root.target-open = !root.target-open; }
+                                    picked(id) => { root.select-target-vault(id); }
                                 }
 
-                                KitButton {
-                                    theme: root.theme;
-                                    intent: ButtonIntent.primary;
-                                    control-width: ControlWidth.fill;
-                                    text: root.edit-busy ? "Processing..." : "Apply Trim & Save to Vault";
-                                    activated => { root.start-edit(); }
+                                ActionButton {
+                                    height: 50px;
+                                    primary: true;
+                                    enabled: !root.edit-busy;
+                                    label: root.edit-busy ? root.media-text.processing : root.edit-clip-label;
+                                    palette: root.media-palette;
+                                    clicked => { root.start-edit(); }
                                 }
                             }
 
                             // =================================================
                             // SCREEN 06: 60 SECONDS AUTO-SPLIT (REELS)
                             // =================================================
-                            if root.active-tab == 7: VerticalLayout {
+                            if root.active-tab == 7 && root.split-ready: VerticalLayout {
                                 alignment: start;
-                                spacing: 12px;
+                                spacing: 10px;
 
-                                // Source Summary Card
+                                // Source card: tap to preview
                                 Rectangle {
                                     border-radius: 6px;
                                     border-width: 1px;
-                                    border-color: root.border-strong;
+                                    border-color: root.border-line;
                                     background: root.bg-surface;
+                                    accessible-role: button;
+                                    accessible-label: root.split-source-label;
+                                    accessible-action-default => { root.preview-source(false); }
 
-                                    VerticalLayout {
-                                        padding: 12px;
-                                        spacing: 4px;
-                                        Text {
-                                            text: "ELIGIBLE SOURCE VIDEO (> 1 MIN AND ≤ 10 MIN)";
-                                            font-size: 10px;
-                                            font-weight: 700;
-                                            color: root.fg-muted;
-                                        }
-                                        Text {
-                                            text: root.split-source-label;
-                                            font-size: 13px;
-                                            font-weight: 700;
-                                            color: root.fg-text;
-                                            wrap: word-wrap;
-                                        }
-                                        if root.split-plan-summary != "": Text {
-                                            text: root.split-plan-summary;
-                                            font-size: 11px;
-                                            font-weight: 600;
-                                            color: #34d399;
-                                            wrap: word-wrap;
-                                        }
+                                    TouchArea {
+                                        clicked => { root.preview-source(false); }
                                     }
-                                }
 
-                                KitTextField {
-                                    theme: root.theme;
-                                    label: "Base Output Name";
-                                    placeholder: "reels_clip";
-                                    text <=> root.split-base-name;
-                                }
-
-                                // Auto-Split Plan Parts List (1/N .. N/N)
-                                if root.split-parts.length > 0: VerticalLayout {
-                                    spacing: 6px;
                                     HorizontalLayout {
-                                        alignment: space-between;
-                                        Text {
-                                            text: "AUTO-SPLIT PLAN (" + root.split-parts.length + " REELS)";
-                                            font-size: 10px;
-                                            font-weight: 700;
-                                            color: root.fg-muted;
+                                        padding: 10px;
+                                        spacing: 12px;
+                                        Poster {
+                                            width: 110px;
+                                            height: 62px;
+                                            has-thumb: root.split-has-thumb;
+                                            thumb: root.split-thumb;
+                                            palette: root.media-palette;
                                         }
-                                        Text {
-                                            text: "Native MediaMuxer";
-                                            font-size: 10px;
-                                            font-weight: 600;
-                                            color: root.fg-sec;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 3px;
+                                            Text {
+                                                text: root.split-source-label;
+                                                font-size: 13px;
+                                                font-weight: 700;
+                                                color: root.fg-text;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: root.split-source-meta;
+                                                font-size: 11px;
+                                                color: root.fg-muted;
+                                            }
+                                            Text {
+                                                text: root.split-plan-summary;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: root.highlight;
+                                            }
                                         }
                                     }
+                                }
 
+                                Text {
+                                    text: root.media-text.parts-title;
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: root.fg-text;
+                                }
+                                Text {
+                                    text: root.media-text.parts-hint;
+                                    font-size: 11px;
+                                    color: root.fg-muted;
+                                    wrap: word-wrap;
+                                }
+
+                                VerticalLayout {
+                                    spacing: 6px;
                                     for p in root.split-parts: Rectangle {
+                                        height: 50px;
                                         border-radius: 5px;
                                         border-width: 1px;
                                         border-color: root.border-line;
                                         background: root.bg-surface;
+                                        accessible-role: checkbox;
+                                        accessible-label: p.file-name;
+                                        accessible-checkable: true;
+                                        accessible-checked: p.selected;
+                                        accessible-action-default => { root.toggle-split-part(p.index); }
+
+                                        TouchArea {
+                                            clicked => { root.toggle-split-part(p.index); }
+                                        }
+
                                         HorizontalLayout {
-                                            padding: 10px;
-                                            spacing: 10px;
-                                            Rectangle {
-                                                width: 38px;
-                                                height: 32px;
-                                                border-radius: 7px;
-                                                background: root.accent-mono;
-                                                Text {
-                                                    text: p.index-label;
-                                                    font-size: 11px;
-                                                    font-weight: 800;
-                                                    color: root.accent-fg;
-                                                    horizontal-alignment: center;
-                                                    vertical-alignment: center;
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 22px;
+                                                    height: 22px;
+                                                    border-radius: 5px;
+                                                    border-width: p.selected ? 0px : 1px;
+                                                    border-color: root.border-strong;
+                                                    background: p.selected ? root.highlight : transparent;
+                                                    if p.selected: Text {
+                                                        text: "✓";
+                                                        font-size: 14px;
+                                                        font-weight: 800;
+                                                        color: root.highlight-fg;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
                                                 }
                                             }
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
+                                                alignment: center;
                                                 spacing: 2px;
                                                 Text {
                                                     text: p.file-name;
                                                     font-size: 12px;
                                                     font-weight: 700;
-                                                    color: root.fg-text;
-                                                    wrap: word-wrap;
+                                                    color: p.selected ? root.fg-text : root.fg-muted;
+                                                    overflow: elide;
                                                 }
                                                 Text {
                                                     text: p.range-label;
@@ -2433,20 +3097,30 @@ export component DoClipWindow inherits Window {
                                     }
                                 }
 
-                                if root.split-busy: Text {
-                                    text: "Splitting into 60-second Reels via native MediaMuxer...";
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                    color: root.fg-text;
-                                    wrap: word-wrap;
+                                KitTextField {
+                                    theme: root.theme;
+                                    label: root.media-text.base-name;
+                                    text <=> root.split-base-name;
+                                    edited(_) => { root.split-name-edited(); }
                                 }
 
-                                KitButton {
-                                    theme: root.theme;
-                                    intent: ButtonIntent.primary;
-                                    control-width: ControlWidth.fill;
-                                    text: root.split-busy ? "Splitting..." : "Auto-Split 60 Seconds (1 Click)";
-                                    activated => { root.start-split60(); }
+                                FolderSelect {
+                                    label: root.media-text.save-to;
+                                    current: root.target-folder-label;
+                                    open: root.target-open;
+                                    folders: root.target-folders;
+                                    palette: root.media-palette;
+                                    toggle => { root.target-open = !root.target-open; }
+                                    picked(id) => { root.select-target-vault(id); }
+                                }
+
+                                ActionButton {
+                                    height: 50px;
+                                    primary: true;
+                                    enabled: !root.split-busy && root.split-selected-count > 0;
+                                    label: root.split-busy ? root.media-text.processing : root.split-generate-label;
+                                    palette: root.media-palette;
+                                    clicked => { root.start-split60(); }
                                 }
                             }
 
@@ -2457,84 +3131,57 @@ export component DoClipWindow inherits Window {
                                 alignment: start;
                                 spacing: 10px;
 
-                                // Action Filter Chips
                                 ScrollView {
                                     height: 38px;
+                                    horizontal-scrollbar-policy: always-off;
                                     vertical-scrollbar-policy: always-off;
                                     HorizontalLayout {
-                                        spacing: 6px;
-                                        MonoChip {
-                                            label: "All";
+                                        alignment: start;
+                                        spacing: 8px;
+                                        Pill {
+                                            label: root.media-text.history-all;
                                             active: root.history-filter == "all";
-                                            dark-mode: root.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 15px;
+                                            palette: root.media-palette;
                                             clicked => { root.select-history-filter("all"); }
                                         }
-                                        MonoChip {
-                                            label: "Downloads";
+                                        Pill {
+                                            label: root.media-text.history-downloads;
                                             active: root.history-filter == "download";
-                                            dark-mode: root.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 15px;
+                                            palette: root.media-palette;
                                             clicked => { root.select-history-filter("download"); }
                                         }
-                                        MonoChip {
-                                            label: "Edits";
+                                        Pill {
+                                            label: root.media-text.history-edits;
                                             active: root.history-filter == "edit";
-                                            dark-mode: root.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 15px;
+                                            palette: root.media-palette;
                                             clicked => { root.select-history-filter("edit"); }
                                         }
-                                        MonoChip {
-                                            label: "60s Splits";
+                                        Pill {
+                                            label: root.media-text.history-splits;
                                             active: root.history-filter == "split60";
-                                            dark-mode: root.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 15px;
+                                            palette: root.media-palette;
                                             clicked => { root.select-history-filter("split60"); }
                                         }
-                                        MonoChip {
-                                            label: "Folders";
+                                        Pill {
+                                            label: root.media-text.history-folders;
                                             active: root.history-filter == "vault";
-                                            dark-mode: root.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 15px;
+                                            palette: root.media-palette;
                                             clicked => { root.select-history-filter("vault"); }
                                         }
-                                        MonoChip {
-                                            label: "Deletions";
+                                        Pill {
+                                            label: root.media-text.history-deletions;
                                             active: root.history-filter == "delete";
-                                            dark-mode: root.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 15px;
+                                            palette: root.media-palette;
                                             clicked => { root.select-history-filter("delete"); }
                                         }
                                     }
                                 }
 
-                                Text {
-                                    text: "RECENT ACTIVITY (" + root.history-entries.length + " ENTRIES)";
-                                    font-size: 10px;
-                                    font-weight: 700;
+                                if root.history-entries.length == 0: Text {
+                                    text: root.media-text.history-empty;
+                                    font-size: 13px;
                                     color: root.fg-muted;
-                                }
-
-                                if root.history-entries.length == 0: Rectangle {
-                                    border-radius: 6px;
-                                    border-width: 1px;
-                                    border-color: root.border-line;
-                                    background: root.bg-surface;
-                                    VerticalLayout {
-                                        padding: 20px;
-                                        Text {
-                                            text: "No activity recorded yet.";
-                                            font-size: 13px;
-                                            color: root.fg-muted;
-                                            horizontal-alignment: center;
-                                        }
-                                    }
+                                    horizontal-alignment: center;
                                 }
 
                                 for h in root.history-entries: Rectangle {
@@ -2544,98 +3191,94 @@ export component DoClipWindow inherits Window {
                                     background: root.bg-surface;
 
                                     VerticalLayout {
-                                        padding: 12px;
-                                        spacing: 6px;
+                                        padding: 10px;
+                                        spacing: 8px;
+
                                         HorizontalLayout {
-                                            alignment: space-between;
-                                            spacing: 8px;
-                                            Rectangle {
-                                                height: 22px;
-                                                border-radius: 6px;
-                                                border-width: 1px;
-                                                border-color: root.border-strong;
-                                                background: root.bg-surface-2;
-                                                HorizontalLayout {
-                                                    padding-left: 8px;
-                                                    padding-right: 8px;
-                                                    alignment: center;
-                                                    Text {
-                                                        text: h.action;
-                                                        font-size: 9px;
-                                                        font-weight: 700;
-                                                        color: root.fg-text;
-                                                        vertical-alignment: center;
-                                                    }
+                                            spacing: 12px;
+                                            if h.is-video: Poster {
+                                                width: 110px;
+                                                height: 62px;
+                                                has-thumb: h.has-thumb;
+                                                thumb: h.thumb;
+                                                duration: h.duration;
+                                                palette: root.media-palette;
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: h.title;
+                                                    font-size: 13px;
+                                                    font-weight: 700;
+                                                    color: root.fg-text;
+                                                    overflow: elide;
+                                                }
+                                                if h.folder != "": Text {
+                                                    text: h.folder;
+                                                    font-size: 11px;
+                                                    color: root.fg-sec;
+                                                    overflow: elide;
+                                                }
+                                                if h.meta != "": Text {
+                                                    text: h.meta;
+                                                    font-size: 11px;
+                                                    color: root.fg-muted;
+                                                }
+                                                Text {
+                                                    text: h.action + " · " + h.created-at;
+                                                    font-size: 9px;
+                                                    color: root.fg-muted;
+                                                    overflow: elide;
                                                 }
                                             }
-                                            Text {
-                                                text: h.created-at;
-                                                font-size: 10px;
-                                                color: root.fg-muted;
-                                                vertical-alignment: center;
-                                            }
                                         }
-                                        Text {
-                                            text: h.title;
-                                            font-size: 13px;
-                                            font-weight: 700;
-                                            color: root.fg-text;
-                                            wrap: word-wrap;
-                                        }
-                                        if h.details != "": Text {
+
+                                        if !h.asset-exists && h.details != "": Text {
                                             text: h.details;
                                             font-size: 11px;
                                             color: root.fg-muted;
                                             wrap: word-wrap;
                                         }
-                                        if h.source-url != "": Rectangle {
-                                            border-radius: 8px;
-                                            border-width: 1px;
-                                            border-color: root.border-line;
-                                            background: root.bg-surface-2;
-                                            HorizontalLayout {
-                                                padding: 8px;
-                                                spacing: 8px;
-                                                alignment: space-between;
-                                                Text {
-                                                    horizontal-stretch: 1;
-                                                    text: h.source-url;
-                                                    font-size: 10px;
-                                                    color: root.fg-sec;
-                                                    wrap: word-wrap;
-                                                    vertical-alignment: center;
-                                                }
-                                                MonoChip {
-                                                    label: "Copy Link";
-                                                    active: false;
-                                                    dark-mode: root.dark-mode;
-                                                    chip-height: 28px;
-                                                    chip-radius: 7px;
-                                                    chip-font-size: 10px;
-                                                    clicked => { root.copy-history-link(h.source-url); }
-                                                }
-                                            }
+                                        if h.source-url != "": Text {
+                                            text: h.source-url;
+                                            font-size: 10px;
+                                            color: root.fg-muted;
+                                            overflow: elide;
                                         }
+
                                         if h.asset-exists: HorizontalLayout {
-                                            spacing: 6px;
-                                            MonoChip {
-                                                horizontal-stretch: 1;
-                                                label: "▶ Play";
-                                                active: true;
-                                                dark-mode: root.dark-mode;
-                                                chip-height: 30px;
-                                                chip-radius: 8px;
-                                                chip-font-size: 11px;
+                                            spacing: 8px;
+                                            if h.is-video: ActionButton {
+                                                label: root.media-text.edit;
+                                                primary: true;
+                                                palette: root.media-palette;
+                                                clicked => { root.open-history-asset(h.asset-id, 6); }
+                                            }
+                                            if h.can-split: ActionButton {
+                                                label: root.media-text.cut60;
+                                                palette: root.media-palette;
+                                                clicked => { root.open-history-asset(h.asset-id, 7); }
+                                            }
+                                            ActionButton {
+                                                label: root.media-text.view;
+                                                palette: root.media-palette;
                                                 clicked => { root.play-asset(h.asset-id); }
                                             }
-                                            MonoChip {
-                                                horizontal-stretch: 1;
-                                                label: "View in Folder";
-                                                active: false;
-                                                dark-mode: root.dark-mode;
-                                                chip-height: 30px;
-                                                chip-radius: 8px;
-                                                chip-font-size: 11px;
+                                        }
+                                        if h.asset-exists || h.source-url != "": HorizontalLayout {
+                                            spacing: 8px;
+                                            if h.source-url != "": ActionButton {
+                                                height: 30px;
+                                                label: root.media-text.copy-link;
+                                                palette: root.media-palette;
+                                                clicked => { root.copy-history-link(h.source-url); }
+                                            }
+                                            if h.asset-exists: ActionButton {
+                                                height: 30px;
+                                                label: root.media-text.show-folder;
+                                                palette: root.media-palette;
                                                 clicked => { root.view-history-asset-in-folder(h.vault-id, h.asset-id); }
                                             }
                                         }
@@ -2826,7 +3469,7 @@ export component DoClipWindow inherits Window {
                                             text: root.session-delete-enabled ? "Enabled (Delete buttons visible)" : "Disabled · Protected (default)";
                                             font-size: 11px;
                                             font-weight: 700;
-                                            color: root.session-delete-enabled ? #f87171 : #34d399;
+                                            color: root.session-delete-enabled ? #f87171 : root.highlight;
                                         }
                                         MonoChip {
                                             label: root.session-delete-enabled ? "Disable deletion for this session" : "Enable deletion for this session";
@@ -2890,6 +3533,33 @@ export component DoClipWindow inherits Window {
                                                 clicked => { root.set-zoom-pct(120); }
                                             }
                                         }
+                                        Text {
+                                            text: root.lbl-accent-title;
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: root.fg-text;
+                                        }
+                                        Text {
+                                            text: root.lbl-accent-desc;
+                                            font-size: 11px;
+                                            color: root.fg-muted;
+                                            wrap: word-wrap;
+                                        }
+                                        Rectangle {
+                                            height: 132px;
+                                            for option[i] in root.accent-options: AccentTile {
+                                                x: mod(i, 3) * (self.width + 6px);
+                                                y: floor(i / 3) * (self.height + 6px);
+                                                width: (parent.width - 12px) / 3;
+                                                height: 63px;
+                                                label: option.name;
+                                                swatch: root.dark-mode ? option.dark : option.light;
+                                                active: option.code == root.accent.code;
+                                                idle-border: root.border-line;
+                                                fg: root.fg-text;
+                                                clicked => { root.set-accent(option.code); }
+                                            }
+                                        }
                                         MonoChip {
                                             label: root.dark-mode ? "Switch to Light Theme" : "Switch to Dark Theme";
                                             active: false;
@@ -2897,6 +3567,110 @@ export component DoClipWindow inherits Window {
                                             chip-height: 36px;
                                             chip-radius: 8px;
                                             clicked => { root.toggle-theme(); }
+                                        }
+                                    }
+                                }
+
+                                // Automatic error reports
+                                Rectangle {
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: root.border-line;
+                                    background: root.bg-surface;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.report-text.title;
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: root.fg-text;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: root.report-text.description;
+                                            font-size: 11px;
+                                            color: root.fg-muted;
+                                            wrap: word-wrap;
+                                        }
+                                        MonoChip {
+                                            label: root.error-reports-enabled ? root.report-text.on : root.report-text.off;
+                                            active: root.error-reports-enabled;
+                                            dark-mode: root.dark-mode;
+                                            chip-height: 36px;
+                                            chip-radius: 8px;
+                                            clicked => { root.toggle-error-reports(); }
+                                        }
+                                        KitTextField {
+                                            theme: root.theme;
+                                            label: root.report-text.token-label;
+                                            placeholder: root.report-has-token ? root.report-text.token-saved : root.report-text.token-placeholder;
+                                            purpose: TextPurpose.password;
+                                            text <=> root.report-token;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: root.report-text.save;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => { root.save-report-token(); }
+                                            }
+                                            MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: root.report-testing ? "…" : root.report-text.test;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => {
+                                                    if (!root.report-testing) {
+                                                        root.test-report-token();
+                                                    }
+                                                }
+                                            }
+                                            if root.report-has-token: MonoChip {
+                                                horizontal-stretch: 1;
+                                                label: root.report-text.remove;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 36px;
+                                                chip-radius: 8px;
+                                                clicked => { root.remove-report-token(); }
+                                            }
+                                        }
+                                        Text {
+                                            text: root.report-text.hint;
+                                            font-size: 11px;
+                                            color: root.fg-muted;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: root.report-text.recent;
+                                            font-size: 12px;
+                                            font-weight: 700;
+                                            color: root.fg-text;
+                                        }
+                                        if root.report-items.length == 0: Text {
+                                            text: root.report-text.none;
+                                            font-size: 11px;
+                                            color: root.fg-muted;
+                                        }
+                                        for item in root.report-items: VerticalLayout {
+                                            spacing: 4px;
+                                            Text {
+                                                text: item.line;
+                                                font-size: 11px;
+                                                color: root.fg-text;
+                                                wrap: word-wrap;
+                                            }
+                                            if item.url != "": MonoChip {
+                                                label: item.action;
+                                                dark-mode: root.dark-mode;
+                                                chip-height: 32px;
+                                                chip-radius: 8px;
+                                                clicked => { root.open-report(item.url); }
+                                            }
                                         }
                                     }
                                 }
@@ -3042,8 +3816,8 @@ export component DoClipWindow inherits Window {
                                         height: 50px;
                                         border-radius: 6px;
                                         border-width: 1px;
-                                        border-color: v.selected ? root.accent-green : root.border-line;
-                                        background: v.selected ? root.hero-green-bg : root.bg-surface;
+                                        border-color: v.selected ? root.highlight : root.border-line;
+                                        background: v.selected ? root.highlight-soft : root.bg-surface;
 
                                         TouchArea {
                                             clicked => { root.select-vault(v.id); }
@@ -3062,7 +3836,7 @@ export component DoClipWindow inherits Window {
                                                     height: 34px;
                                                     border-radius: 8px;
                                                     clip: true;
-                                                    background: v.selected ? root.accent-green : root.accent-mono;
+                                                    background: v.selected ? root.highlight : root.accent-mono;
                                                     if v.has-cover: Image {
                                                         source: v.cover-image;
                                                         width: 100%;
@@ -3073,7 +3847,7 @@ export component DoClipWindow inherits Window {
                                                         text: v.id == 0 ? "ALL" : "♫";
                                                         font-size: 11px;
                                                         font-weight: 800;
-                                                        color: v.selected ? root.accent-green-fg : root.accent-fg;
+                                                        color: v.selected ? root.highlight-fg : root.accent-fg;
                                                         horizontal-alignment: center;
                                                         vertical-alignment: center;
                                                     }
@@ -3099,7 +3873,7 @@ export component DoClipWindow inherits Window {
                                                 text: "✓";
                                                 font-size: 13px;
                                                 font-weight: 800;
-                                                color: root.accent-green;
+                                                color: root.highlight;
                                                 vertical-alignment: center;
                                             }
                                         }
@@ -3110,8 +3884,8 @@ export component DoClipWindow inherits Window {
                                 Rectangle {
                                     border-radius: 14px;
                                     border-width: 1px;
-                                    border-color: root.hero-green-border;
-                                    background: root.hero-green-bg;
+                                    border-color: root.highlight-border;
+                                    background: root.highlight-soft;
 
                                     VerticalLayout {
                                         padding: 14px;
@@ -3124,7 +3898,7 @@ export component DoClipWindow inherits Window {
                                                 height: 56px;
                                                 border-radius: 6px;
                                                 clip: true;
-                                                background: root.accent-green;
+                                                background: root.highlight;
                                                 if root.library-hero-has-cover: Image {
                                                     source: root.library-hero-cover;
                                                     width: 100%;
@@ -3135,7 +3909,7 @@ export component DoClipWindow inherits Window {
                                                     text: root.selected-vault-id == 0 ? "ALL" : "♫";
                                                     font-size: 16px;
                                                     font-weight: 800;
-                                                    color: root.accent-green-fg;
+                                                    color: root.highlight-fg;
                                                     horizontal-alignment: center;
                                                     vertical-alignment: center;
                                                 }
@@ -3148,7 +3922,7 @@ export component DoClipWindow inherits Window {
                                                     text: root.library-hero-eyebrow;
                                                     font-size: 10px;
                                                     font-weight: 800;
-                                                    color: root.accent-green;
+                                                    color: root.highlight;
                                                 }
                                                 Text {
                                                     text: root.library-hero-title;
@@ -3232,7 +4006,7 @@ export component DoClipWindow inherits Window {
                                 if root.library-active-id > 0: Rectangle {
                                     border-radius: 14px;
                                     border-width: 1px;
-                                    border-color: root.library-active-is-mp4 ? root.accent-green : root.border-line;
+                                    border-color: root.library-active-is-mp4 ? root.accent.dark : root.border-line;
                                     background: root.library-active-is-mp4 ? #0b0d12 : root.bg-surface;
 
                                     TouchArea {
@@ -3249,7 +4023,7 @@ export component DoClipWindow inherits Window {
                                                 text: root.library-active-is-mp4 ? "● VIDEO PREVIEW (.MP4)" : "♪ NOW PLAYING · AUDIO (.MP3)";
                                                 font-size: 10px;
                                                 font-weight: 800;
-                                                color: root.library-active-is-mp4 ? #1ed760 : root.fg-muted;
+                                                color: root.library-active-is-mp4 ? root.accent.dark : root.fg-muted;
                                             }
                                             Text {
                                                 text: root.library-active-is-mp4 ? "Tap to Watch ↗" : "Tap to Listen";
@@ -3275,12 +4049,12 @@ export component DoClipWindow inherits Window {
                                                         width: 48px;
                                                         height: 48px;
                                                         border-radius: 24px;
-                                                        background: #1ed760;
+                                                        background: root.accent.dark;
                                                         Text {
                                                             text: "▶";
                                                             font-size: 18px;
                                                             font-weight: 800;
-                                                            color: #052e16;
+                                                            color: root.accent.dark-on;
                                                             horizontal-alignment: center;
                                                             vertical-alignment: center;
                                                         }
@@ -3365,8 +4139,8 @@ export component DoClipWindow inherits Window {
                                 for a in root.assets: Rectangle {
                                     border-radius: 6px;
                                     border-width: 1px;
-                                    border-color: a.id == root.library-active-id ? root.accent-green : root.border-line;
-                                    background: a.id == root.library-active-id ? root.hero-green-bg : root.bg-surface;
+                                    border-color: a.id == root.library-active-id ? root.highlight : root.border-line;
+                                    background: a.id == root.library-active-id ? root.highlight-soft : root.bg-surface;
 
                                     VerticalLayout {
                                         padding: 12px;
@@ -3454,6 +4228,33 @@ export component DoClipWindow inherits Window {
                                 }
                             }
                         }
+                    }
+
+                    // Upload button of the library pickers
+                    if (root.active-tab == 6 && !root.edit-ready) || (root.active-tab == 7 && !root.split-ready): Rectangle {
+                        height: 60px;
+                        ActionButton {
+                            x: 14px;
+                            y: 8px;
+                            width: parent.width - 28px;
+                            height: 44px;
+                            label: root.media-text.upload;
+                            palette: root.media-palette;
+                            clicked => { root.import-local-video(root.active-tab == 6 ? "edit" : "split60"); }
+                        }
+                    }
+
+                    if root.player-mode == 1: MiniAudioBar {
+                        title: root.player-title;
+                        clock: root.player-clock;
+                        playing: root.player-playing;
+                        progress: root.player-progress;
+                        text: root.media-text;
+                        palette: root.media-palette;
+                        toggle => { root.player-command("toggle", ""); }
+                        seek(fraction) => { root.player-command("seek", "" + fraction); }
+                        expand => { root.player-command("expand", ""); }
+                        stop => { root.player-command("stop", ""); }
                     }
 
                     // APP BOTTOM NAVIGATION BAR (62px, always strictly ABOVE safe-inset-bottom)
@@ -3858,6 +4659,21 @@ export component DoClipWindow inherits Window {
                             font-weight: 600;
                             wrap: word-wrap;
                         }
+                        if root.report-url != "" && root.status-message == root.report-text.prompt: TouchArea {
+                            width: 72px;
+                            clicked => {
+                                root.status-message = "";
+                                root.open-report(root.report-url);
+                            }
+                            Text {
+                                text: root.report-text.action;
+                                color: #ffffff;
+                                font-size: 12px;
+                                font-weight: 800;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
                         TouchArea {
                             width: 24px;
                             clicked => { root.status-message = ""; }
@@ -4210,7 +5026,7 @@ export component DoClipWindow inherits Window {
                                                     height: 48px;
                                                     border-radius: 9px;
                                                     clip: true;
-                                                    background: root.accent-green;
+                                                    background: root.highlight;
                                                     if root.manage-vault-has-cover: Image {
                                                         source: root.manage-vault-cover;
                                                         width: 100%;
@@ -4221,7 +5037,7 @@ export component DoClipWindow inherits Window {
                                                         text: "♫";
                                                         font-size: 15px;
                                                         font-weight: 800;
-                                                        color: root.accent-green-fg;
+                                                        color: root.highlight-fg;
                                                         horizontal-alignment: center;
                                                         vertical-alignment: center;
                                                     }

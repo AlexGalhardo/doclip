@@ -1112,7 +1112,7 @@ pub async fn update_vault(
             if let Some(p) = dst.parent() {
                 let _ = std::fs::create_dir_all(p);
             }
-            if std::fs::rename(src, dst).is_err() {
+            if retry_while_locked(|| std::fs::rename(src, dst)).is_err() {
                 ensure_vault_subfolders(dst).map_err(|err| {
                     laravel::Error::msg(format!("Erro ao criar nova pasta no disco: {err}"))
                 })?;
@@ -1165,7 +1165,7 @@ pub async fn update_vault(
             let _ = std::fs::create_dir_all(&target_sub);
             let new_file = target_sub.join(&fname);
             if Path::new(&old_file).is_file() && !new_file.exists() {
-                let _ = std::fs::rename(&old_file, &new_file);
+                let _ = retry_while_locked(|| std::fs::rename(&old_file, &new_file));
             }
             let new_file_str = new_file.to_string_lossy().to_string();
             db::query!(
@@ -1334,7 +1334,7 @@ pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Resu
     if mode == VaultDeleteMode::AlsoRemoveDiskFiles {
         let p = Path::new(&folder_path);
         if p.is_dir() {
-            let _ = std::fs::remove_dir_all(p);
+            let _ = retry_while_locked(|| std::fs::remove_dir_all(p));
         }
     }
 
@@ -1555,6 +1555,22 @@ pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<
     Ok(())
 }
 
+/// Repeats a file operation refused because the file is open. A player that was just stopped needs
+/// a moment to close the media, and Windows blocks deleting or renaming it until then.
+fn retry_while_locked(mut operation: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    const MAX_RETRIES: u32 = 20;
+    // Access denied, sharing violation and lock violation.
+    let locked =
+        |err: &std::io::Error| cfg!(windows) && matches!(err.raw_os_error(), Some(5 | 32 | 33));
+    for _ in 0..MAX_RETRIES {
+        match operation() {
+            Err(err) if locked(&err) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            finished => return finished,
+        }
+    }
+    operation()
+}
+
 fn move_file_between_dirs(src: &Path, dest_dir: &Path, file_name: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dest_dir)
         .map_err(|err| format!("Erro ao criar pasta destino: {err}"))?;
@@ -1576,9 +1592,12 @@ fn move_file_between_dirs(src: &Path, dest_dir: &Path, file_name: &str) -> Resul
             }
         }
     }
-    if src.is_file() && src != candidate && std::fs::rename(src, &candidate).is_err() {
+    if src.is_file()
+        && src != candidate
+        && retry_while_locked(|| std::fs::rename(src, &candidate)).is_err()
+    {
         std::fs::copy(src, &candidate).map_err(|err| format!("Erro ao copiar arquivo: {err}"))?;
-        let _ = std::fs::remove_file(src);
+        let _ = retry_while_locked(|| std::fs::remove_file(src));
     }
     Ok(candidate)
 }
@@ -1638,7 +1657,7 @@ pub async fn edit_asset_full(
                 )));
             }
             if src.is_file() && src != dst {
-                std::fs::rename(src, &dst).map_err(|err| {
+                retry_while_locked(|| std::fs::rename(src, &dst)).map_err(|err| {
                     laravel::Error::msg(format!("Erro ao renomear arquivo no disco: {err}"))
                 })?;
             }
@@ -1691,7 +1710,7 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
         .await?;
 
     if !file_path.is_empty() {
-        let _ = std::fs::remove_file(&file_path);
+        let _ = retry_while_locked(|| std::fs::remove_file(&file_path));
     }
     if !thumb_path.is_empty() {
         let _ = std::fs::remove_file(&thumb_path);
@@ -1817,7 +1836,16 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
                     prefs.auto_logout_mins = crate::domain::normalize_auto_logout_mins(mins);
                 }
             }
+            "volume_pct" => {
+                if let Ok(pct) = v.parse::<u8>() {
+                    prefs.volume_pct = crate::domain::normalize_volume_pct(pct);
+                }
+            }
+            "accent" => {
+                prefs.accent = crate::domain::AccentColor::parse(&v).unwrap_or_default();
+            }
             "setup_completed" => prefs.setup_completed = v == "1" || v == "true",
+            "error_reports" => prefs.error_reports = v == "1" || v == "true",
             "yt_dlp_path" => prefs.yt_dlp_path = v,
             "ffmpeg_path" => prefs.ffmpeg_path = v,
             "ffprobe_path" => prefs.ffprobe_path = v,
@@ -1828,6 +1856,7 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
             _ => {}
         }
     }
+    crate::telemetry::set_enabled(prefs.error_reports);
     Ok(prefs)
 }
 
@@ -1835,6 +1864,7 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
 pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
     let zoom_str = crate::domain::normalize_zoom_pct(prefs.zoom_pct).to_string();
     let logout_str = crate::domain::normalize_auto_logout_mins(prefs.auto_logout_mins).to_string();
+    let volume_str = crate::domain::normalize_volume_pct(prefs.volume_pct).to_string();
     let pairs = [
         ("theme", prefs.theme.as_str()),
         ("lang", prefs.lang.as_str()),
@@ -1843,10 +1873,13 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
         ("fullscreen", if prefs.fullscreen { "1" } else { "0" }),
         ("auto_upgrade", if prefs.auto_upgrade { "1" } else { "0" }),
         ("auto_logout_mins", logout_str.as_str()),
+        ("volume_pct", volume_str.as_str()),
+        ("accent", prefs.accent.code()),
         (
             "setup_completed",
             if prefs.setup_completed { "1" } else { "0" },
         ),
+        ("error_reports", if prefs.error_reports { "1" } else { "0" }),
         ("yt_dlp_path", prefs.yt_dlp_path.as_str()),
         ("ffmpeg_path", prefs.ffmpeg_path.as_str()),
         ("ffprobe_path", prefs.ffprobe_path.as_str()),
@@ -1867,6 +1900,7 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
         .insert()
         .await?;
     }
+    crate::telemetry::set_enabled(prefs.error_reports);
     Ok(())
 }
 
@@ -2033,4 +2067,33 @@ pub async fn reset_password_with_backup_code(
         username: stored_username,
         is_admin: is_admin != 0,
     })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    use super::retry_while_locked;
+
+    #[test]
+    fn a_file_still_open_in_the_player_is_deleted_once_it_closes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let media = dir.path().join("clip.mp4");
+        std::fs::write(&media, b"x").expect("write");
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&media)
+            .expect("open without sharing deletion");
+        assert!(std::fs::remove_file(&media).is_err());
+
+        let player = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(open);
+        });
+        retry_while_locked(|| std::fs::remove_file(&media)).expect("deleted after the close");
+        player.join().expect("player thread");
+        assert!(!media.exists());
+        assert!(retry_while_locked(|| std::fs::remove_file(&media)).is_err());
+    }
 }

@@ -2,20 +2,24 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{CropRect, format_bytes, format_duration, parse_timestamp};
-use crate::i18n::tr;
+use crate::domain::{CropRect, format_duration, parse_timestamp};
+use crate::i18n::{Lang, tr};
 use crate::ui::DoClipApp;
-use crate::ui::common::labeled_field;
-use crate::ui::preview::render_preview_panel;
+use crate::ui::common::{PageId, highlight, labeled_field};
+use crate::ui::preview::{LocalPreview, video_frame};
+use crate::ui::studio::{
+    Choice, PickerState, Workbench, accent_button, dropdown, render_library_picker,
+    render_transport, studio_card, studio_columns,
+};
 
 /// Active pointer gesture on the visual crop canvas.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +50,9 @@ pub enum TrimDragMode {
     },
 }
 
+/// Smallest normalized side of a crop box.
+const MIN_CROP_SIDE: f32 = 0.04;
+
 /// Normalized visual crop box (`0.0..=1.0` relative to displayed preview box) dragged with mouse.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VisualCropBox {
@@ -60,6 +67,12 @@ impl VisualCropBox {
     #[must_use]
     pub fn contains(self, nx: f32, ny: f32) -> bool {
         nx >= self.x && nx <= self.x + self.w && ny >= self.y && ny <= self.y + self.h
+    }
+
+    /// Too small to become a crop: a press that was never dragged.
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.w < MIN_CROP_SIDE || self.h < MIN_CROP_SIDE
     }
 
     /// Moves this crop box to a new pointer position while preserving `w`/`h` inside `0.0..=1.0`.
@@ -79,7 +92,7 @@ impl VisualCropBox {
 
     #[must_use]
     pub fn to_crop_rect(self, src_w: u32, src_h: u32) -> Option<CropRect> {
-        if src_w < 16 || src_h < 16 || self.w < 0.04 || self.h < 0.04 {
+        if src_w < 16 || src_h < 16 || self.is_empty() {
             return None;
         }
         let x = ((self.x.clamp(0.0, 0.98) * src_w as f32).round() as u32).min(src_w - 16);
@@ -135,12 +148,152 @@ pub fn apply_trim_drag(
     }
 }
 
+/// Distance in pixels within which a press grabs a crop corner.
+const CROP_CORNER_PX: f32 = 12.0;
+
+/// Gesture started by pressing at normalized `(nx, ny)`, and the crop box to show right away.
+/// A corner resizes from the opposite one, the inside moves, and anywhere else draws a new box.
+#[must_use]
+pub fn crop_press(
+    current: Option<VisualCropBox>,
+    nx: f32,
+    ny: f32,
+    tolerance_x: f32,
+    tolerance_y: f32,
+) -> (CropDragMode, VisualCropBox) {
+    if let Some(crop) = current {
+        let opposite = |at: f32, start: f32, size: f32, tolerance: f32| {
+            if (at - start).abs() <= tolerance {
+                Some(start + size)
+            } else if (at - start - size).abs() <= tolerance {
+                Some(start)
+            } else {
+                None
+            }
+        };
+        if let Some(origin_x) = opposite(nx, crop.x, crop.w, tolerance_x)
+            && let Some(origin_y) = opposite(ny, crop.y, crop.h, tolerance_y)
+        {
+            return (CropDragMode::Create { origin_x, origin_y }, crop);
+        }
+        if crop.contains(nx, ny) {
+            let mode = CropDragMode::Move {
+                offset_x: nx - crop.x,
+                offset_y: ny - crop.y,
+                width: crop.w,
+                height: crop.h,
+            };
+            return (mode, crop);
+        }
+    }
+    let mode = CropDragMode::Create {
+        origin_x: nx,
+        origin_y: ny,
+    };
+    let crop = VisualCropBox {
+        x: nx,
+        y: ny,
+        w: 0.02,
+        h: 0.02,
+    };
+    (mode, crop)
+}
+
+/// Largest centered box with the `ratio_w:ratio_h` shape inside a `src_w`x`src_h` frame.
+#[must_use]
+pub fn preset_crop(src_w: u32, src_h: u32, ratio_w: u32, ratio_h: u32) -> VisualCropBox {
+    let (sw, sh) = (src_w.max(1) as f32, src_h.max(1) as f32);
+    let ratio = ratio_w as f32 / ratio_h as f32;
+    let mut w = sw;
+    let mut h = w / ratio;
+    if h > sh {
+        h = sh;
+        w = h * ratio;
+    }
+    let w = (w / sw).clamp(0.05, 1.0);
+    let h = (h / sh).clamp(0.05, 1.0);
+    VisualCropBox {
+        x: ((1.0 - w) * 0.5).clamp(0.0, 0.95),
+        y: ((1.0 - h) * 0.5).clamp(0.0, 0.95),
+        w,
+        h,
+    }
+}
+
+/// Format chip that describes the current crop box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CropFormat {
+    Original,
+    Vertical,
+    Square,
+    Wide,
+    Free,
+}
+
+impl CropFormat {
+    pub const ALL: [Self; 5] = [
+        Self::Original,
+        Self::Vertical,
+        Self::Square,
+        Self::Wide,
+        Self::Free,
+    ];
+
+    #[must_use]
+    pub const fn ratio(self) -> Option<(u32, u32)> {
+        match self {
+            Self::Vertical => Some((9, 16)),
+            Self::Square => Some((1, 1)),
+            Self::Wide => Some((16, 9)),
+            Self::Original | Self::Free => None,
+        }
+    }
+
+    /// Format of `crop`, matched by size so that a moved preset keeps its chip.
+    #[must_use]
+    pub fn of(crop: Option<VisualCropBox>, src_w: u32, src_h: u32) -> Self {
+        let Some(crop) = crop else {
+            return Self::Original;
+        };
+        [Self::Vertical, Self::Square, Self::Wide]
+            .into_iter()
+            .find(|format| {
+                format.ratio().is_some_and(|(rw, rh)| {
+                    let preset = preset_crop(src_w, src_h, rw, rh);
+                    (crop.w - preset.w).abs() < 0.005 && (crop.h - preset.h).abs() < 0.005
+                })
+            })
+            .unwrap_or(Self::Free)
+    }
+
+    fn label(self, lang: Lang) -> &'static str {
+        match self {
+            Self::Original => tr(lang, "edit.format_original"),
+            Self::Vertical => "9:16",
+            Self::Square => "1:1",
+            Self::Wide => "16:9",
+            Self::Free => tr(lang, "edit.format_free"),
+        }
+    }
+}
+
+/// Which destination popover of the export panel is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditDropdown {
+    Folder,
+    Category,
+}
+
 pub struct EditVideoUiState {
     pub selected_asset_id: Option<i64>,
     pub local_file: Option<PathBuf>,
+    /// Player info of `local_file`, to load it again after an export replaced it.
+    pub local_preview: Option<LocalPreview>,
     pub local_duration: f64,
     pub local_width: u32,
     pub local_height: u32,
+    pub picker: PickerState,
+    pub open_dropdown: Option<EditDropdown>,
     pub start_input: Entity<InputState>,
     pub end_input: Entity<InputState>,
     pub output_name_input: Entity<InputState>,
@@ -157,7 +310,7 @@ pub struct EditVideoUiState {
 }
 
 impl EditVideoUiState {
-    pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
+    pub fn new(lang: Lang, window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let start_input = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder("00:00");
             s.set_value("00:00", window, cx);
@@ -169,9 +322,12 @@ impl EditVideoUiState {
         Self {
             selected_asset_id: None,
             local_file: None,
+            local_preview: None,
             local_duration: 0.0,
             local_width: 0,
             local_height: 0,
+            picker: PickerState::new(lang, window, cx),
+            open_dropdown: None,
             start_input,
             end_input,
             output_name_input,
@@ -187,928 +343,753 @@ impl EditVideoUiState {
     }
 }
 
+/// Height of the filmstrip inside the timeline card.
+const TIMELINE_TRACK_H: f32 = 64.0;
+
+/// Trim window of the inputs, clamped to the video.
+fn trim_window(app: &DoClipApp, total: f64, cx: &App) -> (f64, f64) {
+    let start = parse_timestamp(&app.edit_ui.start_input.read(cx).value())
+        .unwrap_or(0.0)
+        .clamp(0.0, total);
+    let end = parse_timestamp(&app.edit_ui.end_input.read(cx).value())
+        .unwrap_or(total)
+        .clamp(start, total);
+    (start, end)
+}
+
 pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
-    let border = cx.theme().border;
-    let bg_secondary = cx.theme().secondary;
-    let bg_primary = cx.theme().background;
-    let fg = cx.theme().foreground;
-    let muted = cx.theme().muted_foreground;
+    let bench = Workbench::of(app, 0.22);
+    let picker = render_library_picker(app, PageId::EditVideo, bench, cx);
+    let player = render_crop_stage(app, bench, cx);
+    let timeline = render_timeline(app, cx);
+    let export = render_export_panel(app, bench, cx);
+
+    studio_columns(
+        bench,
+        picker,
+        v_flex().gap_4().child(player).child(timeline),
+        export,
+    )
+}
+
+/// The player with the draggable crop box over the video.
+fn render_crop_stage(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipApp>) -> Div {
     let lang = app.lang;
-    let snap = &app.snapshot;
-
-    let mp4_assets: Vec<_> = snap
-        .assets
-        .iter()
-        .filter(|a| a.format.eq_ignore_ascii_case("mp4"))
-        .cloned()
-        .collect();
-    let selected_vault = app
-        .edit_ui
-        .target_vault_id
-        .or_else(|| snap.vaults.first().map(|v| v.id));
-    let selected_cat = app
-        .edit_ui
-        .target_category_id
-        .or_else(|| snap.categories.first().map(|c| c.id));
-
-    let (source_title, source_meta, total_dur) = if let Some(local) = &app.edit_ui.local_file {
-        (
-            local
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("video.mp4")
-                .to_string(),
-            format!(
-                "Local file · {} · {}×{}",
-                format_duration(app.edit_ui.local_duration),
-                app.edit_ui.local_width,
-                app.edit_ui.local_height
-            ),
-            app.edit_ui.local_duration,
-        )
-    } else if let Some(aid) = app.edit_ui.selected_asset_id
-        && let Some(a) = mp4_assets.iter().find(|x| x.id == aid)
-    {
-        (
-            a.file_name.clone(),
-            format!(
-                "{} · {} · {}×{} · {}",
-                a.vault_name,
-                format_duration(a.duration_secs),
-                a.width,
-                a.height,
-                format_bytes(a.size_bytes)
-            ),
-            a.duration_secs,
-        )
+    let accent = highlight(app.accent, true).color;
+    let has_source = app.studio_source().is_some();
+    let showing_source = app.previewing_source();
+    let (src_w, src_h) = if showing_source {
+        (app.edit_ui.local_width, app.edit_ui.local_height)
     } else {
-        (
-            "No clip selected".to_string(),
-            "Choose a Vault clip or upload a local MP4 video.".to_string(),
-            0.0,
-        )
+        app.preview.active_dimensions()
     };
 
-    // Visual crop preview dimensions respecting source aspect ratio and active monitor tier
-    let dp = app.display_profile;
-    let (canvas_w, canvas_h) = if app.edit_ui.local_width > 0 && app.edit_ui.local_height > 0 {
-        let (max_w, max_h) = if dp.is_compact() {
-            (480.0_f32, 270.0_f32)
-        } else {
-            (600.0_f32, 350.0_f32)
-        };
-        let ratio = (app.edit_ui.local_width as f32) / (app.edit_ui.local_height as f32);
-        let mut w = max_w;
-        let mut h = w / ratio;
-        if h > max_h {
-            h = max_h;
-            w = h * ratio;
-        }
-        (w.max(140.0), h.max(140.0))
-    } else if dp.is_compact() {
-        (460.0, 258.0)
+    let stage_h = bench.stage_height(TIMELINE_TRACK_H + bench.rem * 6.0);
+    let ratio = if src_w > 0 && src_h > 0 {
+        src_w as f32 / src_h as f32
     } else {
-        (560.0, 315.0)
+        16.0 / 9.0
     };
+    let canvas_w = (bench.center_w - 24.0).min(stage_h * ratio).max(140.0);
+    let canvas_h = canvas_w / ratio;
 
-    let crop_box = app.edit_ui.crop_box;
-    let resolved_crop =
-        crop_box.and_then(|b| b.to_crop_rect(app.edit_ui.local_width, app.edit_ui.local_height));
-    let filter_graph = resolved_crop.map_or_else(
-        || "Full frame (no crop filter)".to_string(),
-        |r| format!("crop={}:{}:{}:{}", r.width, r.height, r.x, r.y),
-    );
-
-    let start_raw = app.edit_ui.start_input.read(cx).value().to_string();
-    let end_raw = app.edit_ui.end_input.read(cx).value().to_string();
-    let start_s = parse_timestamp(&start_raw).unwrap_or(0.0).max(0.0);
-    let end_s = parse_timestamp(&end_raw)
-        .unwrap_or(total_dur)
-        .clamp(start_s, total_dur.max(start_s));
-    let trim_len = (end_s - start_s).max(0.0);
-    let (trim_left_frac, trim_width_frac) = if total_dur > 0.1 {
-        let l = (start_s / total_dur).clamp(0.0, 0.98) as f32;
-        let r = (end_s / total_dur).clamp(f64::from(l) + 0.02, 1.0) as f32;
-        (l, (r - l).max(0.02))
-    } else {
-        (0.0, 1.0)
-    };
-    let playhead_frac = if total_dur > 0.1 {
-        Some((app.preview.current_secs / total_dur).clamp(0.0, 1.0) as f32)
-    } else {
-        None
-    };
-
-    let preview_live = app.preview.live_frame.clone();
-    let preview_static = app.preview.frame_image.clone();
+    let crop = app.edit_ui.crop_box.filter(|_| showing_source);
+    let resolved = crop.and_then(|b| b.to_crop_rect(src_w, src_h));
+    let is_moving = matches!(app.edit_ui.crop_drag, Some(CropDragMode::Move { .. }));
 
     let bounds_paint = Rc::clone(&app.edit_ui.crop_canvas_bounds);
     let bounds_down = Rc::clone(&app.edit_ui.crop_canvas_bounds);
     let bounds_move = Rc::clone(&app.edit_ui.crop_canvas_bounds);
-    let trim_bounds_paint = Rc::clone(&app.edit_ui.trim_track_bounds);
-    let trim_bounds_down = Rc::clone(&app.edit_ui.trim_track_bounds);
-    let trim_bounds_move = Rc::clone(&app.edit_ui.trim_track_bounds);
-    let is_moving_crop = matches!(app.edit_ui.crop_drag, Some(CropDragMode::Move { .. }));
+
+    let surface = div()
+        .id("visual-crop-surface")
+        .relative()
+        .w(px(canvas_w))
+        .h(px(canvas_h))
+        .overflow_hidden()
+        .cursor_crosshair()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                if !this.previewing_source() {
+                    return;
+                }
+                let b = bounds_down.get();
+                let bw = f32::from(b.size.width);
+                let bh = f32::from(b.size.height);
+                if bw > 1.0 && bh > 1.0 {
+                    let nx = (f32::from(ev.position.x - b.left()) / bw).clamp(0.0, 1.0);
+                    let ny = (f32::from(ev.position.y - b.top()) / bh).clamp(0.0, 1.0);
+                    let (mode, shown) = crop_press(
+                        this.edit_ui.crop_box,
+                        nx,
+                        ny,
+                        CROP_CORNER_PX / bw,
+                        CROP_CORNER_PX / bh,
+                    );
+                    this.edit_ui.crop_drag = Some(mode);
+                    this.edit_ui.crop_box = Some(shown);
+                    cx.notify();
+                }
+            }),
+        )
+        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+            let Some(drag) = this.edit_ui.crop_drag else {
+                return;
+            };
+            if !ev.dragging() {
+                this.edit_ui.crop_drag = None;
+                return;
+            }
+            let b = bounds_move.get();
+            let bw = f32::from(b.size.width);
+            let bh = f32::from(b.size.height);
+            if bw > 1.0 && bh > 1.0 {
+                let cx_n = (f32::from(ev.position.x - b.left()) / bw).clamp(0.0, 1.0);
+                let cy_n = (f32::from(ev.position.y - b.top()) / bh).clamp(0.0, 1.0);
+                match drag {
+                    CropDragMode::Create { origin_x, origin_y } => {
+                        let x = origin_x.min(cx_n);
+                        let y = origin_y.min(cy_n);
+                        let w = (cx_n - origin_x).abs().max(0.04);
+                        let h = (cy_n - origin_y).abs().max(0.04);
+                        this.edit_ui.crop_box = Some(VisualCropBox { x, y, w, h });
+                    }
+                    CropDragMode::Move {
+                        offset_x,
+                        offset_y,
+                        width,
+                        height,
+                    } => {
+                        let moved = VisualCropBox {
+                            x: 0.0,
+                            y: 0.0,
+                            w: width,
+                            h: height,
+                        }
+                        .moved_to(cx_n, cy_n, offset_x, offset_y);
+                        this.edit_ui.crop_box = Some(moved);
+                    }
+                }
+                cx.notify();
+            }
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.edit_ui.crop_drag = None;
+                // A click without dragging draws nothing worth exporting.
+                if this.edit_ui.crop_box.is_some_and(VisualCropBox::is_empty) {
+                    this.edit_ui.crop_box = None;
+                }
+                cx.notify();
+            }),
+        )
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    bounds_paint.set(bounds);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(video_frame(&app.preview, lang))
+        .when_some(crop, |el, cb| {
+            let dim = hsla(0.0, 0.0, 0.0, 0.6);
+            let left = cb.x * canvas_w;
+            let top = cb.y * canvas_h;
+            let width = (cb.w * canvas_w).max(10.0);
+            let height = (cb.h * canvas_h).max(10.0);
+            let shade = move |x: f32, y: f32, w: f32, h: f32| {
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(w.max(0.0)))
+                    .h(px(h.max(0.0)))
+                    .bg(dim)
+            };
+            let handle = move |x: f32, y: f32| {
+                div()
+                    .absolute()
+                    .left(px(x - 6.0))
+                    .top(px(y - 6.0))
+                    .size(px(12.))
+                    .rounded_sm()
+                    .bg(accent)
+            };
+            let format = CropFormat::of(Some(cb), src_w, src_h).label(lang);
+            let badge = resolved.map_or_else(
+                || format.to_string(),
+                |r| format!("{format} · {}×{}", r.width, r.height),
+            );
+            el.child(shade(0.0, 0.0, canvas_w, top))
+                .child(shade(0.0, top + height, canvas_w, canvas_h - top - height))
+                .child(shade(0.0, top, left, height))
+                .child(shade(left + width, top, canvas_w - left - width, height))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(left))
+                        .top(px(top))
+                        .w(px(width))
+                        .h(px(height))
+                        .border_2()
+                        .border_color(accent)
+                        .when(is_moving, |d| d.cursor_grabbing())
+                        .when(!is_moving, |d| d.cursor_grab())
+                        .p_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_bold()
+                                .text_color(gpui_kit::white())
+                                .child(badge),
+                        ),
+                )
+                .child(handle(left, top))
+                .child(handle(left + width, top))
+                .child(handle(left, top + height))
+                .child(handle(left + width, top + height))
+        });
+
+    let replaced_by = (has_source && !showing_source)
+        .then(|| app.preview.asset.as_ref().map(|a| a.file_name.clone()))
+        .flatten();
 
     v_flex()
         .w_full()
-        .gap_4()
-        // Top Header Bar (Clean Edit Studio v0.7.0)
+        .rounded_md()
+        .overflow_hidden()
+        .bg(gpui_kit::black())
+        .when_some(replaced_by, |stage, name| {
+            stage.child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_1p5()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(gpui_kit::white())
+                            .child(tr(lang, "edit.saved").replace("{name}", &name)),
+                    )
+                    .child(
+                        Button::new("edit-back-to-source")
+                            .small()
+                            .label(tr(lang, "edit.back_to_source"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.play_source_at(0.0, window, cx);
+                            })),
+                    ),
+            )
+        })
+        .child(
+            div()
+                .w_full()
+                .h(px(stage_h + 16.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(if has_source {
+                    surface.into_any_element()
+                } else {
+                    div()
+                        .px_4()
+                        .text_sm()
+                        .text_color(gpui_kit::white())
+                        .child(tr(lang, "edit.pick_hint"))
+                        .into_any_element()
+                }),
+        )
+        .child(render_transport(app, cx))
+}
+
+/// Filmstrip with the draggable trim window.
+fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let lang = app.lang;
+    let muted = cx.theme().muted_foreground;
+    let accent = highlight(app.accent, app.dark).color;
+    let accent_ink = highlight(app.accent, app.dark).foreground;
+    let source = app.studio_source();
+    let total = source.as_ref().map_or(0.0, |(_, duration)| *duration);
+    let (start_s, end_s) = trim_window(app, total, cx);
+    let (left, width) = if total > 0.1 {
+        let l = (start_s / total).clamp(0.0, 0.98) as f32;
+        let r = (end_s / total).clamp(f64::from(l) + 0.02, 1.0) as f32;
+        (l, (r - l).max(0.02))
+    } else {
+        (0.0, 1.0)
+    };
+    let playhead = (total > 0.1 && app.previewing_source())
+        .then(|| (app.preview.current_secs / total).clamp(0.0, 1.0) as f32);
+    let cells = app
+        .filmstrip
+        .cells(source.as_ref().map(|(path, _)| path.as_path()));
+
+    let bounds_paint = Rc::clone(&app.edit_ui.trim_track_bounds);
+    let bounds_down = Rc::clone(&app.edit_ui.trim_track_bounds);
+    let bounds_move = Rc::clone(&app.edit_ui.trim_track_bounds);
+    let dim = hsla(0.0, 0.0, 0.0, 0.72);
+    let handle = move || {
+        div()
+            .w(px(12.))
+            .h_full()
+            .flex_shrink_0()
+            .bg(accent)
+            .cursor_col_resize()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().w(px(2.)).h(px(18.)).rounded_full().bg(accent_ink))
+    };
+
+    let track = div()
+        .id("interactive-trim-range-track")
+        .relative()
+        .w_full()
+        .h(px(TIMELINE_TRACK_H))
+        .overflow_hidden()
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                let dur = this.edit_ui.local_duration;
+                if dur <= 0.1 {
+                    return;
+                }
+                let b = bounds_down.get();
+                let bw = f32::from(b.size.width);
+                if bw <= 1.0 {
+                    return;
+                }
+                let frac = f64::from((f32::from(ev.position.x - b.left()) / bw).clamp(0.0, 1.0));
+                let (cur_s, cur_e) = this.edit_trim_window(cx).unwrap_or((0.0, dur));
+                let s_frac = (cur_s / dur).clamp(0.0, 1.0);
+                let e_frac = (cur_e / dur).clamp(0.0, 1.0);
+                let handle_tol = f64::from((16.0 / bw).clamp(0.025, 0.075));
+
+                let mode = if (frac - s_frac).abs() <= handle_tol {
+                    TrimDragMode::Start
+                } else if (frac - e_frac).abs() <= handle_tol {
+                    TrimDragMode::End
+                } else if frac > s_frac && frac < e_frac {
+                    TrimDragMode::Window {
+                        anchor_frac: frac,
+                        orig_start_frac: s_frac,
+                        width_frac: e_frac - s_frac,
+                    }
+                } else if frac < s_frac {
+                    TrimDragMode::Start
+                } else {
+                    TrimDragMode::End
+                };
+                this.edit_ui.trim_drag = Some(mode);
+                let (ns, ne) = apply_trim_drag(mode, frac, cur_s, cur_e, dur);
+                this.set_edit_trim_range(ns, ne, window, cx);
+            }),
+        )
+        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, window, cx| {
+            let Some(mode) = this.edit_ui.trim_drag else {
+                return;
+            };
+            let dur = this.edit_ui.local_duration;
+            if dur <= 0.1 {
+                this.edit_ui.trim_drag = None;
+                return;
+            }
+            if !ev.dragging() {
+                if let Some(finished) = this.edit_ui.trim_drag.take() {
+                    this.sync_live_preview_after_trim(finished, window, cx);
+                }
+                return;
+            }
+            let b = bounds_move.get();
+            let bw = f32::from(b.size.width);
+            if bw <= 1.0 {
+                return;
+            }
+            let frac = f64::from((f32::from(ev.position.x - b.left()) / bw).clamp(0.0, 1.0));
+            let (cur_s, cur_e) = this.edit_trim_window(cx).unwrap_or((0.0, dur));
+            let (ns, ne) = apply_trim_drag(mode, frac, cur_s, cur_e, dur);
+            this.set_edit_trim_range(ns, ne, window, cx);
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                if let Some(mode) = this.edit_ui.trim_drag.take() {
+                    this.sync_live_preview_after_trim(mode, window, cx);
+                }
+            }),
+        )
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    bounds_paint.set(bounds);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(cells.absolute().inset_0())
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .w(relative(left))
+                .bg(dim),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(relative((left + width).min(1.0)))
+                .right_0()
+                .bg(dim),
+        )
+        .child(
+            h_flex()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(relative(left))
+                .w(relative(width))
+                .justify_between()
+                .rounded_sm()
+                .border_2()
+                .border_color(accent)
+                .cursor_grab()
+                .child(handle())
+                .child(handle()),
+        )
+        .when_some(playhead, |el, at| {
+            el.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(relative(at))
+                    .w(px(2.))
+                    .bg(Hsla::from(rgb(0xef4444))),
+            )
+        });
+
+    // Below this width the two handle labels would overlap, so they become one.
+    let narrow = width < 0.18;
+    let time_label = |text: String| {
+        div()
+            .absolute()
+            .top_0()
+            .text_xs()
+            .font_bold()
+            .text_color(accent)
+            .child(text)
+    };
+    let labels = div()
+        .relative()
+        .w_full()
+        .h(rems(1.2))
+        .when(total > 0.1 && narrow, |row| {
+            row.child(
+                time_label(format!(
+                    "{} – {}",
+                    format_duration(start_s),
+                    format_duration(end_s)
+                ))
+                .left(relative(left.min(0.75))),
+            )
+        })
+        .when(total > 0.1 && !narrow, |row| {
+            row.child(time_label(format_duration(start_s)).left(relative(left)))
+                .child(
+                    time_label(format_duration(end_s))
+                        .right(relative((1.0 - left - width).max(0.0))),
+                )
+        });
+
+    studio_card(app, cx)
+        .w_full()
+        .child(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .justify_between()
+                .items_center()
+                .gap_2()
+                .child(div().text_sm().font_bold().child(tr(lang, "edit.timeline")))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(tr(lang, "edit.drag_hint")),
+                ),
+        )
+        .child(track)
+        .child(labels)
         .child(
             h_flex()
                 .w_full()
                 .justify_between()
-                .items_center()
-                .gap_4()
-                .child(
-                    v_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_xl()
-                                .font_bold()
-                                .child("Edit Video: Trim & Visual Crop"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child("Drag directly on the preview frame to crop vertical Reels or square clips, then render locally via FFmpeg."),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            Button::new("edit-pick-file")
-                                .outline()
-                                .icon(IconName::FolderOpen)
-                                .label("Upload / Pick Video")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.pick_edit_local_video(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("edit-header-reset")
-                                .outline()
-                                .label(tr(lang, "edit.clear_crop"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.edit_ui.crop_box = None;
-                                    this.edit_ui.crop_drag = None;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("btn-header-apply-edit")
-                                .primary()
-                                .disabled(app.edit_ui.busy)
-                                .loading(app.edit_ui.busy)
-                                .icon(IconName::Settings2)
-                                .label(if app.edit_ui.busy {
-                                    tr(lang, "proc.editing")
-                                } else {
-                                    "Render Edited Clip"
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.start_edit_video(window, cx);
-                                })),
-                        ),
-                ),
+                .text_xs()
+                .text_color(muted)
+                .child("00:00")
+                .child(format_duration(total)),
         )
-        // Quick Source Clip Bar
-        .when(!mp4_assets.is_empty(), |el| {
-            el.child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .children(mp4_assets.iter().take(10).map(|asset| {
-                        let aid = asset.id;
-                        let active = app.edit_ui.local_file.is_none()
-                            && app.edit_ui.selected_asset_id == Some(aid);
-                        let asset_clone = asset.clone();
-                        Button::new(format!("edit-src-{aid}"))
-                            .small()
-                            .when(active, ButtonVariants::primary)
-                            .when(!active, |b| b.outline())
-                            .label(format!(
-                                "{} ({})",
-                                asset.title,
-                                format_duration(asset.duration_secs)
-                            ))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_edit_vault_asset(asset_clone.clone(), window, cx);
-                            }))
-                    })),
-            )
+}
+
+fn render_export_panel(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipApp>) -> Div {
+    let lang = app.lang;
+    let muted = cx.theme().muted_foreground;
+    let accent = highlight(app.accent, app.dark);
+    let snap = &app.snapshot;
+    let total = app.studio_source().map_or(0.0, |(_, duration)| duration);
+    let (start_s, end_s) = trim_window(app, total, cx);
+    let (src_w, src_h) = (app.edit_ui.local_width, app.edit_ui.local_height);
+    let format = CropFormat::of(app.edit_ui.crop_box, src_w, src_h);
+    let filter_graph = app
+        .edit_ui
+        .crop_box
+        .and_then(|b| b.to_crop_rect(src_w, src_h))
+        .map(|r| r.ffmpeg_filter());
+    let playing_selection = app.preview.playing && app.previewing_source();
+    let busy = app.edit_ui.busy;
+
+    let format_chips = CropFormat::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let id = ("edit-format", index);
+            let button = if value == format {
+                accent_button(id, accent, cx)
+            } else {
+                Button::new(id).outline()
+            };
+            button
+                .small()
+                .label(value.label(lang))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.choose_edit_format(value, window, cx);
+                }))
         })
-        // Main 2-Column Split Workbench: Left Crop & Trim Stage | Right Sticky Inspector
+        .collect::<Vec<_>>();
+
+    let folders = snap
+        .vaults
+        .iter()
+        .map(|v| Choice {
+            id: v.id,
+            label: format!("{} / video", v.name),
+        })
+        .collect();
+    let folder = dropdown(
+        "edit-folder",
+        folders,
+        app.edit_ui
+            .target_vault_id
+            .or_else(|| snap.vaults.first().map(|v| v.id)),
+        app.edit_ui.open_dropdown == Some(EditDropdown::Folder),
+        |app, open| app.edit_ui.open_dropdown = open.then_some(EditDropdown::Folder),
+        |app, id| app.edit_ui.target_vault_id = Some(id),
+        cx,
+    );
+    let categories = snap
+        .categories
+        .iter()
+        .map(|c| Choice {
+            id: c.id,
+            label: c.name.clone(),
+        })
+        .collect();
+    let category = dropdown(
+        "edit-category",
+        categories,
+        app.edit_ui
+            .target_category_id
+            .or_else(|| snap.categories.first().map(|c| c.id)),
+        app.edit_ui.open_dropdown == Some(EditDropdown::Category),
+        |app, open| app.edit_ui.open_dropdown = open.then_some(EditDropdown::Category),
+        |app, id| app.edit_ui.target_category_id = Some(id),
+        cx,
+    );
+
+    studio_card(app, cx)
+        .p_4()
+        .gap_3()
+        .when(!bench.stacked, |panel| panel.min_h(px(bench.height)))
+        .child(
+            div()
+                .text_base()
+                .font_bold()
+                .child(tr(lang, "edit.export_title")),
+        )
+        .child(labeled_field(
+            tr(lang, "edit.format"),
+            h_flex().flex_wrap().gap_1p5().children(format_chips),
+            muted,
+        ))
+        .when_some(filter_graph, |panel, graph| {
+            panel.child(div().text_xs().text_color(muted).child(graph))
+        })
         .child(
             h_flex()
-                .w_full()
-                .items_start()
-                .gap_5()
-                // Left Workbench: Interactive Crop Canvas + Trim Range + Aspect Presets
+                .gap_2()
                 .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .p_5()
-                        .gap_4()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(border)
-                        .bg(bg_secondary)
-                        // Visual Crop Canvas Container
-                        .child(
-                            div()
-                                .w_full()
-                                .py_4()
-                                .flex()
-                                .justify_center()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(border)
-                                .bg(gpui_kit::black())
-                                .child(
-                                    div()
-                                        .id("visual-crop-surface")
-                                        .relative()
-                                        .w(px(canvas_w))
-                                        .h(px(canvas_h))
-                                        .bg(gpui_kit::black())
-                                        .rounded_md()
-                                        .overflow_hidden()
-                                        .border_1()
-                                        .border_color(border)
-                                        .cursor_crosshair()
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                                let b = bounds_down.get();
-                                                let bw = f32::from(b.size.width);
-                                                let bh = f32::from(b.size.height);
-                                                if bw > 1.0 && bh > 1.0 {
-                                                    let nx = (f32::from(ev.position.x - b.left()) / bw)
-                                                        .clamp(0.0, 1.0);
-                                                    let ny = (f32::from(ev.position.y - b.top()) / bh)
-                                                        .clamp(0.0, 1.0);
-                                                    if let Some(existing) = this.edit_ui.crop_box
-                                                        && existing.contains(nx, ny)
-                                                    {
-                                                        this.edit_ui.crop_drag =
-                                                            Some(CropDragMode::Move {
-                                                                offset_x: nx - existing.x,
-                                                                offset_y: ny - existing.y,
-                                                                width: existing.w,
-                                                                height: existing.h,
-                                                            });
-                                                    } else {
-                                                        this.edit_ui.crop_drag =
-                                                            Some(CropDragMode::Create {
-                                                                origin_x: nx,
-                                                                origin_y: ny,
-                                                            });
-                                                        this.edit_ui.crop_box =
-                                                            Some(VisualCropBox {
-                                                                x: nx,
-                                                                y: ny,
-                                                                w: 0.02,
-                                                                h: 0.02,
-                                                            });
-                                                    }
-                                                    cx.notify();
-                                                }
-                                            }),
-                                        )
-                                        .on_mouse_move(cx.listener(
-                                            move |this, ev: &MouseMoveEvent, _, cx| {
-                                                let Some(drag) = this.edit_ui.crop_drag else {
-                                                    return;
-                                                };
-                                                if !ev.dragging() {
-                                                    this.edit_ui.crop_drag = None;
-                                                    return;
-                                                }
-                                                let b = bounds_move.get();
-                                                let bw = f32::from(b.size.width);
-                                                let bh = f32::from(b.size.height);
-                                                if bw > 1.0 && bh > 1.0 {
-                                                    let cx_n = (f32::from(ev.position.x - b.left()) / bw)
-                                                        .clamp(0.0, 1.0);
-                                                    let cy_n = (f32::from(ev.position.y - b.top()) / bh)
-                                                        .clamp(0.0, 1.0);
-                                                    match drag {
-                                                        CropDragMode::Create { origin_x, origin_y } => {
-                                                            let x = origin_x.min(cx_n);
-                                                            let y = origin_y.min(cy_n);
-                                                            let w = (cx_n - origin_x).abs().max(0.04);
-                                                            let h = (cy_n - origin_y).abs().max(0.04);
-                                                            this.edit_ui.crop_box =
-                                                                Some(VisualCropBox { x, y, w, h });
-                                                        }
-                                                        CropDragMode::Move {
-                                                            offset_x,
-                                                            offset_y,
-                                                            width,
-                                                            height,
-                                                        } => {
-                                                            let moved = VisualCropBox {
-                                                                x: 0.0,
-                                                                y: 0.0,
-                                                                w: width,
-                                                                h: height,
-                                                            }
-                                                            .moved_to(
-                                                                cx_n, cy_n, offset_x, offset_y,
-                                                            );
-                                                            this.edit_ui.crop_box = Some(moved);
-                                                        }
-                                                    }
-                                                    cx.notify();
-                                                }
-                                            },
-                                        ))
-                                        .on_mouse_up(
-                                            MouseButton::Left,
-                                            cx.listener(|this, _, _, cx| {
-                                                this.edit_ui.crop_drag = None;
-                                                cx.notify();
-                                            }),
-                                        )
-                                        .child(
-                                            canvas(
-                                                move |bounds, _, _| {
-                                                    bounds_paint.set(bounds);
-                                                },
-                                                |_, _, _, _| {},
-                                            )
-                                            .absolute()
-                                            .inset_0(),
-                                        )
-                                        .child(if let Some(live) = preview_live {
-                                            img(live)
-                                                .size_full()
-                                                .object_fit(ObjectFit::Fill)
-                                                .into_any_element()
-                                        } else if let Some(stat) = preview_static {
-                                            img(stat)
-                                                .size_full()
-                                                .object_fit(ObjectFit::Fill)
-                                                .into_any_element()
-                                        } else {
-                                            div()
-                                                .size_full()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .text_xs()
-                                                .text_color(gpui_kit::white())
-                                                .child("Select a video above, then click and drag here to crop")
-                                                .into_any_element()
-                                        })
-                                        // Crisp Monochrome High-Contrast Movable Crop Overlay
-                                        .when_some(crop_box, |el, cb| {
-                                            let badge_text = resolved_crop.map_or_else(
-                                                || "Crop active · Drag to move".to_string(),
-                                                |r| {
-                                                    format!(
-                                                        "{}×{} · ({},{}) · Drag to move",
-                                                        r.width, r.height, r.x, r.y
-                                                    )
-                                                },
-                                            );
-                                            el.child(
-                                                div()
-                                                    .absolute()
-                                                    .left(px(cb.x * canvas_w))
-                                                    .top(px(cb.y * canvas_h))
-                                                    .w(px((cb.w * canvas_w).max(10.0)))
-                                                    .h(px((cb.h * canvas_h).max(10.0)))
-                                                    .border_2()
-                                                    .border_color(gpui_kit::white())
-                                                    .bg(hsla(0.0, 0.0, 1.0, 0.14))
-                                                    .when(is_moving_crop, |d| d.cursor_grabbing())
-                                                    .when(!is_moving_crop, |d| d.cursor_grab())
-                                                    .flex()
-                                                    .items_start()
-                                                    .justify_center()
-                                                    .pt_1()
-                                                    .child(
-                                                        div()
-                                                            .px_2()
-                                                            .py_0p5()
-                                                            .rounded_md()
-                                                            .bg(gpui_kit::black())
-                                                            .border_1()
-                                                            .border_color(gpui_kit::white())
-                                                            .text_xs()
-                                                            .text_color(gpui_kit::white())
-                                                            .child(badge_text),
-                                                    ),
-                                            )
-                                        }),
-                                ),
-                        )
-                        // Interactive Visual Trim Range Bar (drag start/end handles or whole window; loops live preview!)
-                        .child(
-                            v_flex()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .justify_between()
-                                        .items_center()
-                                        .gap_2()
-                                        .text_xs()
-                                        .child(
-                                            h_flex()
-                                                .gap_2()
-                                                .items_center()
-                                                .child(div().font_bold().child("Trim Range"))
-                                                .when(total_dur > 0.1, |el| {
-                                                    el.child(
-                                                        Button::new("btn-preview-trim-window")
-                                                            .outline()
-                                                            .xsmall()
-                                                            .icon(if app.preview.playing {
-                                                                IconName::Close
-                                                            } else {
-                                                                IconName::Play
-                                                            })
-                                                            .label(if app.preview.playing {
-                                                                "Pause Trim"
-                                                            } else {
-                                                                "Preview Trim"
-                                                            })
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    if this.preview.playing {
-                                                                        this.toggle_video_play_pause(
-                                                                            window, cx,
-                                                                        );
-                                                                    } else {
-                                                                        this.seek_video_to(
-                                                                            start_s, window, cx,
-                                                                        );
-                                                                    }
-                                                                },
-                                                            )),
-                                                    )
-                                                }),
-                                        )
-                                        .child(
-                                            div().text_color(muted).child(if total_dur > 0.0 {
-                                                format!(
-                                                    "{} -> {} ({:.1}s · drag handles or window)",
-                                                    format_duration(start_s),
-                                                    format_duration(end_s),
-                                                    trim_len
-                                                )
-                                            } else {
-                                                "Select a clip to drag and preview trim window"
-                                                    .to_string()
-                                            }),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .id("interactive-trim-range-track")
-                                        .relative()
-                                        .w_full()
-                                        .h(px(46.))
-                                        .rounded_sm()
-                                        .border_1()
-                                        .border_color(border)
-                                        .bg(bg_primary)
-                                        .overflow_hidden()
-                                        .cursor_pointer()
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(
-                                                move |this, ev: &MouseDownEvent, window, cx| {
-                                                    let dur = this.edit_ui.local_duration;
-                                                    if dur <= 0.1 {
-                                                        return;
-                                                    }
-                                                    let b = trim_bounds_down.get();
-                                                    let bw = f32::from(b.size.width);
-                                                    if bw <= 1.0 {
-                                                        return;
-                                                    }
-                                                    let frac = f64::from(
-                                                        (f32::from(ev.position.x - b.left()) / bw)
-                                                            .clamp(0.0, 1.0),
-                                                    );
-                                                    let (cur_s, cur_e) = this
-                                                        .edit_trim_window(cx)
-                                                        .unwrap_or((0.0, dur));
-                                                    let s_frac = (cur_s / dur).clamp(0.0, 1.0);
-                                                    let e_frac = (cur_e / dur).clamp(0.0, 1.0);
-                                                    let handle_tol =
-                                                        f64::from((16.0 / bw).clamp(0.025, 0.075));
-
-                                                    let mode = if (frac - s_frac).abs()
-                                                        <= handle_tol
-                                                    {
-                                                        TrimDragMode::Start
-                                                    } else if (frac - e_frac).abs() <= handle_tol {
-                                                        TrimDragMode::End
-                                                    } else if frac > s_frac && frac < e_frac {
-                                                        TrimDragMode::Window {
-                                                            anchor_frac: frac,
-                                                            orig_start_frac: s_frac,
-                                                            width_frac: e_frac - s_frac,
-                                                        }
-                                                    } else if frac < s_frac {
-                                                        TrimDragMode::Start
-                                                    } else {
-                                                        TrimDragMode::End
-                                                    };
-                                                    this.edit_ui.trim_drag = Some(mode);
-                                                    let (ns, ne) = apply_trim_drag(
-                                                        mode, frac, cur_s, cur_e, dur,
-                                                    );
-                                                    this.set_edit_trim_range(ns, ne, window, cx);
-                                                },
-                                            ),
-                                        )
-                                        .on_mouse_move(cx.listener(
-                                            move |this, ev: &MouseMoveEvent, window, cx| {
-                                                let Some(mode) = this.edit_ui.trim_drag else {
-                                                    return;
-                                                };
-                                                let dur = this.edit_ui.local_duration;
-                                                if dur <= 0.1 {
-                                                    this.edit_ui.trim_drag = None;
-                                                    return;
-                                                }
-                                                if !ev.dragging() {
-                                                    let finished = this.edit_ui.trim_drag.take();
-                                                    if let Some(m) = finished {
-                                                        this.sync_live_preview_after_trim(
-                                                            m, window, cx,
-                                                        );
-                                                    }
-                                                    return;
-                                                }
-                                                let b = trim_bounds_move.get();
-                                                let bw = f32::from(b.size.width);
-                                                if bw <= 1.0 {
-                                                    return;
-                                                }
-                                                let frac = f64::from(
-                                                    (f32::from(ev.position.x - b.left()) / bw)
-                                                        .clamp(0.0, 1.0),
-                                                );
-                                                let (cur_s, cur_e) = this
-                                                    .edit_trim_window(cx)
-                                                    .unwrap_or((0.0, dur));
-                                                let (ns, ne) = apply_trim_drag(
-                                                    mode, frac, cur_s, cur_e, dur,
-                                                );
-                                                this.set_edit_trim_range(ns, ne, window, cx);
-                                            },
-                                        ))
-                                        .on_mouse_up(
-                                            MouseButton::Left,
-                                            cx.listener(|this, _, window, cx| {
-                                                if let Some(mode) = this.edit_ui.trim_drag.take() {
-                                                    this.sync_live_preview_after_trim(
-                                                        mode, window, cx,
-                                                    );
-                                                }
-                                            }),
-                                        )
-                                        .child(
-                                            canvas(
-                                                move |bounds, _, _| {
-                                                    trim_bounds_paint.set(bounds);
-                                                },
-                                                |_, _, _, _| {},
-                                            )
-                                            .absolute()
-                                            .inset_0(),
-                                        )
-                                        // Dimmed region before trim start
-                                        .when(trim_left_frac > 0.001, |el| {
-                                            el.child(
-                                                div()
-                                                    .absolute()
-                                                    .top_0()
-                                                    .bottom_0()
-                                                    .left_0()
-                                                    .w(relative(trim_left_frac))
-                                                    .bg(fg.opacity(0.06)),
-                                            )
-                                        })
-                                        // Dimmed region after trim end
-                                        .when(trim_left_frac + trim_width_frac < 0.999, |el| {
-                                            let right_start =
-                                                (trim_left_frac + trim_width_frac).min(1.0);
-                                            el.child(
-                                                div()
-                                                    .absolute()
-                                                    .top_0()
-                                                    .bottom_0()
-                                                    .left(relative(right_start))
-                                                    .w(relative((1.0 - right_start).max(0.0)))
-                                                    .bg(fg.opacity(0.06)),
-                                            )
-                                        })
-                                        // Active Draggable Trim Window with Left & Right Handles
-                                        .child(
-                                            div()
-                                                .absolute()
-                                                .top_0()
-                                                .bottom_0()
-                                                .left(relative(trim_left_frac))
-                                                .w(relative(trim_width_frac))
-                                                .bg(fg.opacity(0.14))
-                                                .border_y_2()
-                                                .border_color(fg)
-                                                .cursor_grab()
-                                                .flex()
-                                                .items_center()
-                                                .justify_between()
-                                                // Left (Start) drag handle
-                                                .child(
-                                                    div()
-                                                        .w(px(12.))
-                                                        .h_full()
-                                                        .bg(fg)
-                                                        .cursor_col_resize()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .child(
-                                                            div()
-                                                                .w(px(2.))
-                                                                .h(px(16.))
-                                                                .rounded_full()
-                                                                .bg(bg_primary),
-                                                        ),
-                                                )
-                                                // Center window readout
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .px_1()
-                                                        .text_center()
-                                                        .text_xs()
-                                                        .font_semibold()
-                                                        .truncate()
-                                                        .child(if total_dur > 0.0 {
-                                                            format!("{trim_len:.1}s window")
-                                                        } else {
-                                                            "Full duration".to_string()
-                                                        }),
-                                                )
-                                                // Right (End) drag handle
-                                                .child(
-                                                    div()
-                                                        .w(px(12.))
-                                                        .h_full()
-                                                        .bg(fg)
-                                                        .cursor_col_resize()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .child(
-                                                            div()
-                                                                .w(px(2.))
-                                                                .h(px(16.))
-                                                                .rounded_full()
-                                                                .bg(bg_primary),
-                                                        ),
-                                                ),
-                                        )
-                                        // Live Playhead indicator moving in real time
-                                        .when_some(playhead_frac, |el, pf| {
-                                            el.child(
-                                                div()
-                                                    .absolute()
-                                                    .top_0()
-                                                    .bottom_0()
-                                                    .left(relative(pf))
-                                                    .w(px(2.))
-                                                    .bg(Hsla::from(rgb(0xef4444))),
-                                            )
-                                        }),
-                                ),
-                        )
-                        // Aspect Ratio Preset Bar
-                        .child(
-                            h_flex()
-                                .justify_between()
-                                .items_center()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .gap_1p5()
-                                        .child(
-                                            Button::new("crop-16-9")
-                                                .outline()
-                                                .small()
-                                                .label("16:9 Full")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.apply_edit_crop_preset(16, 9, window, cx);
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("crop-9-16")
-                                                .outline()
-                                                .small()
-                                                .label("9:16 Vertical")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.apply_edit_crop_preset(9, 16, window, cx);
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("crop-1-1")
-                                                .outline()
-                                                .small()
-                                                .label("1:1 Square")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.apply_edit_crop_preset(1, 1, window, cx);
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("crop-clear")
-                                                .ghost()
-                                                .small()
-                                                .label(tr(lang, "edit.clear_crop"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.edit_ui.crop_box = None;
-                                                    this.edit_ui.crop_drag = None;
-                                                    cx.notify();
-                                                })),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "edit.visual_crop")),
-                                ),
-                        )
-                        // Inline Preview Player below canvas
-                        .child(render_preview_panel(app, cx)),
+                    labeled_field(
+                        tr(lang, "edit.start"),
+                        Input::new(&app.edit_ui.start_input),
+                        muted,
+                    )
+                    .flex_1(),
                 )
-                // Right Column: Sticky Inspector Panel
                 .child(
-                    v_flex()
-                        .w(px(dp.side_panel_w))
-                        .flex_shrink_0()
-                        .p_5()
-                        .gap_4()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(border)
-                        .bg(bg_secondary)
-                        // Source Asset Readout
-                        .child(
-                            v_flex()
-                                .pb_3()
-                                .gap_1()
-                                .border_b_1()
-                                .border_color(border)
-                                .child(div().text_xs().text_color(muted).child("Source Asset"))
-                                .child(div().text_sm().font_bold().truncate().child(source_title))
-                                .child(div().text_xs().text_color(muted).child(source_meta)),
-                        )
-                        // Output Name
-                        .child(labeled_field(
-                            "Output Name (4–128 chars, unique)",
-                            Input::new(&app.edit_ui.output_name_input),
-                            muted,
-                        ))
-                        // Side-by-Side Trim Timestamps
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(
-                                    labeled_field(
-                                        "Start (MM:SS)",
-                                        Input::new(&app.edit_ui.start_input),
-                                        muted,
-                                    )
-                                    .flex_1(),
-                                )
-                                .child(
-                                    labeled_field(
-                                        "End (MM:SS)",
-                                        Input::new(&app.edit_ui.end_input),
-                                        muted,
-                                    )
-                                    .flex_1(),
-                                ),
-                        )
-                        // Read-only FFmpeg Filter Graph
-                        .child(
-                            v_flex()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child("FFmpeg Filter Graph"),
-                                )
-                                .child(
-                                    div()
-                                        .p_2p5()
-                                        .rounded_sm()
-                                        .border_1()
-                                        .border_color(border)
-                                        .bg(bg_primary)
-                                        .text_xs()
-                                        .child(filter_graph),
-                                ),
-                        )
-                        // Destination Folder
-                        .child(labeled_field(
-                            tr(lang, "dl.vault_label"),
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1p5()
-                                .children(snap.vaults.iter().map(|v| {
-                                    let vid = v.id;
-                                    let active = selected_vault == Some(vid);
-                                    Button::new(format!("edit-vault-{vid}"))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(v.name.clone())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.edit_ui.target_vault_id = Some(vid);
-                                            cx.notify();
-                                        }))
-                                })),
-                            muted,
-                        ))
-                        // Category
-                        .child(labeled_field(
-                            tr(lang, "dl.category_label"),
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1p5()
-                                .children(snap.categories.iter().map(|c| {
-                                    let cid = c.id;
-                                    let active = selected_cat == Some(cid);
-                                    Button::new(format!("edit-cat-{cid}"))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(c.name.clone())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.edit_ui.target_category_id = Some(cid);
-                                            cx.notify();
-                                        }))
-                                })),
-                            muted,
-                        ))
-                        .when(app.edit_ui.busy, |col| {
-                            col.child(
-                                h_flex()
-                                    .p_3()
-                                    .gap_2p5()
-                                    .items_center()
-                                    .rounded_sm()
-                                    .border_1()
-                                    .border_color(fg)
-                                    .bg(bg_primary)
-                                    .child(Spinner::new().small().color(fg))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .child(tr(lang, "proc.editing")),
-                                    ),
-                            )
-                        })
-                        .child(
-                            Button::new("btn-apply-edit")
-                                .primary()
-                                .w_full()
-                                .disabled(app.edit_ui.busy)
-                                .loading(app.edit_ui.busy)
-                                .icon(IconName::Settings2)
-                                .label(if app.edit_ui.busy {
-                                    tr(lang, "proc.editing")
-                                } else {
-                                    tr(lang, "edit.apply")
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.start_edit_video(window, cx);
-                                })),
-                        ),
+                    labeled_field(
+                        tr(lang, "edit.end"),
+                        Input::new(&app.edit_ui.end_input),
+                        muted,
+                    )
+                    .flex_1(),
                 ),
+        )
+        .child(
+            div()
+                .p_3()
+                .rounded_md()
+                .bg(accent.soft)
+                .text_sm()
+                .font_bold()
+                .text_color(accent.color)
+                .child(
+                    tr(lang, "edit.cut_duration")
+                        .replace("{t}", &format_duration((end_s - start_s).max(0.0))),
+                ),
+        )
+        .child(labeled_field(
+            tr(lang, "edit.name"),
+            Input::new(&app.edit_ui.output_name_input),
+            muted,
+        ))
+        .child(labeled_field(tr(lang, "edit.folder"), folder, muted))
+        .child(labeled_field(tr(lang, "edit.category"), category, muted))
+        .child(
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(tr(lang, "edit.original_kept")),
+        )
+        .when(busy, |panel| {
+            panel.child(
+                h_flex()
+                    .gap_2p5()
+                    .items_center()
+                    .child(Spinner::new().small())
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .child(tr(lang, "proc.editing")),
+                    ),
+            )
+        })
+        .child(div().flex_1())
+        .child(
+            Button::new("btn-preview-trim-window")
+                .outline()
+                .w_full()
+                .disabled(total <= 0.1)
+                .label(if playing_selection {
+                    tr(lang, "edit.pause_preview")
+                } else {
+                    tr(lang, "edit.preview_cut")
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.preview.playing && this.previewing_source() {
+                        this.toggle_video_play_pause(window, cx);
+                    } else {
+                        this.play_source_at(start_s, window, cx);
+                    }
+                })),
+        )
+        .child(
+            accent_button("btn-apply-edit", accent, cx)
+                .w_full()
+                .h(px(44.))
+                .disabled(busy)
+                .loading(busy)
+                .label(if busy {
+                    tr(lang, "proc.editing")
+                } else {
+                    tr(lang, "edit.export_title")
+                })
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.start_edit_video(window, cx);
+                })),
         )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TrimDragMode, VisualCropBox, apply_trim_drag};
+    use super::{
+        CropDragMode, CropFormat, TrimDragMode, VisualCropBox, apply_trim_drag, crop_press,
+        preset_crop,
+    };
+
+    #[test]
+    fn format_chip_follows_the_crop_size_even_after_moving_it() {
+        assert_eq!(CropFormat::of(None, 1920, 1080), CropFormat::Original);
+        let vertical = preset_crop(1920, 1080, 9, 16);
+        let moved = vertical.moved_to(0.9, 0.5, 0.0, 0.0);
+        assert_eq!(
+            CropFormat::of(Some(moved), 1920, 1080),
+            CropFormat::Vertical
+        );
+        let square = preset_crop(1920, 1080, 1, 1);
+        assert_eq!(CropFormat::of(Some(square), 1920, 1080), CropFormat::Square);
+        let free = VisualCropBox { w: 0.5, ..vertical };
+        assert_eq!(CropFormat::of(Some(free), 1920, 1080), CropFormat::Free);
+    }
+
+    #[test]
+    fn pressing_a_corner_resizes_the_inside_moves_and_outside_redraws() {
+        let crop = VisualCropBox {
+            x: 0.25,
+            y: 0.25,
+            w: 0.5,
+            h: 0.5,
+        };
+        let press = |nx, ny| crop_press(Some(crop), nx, ny, 0.02, 0.02);
+
+        let (corner, shown) = press(0.75, 0.25);
+        assert_eq!(
+            corner,
+            CropDragMode::Create {
+                origin_x: 0.25,
+                origin_y: 0.75
+            }
+        );
+        assert_eq!(shown, crop);
+        assert!(matches!(press(0.5, 0.5).0, CropDragMode::Move { .. }));
+        let (outside, fresh) = press(0.05, 0.9);
+        assert_eq!(
+            outside,
+            CropDragMode::Create {
+                origin_x: 0.05,
+                origin_y: 0.9
+            }
+        );
+        assert_ne!(fresh, crop);
+        assert!(fresh.is_empty() && !crop.is_empty());
+    }
 
     #[test]
     fn visual_crop_box_moves_preserving_dimensions_within_bounds() {

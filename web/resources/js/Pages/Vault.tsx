@@ -20,6 +20,8 @@ import {
 import { AppLayout } from "../components/AppLayout";
 import { ManageLibraryModal } from "../components/ManageLibraryModal";
 import { MediaPreview } from "../components/MediaPreview";
+import { pathOf } from "../playerQueue";
+import { sessionAssetOn } from "../playerSession";
 import {
     Category,
     MAX_CATEGORIES,
@@ -43,7 +45,7 @@ interface VaultPageProps {
 }
 
 export default function Vault({ vaults, assets, categories }: VaultPageProps) {
-    const { props } = usePage<{ [key: string]: unknown }>();
+    const { props, url } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
 
@@ -51,7 +53,9 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
     const [formatFilter, setFormatFilter] = useState<"all" | "mp4" | "mp3">("all");
     const [search, setSearch] = useState("");
-    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
+    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(() =>
+        sessionAssetOn(assets, pathOf(url))
+    );
     const [sessionDeleteEnabled, setSessionDeleteEnabledState] = useState<boolean>(
         getSessionDeleteEnabled()
     );
@@ -409,9 +413,9 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
             </section>
 
             {/* Option 3: Split Inspector Layout (Left: Dense Asset Table | Right: Sticky YouTube Inspector) */}
-            <div className="grid items-start gap-5 xl:grid-cols-12">
+            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                 {/* LEFT PANE: Optional Folder Actions + High-Density Asset Table */}
-                <div className="min-w-0 space-y-3 xl:col-span-7">
+                <div className="min-w-0 space-y-3">
                     {/* Selected Folder Inline Context Bar */}
                     {selectedVaultId !== "all" &&
                         (() => {
@@ -539,8 +543,8 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 </div>
 
                 {/* RIGHT PANE: Sticky YouTube-Style Inspector + Metadata & 2x2 Action Grid */}
-                <div className="min-w-0 space-y-3 xl:sticky xl:top-20 xl:col-span-5">
-                    <MediaPreview asset={previewAsset} />
+                <div className="min-w-0 space-y-3 xl:sticky xl:top-20">
+                    <MediaPreview asset={previewAsset} queue={filteredAssets} />
 
                     {previewAsset && (
                         <div className="space-y-3 rounded-2xl border border-neutral-300 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">

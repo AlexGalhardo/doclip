@@ -1,12 +1,15 @@
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    CropRect, DownloadFormat, MediaPlatform, SplitSegment, TrimRange, plan_60s_splits,
-    sanitize_filename, validate_asset_name, validate_duration,
+    CropRect, DownloadFormat, MediaPlatform, SplitSegment, TrimRange, detect_upload_format,
+    plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name, validate_duration,
 };
 
 #[cfg(windows)]
@@ -110,6 +113,8 @@ pub struct Split60Request {
     pub base_name: String,
     pub output_dir: PathBuf,
     pub thumb_dir: PathBuf,
+    /// 1-based parts to generate; `None` generates all of them.
+    pub parts: Option<Vec<usize>>,
 }
 
 fn new_hidden_command(program: &Path) -> Command {
@@ -252,8 +257,47 @@ fn apply_ytdlp_auth_args(cmd: &mut Command, tools: &MediaTools) {
     }
 }
 
+/// Total `yt-dlp` attempts when the failure is an HTTP 403.
+const HTTP_403_MAX_ATTEMPTS: u32 = 5;
+
+/// Base pause between 403 retries; grows linearly with each attempt.
+const HTTP_403_BACKOFF: Duration = Duration::from_secs(1);
+
+fn is_http_403_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("http error 403") || lower.contains("403: forbidden")
+}
+
+fn failed_with_http_403(run: &Result<Output, String>) -> bool {
+    run.as_ref().is_ok_and(|out| {
+        !out.status.success() && is_http_403_error(&String::from_utf8_lossy(&out.stderr))
+    })
+}
+
+/// Repeats `attempt` while `is_403` rejects its result, up to [`HTTP_403_MAX_ATTEMPTS`] in total.
+fn retry_on_http_403<T>(
+    backoff: Duration,
+    mut attempt: impl FnMut() -> T,
+    is_403: impl Fn(&T) -> bool,
+) -> T {
+    let mut result = attempt();
+    for done in 1..HTTP_403_MAX_ATTEMPTS {
+        if !is_403(&result) {
+            break;
+        }
+        std::thread::sleep(backoff * done);
+        result = attempt();
+    }
+    result
+}
+
 fn format_ytdlp_error(stderr: &str, url: &str) -> String {
     let lower = stderr.to_ascii_lowercase();
+    if is_http_403_error(stderr) {
+        return format!(
+            "O site recusou o acesso (HTTP 403 Forbidden) em {HTTP_403_MAX_ATTEMPTS} tentativas seguidas. Aguarde alguns minutos, atualize o yt-dlp ou selecione um cookies.txt nas Configurações."
+        );
+    }
     if is_browser_cookie_lock_error(stderr) {
         return "Brave / Chrome / Edge on Windows lock their live cookie DB (DPAPI). Follow the 4-step guide below to export a cookies.txt file ('Get cookies.txt LOCALLY') and select it — or use Firefox / a direct v.redd.it link."
             .to_string();
@@ -507,10 +551,10 @@ struct YtDlpJson {
     uploader: Option<String>,
 }
 
-/// Probes remote video metadata via `yt-dlp --dump-json` and enforces the 10-minute ceiling.
+/// Probes remote video metadata via `yt-dlp --dump-json` and enforces the 2-hour ceiling.
 ///
 /// # Errors
-/// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 10 minutes.
+/// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 2 hours.
 pub fn probe_remote_url(tools: &MediaTools, url: &str) -> Result<RemoteProbe, String> {
     probe_remote_url_with_thumb(tools, url, None)
 }
@@ -518,7 +562,7 @@ pub fn probe_remote_url(tools: &MediaTools, url: &str) -> Result<RemoteProbe, St
 /// Probes remote video metadata and optionally downloads its preview thumbnail into `thumb_dir`.
 ///
 /// # Errors
-/// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 10 minutes.
+/// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 2 hours.
 pub fn probe_remote_url_with_thumb(
     tools: &MediaTools,
     url: &str,
@@ -532,28 +576,31 @@ pub fn probe_remote_url_with_thumb(
     // Task 1 fix: Never poison YouTube, X.com, Instagram, TikTok, or v.redd.it with a locked browser cookie DB!
     // Try anonymous first for non-Reddit-post URLs, and only retry with cookies if the platform demands login.
     let use_cookies_first = url_requires_cookies_first(url) && has_configured_cookies(tools);
-    let mut cmd = new_hidden_command(yt_dlp);
-    if use_cookies_first {
-        apply_ytdlp_auth_args(&mut cmd, tools);
-    }
-    let mut output = cmd
-        .args(["--dump-json", "--no-playlist", "--no-warnings", url])
-        .output()
-        .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))?;
-
-    if !output.status.success() && !use_cookies_first && has_configured_cookies(tools) {
-        let first_stderr = String::from_utf8_lossy(&output.stderr);
-        if is_auth_required_error(&first_stderr) {
-            let mut retry_cmd = new_hidden_command(yt_dlp);
-            apply_ytdlp_auth_args(&mut retry_cmd, tools);
-            if let Ok(retry_out) = retry_cmd
-                .args(["--dump-json", "--no-playlist", "--no-warnings", url])
-                .output()
-            {
-                output = retry_out;
-            }
+    let run_probe_once = |with_cookies: bool| -> Result<Output, String> {
+        let mut cmd = new_hidden_command(yt_dlp);
+        if with_cookies {
+            apply_ytdlp_auth_args(&mut cmd, tools);
         }
-    }
+        cmd.args(["--dump-json", "--no-playlist", "--no-warnings", url])
+            .output()
+            .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))
+    };
+    let output = retry_on_http_403(
+        HTTP_403_BACKOFF,
+        || -> Result<Output, String> {
+            let output = run_probe_once(use_cookies_first)?;
+            if !output.status.success()
+                && !use_cookies_first
+                && has_configured_cookies(tools)
+                && is_auth_required_error(&String::from_utf8_lossy(&output.stderr))
+                && let Ok(with_auth) = run_probe_once(true)
+            {
+                return Ok(with_auth);
+            }
+            Ok(output)
+        },
+        failed_with_http_403,
+    )?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -722,7 +769,7 @@ pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Pa
 /// Downloads a video or audio clip from YouTube, X.com, Reddit, Instagram, or TikTok.
 ///
 /// # Errors
-/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 10 minutes, or download fails.
+/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 2 hours, or download fails.
 pub fn download_from_platform(
     tools: &MediaTools,
     req: &DownloadRequest,
@@ -733,7 +780,7 @@ pub fn download_from_platform(
 /// Two-stage download with live 0..100% progress callbacks (reusing an optional Stage 1 `RemoteProbe`).
 ///
 /// # Errors
-/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 10 minutes, or download fails.
+/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 2 hours, or download fails.
 pub fn download_from_platform_with_progress<F>(
     tools: &MediaTools,
     req: &DownloadRequest,
@@ -773,68 +820,85 @@ where
     let template = target_dir.join(format!("{stem}.%(ext)s"));
 
     let use_cookies_first = url_requires_cookies_first(&url) && has_configured_cookies(tools);
-    let run_download_once =
-        |with_cookies: bool, on_pct: &mut F| -> Result<std::process::Output, String> {
-            let mut cmd = new_hidden_command(yt_dlp);
-            if with_cookies {
-                apply_ytdlp_auth_args(&mut cmd, tools);
+    let run_download_once = |with_cookies: bool, on_pct: &mut F| -> Result<Output, String> {
+        let mut cmd = new_hidden_command(yt_dlp);
+        if with_cookies {
+            apply_ytdlp_auth_args(&mut cmd, tools);
+        }
+        cmd.args([
+            "--no-playlist",
+            "--no-warnings",
+            "--newline",
+            "--progress-template",
+            "download:DOCLIP_PCT:%(progress._percent_str)s",
+        ]);
+        if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
+            cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
+        }
+        match req.format {
+            DownloadFormat::Mp4 => {
+                cmd.args([
+                    "-f",
+                    "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+                    "--merge-output-format",
+                    "mp4",
+                ]);
             }
-            cmd.args([
-                "--no-playlist",
-                "--no-warnings",
-                "--newline",
-                "--progress-template",
-                "download:DOCLIP_PCT:%(progress._percent_str)s",
-            ]);
-            if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
-                cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
+            DownloadFormat::Mp3 => {
+                cmd.args(["-x", "--audio-format", "mp3", "--audio-quality", "0"]);
             }
-            match req.format {
-                DownloadFormat::Mp4 => {
-                    cmd.args([
-                        "-f",
-                        "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
-                        "--merge-output-format",
-                        "mp4",
-                    ]);
+        }
+        cmd.arg("-o")
+            .arg(&template)
+            .arg(&url)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|err| format!("Falha ao executar download: {err}"))?;
+
+        on_pct(0.0);
+
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(pct) = parse_ytdlp_percent(&line) {
+                    on_pct(pct);
                 }
-                DownloadFormat::Mp3 => {
-                    cmd.args(["-x", "--audio-format", "mp3", "--audio-quality", "0"]);
-                }
             }
-            cmd.arg("-o")
-                .arg(&template)
-                .arg(&url)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
+        }
 
-            let mut child = cmd
-                .spawn()
-                .map_err(|err| format!("Falha ao executar download: {err}"))?;
+        child
+            .wait_with_output()
+            .map_err(|err| format!("Falha ao aguardar término do download: {err}"))
+    };
 
-            on_pct(0.0);
-
-            if let Some(stdout) = child.stdout.take() {
-                let reader = BufReader::new(stdout);
-                for line in reader.lines().map_while(Result::ok) {
-                    if let Some(pct) = parse_ytdlp_percent(&line) {
-                        on_pct(pct);
+    // Snapshot so a failed attempt only removes its own leftovers, never another asset's files.
+    let preexisting = files_with_stem(&target_dir, &stem);
+    let output = retry_on_http_403(
+        HTTP_403_BACKOFF,
+        || -> Result<Output, String> {
+            let mut output = run_download_once(use_cookies_first, &mut on_progress)?;
+            if !output.status.success()
+                && !use_cookies_first
+                && has_configured_cookies(tools)
+                && is_auth_required_error(&String::from_utf8_lossy(&output.stderr))
+            {
+                output = run_download_once(true, &mut on_progress)?;
+            }
+            if !output.status.success() {
+                // A stale `.part` would be resumed against the new (re-signed) media URL.
+                for leftover in files_with_stem(&target_dir, &stem) {
+                    if !preexisting.contains(&leftover) {
+                        let _ = std::fs::remove_file(leftover);
                     }
                 }
             }
-
-            child
-                .wait_with_output()
-                .map_err(|err| format!("Falha ao aguardar término do download: {err}"))
-        };
-
-    let mut output = run_download_once(use_cookies_first, &mut on_progress)?;
-    if !output.status.success() && !use_cookies_first && has_configured_cookies(tools) {
-        let first_stderr = String::from_utf8_lossy(&output.stderr);
-        if is_auth_required_error(&first_stderr) {
-            output = run_download_once(true, &mut on_progress)?;
-        }
-    }
+            Ok(output)
+        },
+        failed_with_http_403,
+    )?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -908,6 +972,18 @@ where
     })
 }
 
+fn files_with_stem(dir: &Path, stem: &str) -> Vec<PathBuf> {
+    let prefix = format!("{stem}.");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .map(|entry| entry.path())
+        .collect()
+}
+
 fn find_downloaded_file(dir: &Path, stem: &str, ext: &str) -> Option<PathBuf> {
     let direct = dir.join(format!("{stem}.{ext}"));
     if direct.is_file() {
@@ -949,19 +1025,41 @@ fn select_video_encoder_args(ffmpeg: &Path) -> Vec<&'static str> {
     }
 }
 
-/// Trims and/or crops a video file using `ffmpeg` and enforces the 10-minute ceiling.
+/// Editing and splitting produce `.mp4`, so an audio-only source would yield a video with no picture.
+fn ensure_video_source(path: &Path) -> Result<(), String> {
+    match detect_upload_format(path) {
+        Ok(DownloadFormat::Mp3) => {
+            Err("Selecione um vídeo: arquivos de áudio não podem ser cortados aqui.".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `TrimTimeline` and `MM:SS` fields round the end up, hence the half-second tolerance.
+fn ensure_trim_fits(trim: TrimRange, source_secs: f64) -> Result<(), String> {
+    if source_secs > 0.0 && trim.end_secs > source_secs + 0.5 {
+        return Err("O fim do corte passa da duração do vídeo.".into());
+    }
+    Ok(())
+}
+
+/// Trims and/or crops a video file using `ffmpeg` and enforces the 2-hour ceiling.
 ///
 /// # Errors
-/// Returns a Portuguese error when `ffmpeg` is missing, input exceeds 10 min, or encoding fails.
+/// Returns a Portuguese error when `ffmpeg` is missing, input exceeds 2 h, or encoding fails.
 pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedia, String> {
     let ffmpeg = tools
         .ffmpeg
         .as_deref()
         .ok_or_else(|| "FFmpeg não encontrado no PC. Configure o caminho do ffmpeg.".to_string())?;
 
+    ensure_video_source(&req.input_path)?;
     let src_probe = probe_local_media(tools, &req.input_path)?;
     if src_probe.duration_secs > 0.0 {
         validate_duration(src_probe.duration_secs)?;
+    }
+    if let Some(trim) = req.trim {
+        ensure_trim_fits(trim, src_probe.duration_secs)?;
     }
 
     if req.trim.is_none() && req.crop.is_none() {
@@ -1054,7 +1152,129 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
     })
 }
 
-/// Splits a video (> 1 min and <= 10 min) automatically into 60-second chunks for Instagram Reels.
+/// Segments to generate: all of them, or only the 1-based `parts` picked by the user.
+///
+/// # Errors
+/// Returns a Portuguese error when the selection is empty or names a part that does not exist.
+pub fn select_split_segments(
+    segments: &[SplitSegment],
+    parts: Option<&[usize]>,
+) -> Result<Vec<SplitSegment>, String> {
+    let Some(parts) = parts else {
+        return Ok(segments.to_vec());
+    };
+    if let Some(unknown) = parts
+        .iter()
+        .find(|part| !segments.iter().any(|seg| seg.index == **part))
+    {
+        return Err(format!(
+            "A parte {unknown} não existe: este vídeo tem {} partes.",
+            segments.len()
+        ));
+    }
+    let selected: Vec<SplitSegment> = segments
+        .iter()
+        .filter(|seg| parts.contains(&seg.index))
+        .copied()
+        .collect();
+    if selected.is_empty() {
+        return Err("Selecione pelo menos uma parte para gerar.".into());
+    }
+    Ok(selected)
+}
+
+/// Number of thumbnails in a timeline filmstrip, fixed so that long videos stay cheap.
+pub const FILMSTRIP_FRAMES: usize = 16;
+
+/// Instant shown by frame `index`: the middle of its slice of the clip.
+#[must_use]
+pub fn filmstrip_timestamp(duration_secs: f64, index: usize) -> f64 {
+    duration_secs.max(0.0) / FILMSTRIP_FRAMES as f64 * (index as f64 + 0.5)
+}
+
+/// Frame whose slice of the clip contains the instant `secs`.
+#[must_use]
+pub fn filmstrip_index_at(duration_secs: f64, secs: f64) -> usize {
+    if duration_secs <= 0.0 {
+        return 0;
+    }
+    let slot = (secs.max(0.0) / duration_secs * FILMSTRIP_FRAMES as f64) as usize;
+    slot.min(FILMSTRIP_FRAMES - 1)
+}
+
+/// Cache folder of one video. It changes with the file, so a replaced video gets new frames.
+fn filmstrip_dir(cache_root: &Path, video_path: &Path) -> Option<PathBuf> {
+    let meta = std::fs::metadata(video_path).ok()?;
+    let mut hasher = DefaultHasher::new();
+    video_path.hash(&mut hasher);
+    meta.len().hash(&mut hasher);
+    meta.modified().ok().hash(&mut hasher);
+    Some(
+        cache_root
+            .join("filmstrip")
+            .join(format!("{:016x}", hasher.finish())),
+    )
+}
+
+/// Returns filmstrip frame `index` of a video, extracting it on the first request.
+/// Blocks on FFmpeg, so call it off the UI thread.
+#[must_use]
+pub fn filmstrip_frame(
+    tools: &MediaTools,
+    video_path: &Path,
+    cache_root: &Path,
+    duration_secs: f64,
+    index: usize,
+) -> Option<PathBuf> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    if index >= FILMSTRIP_FRAMES || duration_secs <= 0.0 {
+        return None;
+    }
+    let dir = filmstrip_dir(cache_root, video_path)?;
+    let frame = dir.join(format!("{index:02}.jpg"));
+    if frame.is_file() {
+        return Some(frame);
+    }
+    let ffmpeg = tools.ffmpeg.as_deref()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    // Written aside and renamed, so a concurrent reader never sees half a JPEG.
+    let partial = dir.join(format!(
+        "{index:02}.{}-{}.part.jpg",
+        std::process::id(),
+        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+    ));
+    let at = format!("{:.3}", filmstrip_timestamp(duration_secs, index));
+    // `-ss` before `-i` seeks in the input instead of decoding everything up to that point.
+    let extracted = new_hidden_command(ffmpeg)
+        .args(["-y", "-nostdin", "-loglevel", "error", "-ss", &at, "-i"])
+        .arg(video_path)
+        .args(["-frames:v", "1", "-an", "-vf", "scale=160:-2", "-q:v", "6"])
+        .args(["-update", "1"])
+        .arg(&partial)
+        .status()
+        .is_ok_and(|status| status.success());
+    if !extracted || std::fs::rename(&partial, &frame).is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    frame.is_file().then_some(frame)
+}
+
+/// All filmstrip frames of a video, `None` where FFmpeg could not extract one.
+#[must_use]
+pub fn extract_filmstrip(
+    tools: &MediaTools,
+    video_path: &Path,
+    cache_root: &Path,
+    duration_secs: f64,
+) -> Vec<Option<PathBuf>> {
+    (0..FILMSTRIP_FRAMES)
+        .map(|index| filmstrip_frame(tools, video_path, cache_root, duration_secs, index))
+        .collect()
+}
+
+/// Splits a video (> 1 min and <= 2 h) into 60-second chunks for Instagram Reels, generating only
+/// `req.parts` when set. Part names keep their position in the full plan.
 ///
 /// # Errors
 /// Returns a Portuguese error when duration is invalid, `ffmpeg` is unavailable, or cutting fails.
@@ -1067,8 +1287,10 @@ pub fn split_video_60s(
         .as_deref()
         .ok_or_else(|| "FFmpeg não encontrado no PC. Configure o caminho do ffmpeg.".to_string())?;
 
+    ensure_video_source(&req.input_path)?;
     let src_probe = probe_local_media(tools, &req.input_path)?;
-    let segments = plan_60s_splits(src_probe.duration_secs)?;
+    let planned = plan_60s_splits(src_probe.duration_secs)?;
+    let segments = select_split_segments(&planned, req.parts.as_deref())?;
 
     let target_dir = crate::domain::vault_media_subdir(&req.output_dir, "mp4");
     std::fs::create_dir_all(&target_dir)
@@ -1089,68 +1311,78 @@ pub fn split_video_60s(
 
     let video_args = select_video_encoder_args(ffmpeg);
     let mut outputs = Vec::with_capacity(segments.len());
+    let mut generate = || -> Result<(), String> {
+        for seg in &segments {
+            let part_title = split_part_stem(&base_stem, seg.index, planned.len());
+            let dest_path = unique_output_path(&target_dir, &part_title, "mp4");
 
-    for seg in &segments {
-        let part_title = format!("{base_stem}_parte{:02}", seg.index);
-        let dest_path = unique_output_path(&target_dir, &part_title, "mp4");
+            let output = new_hidden_command(ffmpeg)
+                .args([
+                    "-y",
+                    "-ss",
+                    &format!("{:.3}", seg.start_secs),
+                    "-t",
+                    &format!("{:.3}", seg.duration_secs),
+                    "-i",
+                ])
+                .arg(&req.input_path)
+                .args(&video_args)
+                .args(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
+                .arg(&dest_path)
+                .output()
+                .map_err(|err| format!("Falha ao executar ffmpeg na parte {}: {err}", seg.index))?;
 
-        let output = new_hidden_command(ffmpeg)
-            .args([
-                "-y",
-                "-ss",
-                &format!("{:.3}", seg.start_secs),
-                "-t",
-                &format!("{:.3}", seg.duration_secs),
-                "-i",
-            ])
-            .arg(&req.input_path)
-            .args(&video_args)
-            .args(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
-            .arg(&dest_path)
-            .output()
-            .map_err(|err| format!("Falha ao executar ffmpeg na parte {}: {err}", seg.index))?;
+            if !output.status.success() {
+                let _ = std::fs::remove_file(&dest_path);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let snippet = stderr.lines().last().unwrap_or("Erro no FFmpeg").trim();
+                return Err(format!("Erro ao gerar parte {}: {snippet}", seg.index));
+            }
 
-        if !output.status.success() {
-            let _ = std::fs::remove_file(&dest_path);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let snippet = stderr.lines().last().unwrap_or("Erro no FFmpeg").trim();
-            return Err(format!("Erro ao gerar parte {}: {snippet}", seg.index));
-        }
-
-        let probe = probe_local_media(tools, &dest_path)?;
-        let stem = dest_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("parte")
-            .to_string();
-        let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
-        let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
-            thumb_candidate
-        } else {
-            PathBuf::new()
-        };
-        let file_name = dest_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("parte.mp4")
-            .to_string();
-
-        outputs.push(ProcessedMedia {
-            title: stem,
-            file_name,
-            file_path: dest_path,
-            format: DownloadFormat::Mp4,
-            duration_secs: if probe.duration_secs > 0.0 {
-                probe.duration_secs
+            let probe = probe_local_media(tools, &dest_path)?;
+            let stem = dest_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("parte")
+                .to_string();
+            let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+            let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
+                thumb_candidate
             } else {
-                seg.duration_secs
-            },
-            width: probe.width,
-            height: probe.height,
-            size_bytes: probe.size_bytes,
-            thumbnail_path,
-            compressed: true,
-        });
+                PathBuf::new()
+            };
+            let file_name = dest_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("parte.mp4")
+                .to_string();
+
+            outputs.push(ProcessedMedia {
+                title: stem,
+                file_name,
+                file_path: dest_path,
+                format: DownloadFormat::Mp4,
+                duration_secs: if probe.duration_secs > 0.0 {
+                    probe.duration_secs
+                } else {
+                    seg.duration_secs
+                },
+                width: probe.width,
+                height: probe.height,
+                size_bytes: probe.size_bytes,
+                thumbnail_path,
+                compressed: true,
+            });
+        }
+        Ok(())
+    };
+    if let Err(err) = generate() {
+        // Nothing is recorded in the library on failure, so the finished parts would be orphans.
+        for done in outputs {
+            let _ = std::fs::remove_file(&done.file_path);
+            let _ = std::fs::remove_file(&done.thumbnail_path);
+        }
+        return Err(err);
     }
 
     Ok((segments, outputs))
@@ -1309,11 +1541,11 @@ pub fn compress_media_in_place(
 }
 
 /// Imports a local video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...) or audio
-/// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a Vault folder, enforcing the 10-minute
+/// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a Vault folder, enforcing the 2-hour
 /// ceiling and automatically compressing it into compact `.mp4` or `.mp3` format.
 ///
 /// # Errors
-/// Returns an error if the format is unsupported, duration > 10 minutes, or FFmpeg conversion fails.
+/// Returns an error if the format is unsupported, duration > 2 hours, or FFmpeg conversion fails.
 pub fn import_local_media_to_vault(
     tools: &MediaTools,
     source_path: &Path,
@@ -1490,6 +1722,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn split_generates_every_part_unless_some_are_picked() {
+        let plan = plan_60s_splits(145.0).expect("2m25s splits");
+
+        assert_eq!(select_split_segments(&plan, None), Ok(plan.clone()));
+        let picked = select_split_segments(&plan, Some(&[3, 1, 3])).expect("known parts");
+        let indexes: Vec<usize> = picked.iter().map(|seg| seg.index).collect();
+        assert_eq!(indexes, [1, 3]);
+        assert_eq!(
+            split_part_stem("clip", picked[1].index, plan.len()),
+            "clip_parte03"
+        );
+    }
+
+    #[test]
+    fn split_rejects_an_empty_or_unknown_part_selection() {
+        let plan = plan_60s_splits(145.0).expect("2m25s splits");
+
+        assert!(select_split_segments(&plan, Some(&[])).is_err());
+        assert!(select_split_segments(&plan, Some(&[4])).is_err());
+        assert!(select_split_segments(&plan, Some(&[0, 1])).is_err());
+    }
+
+    #[test]
+    fn filmstrip_frames_cover_the_whole_clip() {
+        assert_eq!(filmstrip_timestamp(160.0, 0), 5.0);
+        assert_eq!(filmstrip_timestamp(160.0, FILMSTRIP_FRAMES - 1), 155.0);
+        assert_eq!(filmstrip_index_at(160.0, 0.0), 0);
+        assert_eq!(filmstrip_index_at(160.0, 75.0), 7);
+        assert_eq!(filmstrip_index_at(160.0, 160.0), FILMSTRIP_FRAMES - 1);
+        assert_eq!(filmstrip_index_at(0.0, 10.0), 0);
+    }
+
+    #[test]
+    fn filmstrip_skips_missing_videos_and_out_of_range_frames() {
+        let tools = MediaTools::default();
+        let missing = Path::new("no-such-video.mp4");
+        let cache = Path::new("no-such-cache");
+
+        assert_eq!(filmstrip_frame(&tools, missing, cache, 60.0, 0), None);
+        assert_eq!(
+            filmstrip_frame(&tools, missing, cache, 60.0, FILMSTRIP_FRAMES),
+            None
+        );
+    }
+
+    #[test]
     fn parses_ytdlp_percentage_lines() {
         assert_eq!(parse_ytdlp_percent("DOCLIP_PCT: 42.5%"), Some(42.5));
         assert_eq!(parse_ytdlp_percent("DOCLIP_PCT: 100.0%"), Some(100.0));
@@ -1498,5 +1776,56 @@ mod tests {
             Some(67.8)
         );
         assert_eq!(parse_ytdlp_percent("[Merger] Merging formats"), None);
+    }
+
+    #[test]
+    fn audio_sources_and_out_of_range_trims_are_refused() {
+        assert!(ensure_video_source(Path::new("faixa.mp3")).is_err());
+        assert!(ensure_video_source(Path::new("faixa.wav")).is_err());
+        assert!(ensure_video_source(Path::new("clipe.mp4")).is_ok());
+
+        let trim = |end| TrimRange {
+            start_secs: 0.0,
+            end_secs: end,
+        };
+        assert!(ensure_trim_fits(trim(200.4), 200.0).is_ok());
+        assert!(ensure_trim_fits(trim(5000.0), 200.0).is_err());
+    }
+
+    const FORBIDDEN: &str = "ERROR: unable to download video data: HTTP Error 403: Forbidden";
+
+    /// Runs the retry loop over scripted outcomes (the last one repeats) and counts the attempts.
+    fn run_scripted(outcomes: &[Result<(), &'static str>]) -> (Result<(), &'static str>, usize) {
+        let mut attempts = 0;
+        let result = retry_on_http_403(
+            Duration::ZERO,
+            || {
+                let outcome = outcomes[attempts.min(outcomes.len() - 1)];
+                attempts += 1;
+                outcome
+            },
+            |run| matches!(run, Err(stderr) if is_http_403_error(stderr)),
+        );
+        (result, attempts)
+    }
+
+    #[test]
+    fn retries_http_403_up_to_five_attempts() {
+        assert_eq!(run_scripted(&[Err(FORBIDDEN)]), (Err(FORBIDDEN), 5));
+        assert!(format_ytdlp_error(FORBIDDEN, "https://youtu.be/x").contains("5 tentativas"));
+    }
+
+    #[test]
+    fn stops_retrying_once_an_attempt_succeeds() {
+        assert_eq!(
+            run_scripted(&[Err(FORBIDDEN), Err(FORBIDDEN), Ok(())]),
+            (Ok(()), 3)
+        );
+    }
+
+    #[test]
+    fn does_not_retry_other_failures() {
+        let private = "ERROR: [youtube] x: Private video";
+        assert_eq!(run_scripted(&[Err(private)]), (Err(private), 1));
     }
 }

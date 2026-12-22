@@ -15,6 +15,31 @@ use std::os::windows::process::CommandExt as _;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const PLAYBACK_FPS: f64 = 15.0;
+/// How far behind the picture may fall and still hurry to catch up with the sound.
+const MAX_CATCH_UP: Duration = Duration::from_secs(1);
+
+/// Decode resolution: small for the inline panel, up to 1080p when covering the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoQuality {
+    Inline,
+    Fullscreen,
+}
+
+impl VideoQuality {
+    const fn max_size(self) -> (f64, f64) {
+        match self {
+            Self::Inline => (512.0, 300.0),
+            Self::Fullscreen => (1920.0, 1080.0),
+        }
+    }
+
+    const fn unknown_source_size(self) -> (f64, f64) {
+        match self {
+            Self::Inline => (480.0, 270.0),
+            Self::Fullscreen => (1280.0, 720.0),
+        }
+    }
+}
 
 /// Latest decoded BGRA frame ready for GPUI rendering.
 pub struct DecodedFrame {
@@ -37,6 +62,7 @@ pub struct LiveVideoStream {
     paused_flag: Arc<AtomicBool>,
     speed_x100: Arc<AtomicU32>,
     slot: Arc<Mutex<SharedSlot>>,
+    quality: VideoQuality,
 }
 
 impl LiveVideoStream {
@@ -48,13 +74,14 @@ impl LiveVideoStream {
         source_width: u32,
         source_height: u32,
         speed: f32,
+        quality: VideoQuality,
     ) -> Self {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let paused_flag = Arc::new(AtomicBool::new(false));
         let speed_x100 = Arc::new(AtomicU32::new((speed * 100.0).round() as u32));
         let slot = Arc::new(Mutex::new(SharedSlot::default()));
 
-        let (out_w, out_h) = compute_preview_dimensions(source_width, source_height);
+        let (out_w, out_h) = compute_preview_dimensions(source_width, source_height, quality);
 
         let stop_bg = Arc::clone(&stop_flag);
         let paused_bg = Arc::clone(&paused_flag);
@@ -83,7 +110,13 @@ impl LiveVideoStream {
             paused_flag,
             speed_x100,
             slot,
+            quality,
         }
+    }
+
+    #[must_use]
+    pub const fn quality(&self) -> VideoQuality {
+        self.quality
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -125,15 +158,14 @@ impl Drop for LiveVideoStream {
     }
 }
 
-/// Computes an even preview resolution fitting cleanly within `512x320` while keeping aspect ratio.
-fn compute_preview_dimensions(src_w: u32, src_h: u32) -> (u32, u32) {
+/// Computes an even decode resolution fitting within the quality limit while keeping aspect ratio.
+fn compute_preview_dimensions(src_w: u32, src_h: u32, quality: VideoQuality) -> (u32, u32) {
     let (sw, sh) = if src_w >= 16 && src_h >= 16 {
         (src_w as f64, src_h as f64)
     } else {
-        (480.0, 270.0)
+        quality.unknown_source_size()
     };
-    let max_w = 512.0;
-    let max_h = 300.0;
+    let (max_w, max_h) = quality.max_size();
     let scale = (max_w / sw).min(max_h / sh).min(1.0);
     let mut w = ((sw * scale).round() as u32).max(64);
     let mut h = ((sh * scale).round() as u32).max(64);
@@ -190,12 +222,14 @@ fn run_decoder_thread(
 
     let frame_bytes = (width as usize) * (height as usize) * 4;
     let mut seq = 0u64;
-    let mut last_tick = Instant::now();
+    // When the previous frame was due. Pacing against it, and not against the moment the sleep
+    // really ended, keeps the picture from drifting away from the sound in long videos.
+    let mut last_due: Option<Instant> = None;
 
     while !stop.load(Ordering::Relaxed) {
         while paused.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(25));
-            last_tick = Instant::now();
+            last_due = None;
         }
         if stop.load(Ordering::Relaxed) {
             break;
@@ -216,11 +250,16 @@ fn run_decoder_thread(
         // Pace frame delivery according to live playback speed (0.5x .. 2.0x)
         let rate = (f64::from(speed_x100.load(Ordering::Relaxed)) / 100.0).clamp(0.25, 2.0);
         let target_frame_dur = Duration::from_secs_f64(1.0 / (PLAYBACK_FPS * rate));
-        let elapsed = last_tick.elapsed();
-        if elapsed < target_frame_dur {
-            std::thread::sleep(target_frame_dur - elapsed);
+        let now = Instant::now();
+        // A long gap means the computer slept, and the sound did not advance either.
+        let due = last_due
+            .map(|last| last + target_frame_dur)
+            .filter(|due| now.saturating_duration_since(*due) < MAX_CATCH_UP)
+            .unwrap_or(now);
+        if let Some(early) = due.checked_duration_since(now) {
+            std::thread::sleep(early);
         }
-        last_tick = Instant::now();
+        last_due = Some(due);
 
         if let Ok(mut g) = slot.lock() {
             g.latest = Some(DecodedFrame {
@@ -235,5 +274,22 @@ fn run_decoder_thread(
     let _ = child.wait();
     if let Ok(mut g) = slot.lock() {
         g.ended = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{VideoQuality, compute_preview_dimensions};
+
+    #[test]
+    fn fullscreen_decodes_up_to_1080p_without_upscaling() {
+        let inline = compute_preview_dimensions(3840, 2160, VideoQuality::Inline);
+        assert_eq!(inline, (512, 288));
+        let full = compute_preview_dimensions(3840, 2160, VideoQuality::Fullscreen);
+        assert_eq!(full, (1920, 1080));
+        let vertical = compute_preview_dimensions(1080, 1920, VideoQuality::Fullscreen);
+        assert_eq!(vertical, (608, 1080));
+        let small = compute_preview_dimensions(640, 360, VideoQuality::Fullscreen);
+        assert_eq!(small, (640, 360));
     }
 }

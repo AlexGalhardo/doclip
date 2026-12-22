@@ -3,6 +3,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::api;
 
+/// A 2 h 1080p video easily reaches several GB; multipart bodies are streamed to disk.
+const MEDIA_UPLOAD_LIMIT_MB: usize = 8 * 1024;
+
 pub fn routes(route: &mut Router) {
     route.prefix("/v1").group(|v1| {
         v1.get("/state", api::state);
@@ -25,7 +28,7 @@ pub fn routes(route: &mut Router) {
         v1.delete("/categories/{id}", api::delete_category);
 
         v1.post("/assets/upload", api::upload_media_asset)
-            .middleware(LimitUploads::megabytes(500));
+            .middleware(LimitUploads::megabytes(MEDIA_UPLOAD_LIMIT_MB));
         v1.post("/assets/compress", api::compress_assets);
         v1.post("/assets/{id}/move", api::move_asset);
         v1.post("/assets/{id}/extract-mp3", api::extract_asset_mp3);
@@ -38,9 +41,9 @@ pub fn routes(route: &mut Router) {
         v1.get("/downloads/jobs/{id}", api::download_job_status);
         v1.post("/edit-video", api::edit_video_from_vault);
         v1.post("/edit-video/upload", api::edit_video_upload)
-            .middleware(LimitUploads::megabytes(500));
+            .middleware(LimitUploads::megabytes(MEDIA_UPLOAD_LIMIT_MB));
         v1.post("/split-60s", api::split60_from_vault);
         v1.post("/split-60s/upload", api::split60_upload)
-            .middleware(LimitUploads::megabytes(500));
+            .middleware(LimitUploads::megabytes(MEDIA_UPLOAD_LIMIT_MB));
     });
 }

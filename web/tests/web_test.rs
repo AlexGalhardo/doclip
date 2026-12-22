@@ -217,7 +217,9 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             "zoom_pct": 120,
             "fullscreen": true,
             "auto_upgrade": false,
-            "lang": "pt"
+            "lang": "pt",
+            "volume_pct": 180,
+            "accent": "purple"
         }))
         .await;
     prefs_put.assert_ok();
@@ -226,6 +228,8 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     assert_eq!(prefs_json["prefs"]["fullscreen"], true);
     assert_eq!(prefs_json["prefs"]["auto_upgrade"], false);
     assert_eq!(prefs_json["prefs"]["lang"], "pt");
+    assert_eq!(prefs_json["prefs"]["volume_pct"], 100);
+    assert_eq!(prefs_json["prefs"]["accent"], "purple");
 
     // 8. Subfolder creation (max 2 levels) + History API
     let games_create = application

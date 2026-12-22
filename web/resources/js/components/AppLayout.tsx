@@ -35,6 +35,8 @@ import {
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { useDisplayProfile } from "../display";
+import { useAccent } from "../accent";
+import { closeSession, isSessionPlaying, miniKind, usePlayerSession } from "../playerSession";
 
 interface AppLayoutProps {
     active: string;
@@ -79,10 +81,20 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
 
     // Automatic background monitor/viewport detection -> adaptive typography + layout tokens.
     const display = useDisplayProfile();
+    useAccent(shared);
     const zoomPct = shared.prefs?.zoom_pct ?? 100;
     const theme = shared.prefs?.theme ?? "dark";
     const lang = normalizeLang(shared.prefs?.lang);
     const dark = theme !== "light";
+
+    // Reserve the room taken by the mini player so it never hides page content.
+    const mini = miniKind(usePlayerSession());
+    const miniPadding = mini === "audio" ? "pb-24" : mini === "video" ? "pb-80" : "";
+    const sidebarWidth = sideMin ? display.sidebarMinPx : display.sidebarPx;
+
+    useEffect(() => {
+        document.documentElement.style.setProperty("--app-sidebar-w", `${sidebarWidth}px`);
+    }, [sidebarWidth]);
 
     const navLinks = [
         { id: "vault", label: t(lang, "nav.home"), href: "/vault", icon: FolderKanban },
@@ -177,8 +189,10 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
         events.forEach((ev) => window.addEventListener(ev, touch, { passive: true }));
 
         const interval = window.setInterval(() => {
+            if (isSessionPlaying()) touch();
             if (!triggered && Date.now() - lastActive >= timeoutMs) {
                 triggered = true;
+                closeSession();
                 router.post("/logout");
             }
         }, 15_000);
@@ -206,6 +220,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
     }, [zoomPct, dark, display.baseFontPx, display.tier]);
 
     const handleLogout = () => {
+        closeSession();
         router.post("/logout");
     };
 
@@ -249,6 +264,17 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                                 <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
                             )}
                             <span>{toast.message}</span>
+                            {toast.action && (
+                                <a
+                                    href={toast.action.href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => dismissToast(toast.id)}
+                                    className="shrink-0 rounded bg-black/20 px-2 py-0.5 font-bold underline hover:bg-black/30"
+                                >
+                                    {toast.action.label}
+                                </a>
+                            )}
                         </div>
                         <button
                             type="button"
@@ -266,7 +292,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                 className={`${
                     mobileMenuOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden lg:flex"
                 } shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/95 text-slate-100 backdrop-blur transition-all duration-150`}
-                style={{ width: sideMin ? display.sidebarMinPx : display.sidebarPx }}
+                style={{ width: sidebarWidth }}
             >
                 <div
                     className={`flex items-center border-b border-slate-800 px-3 py-4 ${
@@ -446,7 +472,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
             </aside>
 
             {/* Main area */}
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className={`flex min-w-0 flex-1 flex-col ${miniPadding}`}>
                 <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-950/90 px-4 py-3.5 text-white backdrop-blur lg:px-8">
                     <div className="flex items-center gap-3">
                         <button

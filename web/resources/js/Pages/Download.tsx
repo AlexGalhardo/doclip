@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { MediaPreview } from "../components/MediaPreview";
+import { pathOf } from "../playerQueue";
+import { sessionAssetOn } from "../playerSession";
 import {
     Category,
     MediaAsset,
@@ -26,6 +28,7 @@ import {
     sanitizeFilename,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { useDisplayProfile } from "../display";
 
 interface DownloadPageProps {
     platform: string;
@@ -49,9 +52,10 @@ export default function Download({
     categories,
     recent_assets,
 }: DownloadPageProps) {
-    const { props } = usePage<{ [key: string]: unknown }>();
+    const { props, url: pageUrl } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
+    const { ultrawide } = useDisplayProfile();
 
     const [url, setUrl] = useState("");
     const [customName, setCustomName] = useState("");
@@ -69,7 +73,7 @@ export default function Download({
 
     // Reset video preview and form context whenever switching sidebar platform links.
     useEffect(() => {
-        setPreviewAsset(null);
+        setPreviewAsset(sessionAssetOn(recent_assets, pathOf(pageUrl)));
         setRemotePreview(null);
         setUrl("");
         setCustomName("");
@@ -239,20 +243,310 @@ export default function Download({
                     {cookiesFile || cookiesBrowser ? "Cookies: Active" : "Cookies: Auto"}
                 </button>
             )}
-            <button
-                type="button"
-                disabled={busy || vaults.length === 0}
-                onClick={() => void runDownload()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-500 disabled:opacity-50"
-            >
-                <DownloadIcon className="h-3.5 w-3.5" />
-                {stage.kind === "stage1"
-                    ? "Inspecting..."
-                    : stage.kind === "stage2"
-                      ? `Saving ${stage.percent.toFixed(0)}%`
-                      : "Save to Vault"}
-            </button>
+            {!ultrawide && (
+                <button
+                    type="button"
+                    disabled={busy || vaults.length === 0}
+                    onClick={() => void runDownload()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-500 disabled:opacity-50"
+                >
+                    <DownloadIcon className="h-3.5 w-3.5" />
+                    {stage.kind === "stage1"
+                        ? "Inspecting..."
+                        : stage.kind === "stage2"
+                          ? `Saving ${stage.percent.toFixed(0)}%`
+                          : "Save to Vault"}
+                </button>
+            )}
         </>
+    );
+
+    const urlInput = (
+        <div className="relative flex-1">
+            <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+                id="dl-url"
+                type="url"
+                required
+                value={url}
+                aria-label={t(lang, "dl.link_label")}
+                title="Paste the full video URL from this platform (maximum 2 hours duration)"
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder={placeholder}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-4 pl-10 font-mono text-sm text-white outline-none focus:border-indigo-500"
+            />
+        </div>
+    );
+
+    const submitButton = (
+        <button
+            type="submit"
+            disabled={busy || vaults.length === 0}
+            className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50 ${
+                ultrawide ? "w-full py-3.5" : "py-2.5"
+            }`}
+        >
+            <DownloadIcon className="h-4 w-4" />
+            {stage.kind === "stage1"
+                ? "Reading URL..."
+                : stage.kind === "stage2"
+                  ? `${stage.percent.toFixed(0)}%`
+                  : ultrawide
+                    ? t(lang, "dl.download")
+                    : `Download (.${format})`}
+        </button>
+    );
+
+    const formFields = (
+        <>
+            <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <div className="mb-1.5 flex items-center gap-1.5">
+                        <label className="block text-xs font-medium text-slate-400">
+                            {t(lang, "dl.name_label")}
+                        </label>
+                        <span
+                            title={t(lang, "dl.name_tooltip")}
+                            aria-label={t(lang, "dl.name_tooltip")}
+                            className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-200"
+                        >
+                            <Info className="h-3.5 w-3.5" />
+                        </span>
+                    </div>
+                    <input
+                        type="text"
+                        required
+                        value={customName}
+                        title={t(lang, "dl.name_tooltip")}
+                        onChange={(e) => setCustomName(e.target.value)}
+                        placeholder="gta6_trailer_reaction"
+                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
+                    />
+                </div>
+
+                <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                        Output Format
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setFormat("mp4")}
+                            className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
+                                format === "mp4"
+                                    ? "border-indigo-500 bg-indigo-600 text-white"
+                                    : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                            }`}
+                        >
+                            MP4 Video
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setFormat("mp3")}
+                            className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
+                                format === "mp3"
+                                    ? "border-indigo-500 bg-indigo-600 text-white"
+                                    : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                            }`}
+                        >
+                            MP3 Audio
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                        {t(lang, "dl.vault_label")}
+                    </label>
+                    <select
+                        value={vaultId}
+                        onChange={(e) => setVaultId(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
+                    >
+                        {vaults.map((v) => (
+                            <option key={v.id} value={v.id}>
+                                exports/{v.name}/
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                        Linked Category
+                    </label>
+                    <select
+                        value={categoryId}
+                        onChange={(e) => setCategoryId(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-semibold text-white outline-none focus:border-indigo-500"
+                    >
+                        {categories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                                {cat.name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+
+            {/* Compact Destination Path Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5">
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                        <FolderCheck className="h-3.5 w-3.5" />
+                        {t(lang, "dl.dest_label")}
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-xs text-slate-200">
+                        {fullDestinationPath}
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    onClick={copyDest}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                >
+                    <Copy className="h-3 w-3" /> {t(lang, "btn.copy_path")}
+                </button>
+            </div>
+        </>
+    );
+
+    const cookiesPanel =
+        platform === "reddit" && showCookies && (
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950 p-3.5">
+                <div className="text-xs font-semibold text-white">
+                    {t(lang, "reddit.auth_title")}
+                </div>
+                <p className="text-xs text-slate-400">
+                    Export reddit.com cookies via &quot;Get cookies.txt LOCALLY&quot;
+                    or pick a browser profile (applied only to Reddit URLs).
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {["", "firefox", "chrome", "edge", "brave"].map((b) => (
+                        <button
+                            key={b || "none"}
+                            type="button"
+                            onClick={() => saveCookiesPrefs(b, "")}
+                            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                                cookiesBrowser === b && !cookiesFile
+                                    ? "bg-indigo-600 text-white"
+                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                            }`}
+                        >
+                            {b || "none"}
+                        </button>
+                    ))}
+                </div>
+                <div className="flex items-center gap-2">
+                    <input
+                        type="text"
+                        value={cookiesFile}
+                        onChange={(e) => setCookiesFile(e.target.value)}
+                        placeholder="C:\path\to\cookies.txt"
+                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-indigo-500"
+                    />
+                    <button
+                        type="button"
+                        onClick={() => saveCookiesPrefs("", cookiesFile)}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                    >
+                        Save
+                    </button>
+                </div>
+            </div>
+        );
+
+    const progressPanel =
+        busy && (
+            <div className="space-y-2 border-t border-slate-800 pt-4">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                    <span className="text-white">
+                        {stage.kind === "stage2"
+                            ? "Downloading via yt-dlp + FFmpeg mux"
+                            : "Inspecting source URL metadata..."}
+                    </span>
+                    <span className="font-mono text-slate-300">
+                        {barPct.toFixed(0)}%
+                    </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                        className="h-full rounded-full bg-indigo-500 transition-all duration-200"
+                        style={{ width: `${barPct}%` }}
+                    />
+                </div>
+                <p className="text-xs text-slate-400">
+                    Validating strict 2-hour (7200s) ceiling and SQLite name
+                    uniqueness.
+                </p>
+            </div>
+        );
+
+    const historyCard = (
+        <div className="sticky top-24 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+            <div className="mb-4 flex items-baseline justify-between">
+                <h3 className="text-sm font-bold text-white">
+                    {t(lang, ultrawide ? "dl.history_title" : "dl.recent")} ·{" "}
+                        {platform_label}
+                </h3>
+                <span className="text-xs text-slate-400">
+                    {recent_assets.length} saved
+                </span>
+            </div>
+
+            {recent_assets.length === 0 ? (
+                <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400">
+                    No downloads from {platform_label} yet. Paste a link above to
+                    save your first clip.
+                </div>
+            ) : (
+                <div className="space-y-2">
+                    {recent_assets.map((item) => {
+                        const selected = previewAsset?.id === item.id;
+                        return (
+                            <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                    setRemotePreview(null);
+                                    setPreviewAsset(item);
+                                }}
+                                className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
+                                    selected
+                                        ? "border-indigo-500 bg-indigo-600 text-white"
+                                        : "border-slate-800 bg-slate-950 hover:border-slate-700"
+                                }`}
+                            >
+                                <div className="min-w-0 flex-1">
+                                    <div className="truncate font-mono text-xs font-semibold">
+                                        {item.file_name}
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] opacity-75">
+                                        <span>{item.vault_name}</span>
+                                        <span className="inline-flex items-center gap-1">
+                                            <Clock className="h-3 w-3" />
+                                            {formatDuration(item.duration_secs)}
+                                        </span>
+                                        <span className="inline-flex items-center gap-1">
+                                            <HardDrive className="h-3 w-3" />
+                                            {formatBytes(item.size_bytes)}
+                                        </span>
+                                        <span className="inline-flex items-center gap-1">
+                                            <Calendar className="h-3 w-3" />
+                                            {item.created_at}
+                                        </span>
+                                    </div>
+                                </div>
+                                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold">
+                                    <Play className="h-3 w-3" />
+                                    {t(lang, "btn.watch")}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
     );
 
     return (
@@ -262,293 +556,63 @@ export default function Download({
             subtitle={t(lang, "sub.download")}
             headerActions={headerActions}
         >
-            <form onSubmit={handleDownload} className="space-y-5">
-                {/* Full-Width URL Command Bar (Clean v0.7.0) */}
-                <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 sm:flex-row sm:items-center">
-                    <div className="relative flex-1">
-                        <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                        <input
-                            type="url"
-                            required
-                            value={url}
-                            title="Paste the full video URL from this platform (maximum 10 minutes duration)"
-                            onChange={(e) => setUrl(e.target.value)}
-                            placeholder={placeholder}
-                            className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-4 pl-10 font-mono text-sm text-white outline-none focus:border-indigo-500"
+            {ultrawide ? (
+                <form
+                    onSubmit={handleDownload}
+                    className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1.55fr)] items-start gap-5"
+                >
+                    <div>{historyCard}</div>
+                    <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                        <h3 className="text-base font-bold text-white">{t(lang, "dl.new_title")}</h3>
+                        <div>
+                            <label
+                                htmlFor="dl-url"
+                                className="mb-1.5 block text-xs font-medium text-slate-400"
+                            >
+                                {t(lang, "dl.link_label")}
+                            </label>
+                            {urlInput}
+                        </div>
+                        {formFields}
+                        {submitButton}
+                        {progressPanel}
+                        {cookiesPanel}
+                    </div>
+                    <div className="sticky top-24 min-w-0">
+                        <MediaPreview
+                            asset={previewAsset}
+                            queue={recent_assets}
+                            remotePreview={remotePreview}
                         />
                     </div>
-                    <button
-                        type="submit"
-                        disabled={busy || vaults.length === 0}
-                        className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
-                    >
-                        <DownloadIcon className="h-4 w-4" />
-                        {stage.kind === "stage1"
-                            ? "Reading URL..."
-                            : stage.kind === "stage2"
-                              ? `${stage.percent.toFixed(0)}%`
-                              : `Download (.${format})`}
-                    </button>
-                </div>
-
-                {/* Main 2-Column Split Workbench */}
-                <div className="grid gap-5 xl:grid-cols-12">
-                    {/* Left Workbench: Save Metadata (Name, Format, Vertical Dropdowns, Path) FIRST -> Video Preview LAST */}
-                    <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 xl:col-span-7">
-                        {/* 2x2 Structured Form Grid */}
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <div>
-                                <div className="mb-1.5 flex items-center gap-1.5">
-                                    <label className="block text-xs font-medium text-slate-400">
-                                        {t(lang, "dl.name_label")}
-                                    </label>
-                                    <span
-                                        title={t(lang, "dl.name_tooltip")}
-                                        aria-label={t(lang, "dl.name_tooltip")}
-                                        className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-200"
-                                    >
-                                        <Info className="h-3.5 w-3.5" />
-                                    </span>
-                                </div>
-                                <input
-                                    type="text"
-                                    required
-                                    value={customName}
-                                    title={t(lang, "dl.name_tooltip")}
-                                    onChange={(e) => setCustomName(e.target.value)}
-                                    placeholder="gta6_trailer_reaction"
-                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                                    Output Format
-                                </label>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormat("mp4")}
-                                        className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
-                                            format === "mp4"
-                                                ? "border-indigo-500 bg-indigo-600 text-white"
-                                                : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                                        }`}
-                                    >
-                                        MP4 Video
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormat("mp3")}
-                                        className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
-                                            format === "mp3"
-                                                ? "border-indigo-500 bg-indigo-600 text-white"
-                                                : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                                        }`}
-                                    >
-                                        MP3 Audio
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                                    {t(lang, "dl.vault_label")}
-                                </label>
-                                <select
-                                    value={vaultId}
-                                    onChange={(e) => setVaultId(Number(e.target.value))}
-                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
-                                >
-                                    {vaults.map((v) => (
-                                        <option key={v.id} value={v.id}>
-                                            exports/{v.name}/
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                                    Linked Category
-                                </label>
-                                <select
-                                    value={categoryId}
-                                    onChange={(e) => setCategoryId(Number(e.target.value))}
-                                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-semibold text-white outline-none focus:border-indigo-500"
-                                >
-                                    {categories.map((cat) => (
-                                        <option key={cat.id} value={cat.id}>
-                                            {cat.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
-
-                        {/* Compact Destination Path Bar */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5">
-                            <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                                    <FolderCheck className="h-3.5 w-3.5" />
-                                    {t(lang, "dl.dest_label")}
-                                </div>
-                                <div className="mt-0.5 truncate font-mono text-xs text-slate-200">
-                                    {fullDestinationPath}
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={copyDest}
-                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
-                            >
-                                <Copy className="h-3 w-3" /> {t(lang, "btn.copy_path")}
-                            </button>
-                        </div>
-
-                        {/* Reddit Cookies Section */}
-                        {platform === "reddit" && showCookies && (
-                            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950 p-3.5">
-                                <div className="text-xs font-semibold text-white">
-                                    {t(lang, "reddit.auth_title")}
-                                </div>
-                                <p className="text-xs text-slate-400">
-                                    Export reddit.com cookies via &quot;Get cookies.txt LOCALLY&quot;
-                                    or pick a browser profile (applied only to Reddit URLs).
-                                </p>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    {["", "firefox", "chrome", "edge", "brave"].map((b) => (
-                                        <button
-                                            key={b || "none"}
-                                            type="button"
-                                            onClick={() => saveCookiesPrefs(b, "")}
-                                            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                                                cookiesBrowser === b && !cookiesFile
-                                                    ? "bg-indigo-600 text-white"
-                                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
-                                            }`}
-                                        >
-                                            {b || "none"}
-                                        </button>
-                                    ))}
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <input
-                                        type="text"
-                                        value={cookiesFile}
-                                        onChange={(e) => setCookiesFile(e.target.value)}
-                                        placeholder="C:\path\to\cookies.txt"
-                                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-indigo-500"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => saveCookiesPrefs("", cookiesFile)}
-                                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                                    >
-                                        Save
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Live Progress Bar */}
-                        {busy && (
-                            <div className="space-y-2 border-t border-slate-800 pt-4">
-                                <div className="flex items-center justify-between text-xs font-semibold">
-                                    <span className="text-white">
-                                        {stage.kind === "stage2"
-                                            ? "Downloading via yt-dlp + FFmpeg mux"
-                                            : "Inspecting source URL metadata..."}
-                                    </span>
-                                    <span className="font-mono text-slate-300">
-                                        {barPct.toFixed(0)}%
-                                    </span>
-                                </div>
-                                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                                    <div
-                                        className="h-full rounded-full bg-indigo-500 transition-all duration-200"
-                                        style={{ width: `${barPct}%` }}
-                                    />
-                                </div>
-                                <p className="text-xs text-slate-400">
-                                    Validating strict 10-minute (600s) ceiling and SQLite name
-                                    uniqueness.
-                                </p>
-                            </div>
-                        )}
-
-                        {/* Video Preview LAST (at the bottom below save metadata and destination path) */}
-                        <MediaPreview asset={previewAsset} remotePreview={remotePreview} />
+                </form>
+            ) : (
+                <form onSubmit={handleDownload} className="space-y-5">
+                    {/* Full-Width URL Command Bar (Clean v0.7.0) */}
+                    <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 sm:flex-row sm:items-center">
+                        {urlInput}
+                        {submitButton}
                     </div>
 
-                    {/* Right Column: Recent Multi-Platform Saves Feed */}
-                    <div className="xl:col-span-5">
-                        <div className="sticky top-24 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-                            <div className="mb-4 flex items-baseline justify-between">
-                                <h3 className="text-sm font-bold text-white">
-                                    {t(lang, "dl.recent")} · {platform_label}
-                                </h3>
-                                <span className="text-xs text-slate-400">
-                                    {recent_assets.length} saved
-                                </span>
-                            </div>
-
-                            {recent_assets.length === 0 ? (
-                                <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400">
-                                    No downloads from {platform_label} yet. Paste a link above to
-                                    save your first clip.
-                                </div>
-                            ) : (
-                                <div className="space-y-2">
-                                    {recent_assets.map((item) => {
-                                        const selected = previewAsset?.id === item.id;
-                                        return (
-                                            <button
-                                                key={item.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setRemotePreview(null);
-                                                    setPreviewAsset(item);
-                                                }}
-                                                className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
-                                                    selected
-                                                        ? "border-indigo-500 bg-indigo-600 text-white"
-                                                        : "border-slate-800 bg-slate-950 hover:border-slate-700"
-                                                }`}
-                                            >
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="truncate font-mono text-xs font-semibold">
-                                                        {item.file_name}
-                                                    </div>
-                                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] opacity-75">
-                                                        <span>{item.vault_name}</span>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <Clock className="h-3 w-3" />
-                                                            {formatDuration(item.duration_secs)}
-                                                        </span>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <HardDrive className="h-3 w-3" />
-                                                            {formatBytes(item.size_bytes)}
-                                                        </span>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <Calendar className="h-3 w-3" />
-                                                            {item.created_at}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold">
-                                                    <Play className="h-3 w-3" />
-                                                    {t(lang, "btn.watch")}
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
+                    {/* Main 2-Column Split Workbench */}
+                    <div className="grid gap-5 xl:grid-cols-12">
+                        {/* Left Workbench: Save Metadata FIRST -> Video Preview LAST */}
+                        <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 xl:col-span-7">
+                            {formFields}
+                            {cookiesPanel}
+                            {progressPanel}
+                            <MediaPreview
+                                asset={previewAsset}
+                                queue={recent_assets}
+                                remotePreview={remotePreview}
+                            />
                         </div>
+
+                        {/* Right Column: Recent Multi-Platform Saves Feed */}
+                        <div className="xl:col-span-5">{historyCard}</div>
                     </div>
-                </div>
-            </form>
+                </form>
+            )}
         </AppLayout>
     );
 }

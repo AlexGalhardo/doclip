@@ -16,6 +16,9 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
         .with_middleware(|middleware, _| {
+            // The framework only trusts `localhost`, so the address printed at startup got a 400.
+            // Other hosts stay refused while `/api/v1` has no authentication.
+            middleware.trust_hosts(["localhost", "127.0.0.1"]);
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });

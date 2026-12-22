@@ -11,6 +11,8 @@ pub mod media;
 pub mod services;
 #[path = "../../shared/store.rs"]
 pub mod store;
+#[path = "../../shared/telemetry.rs"]
+pub mod telemetry;
 pub mod ui;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -5,7 +5,7 @@ use laravel::inertia::{self, Props, RootPage, props};
 use laravel::view::Html;
 
 use crate::auth;
-use crate::domain::AuthSession;
+use crate::domain::{AccentColor, AuthSession};
 use crate::media;
 use crate::store;
 
@@ -41,13 +41,14 @@ impl inertia::Middleware for HandleInertiaRequests {
     fn root_view(&self, page: &RootPage<'_>) -> laravel::Result<Html> {
         let head = page.head();
         let body = page.body();
+        let version = crate::VERSION;
         Ok(Html::raw(format!(
             r#"<!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DoClip</title>
+    <title>DoClip {version}</title>
     <link rel="icon" type="image/png" href="/logo.png" />
     <link rel="apple-touch-icon" href="/logo.png" />
     <link rel="stylesheet" href="/assets/app.css" />
@@ -89,6 +90,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             build_display => crate::BUILD_DISPLAY,
             tools => tools,
             prefs => prefs,
+            accent_swatches => AccentColor::ALL.map(AccentColor::swatch),
             total_size_bytes => total_size_bytes,
         })
     }

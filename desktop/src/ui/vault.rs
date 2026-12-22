@@ -14,7 +14,7 @@ use crate::domain::{format_bytes, format_duration};
 use crate::i18n::tr;
 use crate::services::backend::reveal_in_explorer;
 use crate::ui::DoClipApp;
-use crate::ui::common::{accent_fg, indigo_soft};
+use crate::ui::common::{accent_fg, highlight, indigo_soft};
 use crate::ui::modals::ActiveModal;
 use crate::ui::preview::render_preview_panel;
 
@@ -126,6 +126,16 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
         _ => format!("Format: {}", tr(lang, "vault.all_formats")),
     };
     let open_dd = app.vault_ui.open_dropdown;
+    let dp = app.display_profile;
+    let type_scale = if dp.ultrawide { 1.2 } else { 1.0 };
+    let col = move |width: f32| px(width * type_scale);
+    let sidebar_w = if app.side_min {
+        dp.sidebar_min_w
+    } else {
+        dp.sidebar_w
+    };
+    let table_w = dp.width as f32 - sidebar_w - dp.page_pad_px * 2.0 - dp.home_preview_w - 16.0;
+    let narrow_table = table_w < 560.0;
     let active_asset = app.preview.asset.clone();
     let fg = theme.foreground;
     let active_row_bg = accent_fg(dark);
@@ -774,10 +784,13 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                             "ASSET NAME ({})",
                                             filtered_assets.len()
                                         )))
-                                        .child(div().w(px(110.)).child("FOLDER"))
-                                        .child(div().w(px(110.)).child("CATEGORY"))
-                                        .child(div().w(px(56.)).child("TIME"))
-                                        .child(div().w(px(74.)).child("SIZE")),
+                                        .when(!narrow_table, |header| {
+                                            header
+                                                .child(div().w(col(110.)).child("FOLDER"))
+                                                .child(div().w(col(110.)).child("CATEGORY"))
+                                        })
+                                        .child(div().w(col(56.)).child("TIME"))
+                                        .child(div().w(col(74.)).child("SIZE")),
                                 )
                                 .when(filtered_assets.is_empty(), |tbl| {
                                     tbl.child(
@@ -850,40 +863,46 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                                             .px_1()
                                                             .py_0p5()
                                                             .rounded_full()
-                                                            .bg(Hsla::from(rgb(0x1db954)))
+                                                            .bg(highlight(app.accent, dark).color)
                                                             .text_xs()
                                                             .font_bold()
-                                                            .text_color(gpui_kit::black())
+                                                            .text_color(highlight(app.accent, dark).foreground)
                                                             .child("✓"),
                                                     )
                                                 }),
                                         )
+                                        .when(!narrow_table, |row| {
+                                            row.child(
+                                                div()
+                                                    .w(col(110.))
+                                                    .text_xs()
+                                                    .text_color(if is_active {
+                                                        inv_muted
+                                                    } else {
+                                                        muted
+                                                    })
+                                                    .truncate()
+                                                    .child(asset.vault_name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(col(110.))
+                                                    .text_xs()
+                                                    .font_bold()
+                                                    .truncate()
+                                                    .child(asset.category_name.clone()),
+                                            )
+                                        })
                                         .child(
                                             div()
-                                                .w(px(110.))
-                                                .text_xs()
-                                                .text_color(if is_active { inv_muted } else { muted })
-                                                .truncate()
-                                                .child(asset.vault_name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .w(px(110.))
-                                                .text_xs()
-                                                .font_bold()
-                                                .truncate()
-                                                .child(asset.category_name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .w(px(56.))
+                                                .w(col(56.))
                                                 .text_xs()
                                                 .text_color(if is_active { inv_muted } else { muted })
                                                 .child(format_duration(asset.duration_secs)),
                                         )
                                         .child(
                                             div()
-                                                .w(px(74.))
+                                                .w(col(74.))
                                                 .text_xs()
                                                 .font_semibold()
                                                 .child(format_bytes(asset.size_bytes)),
@@ -894,7 +913,7 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                 // RIGHT PANE: Sticky YouTube-style Inspector + Metadata & 2x2 Action Grid
                 .child(
                     v_flex()
-                        .w(px(app.display_profile.side_panel_w))
+                        .w(px(app.display_profile.home_preview_w))
                         .flex_shrink_0()
                         .gap_3()
                         .child(render_preview_panel(app, cx))

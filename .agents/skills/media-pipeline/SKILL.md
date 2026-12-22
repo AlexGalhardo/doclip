@@ -1,6 +1,6 @@
 ---
 name: media-pipeline
-description: Operational guide for yt-dlp/youtube-dl downloads, Reddit/platform cookies auth, FFmpeg/FFprobe trim and visual crop, MP4-to-MP3 extraction, 10-minute ceiling, and 60-second Reels splitting.
+description: Operational guide for yt-dlp/youtube-dl downloads, Reddit/platform cookies auth, FFmpeg/FFprobe trim and visual crop, MP4-to-MP3 extraction, 2-hour ceiling, and 60-second Reels splitting.
 ---
 
 # Skill: Media Pipeline (`yt-dlp` & FFmpeg)
@@ -11,7 +11,7 @@ description: Operational guide for yt-dlp/youtube-dl downloads, Reddit/platform 
 2. **Enforce Domain Invariants Before Running External Processes:**
    - Validate platform URL via `MediaPlatform::validate_url`.
    - Validate asset name (`4..=128` chars, unified `title == disk file_stem`) via `validate_asset_name` and check global uniqueness via `store::assert_unique_asset_name`.
-   - Enforce the strict **10-minute (`600s`) ceiling** via `validate_duration` on both remote probe and local probe.
+   - Enforce the strict **2-hour (`7200s`) ceiling** via `validate_duration` on both remote probe and local probe.
 3. **Output Directory Structure:**
    - Save `.mp4` videos into `exports/<vault>/video/<stem>.mp4`.
    - Save `.mp3` audio files into `exports/<vault>/audio/<stem>.mp3`.

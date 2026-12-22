@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -13,12 +13,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::domain::{
-    CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, normalize_auto_logout_mins,
-    normalize_zoom_pct, parse_timestamp, sanitize_filename,
+    AccentColor, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange,
+    normalize_auto_logout_mins, normalize_volume_pct, normalize_zoom_pct, parse_timestamp,
+    sanitize_filename,
 };
 use crate::http::inertia::current_tools_status;
 use crate::media::{self, DownloadRequest, EditRequest, Split60Request};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
+use crate::telemetry;
 
 #[derive(Debug, Clone, Serialize)]
 struct DownloadJobState {
@@ -41,7 +43,16 @@ struct CachedUpdateCheck {
 static UPDATE_CHECK_CACHE: LazyLock<Mutex<Option<CachedUpdateCheck>>> =
     LazyLock::new(|| Mutex::new(None));
 
-fn archive_uploaded_file(uploaded: &UploadedFile) -> PathBuf {
+/// Keeps an upload under `uploads/`, off the async threads: it can have several GB.
+async fn archive_uploaded_file(uploaded: &UploadedFile) -> PathBuf {
+    let uploaded = uploaded.clone();
+    let received = uploaded.path().to_path_buf();
+    tokio::task::spawn_blocking(move || move_to_uploads(&uploaded))
+        .await
+        .unwrap_or(received)
+}
+
+fn move_to_uploads(uploaded: &UploadedFile) -> PathBuf {
     let db_path = resolve_db_path();
     let uploads_dir = store::resolve_uploads_dir(&db_path);
     let _ = std::fs::create_dir_all(&uploads_dir);
@@ -57,20 +68,42 @@ fn archive_uploaded_file(uploaded: &UploadedFile) -> PathBuf {
     let safe_stem = sanitize_filename(stem, "upload");
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
     let dest = uploads_dir.join(format!("{safe_stem}_{stamp}.{ext}"));
-    if std::fs::copy(uploaded.path(), &dest).is_ok() {
-        dest
-    } else {
-        uploaded.path().to_path_buf()
+    // Moving avoids a second copy of the file; it only works on the same drive.
+    if std::fs::rename(uploaded.path(), &dest).is_ok()
+        || std::fs::copy(uploaded.path(), &dest).is_ok()
+    {
+        return dest;
     }
+    // A copy cut short by a full disk would only waste more of it.
+    let _ = std::fs::remove_file(&dest);
+    uploaded.path().to_path_buf()
+}
+
+/// Long FFmpeg runs can outlive the browser's request timeout. Detaching lets the work finish and
+/// record its assets even when the client disconnects.
+async fn run_detached(work: impl Future<Output = Response> + Send + 'static) -> Response {
+    laravel::task::spawn(work)
+        .await
+        .unwrap_or_else(|err| json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))
 }
 
 fn json_err(status: StatusCode, msg: impl Into<String>) -> Response {
-    Json(json!({ "error": msg.into() }))
+    let msg = msg.into();
+    if status == StatusCode::INTERNAL_SERVER_ERROR {
+        telemetry::capture("server", &msg, |report| report);
+    }
+    Json(json!({ "error": msg }))
         .into_response()
         .with_status(status)
 }
 
-fn resolve_db_path() -> PathBuf {
+fn file_stem(path: &Path) -> &str {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default()
+}
+
+pub(crate) fn resolve_db_path() -> PathBuf {
     std::env::var("DOCLIP_DB_PATH")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -78,7 +111,7 @@ fn resolve_db_path() -> PathBuf {
         .unwrap_or_else(store::resolve_default_db_path)
 }
 
-async fn resolve_tools() -> media::MediaTools {
+pub(crate) async fn resolve_tools() -> media::MediaTools {
     let prefs = store::load_prefs().await.unwrap_or_default();
     media::discover_tools_with_cookies(
         &prefs.yt_dlp_path,
@@ -142,12 +175,18 @@ pub struct UpdatePrefsPayload {
     #[serde(default)]
     pub auto_logout_mins: Option<u32>,
     #[serde(default)]
+    pub volume_pct: Option<u8>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub error_reports: Option<bool>,
+    #[serde(default)]
     pub yt_dlp_cookies_browser: Option<String>,
     #[serde(default)]
     pub yt_dlp_cookies_file: Option<String>,
 }
 
-/// Persists UI preferences (theme, lang, side_min, zoom, fullscreen, auto_upgrade, cookies).
+/// Persists UI preferences (theme, lang, side_min, zoom, fullscreen, auto_upgrade, volume, accent, cookies).
 pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Response {
     let mut prefs = store::load_prefs().await.unwrap_or_default();
     if let Some(theme) = payload.theme {
@@ -174,6 +213,15 @@ pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Re
     }
     if let Some(mins) = payload.auto_logout_mins {
         prefs.auto_logout_mins = normalize_auto_logout_mins(mins);
+    }
+    if let Some(pct) = payload.volume_pct {
+        prefs.volume_pct = normalize_volume_pct(pct);
+    }
+    if let Some(accent) = payload.accent {
+        prefs.accent = AccentColor::parse(&accent).unwrap_or_default();
+    }
+    if let Some(error_reports) = payload.error_reports {
+        prefs.error_reports = error_reports;
     }
     if let Some(browser) = payload.yt_dlp_cookies_browser {
         prefs.yt_dlp_cookies_browser = browser.trim().to_ascii_lowercase();
@@ -317,7 +365,9 @@ pub async fn check_updates(Query(query): Query<UpdateCheckQuery>) -> Response {
         .into_response();
     }
 
-    let fetched = tokio::task::spawn_blocking(fetch_github_latest_blocking).await;
+    let fetched =
+        tokio::task::spawn_blocking(|| telemetry::watch("update", fetch_github_latest_blocking()))
+            .await;
     match fetched {
         Ok(Ok(latest)) => {
             if let Ok(mut guard) = UPDATE_CHECK_CACHE.lock() {
@@ -348,7 +398,9 @@ pub async fn check_updates(Query(query): Query<UpdateCheckQuery>) -> Response {
 
 /// Downloads official `yt-dlp.exe` into `%LOCALAPPDATA%\DoClip\bin\yt-dlp.exe`.
 pub async fn install_ytdlp() -> Response {
-    let result = tokio::task::spawn_blocking(media::install_yt_dlp_windows).await;
+    let result =
+        tokio::task::spawn_blocking(|| telemetry::watch("update", media::install_yt_dlp_windows()))
+            .await;
     match result {
         Ok(Ok(path)) => Json(json!({
             "ok": true,
@@ -562,8 +614,15 @@ pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
     let video_path = PathBuf::from(&asset.file_path);
     let vault_dir = PathBuf::from(&vault.folder_path);
 
+    let title = asset.title.clone();
     let processed = match tokio::task::spawn_blocking(move || {
-        media::extract_audio_mp3(&tools, &video_path, &vault_dir, &clean_audio_stem)
+        telemetry::watch_media(
+            "mp3",
+            &tools,
+            &[&clean_audio_stem, &title],
+            &[],
+            media::extract_audio_mp3(&tools, &video_path, &vault_dir, &clean_audio_stem),
+        )
     })
     .await
     {
@@ -614,7 +673,7 @@ pub struct MediaUploadForm {
 
 /// Uploads a local video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...) or audio
 /// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a pre-created playlist OR without a
-/// playlist (defaults to `exports/outros/`), enforcing <= 10 min and auto-compressing via FFmpeg.
+/// playlist (defaults to `exports/outros/`), enforcing <= 2 h and auto-compressing via FFmpeg.
 pub async fn upload_media_asset(Valid(form): Valid<MediaUploadForm>) -> Response {
     let requested_vault_id = form
         .vault_id
@@ -634,7 +693,7 @@ pub async fn upload_media_asset(Valid(form): Valid<MediaUploadForm>) -> Response
             Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
         };
 
-    let archived_path = archive_uploaded_file(&form.media);
+    let archived_path = archive_uploaded_file(&form.media).await;
     let custom_name = form
         .custom_name
         .filter(|s| !s.trim().is_empty())
@@ -648,46 +707,62 @@ pub async fn upload_media_asset(Valid(form): Valid<MediaUploadForm>) -> Response
     let thumb_dir = store::resolve_thumb_dir(&db_path);
     let out_dir = PathBuf::from(&vault.folder_path);
 
-    let processed = match tokio::task::spawn_blocking(move || {
-        media::import_local_media_to_vault(
-            &tools,
-            &archived_path,
-            custom_name.as_deref(),
-            &out_dir,
-            &thumb_dir,
-        )
+    run_detached(async move {
+        let processed = match tokio::task::spawn_blocking(move || {
+            telemetry::watch_media(
+                "upload",
+                &tools,
+                &[
+                    custom_name.as_deref().unwrap_or_default(),
+                    file_stem(&archived_path),
+                ],
+                &[],
+                media::import_local_media_to_vault(
+                    &tools,
+                    &archived_path,
+                    custom_name.as_deref(),
+                    &out_dir,
+                    &thumb_dir,
+                ),
+            )
+        })
+        .await
+        {
+            Ok(Ok(res)) => res,
+            Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+            Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+        };
+
+        let record = NewAssetRecord {
+            vault_id: vault.id,
+            category_id,
+            title: processed.title,
+            file_name: processed.file_name,
+            file_path: processed.file_path.to_string_lossy().to_string(),
+            format: processed.format.extension().to_string(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: processed.duration_secs,
+            width: processed.width,
+            height: processed.height,
+            size_bytes: processed.size_bytes,
+            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
+        };
+        match store::create_asset_with_compressed(&record, processed.compressed).await {
+            Ok(id) => {
+                let asset = store::find_asset(id).await.ok().flatten();
+                Json(json!({ "ok": true, "asset": asset }))
+                    .into_response()
+                    .with_status(StatusCode::CREATED)
+            }
+            Err(err) => {
+                let err = err.to_string();
+                telemetry::capture("database", &err, |report| report);
+                json_err(StatusCode::UNPROCESSABLE_ENTITY, err)
+            }
+        }
     })
     .await
-    {
-        Ok(Ok(res)) => res,
-        Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
-        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-    };
-
-    let record = NewAssetRecord {
-        vault_id: vault.id,
-        category_id,
-        title: processed.title,
-        file_name: processed.file_name,
-        file_path: processed.file_path.to_string_lossy().to_string(),
-        format: processed.format.extension().to_string(),
-        platform: "local".into(),
-        source_url: String::new(),
-        duration_secs: processed.duration_secs,
-        width: processed.width,
-        height: processed.height,
-        size_bytes: processed.size_bytes,
-        thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-    };
-    match store::create_asset_with_compressed(&record, processed.compressed).await {
-        Ok(id) => {
-            let asset = store::find_asset(id).await.ok().flatten();
-            Json(json!({ "ok": true, "asset": asset }))
-                .into_response()
-                .with_status(StatusCode::CREATED)
-        }
-        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
-    }
 }
 
 #[derive(Deserialize, Default)]
@@ -732,9 +807,17 @@ pub async fn compress_assets(AxumJson(payload): AxumJson<CompressAssetsPayload>)
         };
         let path = PathBuf::from(&asset.file_path);
         let t = tools.clone();
-        let res =
-            tokio::task::spawn_blocking(move || media::compress_media_in_place(&t, &path, fmt))
-                .await;
+        let title = asset.title.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            telemetry::watch_media(
+                "compress",
+                &t,
+                &[&title],
+                &[("format", fmt.extension())],
+                media::compress_media_in_place(&t, &path, fmt),
+            )
+        })
+        .await;
         match res {
             Ok(Ok(info)) => {
                 let _ = store::mark_asset_compressed(
@@ -814,7 +897,16 @@ pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Res
     };
 
     let processed = match tokio::task::spawn_blocking(move || {
-        media::download_from_platform(&tools, &req)
+        telemetry::watch_media(
+            "download",
+            &tools,
+            &[&req.custom_name],
+            &[
+                ("platform", platform.as_str()),
+                ("format", format.extension()),
+            ],
+            media::download_from_platform(&tools, &req),
+        )
     })
     .await
     {
@@ -867,7 +959,17 @@ pub async fn probe_download(AxumJson(payload): AxumJson<ProbePayload>) -> Respon
     }
     let tools = resolve_tools().await;
     let url = payload.url.clone();
-    match tokio::task::spawn_blocking(move || media::probe_remote_url(&tools, &url)).await {
+    match tokio::task::spawn_blocking(move || {
+        telemetry::watch_media(
+            "probe",
+            &tools,
+            &[],
+            &[("platform", platform.as_str())],
+            media::probe_remote_url(&tools, &url),
+        )
+    })
+    .await
+    {
         Ok(Ok(probe)) => Json(json!({
             "title": probe.title,
             "duration_secs": probe.duration_secs,
@@ -925,7 +1027,8 @@ pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) ->
     let thumb_dir = store::resolve_thumb_dir(&db_path);
     let job_id_bg = job_id.clone();
 
-    tokio::spawn(async move {
+    // Not `tokio::spawn`: that drops the application context the store needs to save the asset.
+    laravel::task::spawn(async move {
         let req = DownloadRequest {
             platform,
             url: payload.url.clone(),
@@ -936,13 +1039,24 @@ pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) ->
         };
         let jid_progress = job_id_bg.clone();
         let res = tokio::task::spawn_blocking(move || {
-            media::download_from_platform_with_progress(&tools, &req, None, move |pct| {
-                if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
-                    && let Some(job) = jobs.get_mut(&jid_progress)
-                {
-                    job.percent = pct;
-                }
-            })
+            let result =
+                media::download_from_platform_with_progress(&tools, &req, None, move |pct| {
+                    if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
+                        && let Some(job) = jobs.get_mut(&jid_progress)
+                    {
+                        job.percent = pct;
+                    }
+                });
+            telemetry::watch_media(
+                "download",
+                &tools,
+                &[&req.custom_name],
+                &[
+                    ("platform", platform.as_str()),
+                    ("format", format.extension()),
+                ],
+                result,
+            )
         })
         .await;
 
@@ -975,11 +1089,13 @@ pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) ->
                         }
                     }
                     Err(err) => {
+                        let err = err.to_string();
+                        telemetry::capture("database", &err, |report| report);
                         if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
                             && let Some(job) = jobs.get_mut(&job_id_bg)
                         {
                             job.stage = "error".into();
-                            job.error = Some(err.to_string());
+                            job.error = Some(err);
                         }
                     }
                 }
@@ -993,11 +1109,13 @@ pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) ->
                 }
             }
             Err(err) => {
+                let err = err.to_string();
+                telemetry::capture("server", &err, |report| report);
                 if let Ok(mut jobs) = DOWNLOAD_JOBS.lock()
                     && let Some(job) = jobs.get_mut(&job_id_bg)
                 {
                     job.stage = "error".into();
-                    job.error = Some(err.to_string());
+                    job.error = Some(err);
                 }
             }
         }
@@ -1070,7 +1188,13 @@ async fn execute_edit(params: EditParams) -> Response {
     let probe_path = params.input_path.clone();
     let probe_tools = tools.clone();
     let probe = match tokio::task::spawn_blocking(move || {
-        media::probe_local_media(&probe_tools, &probe_path)
+        telemetry::watch_media(
+            "probe",
+            &probe_tools,
+            &[file_stem(&probe_path)],
+            &[],
+            media::probe_local_media(&probe_tools, &probe_path),
+        )
     })
     .await
     {
@@ -1131,7 +1255,16 @@ async fn execute_edit(params: EditParams) -> Response {
         crop,
     };
 
-    let processed = match tokio::task::spawn_blocking(move || media::edit_video(&tools, &req)).await
+    let processed = match tokio::task::spawn_blocking(move || {
+        telemetry::watch_media(
+            "edit",
+            &tools,
+            &[&req.output_name, file_stem(&req.input_path)],
+            &[],
+            media::edit_video(&tools, &req),
+        )
+    })
+    .await
     {
         Ok(Ok(res)) => res,
         Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
@@ -1169,7 +1302,7 @@ pub async fn edit_video_from_vault(AxumJson(payload): AxumJson<EditVaultPayload>
     let Ok(Some(src)) = store::find_asset(payload.asset_id).await else {
         return json_err(StatusCode::NOT_FOUND, "Vídeo de origem não encontrado.");
     };
-    execute_edit(EditParams {
+    run_detached(execute_edit(EditParams {
         input_path: PathBuf::from(&src.file_path),
         start_time: payload.start_time,
         end_time: payload.end_time,
@@ -1181,7 +1314,7 @@ pub async fn edit_video_from_vault(AxumJson(payload): AxumJson<EditVaultPayload>
         output_name: payload.output_name,
         vault_id: payload.vault_id,
         category_id: payload.category_id,
-    })
+    }))
     .await
 }
 
@@ -1248,8 +1381,8 @@ pub async fn edit_video_upload(Valid(form): Valid<EditUploadForm>) -> Response {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| form.video.client_name().to_string());
 
-    let archived_path = archive_uploaded_file(&form.video);
-    execute_edit(EditParams {
+    let archived_path = archive_uploaded_file(&form.video).await;
+    run_detached(execute_edit(EditParams {
         input_path: archived_path,
         start_time: form.start_time.unwrap_or_default(),
         end_time: form.end_time.unwrap_or_default(),
@@ -1261,7 +1394,7 @@ pub async fn edit_video_upload(Valid(form): Valid<EditUploadForm>) -> Response {
         output_name,
         vault_id,
         category_id,
-    })
+    }))
     .await
 }
 
@@ -1273,6 +1406,25 @@ pub struct Split60VaultPayload {
     pub vault_id: i64,
     #[serde(default)]
     pub category_id: Option<i64>,
+    /// 1-based parts to generate; all of them when omitted.
+    #[serde(default)]
+    pub parts: Option<Vec<usize>>,
+}
+
+/// Parses the comma-separated `parts` field of the multipart split form.
+fn parse_parts(raw: Option<&str>) -> Result<Option<Vec<usize>>, String> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    raw.split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            part.parse::<usize>()
+                .map_err(|_| format!("Parte inválida: '{part}'."))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 async fn execute_split60(
@@ -1280,6 +1432,7 @@ async fn execute_split60(
     base_name: String,
     vault_id: i64,
     category_id: Option<i64>,
+    parts: Option<Vec<usize>>,
 ) -> Response {
     let Ok(Some(vault)) = store::find_vault(vault_id).await else {
         return json_err(
@@ -1296,14 +1449,24 @@ async fn execute_split60(
         base_name,
         output_dir: PathBuf::from(&vault.folder_path),
         thumb_dir,
+        parts,
     };
 
-    let (segments, outputs) =
-        match tokio::task::spawn_blocking(move || media::split_video_60s(&tools, &req)).await {
-            Ok(Ok(res)) => res,
-            Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
-            Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-        };
+    let (segments, outputs) = match tokio::task::spawn_blocking(move || {
+        telemetry::watch_media(
+            "split",
+            &tools,
+            &[&req.base_name, file_stem(&req.input_path)],
+            &[],
+            media::split_video_60s(&tools, &req),
+        )
+    })
+    .await
+    {
+        Ok(Ok(res)) => res,
+        Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
 
     let mut created_assets = Vec::with_capacity(outputs.len());
     for processed in outputs {
@@ -1322,10 +1485,13 @@ async fn execute_split60(
             size_bytes: processed.size_bytes,
             thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
         };
-        if let Ok(id) = store::create_asset(&record).await
-            && let Ok(Some(asset)) = store::find_asset(id).await
-        {
-            created_assets.push(asset);
+        match store::create_asset(&record).await {
+            Ok(id) => {
+                if let Ok(Some(asset)) = store::find_asset(id).await {
+                    created_assets.push(asset);
+                }
+            }
+            Err(err) => telemetry::capture("database", &err.to_string(), |report| report),
         }
     }
 
@@ -1347,12 +1513,13 @@ pub async fn split60_from_vault(AxumJson(payload): AxumJson<Split60VaultPayload>
     let Ok(Some(src)) = store::find_asset(payload.asset_id).await else {
         return json_err(StatusCode::NOT_FOUND, "Vídeo de origem não encontrado.");
     };
-    execute_split60(
+    run_detached(execute_split60(
         PathBuf::from(&src.file_path),
         payload.base_name,
         payload.vault_id,
         payload.category_id,
-    )
+        payload.parts,
+    ))
     .await
 }
 
@@ -1366,6 +1533,8 @@ pub struct Split60UploadForm {
     pub vault_id: String,
     #[serde(default)]
     pub category_id: Option<String>,
+    #[serde(default)]
+    pub parts: Option<String>,
 }
 
 pub async fn split60_upload(Valid(form): Valid<Split60UploadForm>) -> Response {
@@ -1380,7 +1549,32 @@ pub async fn split60_upload(Valid(form): Valid<Split60UploadForm>) -> Response {
         .base_name
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| form.video.client_name().to_string());
+    let parts = match parse_parts(form.parts.as_deref()) {
+        Ok(parts) => parts,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
 
-    let archived_path = archive_uploaded_file(&form.video);
-    execute_split60(archived_path, base_name, vault_id, category_id).await
+    let archived_path = archive_uploaded_file(&form.video).await;
+    run_detached(execute_split60(
+        archived_path,
+        base_name,
+        vault_id,
+        category_id,
+        parts,
+    ))
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_parts;
+
+    #[test]
+    fn upload_part_list_is_optional_and_strict() {
+        assert_eq!(parse_parts(None), Ok(None));
+        assert_eq!(parse_parts(Some("1, 3")), Ok(Some(vec![1, 3])));
+        // An empty list is passed on, so the pipeline rejects it instead of generating all.
+        assert_eq!(parse_parts(Some("")), Ok(Some(Vec::new())));
+        assert!(parse_parts(Some("1,x")).is_err());
+    }
 }

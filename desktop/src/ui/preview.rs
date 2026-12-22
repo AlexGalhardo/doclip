@@ -1,23 +1,25 @@
-use std::cell::Cell;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{MediaAsset, PLAYBACK_SPEEDS, format_bytes, format_duration};
-use crate::i18n::tr;
+use crate::domain::{
+    DEFAULT_VOLUME_PCT, MediaAsset, PLAYBACK_SPEEDS, format_bytes, format_duration,
+};
+use crate::i18n::{Lang, tr};
 use crate::media::RemoteProbe;
 use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::services::video_player::LiveVideoStream;
 use crate::ui::DoClipApp;
-use crate::ui::common::accent_fg;
+use crate::ui::common::{PageId, accent_fg, highlight};
+use crate::ui::player_controls::{PlayerSliders, control_chip};
 
 /// Metadata for a locally selected (unsaved) video preview.
 #[derive(Debug, Clone)]
@@ -43,6 +45,8 @@ pub struct PreviewState {
     pub local_height: u32,
     pub remote_preview: Option<RemoteProbe>,
     pub current_secs: f64,
+    /// Position under the pointer while the timeline is being dragged.
+    pub scrub_secs: Option<f64>,
     pub frame_image: Option<PathBuf>,
     pub live_frame: Option<Arc<RenderImage>>,
     pub live_seq: u64,
@@ -53,8 +57,10 @@ pub struct PreviewState {
     pub volume_pct: u32,
     pub muted: bool,
     pub extracting_mp3: bool,
-    /// Measured screen bounds of the clickable timeline bar for exact YouTube-style seeking.
-    pub timeline_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Set once a stream has started for the loaded media; such a session survives navigation.
+    pub started: bool,
+    /// Screen the playback was started from.
+    pub origin: Option<PageId>,
 }
 
 impl Default for PreviewState {
@@ -69,6 +75,7 @@ impl Default for PreviewState {
             local_height: 0,
             remote_preview: None,
             current_secs: 0.0,
+            scrub_secs: None,
             frame_image: None,
             live_frame: None,
             live_seq: 0,
@@ -76,10 +83,11 @@ impl Default for PreviewState {
             audio_player: None,
             playing: false,
             speed: 1.0,
-            volume_pct: 85,
+            volume_pct: u32::from(DEFAULT_VOLUME_PCT),
             muted: false,
             extracting_mp3: false,
-            timeline_bounds: Rc::new(Cell::new(Bounds::default())),
+            started: false,
+            origin: None,
         }
     }
 }
@@ -100,6 +108,39 @@ impl PreviewState {
         self.live_frame = None;
         self.current_secs = 0.0;
         self.extracting_mp3 = false;
+        self.started = false;
+    }
+
+    #[must_use]
+    pub fn is_session(&self) -> bool {
+        self.started && self.active_path().is_some()
+    }
+
+    /// An empty state for the next screen that keeps the listening preferences.
+    #[must_use]
+    pub fn idle_copy(&self) -> Self {
+        Self {
+            volume_pct: self.volume_pct,
+            muted: self.muted,
+            speed: self.speed,
+            ..Self::default()
+        }
+    }
+
+    /// Refreshes the loaded asset after a library change. Returns `false` once it no longer exists.
+    pub fn reconcile(&mut self, assets: &[MediaAsset]) -> bool {
+        let Some(current) = &self.asset else {
+            return true;
+        };
+        let Some(updated) = assets.iter().find(|a| a.id == current.id) else {
+            self.clear();
+            return false;
+        };
+        if updated.file_path != current.file_path {
+            self.stop_stream();
+        }
+        self.asset = Some(updated.clone());
+        true
     }
 
     pub fn stop_stream(&mut self) {
@@ -111,6 +152,7 @@ impl PreviewState {
         }
         self.playing = false;
         self.live_seq = 0;
+        self.scrub_secs = None;
     }
 
     pub fn set_asset(&mut self, asset: MediaAsset) {
@@ -127,6 +169,7 @@ impl PreviewState {
         self.current_secs = 0.0;
         self.frame_image = thumb;
         self.live_frame = None;
+        self.started = false;
     }
 
     pub fn set_local(&mut self, info: LocalPreview) {
@@ -142,6 +185,22 @@ impl PreviewState {
         self.current_secs = 0.0;
         self.frame_image = info.frame;
         self.live_frame = None;
+        self.started = false;
+    }
+
+    /// Info of the loaded file when it is not in the library.
+    #[must_use]
+    pub fn local_info(&self) -> Option<LocalPreview> {
+        let path = self.local_path.clone().filter(|_| self.asset.is_none())?;
+        Some(LocalPreview {
+            path,
+            title: self.local_title.clone(),
+            duration: self.local_duration,
+            size: self.local_size,
+            width: self.local_width,
+            height: self.local_height,
+            frame: self.frame_image.clone(),
+        })
     }
 
     pub fn set_remote_preview(&mut self, probe: RemoteProbe) {
@@ -150,6 +209,7 @@ impl PreviewState {
         self.live_frame = None;
         self.current_secs = 0.0;
         self.remote_preview = Some(probe);
+        self.started = false;
     }
 
     #[must_use]
@@ -185,9 +245,55 @@ impl PreviewState {
             .as_ref()
             .is_some_and(|a| a.format.eq_ignore_ascii_case("mp3"))
     }
+
+    /// Position the timeline and clock should show.
+    #[must_use]
+    pub fn position_secs(&self) -> f64 {
+        self.scrub_secs.unwrap_or(self.current_secs)
+    }
+
+    /// `position_secs` as a `0..=1` fraction of the clip.
+    #[must_use]
+    pub fn progress(&self) -> f32 {
+        let duration = self.active_duration();
+        if duration > 0.0 {
+            (self.position_secs() / duration).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        }
+    }
+
+    /// Volume actually sent to the audio device.
+    #[must_use]
+    pub const fn effective_volume(&self) -> u32 {
+        if self.muted { 0 } else { self.volume_pct }
+    }
+
+    pub fn set_volume(&mut self, pct: u32) {
+        self.volume_pct = pct.min(100);
+        self.muted = false;
+    }
+
+    pub fn toggle_mute(&mut self) {
+        if self.volume_pct == 0 {
+            // Unmuting a slider dragged to zero would otherwise stay silent.
+            self.set_volume(u32::from(DEFAULT_VOLUME_PCT));
+        } else {
+            self.muted = !self.muted;
+        }
+    }
 }
 
 pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
+    // The fullscreen view owns the sliders while it is open.
+    if app.video_fullscreen.is_some() {
+        return div()
+            .w_full()
+            .h(px(app.display_profile.video_stage_h))
+            .bg(gpui_kit::black())
+            .into_any_element();
+    }
+
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let dark = app.dark;
@@ -329,28 +435,12 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
     };
 
     let is_audio = format_label == "MP3";
-    let live_img = preview.live_frame.clone();
-    let static_img = preview.frame_image.clone();
-    let cur_secs = preview.current_secs;
+    let cur_secs = preview.position_secs();
     let is_playing = preview.playing;
     let cur_speed = preview.speed;
-    let cur_vol = preview.volume_pct;
-    let is_muted = preview.muted;
     let extracting_mp3 = preview.extracting_mp3;
-    let progress_pct = if duration > 0.0 {
-        ((cur_secs / duration) * 100.0).clamp(0.0, 100.0) as f32
-    } else {
-        0.0
-    };
-    let speed_label = if (cur_speed - cur_speed.round()).abs() < 0.01 {
-        format!("{}x", cur_speed as u32)
-    } else {
-        format!("{cur_speed}x")
-    };
     let play_path = active_path.clone();
     let reveal_path = active_path;
-    let timeline_bounds_paint = Rc::clone(&preview.timeline_bounds);
-    let timeline_bounds_click = Rc::clone(&preview.timeline_bounds);
     let audio_title = title.clone();
     let audio_vault = vault_label.clone();
 
@@ -364,6 +454,9 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
     } else {
         gpui_kit::white()
     };
+    let white = gpui_kit::white();
+    let on_video = highlight(app.accent, true).color;
+    let themed = highlight(app.accent, dark).color;
 
     v_flex()
         .w_full()
@@ -426,26 +519,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_video_play_pause(window, cx);
                     }))
-                    // Live video frame or thumbnail
-                    .child(if let Some(render_img) = live_img {
-                        img(render_img)
-                            .w_full()
-                            .h_full()
-                            .object_fit(ObjectFit::Contain)
-                            .into_any_element()
-                    } else if let Some(img_path) = static_img {
-                        img(img_path)
-                            .w_full()
-                            .h_full()
-                            .object_fit(ObjectFit::Contain)
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_xs()
-                            .text_color(gpui_kit::white())
-                            .child(tr(lang, "btn.play"))
-                            .into_any_element()
-                    })
+                    .child(video_frame(preview, lang))
                     // Translucent YouTube-style Center Play Indicator when paused
                     .when(!is_playing, |stage| {
                         stage.child(
@@ -455,14 +529,14 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                                 .rounded_full()
                                 .bg(hsla(0.0, 0.0, 0.0, 0.72))
                                 .border_1()
-                                .border_color(gpui_kit::white().opacity(0.65))
+                                .border_color(white.opacity(0.65))
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(Icon::new(IconName::Play).text_color(gpui_kit::white())),
+                                .child(Icon::new(IconName::Play).text_color(white)),
                         )
                     })
-                    // YouTube-style Bottom Overlay Control Bar (Scrubber + Play/Pause + Seek + Mute + Speed + MP3 + Folder/External)
+                    // YouTube-style Bottom Overlay Control Bar (Scrubber + Play/Pause + Volume + Speed + MP3 + Folder/External + Fullscreen)
                     .child(
                         v_flex()
                             .id("yt-overlay-bar")
@@ -476,175 +550,81 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                             .pb_2()
                             .gap_1p5()
                             .on_click(|_, _, cx| cx.stop_propagation())
-                            // Row 1: Full-width clickable YouTube progress scrubber
-                            .child(
-                                div()
-                                    .id("video-timeline-scrubber")
-                                    .relative()
-                                    .w_full()
-                                    .h(px(14.))
-                                    .flex()
-                                    .items_center()
-                                    .cursor_pointer()
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(
-                                            move |this, ev: &MouseDownEvent, window, cx| {
-                                                cx.stop_propagation();
-                                                let bounds = timeline_bounds_click.get();
-                                                let w = f32::from(bounds.size.width);
-                                                if w > 1.0 && duration > 0.0 {
-                                                    let dx =
-                                                        f32::from(ev.position.x - bounds.left());
-                                                    let ratio = (dx / w).clamp(0.0, 1.0);
-                                                    this.seek_video_to(
-                                                        f64::from(ratio) * duration,
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }
-                                            },
-                                        ),
-                                    )
-                                    .child(
-                                        canvas(
-                                            move |bounds, _, _| {
-                                                timeline_bounds_paint.set(bounds);
-                                            },
-                                            |_, _, _, _| {},
-                                        )
-                                        .absolute()
-                                        .inset_0(),
-                                    )
-                                    .child(
-                                        div()
-                                            .relative()
-                                            .w_full()
-                                            .h(px(5.))
-                                            .rounded_full()
-                                            .bg(gpui_kit::white().opacity(0.28))
-                                            .overflow_hidden()
-                                            .child(
-                                                div()
-                                                    .h_full()
-                                                    .w(relative(progress_pct / 100.0))
-                                                    .bg(gpui_kit::white()),
-                                            ),
-                                    ),
-                            )
-                            // Row 2: Direct YouTube transport + audio + speed + utility icons
+                            .child(app.player_sliders.seek_bar(on_video, lang))
                             .child(
                                 h_flex()
                                     .w_full()
+                                    .flex_wrap()
                                     .justify_between()
                                     .items_center()
                                     .gap_2()
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .child(
-                                                yt_ctrl_chip(
-                                                    "yt-play-pause",
-                                                    if is_playing { "⏸" } else { "▶" },
-                                                )
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_video_play_pause(window, cx);
-                                                })),
-                                            )
-                                            .child(yt_ctrl_chip("yt-back-5", "-5s").on_click(
-                                                cx.listener(|this, _, window, cx| {
-                                                    cx.stop_propagation();
-                                                    let next =
-                                                        (this.preview.current_secs - 5.0).max(0.0);
-                                                    this.seek_video_to(next, window, cx);
-                                                }),
-                                            ))
-                                            .child(yt_ctrl_chip("yt-fwd-5", "+5s").on_click(
-                                                cx.listener(|this, _, window, cx| {
-                                                    cx.stop_propagation();
-                                                    let max = this.preview.active_duration();
-                                                    let next =
-                                                        (this.preview.current_secs + 5.0).min(max);
-                                                    this.seek_video_to(next, window, cx);
-                                                }),
-                                            ))
-                                            .child(
-                                                yt_ctrl_chip(
-                                                    "yt-mute",
-                                                    if is_muted || cur_vol == 0 {
-                                                        "🔇"
-                                                    } else {
-                                                        "🔊"
-                                                    },
-                                                )
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_audio_mute(cx);
-                                                })),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_semibold()
-                                                    .text_color(gpui_kit::white())
-                                                    .child(format!(
-                                                        "{} / {}",
-                                                        format_duration(cur_secs),
-                                                        format_duration(duration),
-                                                    )),
-                                            ),
-                                    )
+                                    .child(transport_controls(
+                                        app,
+                                        preview,
+                                        &app.player_sliders,
+                                        cx,
+                                    ))
                                     .child(
                                         h_flex()
                                             .items_center()
                                             .gap_1()
-                                            .child(
-                                                yt_ctrl_chip("yt-speed-cycle", &speed_label)
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            cx.stop_propagation();
-                                                            this.cycle_video_speed(window, cx);
-                                                        },
-                                                    )),
-                                            )
+                                            .child(speed_chip(cur_speed, cx))
                                             .when_some(asset_id_opt, |row, aid| {
                                                 row.child(
-                                                    yt_ctrl_chip(
-                                                        "yt-extract-mp3",
-                                                        if extracting_mp3 { "..." } else { "MP3" },
-                                                    )
+                                                    control_chip("yt-extract-mp3", white)
+                                                        .child(if extracting_mp3 {
+                                                            "..."
+                                                        } else {
+                                                            "MP3"
+                                                        })
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                cx.stop_propagation();
+                                                                this.extract_preview_audio_mp3(
+                                                                    aid, window, cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                )
+                                            })
+                                            .child(
+                                                control_chip("yt-open-dir", white)
+                                                    .child("📁")
                                                     .on_click(cx.listener(
                                                         move |this, _, window, cx| {
                                                             cx.stop_propagation();
-                                                            this.extract_preview_audio_mp3(
-                                                                aid, window, cx,
-                                                            );
+                                                            if let Err(err) =
+                                                                reveal_in_explorer(&reveal_path)
+                                                            {
+                                                                this.toast_error(err, window, cx);
+                                                            }
                                                         },
                                                     )),
-                                                )
-                                            })
-                                            .child(yt_ctrl_chip("yt-open-dir", "📁").on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    cx.stop_propagation();
-                                                    if let Err(err) =
-                                                        reveal_in_explorer(&reveal_path)
-                                                    {
-                                                        this.toast_error(err, window, cx);
-                                                    }
-                                                }),
-                                            ))
-                                            .child(yt_ctrl_chip("yt-ext-open", "↗").on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    cx.stop_propagation();
-                                                    if let Err(err) =
-                                                        open_in_native_player(&play_path)
-                                                    {
-                                                        this.toast_error(err, window, cx);
-                                                    }
-                                                }),
-                                            )),
+                                            )
+                                            .child(
+                                                control_chip("yt-ext-open", white)
+                                                    .child("↗")
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            cx.stop_propagation();
+                                                            if let Err(err) =
+                                                                open_in_native_player(&play_path)
+                                                            {
+                                                                this.toast_error(err, window, cx);
+                                                            }
+                                                        },
+                                                    )),
+                                            )
+                                            .child(
+                                                control_chip("yt-fullscreen", white)
+                                                    .child(tr(lang, "player.fullscreen"))
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            cx.stop_propagation();
+                                                            this.enter_video_fullscreen(window, cx);
+                                                        },
+                                                    )),
+                                            ),
                                     ),
                             ),
                     ),
@@ -652,8 +632,6 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
         })
         // Monochrome Spotify-style MP3 Audio Player
         .when(is_audio, |panel| {
-            let audio_bounds_paint = Rc::clone(&preview.timeline_bounds);
-            let audio_bounds_click = Rc::clone(&preview.timeline_bounds);
             let play_audio_ext = active_path_clone(&preview.active_path());
             let reveal_audio_dir = active_path_clone(&preview.active_path());
             panel
@@ -675,7 +653,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                             div()
                                 .size(px(80.))
                                 .rounded_md()
-                                .bg(gpui_kit::white())
+                                .bg(white)
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -696,25 +674,16 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                                     div()
                                         .text_sm()
                                         .font_bold()
-                                        .text_color(gpui_kit::white())
+                                        .text_color(white)
                                         .truncate()
                                         .child(audio_title),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(gpui_kit::white().opacity(0.75))
-                                        .child(format!(
-                                            "{} · {} · {}",
-                                            if is_playing { "Now Playing" } else { "Paused" },
-                                            audio_vault,
-                                            if is_muted {
-                                                "Muted".to_string()
-                                            } else {
-                                                format!("Vol {cur_vol}%")
-                                            }
-                                        )),
-                                ),
+                                .child(div().text_xs().text_color(white.opacity(0.75)).child(
+                                    format!(
+                                        "{} · {audio_vault}",
+                                        if is_playing { "Now Playing" } else { "Paused" },
+                                    ),
+                                )),
                         ),
                 )
                 .child(
@@ -726,63 +695,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                         .child(
                             v_flex()
                                 .gap_1()
-                                .child(
-                                    div()
-                                        .id("audio-timeline-scrubber")
-                                        .relative()
-                                        .w_full()
-                                        .h(px(16.))
-                                        .flex()
-                                        .items_center()
-                                        .cursor_pointer()
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(
-                                                move |this, ev: &MouseDownEvent, window, cx| {
-                                                    let bounds = audio_bounds_click.get();
-                                                    let w = f32::from(bounds.size.width);
-                                                    if w > 1.0 && duration > 0.0 {
-                                                        let dx = f32::from(
-                                                            ev.position.x - bounds.left(),
-                                                        );
-                                                        let ratio = (dx / w).clamp(0.0, 1.0);
-                                                        this.seek_audio_to(
-                                                            f64::from(ratio) * duration,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    }
-                                                },
-                                            ),
-                                        )
-                                        .child(
-                                            canvas(
-                                                move |bounds, _, _| {
-                                                    audio_bounds_paint.set(bounds);
-                                                },
-                                                |_, _, _, _| {},
-                                            )
-                                            .absolute()
-                                            .inset_0(),
-                                        )
-                                        .child(
-                                            div()
-                                                .relative()
-                                                .w_full()
-                                                .h(px(6.))
-                                                .rounded_full()
-                                                .bg(theme.background)
-                                                .border_1()
-                                                .border_color(theme.border)
-                                                .overflow_hidden()
-                                                .child(
-                                                    div()
-                                                        .h_full()
-                                                        .w(relative(progress_pct / 100.0))
-                                                        .bg(accent_fg(dark)),
-                                                ),
-                                        ),
-                                )
+                                .child(app.player_sliders.seek_bar(themed, lang))
                                 .child(
                                     h_flex()
                                         .justify_between()
@@ -794,19 +707,16 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                                             format_duration(duration),
                                         ))
                                         .child(format!(
-                                            "{} {speed_label} · {}",
+                                            "{} {}",
                                             tr(lang, "player.speed"),
-                                            if is_muted {
-                                                "Muted".to_string()
-                                            } else {
-                                                format!("{cur_vol}%")
-                                            }
+                                            speed_label(cur_speed),
                                         )),
                                 ),
                         )
                         .child(
                             h_flex()
                                 .flex_wrap()
+                                .items_center()
                                 .gap_1p5()
                                 .child(
                                     Button::new("audio-play-pause")
@@ -835,68 +745,30 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                                             this.seek_audio_to(0.0, window, cx);
                                         })),
                                 )
-                                .child(
-                                    Button::new("audio-seek-back")
-                                        .outline()
-                                        .small()
-                                        .label("-10s")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            let next = (this.preview.current_secs - 10.0).max(0.0);
-                                            this.seek_audio_to(next, window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("audio-seek-fwd")
-                                        .outline()
-                                        .small()
-                                        .label("+10s")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            let max = this.preview.active_duration();
-                                            let next = (this.preview.current_secs + 10.0).min(max);
-                                            this.seek_audio_to(next, window, cx);
-                                        })),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .flex_wrap()
-                                .gap_1()
-                                .child(
-                                    Button::new("audio-mute-toggle")
-                                        .small()
-                                        .when(is_muted, ButtonVariants::primary)
-                                        .when(!is_muted, |b| b.outline())
-                                        .label(if is_muted { "Unmute" } else { "Mute" })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.toggle_audio_mute(cx);
-                                        })),
-                                )
-                                .children([25u32, 50, 75, 100].into_iter().map(|vol| {
-                                    let active = !is_muted && cur_vol == vol;
-                                    Button::new(format!("audio-vol-{vol}"))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(format!("{vol}%"))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.set_audio_volume(vol, cx);
-                                        }))
-                                })),
+                                .child(app.player_sliders.volume_control(
+                                    preview,
+                                    lang,
+                                    theme.foreground,
+                                    themed,
+                                    cx,
+                                )),
                         )
                         .child(h_flex().items_center().flex_wrap().gap_1().children(
                             PLAYBACK_SPEEDS.iter().map(|&spd| {
                                 let active = (cur_speed - spd).abs() < 0.01;
-                                let lbl = if (spd - spd.round()).abs() < 0.01 {
-                                    format!("{}x", spd as u32)
-                                } else {
-                                    format!("{spd}x")
-                                };
                                 Button::new(format!("audio-spd-{}", (spd * 100.0) as u32))
                                     .small()
-                                    .when(active, ButtonVariants::primary)
+                                    .when(active, |b| {
+                                        b.custom(
+                                            ButtonCustomVariant::new(cx)
+                                                .color(themed)
+                                                .foreground(themed)
+                                                .hover(themed.opacity(0.3))
+                                                .active(themed.opacity(0.4)),
+                                        )
+                                    })
                                     .when(!active, |b| b.outline())
-                                    .label(lbl)
+                                    .label(speed_label(spd))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.set_audio_speed(spd, window, cx);
                                     }))
@@ -939,23 +811,154 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
         .into_any_element()
 }
 
-fn active_path_clone(opt: &Option<PathBuf>) -> Option<PathBuf> {
-    opt.clone()
+/// Video-only view covering the whole app; the window itself is fullscreen while it is shown.
+pub fn render_video_fullscreen(app: &DoClipApp, cx: &Context<DoClipApp>) -> Stateful<Div> {
+    let lang = app.lang;
+    let session = app.session();
+    let sliders = app.session_sliders();
+    let white = gpui_kit::white();
+    v_flex()
+        .id("video-fullscreen")
+        .absolute()
+        .inset_0()
+        .occlude()
+        .bg(gpui_kit::black())
+        // Occlusion hides the pointer from the root view that feeds the idle auto-logout.
+        .on_mouse_move(cx.listener(|this, _, _, _| {
+            this.last_activity_at = Instant::now();
+        }))
+        .child(
+            div()
+                .id("video-fullscreen-stage")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_video_play_pause(window, cx);
+                }))
+                .child(video_frame(session, lang)),
+        )
+        .child(
+            v_flex()
+                .w_full()
+                .px_4()
+                .pt_1()
+                .pb_3()
+                .gap_1()
+                .child(sliders.seek_bar(highlight(app.accent, true).color, lang))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .justify_between()
+                        .items_center()
+                        .gap_2()
+                        .child(transport_controls(app, session, sliders, cx))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .child(speed_chip(session.speed, cx))
+                                .child(
+                                    control_chip("yt-exit-fullscreen", white)
+                                        .child(format!(
+                                            "{} (Esc)",
+                                            tr(lang, "player.exit_fullscreen")
+                                        ))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.exit_video_fullscreen(window, cx);
+                                        })),
+                                ),
+                        ),
+                ),
+        )
 }
 
-fn yt_ctrl_chip(id: &'static str, text: &str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .px_2()
-        .py_0p5()
-        .rounded_md()
-        .bg(gpui_kit::white().opacity(0.14))
-        .hover(|s| s.bg(gpui_kit::white().opacity(0.3)))
-        .text_xs()
-        .font_semibold()
-        .text_color(gpui_kit::white())
-        .cursor_pointer()
-        .child(text.to_string())
+pub(crate) fn video_frame(preview: &PreviewState, lang: Lang) -> AnyElement {
+    if let Some(render_img) = preview.live_frame.clone() {
+        img(render_img)
+            .w_full()
+            .h_full()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element()
+    } else if let Some(img_path) = preview.frame_image.clone() {
+        img(img_path)
+            .w_full()
+            .h_full()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element()
+    } else {
+        div()
+            .text_xs()
+            .text_color(gpui_kit::white())
+            .child(tr(lang, "btn.play"))
+            .into_any_element()
+    }
+}
+
+/// Play/pause, volume and clock shown over black video.
+fn transport_controls(
+    app: &DoClipApp,
+    preview: &PreviewState,
+    sliders: &PlayerSliders,
+    cx: &Context<DoClipApp>,
+) -> Div {
+    let white = gpui_kit::white();
+    h_flex()
+        .items_center()
+        .gap_1p5()
+        .child(
+            control_chip("yt-play-pause", white)
+                .child(if preview.playing { "⏸" } else { "▶" })
+                .on_click(cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.toggle_video_play_pause(window, cx);
+                })),
+        )
+        .child(sliders.volume_control(
+            preview,
+            app.lang,
+            white,
+            highlight(app.accent, true).color,
+            cx,
+        ))
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(white)
+                .child(format!(
+                    "{} / {}",
+                    format_duration(preview.position_secs()),
+                    format_duration(preview.active_duration()),
+                )),
+        )
+}
+
+fn speed_chip(speed: f32, cx: &Context<DoClipApp>) -> Stateful<Div> {
+    control_chip("yt-speed-cycle", gpui_kit::white())
+        .child(speed_label(speed))
+        .on_click(cx.listener(|this, _, window, cx| {
+            cx.stop_propagation();
+            this.cycle_video_speed(window, cx);
+        }))
+}
+
+fn speed_label(speed: f32) -> String {
+    if (speed - speed.round()).abs() < 0.01 {
+        format!("{}x", speed as u32)
+    } else {
+        format!("{speed}x")
+    }
+}
+
+fn active_path_clone(opt: &Option<PathBuf>) -> Option<PathBuf> {
+    opt.clone()
 }
 
 #[cfg(test)]
@@ -963,6 +966,77 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{LocalPreview, PreviewState};
+    use crate::domain::MediaAsset;
+
+    fn asset(id: i64, file_path: &str) -> MediaAsset {
+        MediaAsset {
+            id,
+            vault_id: 1,
+            vault_name: "musicas".into(),
+            category_id: None,
+            category_name: "MUSICAS".into(),
+            category_color: String::new(),
+            title: format!("track_{id}"),
+            file_name: format!("track_{id}.mp3"),
+            file_path: file_path.into(),
+            format: "mp3".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 60.0,
+            width: 0,
+            height: 0,
+            size_bytes: 1,
+            thumbnail_path: String::new(),
+            compressed: false,
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn only_media_that_started_playing_survives_navigation() {
+        let mut preview = PreviewState::default();
+        preview.set_asset(asset(1, "a.mp3"));
+        assert!(!preview.is_session());
+
+        preview.started = true;
+        preview.stop_stream();
+        assert!(preview.is_session(), "a finished track stays available");
+
+        preview.set_asset(asset(2, "b.mp3"));
+        assert!(!preview.is_session());
+    }
+
+    #[test]
+    fn the_next_screen_keeps_listening_preferences_but_not_the_media() {
+        let mut preview = PreviewState::default();
+        preview.set_asset(asset(1, "a.mp3"));
+        preview.started = true;
+        preview.set_volume(30);
+        preview.speed = 1.5;
+
+        let next = preview.idle_copy();
+
+        assert_eq!(next.effective_volume(), 30);
+        assert_eq!(next.speed, 1.5);
+        assert!(next.active_path().is_none());
+        assert!(!next.is_session());
+    }
+
+    #[test]
+    fn reconcile_follows_renames_and_drops_deleted_assets() {
+        let mut preview = PreviewState::default();
+        preview.set_asset(asset(1, "old.mp3"));
+        preview.started = true;
+
+        assert!(preview.reconcile(&[asset(1, "new.mp3")]));
+        assert_eq!(preview.active_path(), Some(PathBuf::from("new.mp3")));
+        assert!(preview.is_session());
+
+        assert!(!preview.reconcile(&[asset(2, "other.mp3")]));
+        assert!(preview.active_path().is_none());
+        assert!(!preview.is_session());
+    }
 
     #[test]
     fn clear_resets_all_preview_context_fields() {
@@ -976,6 +1050,8 @@ mod tests {
             height: 1080,
             frame: Some(PathBuf::from("thumb.jpg")),
         });
+        let info = preview.local_info().expect("a local file is loaded");
+        assert_eq!((info.title.as_str(), info.duration), ("Sample Clip", 42.5));
         preview.current_secs = 15.0;
         preview.playing = true;
         preview.extracting_mp3 = true;
@@ -984,6 +1060,7 @@ mod tests {
 
         assert!(preview.asset.is_none());
         assert!(preview.local_path.is_none());
+        assert!(preview.local_info().is_none());
         assert!(preview.local_title.is_empty());
         assert_eq!(preview.local_duration, 0.0);
         assert_eq!(preview.local_size, 0);
@@ -996,5 +1073,37 @@ mod tests {
         assert!(!preview.playing);
         assert!(!preview.extracting_mp3);
         assert!(preview.active_path().is_none());
+    }
+
+    #[test]
+    fn mute_keeps_the_chosen_volume_and_survives_clip_changes() {
+        let mut preview = PreviewState::default();
+        preview.set_volume(140);
+        assert_eq!(preview.effective_volume(), 100);
+
+        preview.set_volume(40);
+        preview.toggle_mute();
+        assert_eq!(preview.effective_volume(), 0);
+        preview.clear();
+        preview.toggle_mute();
+        assert_eq!(preview.effective_volume(), 40);
+
+        preview.set_volume(0);
+        preview.toggle_mute();
+        assert_eq!(preview.effective_volume(), 85);
+    }
+
+    #[test]
+    fn timeline_follows_the_drag_position_until_released() {
+        let mut preview = PreviewState {
+            local_duration: 200.0,
+            current_secs: 50.0,
+            ..PreviewState::default()
+        };
+        assert_eq!(preview.progress(), 0.25);
+        preview.scrub_secs = Some(150.0);
+        assert_eq!(preview.progress(), 0.75);
+        preview.stop_stream();
+        assert_eq!(preview.progress(), 0.25);
     }
 }

@@ -4,8 +4,12 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-/// Maximum accepted video duration in seconds (10 minutes).
-pub const MAX_DURATION_SECS: f64 = 600.0;
+/// Maximum accepted video duration in seconds (2 hours).
+pub const MAX_DURATION_SECS: f64 = 7200.0;
+
+/// Smallest window (logical px) at which the three-column layouts still fit without overlapping.
+pub const MIN_WINDOW_WIDTH: f32 = 1024.0;
+pub const MIN_WINDOW_HEIGHT: f32 = 600.0;
 
 /// Duration of each automatic Instagram Reels clip in seconds (1 minute).
 pub const SPLIT_CHUNK_SECS: f64 = 60.0;
@@ -1027,6 +1031,19 @@ pub const TOP_10_MONITOR_SPECS: &[MonitorSpec] = &[
     },
 ];
 
+/// Screens at least 2.3 times wider than tall (21:9 and beyond) get the ultrawide layout.
+#[must_use]
+pub const fn is_ultrawide(width: u32, height: u32) -> bool {
+    height > 0 && width as u64 * 10 >= height as u64 * 23
+}
+
+/// Narrowest window that still fits the ultrawide sidebar, type scale and three columns.
+pub const ULTRAWIDE_MIN_WIDTH: u32 = 1600;
+
+/// Ultrawide desks sit farther from the eye, so 100% zoom there equals 120% elsewhere.
+const ULTRAWIDE_TYPE_SCALE: f32 = 1.2;
+const ULTRAWIDE_SIDEBAR_SCALE: f32 = 1.25;
+
 /// Computed responsive layout dimensions and typography scale for a detected monitor / viewport.
 /// Sidebar width is ~20% narrower than earlier releases across every tier.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1034,12 +1051,15 @@ pub struct DisplayProfile {
     pub width: u32,
     pub height: u32,
     pub tier: DisplayTier,
+    pub ultrawide: bool,
     pub base_font_px: f32,
     pub mono_font_px: f32,
     pub sidebar_w: f32,
     pub sidebar_min_w: f32,
     pub library_rail_w: f32,
     pub library_preview_w: f32,
+    /// Preview + inspector panel on the Home screen.
+    pub home_preview_w: f32,
     pub side_panel_w: f32,
     pub video_stage_h: f32,
     pub audio_stage_h: f32,
@@ -1051,6 +1071,41 @@ impl DisplayProfile {
     /// Computes harmonic layout tokens and typography scale for the given screen/viewport size.
     #[must_use]
     pub fn for_resolution(width: u32, height: u32) -> Self {
+        Self::for_window(width, height, width, height)
+    }
+
+    /// Layout for a window on a given monitor. The ultrawide decision follows the monitor, so a
+    /// window that does not span it still gets the three columns and the larger type.
+    #[must_use]
+    pub fn for_window(width: u32, height: u32, screen_width: u32, screen_height: u32) -> Self {
+        let profile = Self::tiered(width, height);
+        if is_ultrawide(screen_width, screen_height) && profile.width >= ULTRAWIDE_MIN_WIDTH {
+            profile.widened()
+        } else {
+            profile
+        }
+    }
+
+    fn widened(self) -> Self {
+        let scaled = |value: f32| value * ULTRAWIDE_TYPE_SCALE;
+        Self {
+            ultrawide: true,
+            base_font_px: scaled(self.base_font_px),
+            mono_font_px: scaled(self.mono_font_px),
+            sidebar_w: self.sidebar_w * ULTRAWIDE_SIDEBAR_SCALE,
+            sidebar_min_w: scaled(self.sidebar_min_w),
+            library_rail_w: scaled(self.library_rail_w),
+            library_preview_w: scaled(self.library_preview_w),
+            home_preview_w: scaled(self.home_preview_w),
+            side_panel_w: scaled(self.side_panel_w),
+            video_stage_h: scaled(self.video_stage_h),
+            audio_stage_h: scaled(self.audio_stage_h),
+            content_max_w: scaled(self.content_max_w),
+            ..self
+        }
+    }
+
+    fn tiered(width: u32, height: u32) -> Self {
         let w = width.max(800);
         let h = height.max(600);
         let tier = DisplayTier::from_width(w);
@@ -1063,12 +1118,14 @@ impl DisplayProfile {
                     width: w,
                     height: h,
                     tier,
+                    ultrawide: false,
                     base_font_px: if extra_compact { 13.0 } else { 13.5 },
                     mono_font_px: if extra_compact { 11.0 } else { 11.5 },
                     sidebar_w: if extra_compact { 168.0 } else { 172.0 },
                     sidebar_min_w: 54.0,
-                    library_rail_w: if extra_compact { 184.0 } else { 192.0 },
-                    library_preview_w: if extra_compact { 304.0 } else { 316.0 },
+                    library_rail_w: if extra_compact { 160.0 } else { 192.0 },
+                    library_preview_w: if extra_compact { 380.0 } else { 400.0 },
+                    home_preview_w: if extra_compact { 405.0 } else { 430.0 },
                     side_panel_w: if extra_compact { 324.0 } else { 340.0 },
                     video_stage_h: if extra_compact { 205.0 } else { 225.0 },
                     audio_stage_h: if extra_compact { 142.0 } else { 156.0 },
@@ -1080,12 +1137,14 @@ impl DisplayProfile {
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 base_font_px: 14.5,
                 mono_font_px: 12.0,
                 sidebar_w: 182.0,
                 sidebar_min_w: 56.0,
                 library_rail_w: 208.0,
-                library_preview_w: 348.0,
+                library_preview_w: 445.0,
+                home_preview_w: 485.0,
                 side_panel_w: 380.0,
                 video_stage_h: if short_height { 240.0 } else { 270.0 },
                 audio_stage_h: if short_height { 160.0 } else { 178.0 },
@@ -1096,12 +1155,14 @@ impl DisplayProfile {
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 base_font_px: 15.5,
                 mono_font_px: 12.5,
                 sidebar_w: 190.0,
                 sidebar_min_w: 58.0,
                 library_rail_w: 228.0,
-                library_preview_w: 392.0,
+                library_preview_w: 510.0,
+                home_preview_w: 555.0,
                 side_panel_w: 430.0,
                 video_stage_h: 310.0,
                 audio_stage_h: 196.0,
@@ -1112,12 +1173,14 @@ impl DisplayProfile {
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 base_font_px: 16.5,
                 mono_font_px: 13.5,
                 sidebar_w: 204.0,
                 sidebar_min_w: 62.0,
                 library_rail_w: 252.0,
-                library_preview_w: 448.0,
+                library_preview_w: 590.0,
+                home_preview_w: 620.0,
                 side_panel_w: 480.0,
                 video_stage_h: 345.0,
                 audio_stage_h: 215.0,
@@ -1128,12 +1191,14 @@ impl DisplayProfile {
                 width: w,
                 height: h,
                 tier,
+                ultrawide: false,
                 base_font_px: 17.5,
                 mono_font_px: 14.5,
                 sidebar_w: 216.0,
                 sidebar_min_w: 66.0,
                 library_rail_w: 272.0,
-                library_preview_w: 500.0,
+                library_preview_w: 660.0,
+                home_preview_w: 700.0,
                 side_panel_w: 540.0,
                 video_stage_h: 380.0,
                 audio_stage_h: 230.0,
@@ -1150,7 +1215,7 @@ impl DisplayProfile {
         let max_h = work_h.saturating_sub(24).max(620);
         let target_w = ((work_w as f32) * 0.96).round() as u32;
         let target_h = ((work_h as f32) * 0.96).round() as u32;
-        let w = target_w.min(max_w).clamp(960, 1920);
+        let w = target_w.min(max_w).clamp(MIN_WINDOW_WIDTH as u32, 1920);
         let h = target_h.min(max_h).clamp(620, 1140);
         (w as f32, h as f32)
     }
@@ -1204,11 +1269,178 @@ const fn default_auto_logout_mins() -> u32 {
     DEFAULT_AUTO_LOGOUT_MINS
 }
 
+/// Player volume used until the user picks one.
+pub const DEFAULT_VOLUME_PCT: u8 = 85;
+
+/// Clamps a player volume to `0..=100`.
+#[must_use]
+pub const fn normalize_volume_pct(pct: u8) -> u8 {
+    if pct > 100 { 100 } else { pct }
+}
+
+const fn default_volume_pct() -> u8 {
+    DEFAULT_VOLUME_PCT
+}
+
 /// Newly registered user session alongside its 5 one-time backup recovery codes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreatedAccount {
     pub session: AuthSession,
     pub backup_codes: Vec<String>,
+}
+
+/// Accent painted on the player controls, Library highlights, badges and chips.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccentColor {
+    #[default]
+    Green,
+    Blue,
+    Red,
+    Orange,
+    /// White on the dark theme, black on the light theme.
+    Mono,
+    Purple,
+}
+
+/// `0xRRGGBB` colors of one accent in one theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccentTone {
+    pub accent: u32,
+    /// Text and icons drawn on top of `accent`.
+    pub foreground: u32,
+    /// Background of selected rows and badges.
+    pub soft: u32,
+    /// Border of highlighted cards.
+    pub outline: u32,
+}
+
+/// Both theme variants of an accent as CSS hex colors, for the web and Android pickers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AccentSwatch {
+    pub code: &'static str,
+    pub dark: String,
+    pub dark_foreground: String,
+    pub light: String,
+    pub light_foreground: String,
+}
+
+impl AccentColor {
+    pub const ALL: [Self; 6] = [
+        Self::Green,
+        Self::Blue,
+        Self::Red,
+        Self::Orange,
+        Self::Mono,
+        Self::Purple,
+    ];
+
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::Red => "red",
+            Self::Orange => "orange",
+            Self::Mono => "mono",
+            Self::Purple => "purple",
+        }
+    }
+
+    /// i18n key of the accent name.
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Green => "accent.green",
+            Self::Blue => "accent.blue",
+            Self::Red => "accent.red",
+            Self::Orange => "accent.orange",
+            Self::Mono => "accent.mono",
+            Self::Purple => "accent.purple",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        let code = raw.trim();
+        Self::ALL
+            .into_iter()
+            .find(|accent| accent.code().eq_ignore_ascii_case(code))
+    }
+
+    /// Colors for the dark theme (also used over black video) or the light theme.
+    #[must_use]
+    pub const fn tone(self, dark: bool) -> AccentTone {
+        const BLACK: u32 = 0x000000;
+        const WHITE: u32 = 0xffffff;
+        let (accent, foreground) = if dark {
+            let accent = match self {
+                Self::Green => 0x1db954,
+                Self::Blue => 0x3b82f6,
+                Self::Red => 0xef4444,
+                Self::Orange => 0xf97316,
+                Self::Mono => WHITE,
+                Self::Purple => 0x9b72f7,
+            };
+            (accent, BLACK)
+        } else {
+            let accent = match self {
+                Self::Green => 0x15803d,
+                Self::Blue => 0x1d4ed8,
+                Self::Red => 0xb91c1c,
+                Self::Orange => 0xc2410c,
+                Self::Mono => BLACK,
+                Self::Purple => 0x7e22ce,
+            };
+            (accent, WHITE)
+        };
+        let (canvas, soft_pct, outline_pct) = if dark {
+            (0x0a0a0a, 16, 32)
+        } else {
+            (WHITE, 7, 30)
+        };
+        AccentTone {
+            accent,
+            foreground,
+            soft: mix_rgb(accent, canvas, soft_pct),
+            outline: mix_rgb(accent, canvas, outline_pct),
+        }
+    }
+
+    #[must_use]
+    pub fn swatch(self) -> AccentSwatch {
+        let dark = self.tone(true);
+        let light = self.tone(false);
+        AccentSwatch {
+            code: self.code(),
+            dark: hex_color(dark.accent),
+            dark_foreground: hex_color(dark.foreground),
+            light: hex_color(light.accent),
+            light_foreground: hex_color(light.foreground),
+        }
+    }
+}
+
+/// Formats `0xRRGGBB` as a CSS `#rrggbb` color.
+#[must_use]
+pub fn hex_color(rgb: u32) -> String {
+    format!("#{rgb:06x}")
+}
+
+const fn mix_rgb(top: u32, base: u32, top_pct: u32) -> u32 {
+    let mut mixed = 0;
+    let mut shift = 0;
+    while shift <= 16 {
+        let over = (top >> shift) & 0xff;
+        let under = (base >> shift) & 0xff;
+        mixed |= ((over * top_pct + under * (100 - top_pct) + 50) / 100) << shift;
+        shift += 8;
+    }
+    mixed
+}
+
+const fn default_error_reports() -> bool {
+    true
 }
 
 /// Persisted UI and tooling preferences.
@@ -1222,8 +1454,15 @@ pub struct AppPrefs {
     pub auto_upgrade: bool,
     #[serde(default = "default_auto_logout_mins")]
     pub auto_logout_mins: u32,
+    #[serde(default = "default_volume_pct")]
+    pub volume_pct: u8,
+    #[serde(default)]
+    pub accent: AccentColor,
     #[serde(default)]
     pub setup_completed: bool,
+    /// Automatic error reports (see `shared/telemetry.rs`). The GitHub token is not a preference.
+    #[serde(default = "default_error_reports")]
+    pub error_reports: bool,
     pub yt_dlp_path: String,
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
@@ -1245,7 +1484,10 @@ impl Default for AppPrefs {
             fullscreen: false,
             auto_upgrade: true,
             auto_logout_mins: DEFAULT_AUTO_LOGOUT_MINS,
+            volume_pct: DEFAULT_VOLUME_PCT,
+            accent: AccentColor::Green,
             setup_completed: false,
+            error_reports: true,
             yt_dlp_path: String::new(),
             ffmpeg_path: String::new(),
             ffprobe_path: String::new(),
@@ -1295,7 +1537,7 @@ pub struct TrimRange {
 }
 
 impl TrimRange {
-    /// Validates a trim window against the source video duration and the 10-minute ceiling.
+    /// Validates a trim window against the source video duration and the 2-hour ceiling.
     ///
     /// # Errors
     /// Returns a Portuguese error when start/end are invalid, inverted, or exceed the source length.
@@ -1311,7 +1553,8 @@ impl TrimRange {
         if !end_secs.is_finite() || end_secs <= start_secs {
             return Err("O tempo final deve ser maior que o tempo inicial.".into());
         }
-        if end_secs > source_duration_secs + 0.25 {
+        // `MM:SS` fields round to the nearest second, so the default end can overshoot by 0.5s.
+        if end_secs > source_duration_secs + 0.5 {
             return Err(format!(
                 "O tempo final ({}) ultrapassa a duração do vídeo ({}).",
                 format_duration(end_secs),
@@ -1410,24 +1653,31 @@ pub struct SplitSegment {
     pub duration_secs: f64,
 }
 
-/// Enforces the 10-minute (600-second) maximum duration policy across DoClip.
+/// Enforces the 2-hour (7200-second) maximum duration policy across DoClip.
 ///
 /// # Errors
-/// Returns a Portuguese error message when duration is non-positive or greater than 10 minutes.
+/// Returns a Portuguese error message when duration is non-positive or greater than 2 hours.
 pub fn validate_duration(duration_secs: f64) -> Result<(), String> {
     if !duration_secs.is_finite() || duration_secs <= 0.0 {
         return Err("Não foi possível identificar uma duração válida para este vídeo.".into());
     }
     if duration_secs > MAX_DURATION_SECS {
         return Err(format!(
-            "Vídeo com {} excede o limite máximo de 10 minutos (10:00) aceito pelo DoClip.",
+            "Vídeo com {} excede o limite máximo de 2 horas (02:00:00) aceito pelo DoClip.",
             format_duration(duration_secs)
         ));
     }
     Ok(())
 }
 
-/// Plans automatic 60-second segments for videos longer than 1 minute and up to 10 minutes.
+/// File/title stem of one 60s part, padded to the width of the last part so names sort in order.
+#[must_use]
+pub fn split_part_stem(base: &str, index: usize, total: usize) -> String {
+    let width = total.to_string().len().max(2);
+    format!("{base}_parte{index:0width$}")
+}
+
+/// Plans automatic 60-second segments for videos longer than 1 minute and up to 2 hours.
 ///
 /// Example: a 2m25s (145s) video produces 3 segments:
 /// - Part 1: 0s..60s (60s)
@@ -1435,7 +1685,7 @@ pub fn validate_duration(duration_secs: f64) -> Result<(), String> {
 /// - Part 3: 120s..145s (25s)
 ///
 /// # Errors
-/// Returns a Portuguese error when the video is <= 60s or > 600s.
+/// Returns a Portuguese error when the video is <= 60s or > 7200s.
 pub fn plan_60s_splits(total_duration_secs: f64) -> Result<Vec<SplitSegment>, String> {
     validate_duration(total_duration_secs)?;
     if total_duration_secs <= SPLIT_CHUNK_SECS {
@@ -1684,9 +1934,9 @@ mod tests {
     }
 
     #[test]
-    fn enforces_ten_minute_limit_and_60s_split_math() {
-        assert!(validate_duration(600.0).is_ok());
-        assert!(validate_duration(600.1).is_err());
+    fn enforces_two_hour_limit_and_60s_split_math() {
+        assert!(validate_duration(7200.0).is_ok());
+        assert!(validate_duration(7200.1).is_err());
         assert!(validate_duration(0.0).is_err());
 
         // Example from TODO.md: 2m25s = 145s -> 3 videos (60s, 60s, 25s)
@@ -1705,8 +1955,20 @@ mod tests {
         // <= 60s is rejected for 60s split
         assert!(plan_60s_splits(59.0).is_err());
         assert!(plan_60s_splits(60.0).is_err());
-        // > 10 minutes is rejected
-        assert!(plan_60s_splits(601.0).is_err());
+        // > 2 hours is rejected
+        assert!(plan_60s_splits(7201.0).is_err());
+
+        let max = plan_60s_splits(7200.0).expect("2h splits into 120 parts");
+        assert_eq!(max.len(), 120);
+        assert_eq!(max[119].end_secs, 7200.0);
+    }
+
+    #[test]
+    fn pads_split_part_names_to_the_width_of_the_last_part() {
+        assert_eq!(split_part_stem("clip", 1, 3), "clip_parte01");
+        assert_eq!(split_part_stem("clip", 99, 99), "clip_parte99");
+        assert_eq!(split_part_stem("clip", 1, 120), "clip_parte001");
+        assert_eq!(split_part_stem("clip", 120, 120), "clip_parte120");
     }
 
     #[test]
@@ -1719,7 +1981,10 @@ mod tests {
         let trim = TrimRange::try_new(10.0, 45.0, 120.0).expect("valid trim");
         assert_eq!(trim.duration_secs(), 35.0);
         assert!(TrimRange::try_new(50.0, 40.0, 120.0).is_err());
-        assert!(TrimRange::try_new(0.0, 700.0, 700.0).is_err());
+        let rounded_up = TrimRange::try_new(0.0, 11.0, 10.6).expect("rounded MM:SS end");
+        assert_eq!(rounded_up.end_secs, 10.6);
+        assert!(TrimRange::try_new(0.0, 12.0, 10.6).is_err());
+        assert!(TrimRange::try_new(0.0, 7300.0, 7300.0).is_err());
 
         let crop =
             CropRect::try_new(100, 0, 607, 1080, Some(1920), Some(1080)).expect("valid crop");
@@ -1903,6 +2168,98 @@ mod tests {
             DownloadFormat::Mp3
         );
         assert!(detect_upload_format(Path::new("malware.exe")).is_err());
+    }
+
+    fn contrast_ratio(a: u32, b: u32) -> f64 {
+        let luminance = |rgb: u32| {
+            let channel = |shift: u32| {
+                let value = f64::from((rgb >> shift) & 0xff) / 255.0;
+                if value <= 0.040_45 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn parses_accent_codes_and_rejects_unknown_ones() {
+        for accent in AccentColor::ALL {
+            assert_eq!(AccentColor::parse(accent.code()), Some(accent));
+            assert_eq!(
+                serde_json::to_value(accent).expect("serialize accent"),
+                accent.code()
+            );
+        }
+        assert_eq!(AccentColor::parse(" BLUE "), Some(AccentColor::Blue));
+        assert_eq!(AccentColor::parse("pink"), None);
+        assert_eq!(AccentColor::default(), AccentColor::Green);
+        assert_eq!(hex_color(AccentColor::Green.tone(true).accent), "#1db954");
+        assert_eq!(hex_color(AccentColor::Green.tone(false).accent), "#15803d");
+    }
+
+    #[test]
+    fn every_accent_keeps_wcag_aa_contrast() {
+        for accent in AccentColor::ALL {
+            for dark in [true, false] {
+                let tone = accent.tone(dark);
+                for (what, color) in [("foreground", tone.foreground), ("soft", tone.soft)] {
+                    let ratio = contrast_ratio(tone.accent, color);
+                    assert!(
+                        ratio >= 4.5,
+                        "{} {what} dark={dark}: {ratio:.2}",
+                        accent.code()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn detects_ultrawide_screens_by_aspect_ratio() {
+        assert!(is_ultrawide(2560, 1080));
+        assert!(is_ultrawide(2560, 1032));
+        assert!(is_ultrawide(3440, 1440));
+        assert!(!is_ultrawide(1920, 1080));
+        assert!(!is_ultrawide(2560, 1440));
+        assert!(!is_ultrawide(1366, 768));
+        assert!(!is_ultrawide(1920, 0));
+    }
+
+    #[test]
+    fn ultrawide_profile_widens_sidebar_and_type_scale() {
+        let wide = DisplayProfile::for_resolution(2560, 1080);
+        let flat = DisplayProfile::for_resolution(2560, 1440);
+        assert!(wide.ultrawide && !flat.ultrawide);
+        assert_eq!(wide.tier, flat.tier);
+        assert!((wide.base_font_px - flat.base_font_px * 1.2).abs() < 0.001);
+        assert!((wide.mono_font_px - flat.mono_font_px * 1.2).abs() < 0.001);
+        assert!((wide.sidebar_w - flat.sidebar_w * 1.25).abs() < 0.001);
+
+        // A window that does not span the monitor still counts, unless three columns cannot fit.
+        assert!(DisplayProfile::for_window(1920, 991, 2560, 1080).ultrawide);
+        assert!(!DisplayProfile::for_window(1280, 720, 2560, 1080).ultrawide);
+        assert!(!DisplayProfile::for_window(1920, 800, 1920, 1080).ultrawide);
+    }
+
+    #[test]
+    fn preview_panels_leave_room_for_the_track_list_on_small_windows() {
+        for (w, h) in [(1024, 600), (1366, 768)] {
+            let p = DisplayProfile::for_resolution(w, h);
+            let library_list = w as f32
+                - p.sidebar_w
+                - p.page_pad_px * 2.0
+                - p.library_rail_w
+                - p.library_preview_w
+                - 20.0;
+            let home_list = w as f32 - p.sidebar_w - p.page_pad_px * 2.0 - p.home_preview_w - 16.0;
+            assert!(library_list >= 270.0, "library {w}x{h}: {library_list}");
+            assert!(home_list >= 390.0, "home {w}x{h}: {home_list}");
+        }
     }
 
     #[test]
