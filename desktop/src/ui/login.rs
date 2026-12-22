@@ -8,11 +8,11 @@ use gpui_kit::*;
 
 use super::{DoClipApp, LogoutRequested};
 use crate::auth::{self, USERNAME_MAX_LEN, USERNAME_MIN_LEN};
-use crate::domain::AuthSession;
+use crate::domain::{AccentColor, AuthSession};
 use crate::i18n::{Lang, tr};
 use crate::services::backend::DesktopBackend;
 use crate::ui::assets::LOGO_ASSET_PATH;
-use crate::ui::common::{apply_theme_and_zoom, spotify_green};
+use crate::ui::common::{apply_theme_and_zoom, highlight};
 
 const LOGIN_FORM_WIDTH: f32 = 292.0;
 
@@ -62,6 +62,7 @@ pub struct LoginForm {
     backup_code: Entity<InputState>,
     dark: bool,
     lang: Lang,
+    accent: AccentColor,
     error_msg: Option<String>,
     _subs: Vec<Subscription>,
 }
@@ -83,13 +84,17 @@ impl DesktopRoot {
 
         let weak_root = cx.weak_entity();
         let _keystroke_sub = cx.intercept_keystrokes(move |event, window, cx| {
-            if !is_fullscreen_shortcut(&event.keystroke) {
+            let Some(root) = weak_root.upgrade() else {
                 return;
-            }
-            if let Some(root) = weak_root.upgrade() {
+            };
+            if is_fullscreen_shortcut(&event.keystroke) {
                 root.update(cx, |this, cx| {
                     this.toggle_fullscreen(window, cx);
                 });
+                cx.stop_propagation();
+            } else if event.keystroke.key == "escape"
+                && root.update(cx, |this, cx| this.exit_video_fullscreen(window, cx))
+            {
                 cx.stop_propagation();
             }
         });
@@ -115,6 +120,15 @@ impl DesktopRoot {
                 let _ = form.backend.save_prefs(&prefs);
                 cx.notify();
             }
+        }
+    }
+
+    fn exit_video_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match &self.state {
+            RootState::App { app, .. } => {
+                app.update(cx, |app, cx| app.exit_video_fullscreen(window, cx))
+            }
+            RootState::Auth(_) => false,
         }
     }
 
@@ -193,6 +207,7 @@ impl DesktopRoot {
             backup_code,
             dark,
             lang,
+            accent: prefs.accent,
             error_msg: None,
             _subs: vec![user_change, pass_sub, code_sub],
         })
@@ -242,6 +257,7 @@ impl DesktopRoot {
     }
 
     fn logout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.exit_video_fullscreen(window, cx);
         let RootState::App { backend, .. } = &self.state else {
             return;
         };
@@ -331,10 +347,9 @@ impl DesktopRoot {
 fn render_password_check_row(
     label: &'static str,
     met: bool,
-    dark: bool,
+    ok_col: Hsla,
     muted: Hsla,
 ) -> impl IntoElement {
-    let ok_col = spotify_green(dark);
     h_flex()
         .items_center()
         .gap_1p5()
@@ -367,6 +382,7 @@ impl Render for DesktopRoot {
         let sec_bg = theme.secondary;
         let dark = form.dark;
         let lang = form.lang;
+        let accent = highlight(form.accent, dark).color;
         let mode = form.mode.clone();
         let cur_user = form.username.read(cx).value().to_string();
         let cur_pass = form.password.read(cx).value().to_string();
@@ -417,7 +433,7 @@ impl Render for DesktopRoot {
                                 .gap_3()
                                 .rounded_md()
                                 .border_1()
-                                .border_color(spotify_green(dark))
+                                .border_color(accent)
                                 .bg(sec_bg)
                                 .child(
                                     div()
@@ -593,7 +609,7 @@ impl Render for DesktopRoot {
                                                 div()
                                                     .text_xs()
                                                     .text_color(if user_len_ok {
-                                                        spotify_green(dark)
+                                                        accent
                                                     } else {
                                                         muted
                                                     })
@@ -632,31 +648,31 @@ impl Render for DesktopRoot {
                                     .child(render_password_check_row(
                                         "At least 8 characters",
                                         pw_checks.min_len,
-                                        dark,
+                                        accent,
                                         muted,
                                     ))
                                     .child(render_password_check_row(
                                         "1 uppercase letter (A-Z)",
                                         pw_checks.has_upper,
-                                        dark,
+                                        accent,
                                         muted,
                                     ))
                                     .child(render_password_check_row(
                                         "1 lowercase letter (a-z)",
                                         pw_checks.has_lower,
-                                        dark,
+                                        accent,
                                         muted,
                                     ))
                                     .child(render_password_check_row(
                                         "1 number (0-9)",
                                         pw_checks.has_digit,
-                                        dark,
+                                        accent,
                                         muted,
                                     ))
                                     .child(render_password_check_row(
                                         "1 special character (!@#$...)",
                                         pw_checks.has_special,
-                                        dark,
+                                        accent,
                                         muted,
                                     )),
                             )
@@ -749,19 +765,19 @@ impl Render for DesktopRoot {
                                     .child(render_password_check_row(
                                         "At least 8 characters",
                                         pw_checks.min_len,
-                                        dark,
+                                        accent,
                                         muted,
                                     ))
                                     .child(render_password_check_row(
                                         "1 uppercase (A-Z) · 1 lowercase (a-z)",
                                         pw_checks.has_upper && pw_checks.has_lower,
-                                        dark,
+                                        accent,
                                         muted,
                                     ))
                                     .child(render_password_check_row(
                                         "1 number (0-9) · 1 special (!@#$...)",
                                         pw_checks.has_digit && pw_checks.has_special,
-                                        dark,
+                                        accent,
                                         muted,
                                     )),
                             )

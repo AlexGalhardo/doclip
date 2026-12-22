@@ -10,6 +10,8 @@ use serde_json::json;
 
 use crate::auth;
 use crate::domain::{AuthSession, MediaPlatform};
+use crate::http::handlers::api::{resolve_db_path, resolve_tools};
+use crate::media;
 use crate::store;
 
 const APP_JS: &[u8] = include_bytes!("../../../public/build/assets/app.js");
@@ -344,6 +346,36 @@ pub async fn stream_thumb(Params(asset_id): Params<i64>) -> Response {
         return Response::new("Miniatura ausente no disco.").with_status(StatusCode::NOT_FOUND);
     }
     File::new(path).content_type("image/jpeg").into_response()
+}
+
+/// Serves one timeline thumbnail of a video, extracting and caching it on first use.
+pub async fn stream_filmstrip_frame(
+    Params((asset_id, index)): Params<(i64, usize)>,
+    request: Request,
+) -> Response {
+    // Requires a session because a cache miss spawns FFmpeg.
+    if require_auth(&request).is_none() {
+        return Response::new("Não autorizado.").with_status(StatusCode::UNAUTHORIZED);
+    }
+    let Ok(Some(asset)) = store::find_asset(asset_id).await else {
+        return Response::new("Asset não encontrado.").with_status(StatusCode::NOT_FOUND);
+    };
+    let tools = resolve_tools().await;
+    let cache = store::resolve_thumb_dir(&resolve_db_path());
+    let frame = tokio::task::spawn_blocking(move || {
+        media::filmstrip_frame(
+            &tools,
+            std::path::Path::new(&asset.file_path),
+            &cache,
+            asset.duration_secs,
+            index,
+        )
+    })
+    .await;
+    match frame {
+        Ok(Some(path)) => File::new(path).content_type("image/jpeg").into_response(),
+        _ => Response::new("Miniatura indisponível.").with_status(StatusCode::NOT_FOUND),
+    }
 }
 
 /// Serves a playlist's custom cover/logo artwork (PNG/JPEG/WebP).

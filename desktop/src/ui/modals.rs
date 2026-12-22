@@ -17,7 +17,7 @@ use crate::i18n::tr;
 use crate::store::VaultDeleteMode;
 use crate::ui::DoClipApp;
 use crate::ui::common::{
-    indigo, labeled_field, parse_hex_color, red_danger, red_danger_hover, spotify_green,
+    Highlight, highlight, indigo, labeled_field, parse_hex_color, red_danger, red_danger_hover,
 };
 use crate::ui::library::{clear_playlist_cover, pick_and_import_playlist_cover};
 
@@ -287,6 +287,7 @@ pub fn render_active_modal(
                                             _ => selected_parent,
                                         };
                                         let res = if let Some(vid) = edit_id {
+                                            this.halt_session_if(|a| a.vault_id == vid, cx);
                                             this.backend.update_vault(vid, &name, None, &desc)
                                         } else {
                                             this.backend
@@ -416,12 +417,11 @@ pub fn render_active_modal(
                 let cur_cid = *selected_category_id;
                 let dst_cid = *target_category_id;
                 let can_delete = app.session_delete_enabled;
-                let accent = spotify_green(app.dark);
-                let accent_fg = if app.dark {
-                    gpui_kit::black()
-                } else {
-                    gpui_kit::white()
-                };
+                let Highlight {
+                    color: accent,
+                    foreground: accent_fg,
+                    ..
+                } = highlight(app.accent, app.dark);
 
                 let sel_vault = cur_vid.and_then(|id| snap.vaults.iter().find(|v| v.id == id));
                 let sel_vault_count = sel_vault.map_or(0, |v| v.asset_count);
@@ -676,6 +676,10 @@ pub fn render_active_modal(
                                                                 .read(cx)
                                                                 .value()
                                                                 .to_string();
+                                                            this.halt_session_if(
+                                                                |a| a.vault_id == vid,
+                                                                cx,
+                                                            );
                                                             match this.backend.update_vault(
                                                                 vid, &name, None, &desc,
                                                             ) {
@@ -978,9 +982,7 @@ pub fn render_active_modal(
                                                                     } else {
                                                                         VaultDeleteMode::DatabaseOnly
                                                                     };
-                                                                    this.stop_video_player(
-                                                                        window, cx,
-                                                                    );
+                                                                    this.halt_session_if(|a| a.vault_id == vid, cx);
                                                                     match this
                                                                         .backend
                                                                         .delete_vault_with_transfer(
@@ -1044,7 +1046,7 @@ pub fn render_active_modal(
                                                                 } else {
                                                                     VaultDeleteMode::DatabaseOnly
                                                                 };
-                                                                this.stop_video_player(window, cx);
+                                                                this.halt_session_if(|a| a.vault_id == vid, cx);
                                                                 match this
                                                                     .backend
                                                                     .delete_vault_with_transfer(
@@ -1613,6 +1615,7 @@ pub fn render_active_modal(
                                             }) => (*selected_category_id, Some(*selected_vault_id)),
                                             _ => (cur_cat, Some(cur_vault)),
                                         };
+                                        this.halt_session_if(|a| a.id == aid, cx);
                                         match this.backend.edit_asset_full(
                                             aid,
                                             &unified_name,
@@ -1623,20 +1626,6 @@ pub fn render_active_modal(
                                             Ok(()) => {
                                                 this.active_modal = None;
                                                 this.reload_snapshot();
-                                                if let Some(updated) = this
-                                                    .snapshot
-                                                    .assets
-                                                    .iter()
-                                                    .find(|a| a.id == aid)
-                                                    .cloned()
-                                                    && this
-                                                        .preview
-                                                        .asset
-                                                        .as_ref()
-                                                        .is_some_and(|p| p.id == aid)
-                                                {
-                                                    this.preview.asset = Some(updated);
-                                                }
                                                 this.toast_success(
                                                     "Asset updated and moved cleanly.",
                                                     window,
@@ -1702,7 +1691,7 @@ pub fn render_active_modal(
                                     .text_color(gpui_kit::white())
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.stop_video_player(window, cx);
+                                        this.halt_session_if(|a| a.id == aid, cx);
                                         match this.backend.delete_asset(aid) {
                                             Ok(()) => {
                                                 this.active_modal = None;
@@ -1807,7 +1796,7 @@ pub fn render_active_modal(
                                         } else {
                                             VaultDeleteMode::DatabaseOnly
                                         };
-                                        this.stop_video_player(window, cx);
+                                        this.halt_session_if(|a| a.vault_id == vid, cx);
                                         match this.backend.delete_vault(vid, mode) {
                                             Ok(()) => {
                                                 this.active_modal = None;

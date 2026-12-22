@@ -1,0 +1,132 @@
+//! Static contract between `DoClipActivity.java` and `src/android.rs`, checkable without a device.
+
+const ACTIVITY: &str = include_str!("../android/java/com/alexgalhardo/doclip/DoClipActivity.java");
+const BRIDGE: &str = include_str!("../src/android.rs");
+const MANIFEST: &str = include_str!("../android/AndroidManifest.xml");
+const MINI_WINDOW: &str =
+    include_str!("../android/java/com/alexgalhardo/doclip/MiniVideoWindow.java");
+const THUMBNAILS: &str = include_str!("../android/java/com/alexgalhardo/doclip/Thumbnails.java");
+const UI: &str = include_str!("../ui/app.slint");
+const SCREENS: &str = include_str!("../src/mobile/screens.rs");
+const CRASH_REPORT: &str = include_str!("../android/java/com/alexgalhardo/doclip/CrashReport.java");
+const TELEMETRY: &str = include_str!("../../shared/telemetry.rs");
+
+fn rust_type_for(java_type: &str) -> &'static str {
+    match java_type {
+        "String" => "JString<'_>",
+        "int" => "i32",
+        "long" => "i64",
+        "double" => "f64",
+        "boolean" => "u8",
+        other => panic!("unmapped JNI parameter type: {other}"),
+    }
+}
+
+#[test]
+fn activity_loads_the_rust_library_before_any_native_call() {
+    let compact: String = ACTIVITY.split_whitespace().collect();
+    let static_block = compact
+        .split("static{")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("static initializer in DoClipActivity");
+    assert!(static_block.contains("System.loadLibrary(\"app\");"));
+    assert!(MANIFEST.contains("android:name=\"android.app.lib_name\" android:value=\"app\""));
+}
+
+#[test]
+fn every_java_native_method_has_a_matching_rust_export() {
+    let declarations: Vec<&str> = ACTIVITY.split("private native void ").skip(1).collect();
+    assert!(!declarations.is_empty());
+
+    for declaration in declarations {
+        let (name, rest) = declaration.split_once('(').expect("opening parenthesis");
+        let (java_params, _) = rest.split_once(')').expect("closing parenthesis");
+        let expected: Vec<&str> = java_params
+            .split(',')
+            .filter_map(|param| param.split_whitespace().next())
+            .map(rust_type_for)
+            .collect();
+
+        let export = format!("fn Java_com_alexgalhardo_doclip_DoClipActivity_{name}(");
+        let (_, signature) = BRIDGE
+            .split_once(export.as_str())
+            .unwrap_or_else(|| panic!("missing JNI export for {name}"));
+        let (rust_params, _) = signature.split_once(')').expect("closing parenthesis");
+        let actual: Vec<&str> = rust_params
+            .split(',')
+            .filter_map(|param| param.split_once(':').map(|(_, ty)| ty.trim()))
+            // The first two parameters are always the JNIEnv and the activity instance.
+            .skip(2)
+            .collect();
+
+        assert_eq!(actual, expected, "signature mismatch for {name}");
+    }
+}
+
+#[test]
+fn every_bridge_call_has_a_matching_java_method() {
+    let calls: Vec<&str> = BRIDGE.split("self.call(").skip(1).collect();
+    assert!(!calls.is_empty());
+
+    for call in calls {
+        let rest = call.trim_start().strip_prefix('"').expect("method literal");
+        let (name, rest) = rest.split_once('"').expect("closing quote");
+        let (_, rest) = rest.split_once("&[").expect("argument list");
+        let (args, _) = rest.split_once(']').expect("closing bracket");
+        let arg_count = args.split(',').filter(|a| !a.trim().is_empty()).count();
+
+        let method = format!("public void {name}(");
+        let (_, signature) = ACTIVITY
+            .split_once(method.as_str())
+            .unwrap_or_else(|| panic!("missing Java method {name}"));
+        let (params, _) = signature.split_once(')').expect("closing parenthesis");
+        let types: Vec<&str> = params
+            .split(',')
+            .filter_map(|p| p.split_whitespace().next())
+            .collect();
+        assert_eq!(types, vec!["String"; arg_count], "parameters of {name}");
+    }
+}
+
+#[test]
+fn java_and_rust_agree_on_shared_layout_constants() {
+    let nav = UI
+        .split_once("// APP BOTTOM NAVIGATION BAR")
+        .and_then(|(_, rest)| rest.split_once("height: "))
+        .and_then(|(_, rest)| rest.split_once("px;"))
+        .map(|(height, _)| height)
+        .expect("bottom navigation height");
+    assert!(MINI_WINDOW.contains(&format!("BOTTOM_NAV_DP = {nav};")));
+
+    let frames = THUMBNAILS
+        .split_once("STRIP_FRAMES = ")
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .map(|(count, _)| count)
+        .expect("Java filmstrip size");
+    assert!(SCREENS.contains(&format!("const STRIP_FRAMES: usize = {frames};")));
+}
+
+#[test]
+fn the_github_transport_calls_a_java_method_with_the_same_signature() {
+    assert!(BRIDGE.contains("\"githubRequest\""));
+    assert!(BRIDGE.contains("\"Ljava/lang/String;\".repeat(4)"));
+    let compact: String = ACTIVITY.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(compact.contains(
+        "public String githubRequest(String method, String path, String token, String body)"
+    ));
+}
+
+#[test]
+fn java_crashes_are_written_where_rust_reads_them() {
+    let file = "\"telemetry_pending_crash.json\"";
+    assert!(CRASH_REPORT.contains(file));
+    assert!(TELEMETRY.contains(file));
+    for field in ["target", "area", "message", "context", "app_version", "os"] {
+        assert!(
+            CRASH_REPORT.contains(&format!("report.put(\"{field}\"")),
+            "missing {field}"
+        );
+    }
+    assert!(ACTIVITY.contains("CrashReport.install("));
+}

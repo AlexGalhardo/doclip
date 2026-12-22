@@ -5,7 +5,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::AUTO_LOGOUT_OPTIONS;
+use crate::domain::{AUTO_LOGOUT_OPTIONS, AccentColor};
 use crate::i18n::{Lang, tr};
 use crate::services::backend::reveal_in_explorer;
 use crate::services::updater::{
@@ -13,7 +13,7 @@ use crate::services::updater::{
 };
 use crate::ui::DoClipApp;
 use crate::ui::common::{
-    amber_text, emerald_soft, emerald_text, indigo, indigo_soft, red_soft, red_text,
+    amber_text, highlight, indigo, indigo_soft, red_soft, red_text, status_soft, status_text,
 };
 
 pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
@@ -69,6 +69,76 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .w_full()
         .max_w(px(app.display_profile.content_max_w))
         .gap_5()
+        // Accent color of the player, Library highlights and badges
+        .child(
+            v_flex()
+                .p_5()
+                .rounded_md()
+                .bg(card_bg)
+                .border_1()
+                .border_color(border)
+                .gap_3()
+                .child(
+                    v_flex()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_base()
+                                .font_semibold()
+                                .child(tr(lang, "cfg.accent_title")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(tr(lang, "cfg.accent_desc")),
+                        ),
+                )
+                .child(h_flex().flex_wrap().gap_3().children(
+                    AccentColor::ALL.into_iter().map(|option| {
+                        let color = highlight(option, dark).color;
+                        let active = app.accent == option;
+                        v_flex()
+                            .id(format!("cfg-accent-{}", option.code()))
+                            .w(rems(8.5))
+                            .p_3()
+                            .gap_2()
+                            .rounded_md()
+                            .bg(subtle_bg)
+                            .border_1()
+                            .border_color(if active { color } else { border })
+                            .cursor_pointer()
+                            .hover(move |s| s.border_color(color))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_accent(option, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(div().size(px(40.)).rounded_full().bg(color))
+                                    .when(active, |row| {
+                                        row.child(
+                                            div()
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(color)
+                                                .child(tr(lang, "cfg.accent_active")),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(tr(lang, option.label_key())),
+                            )
+                    }),
+                )),
+        )
+        .child(crate::ui::error_reports::render_error_reports_card(
+            app, cx,
+        ))
         // 0. Language (i18n): English (default), Português, Español
         .child(
             v_flex()
@@ -340,7 +410,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                             .text_color(if session_delete_enabled {
                                                 red_text(dark)
                                             } else {
-                                                emerald_text(dark)
+                                                status_text(app.accent, dark)
                                             }),
                                         )
                                         .child(
@@ -366,14 +436,14 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .bg(if session_delete_enabled {
                                     red_soft(dark)
                                 } else {
-                                    emerald_soft(dark)
+                                    status_soft(app.accent, dark)
                                 })
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(if session_delete_enabled {
                                     red_text(dark)
                                 } else {
-                                    emerald_text(dark)
+                                    status_text(app.accent, dark)
                                 })
                                 .child(if session_delete_enabled {
                                     tr(lang, "cfg.delete_on")
@@ -639,7 +709,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                     } => card.child(
                         div()
                             .text_xs()
-                            .text_color(emerald_text(dark))
+                            .text_color(status_text(app.accent, dark))
                             .child(format!(
                                 "Up to date (Build {current_display}). No newer build in {scanned_dir}."
                             )),
@@ -872,7 +942,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             div()
                                 .text_xs()
                                 .font_semibold()
-                                .text_color(emerald_text(dark))
+                                .text_color(status_text(app.accent, dark))
                                 .child("OK")
                                 .into_any_element()
                         } else {
@@ -913,7 +983,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(if has_ffmpeg {
-                                    emerald_text(dark)
+                                    status_text(app.accent, dark)
                                 } else {
                                     amber_text(dark)
                                 })
@@ -994,7 +1064,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             el.child(
                                 div()
                                     .text_xs()
-                                    .text_color(emerald_text(dark))
+                                    .text_color(status_text(app.accent, dark))
                                     .child(format!("Active cookies.txt: {}", path.display())),
                             )
                         }),

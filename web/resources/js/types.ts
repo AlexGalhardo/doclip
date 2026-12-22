@@ -61,6 +61,17 @@ export interface ToolsStatus {
     ffprobe: string | null;
 }
 
+export type AccentCode = "green" | "blue" | "red" | "orange" | "mono" | "purple";
+
+/** Mirrors `AccentSwatch` in `shared/domain.rs`, the single source of the accent colors. */
+export interface AccentSwatch {
+    code: AccentCode;
+    dark: string;
+    dark_foreground: string;
+    light: string;
+    light_foreground: string;
+}
+
 export interface AppPrefs {
     theme: string;
     lang: string;
@@ -69,7 +80,10 @@ export interface AppPrefs {
     fullscreen: boolean;
     auto_upgrade: boolean;
     auto_logout_mins?: number;
+    volume_pct?: number;
+    accent?: AccentCode;
     setup_completed?: boolean;
+    error_reports?: boolean;
     yt_dlp_path: string;
     ffmpeg_path: string;
     ffprobe_path: string;
@@ -119,6 +133,8 @@ export function evaluatePasswordStrength(pw: string): PasswordStrength {
 export const MAX_CATEGORIES = 20;
 export const MIN_ASSET_NAME_LEN = 4;
 export const MAX_ASSET_NAME_LEN = 128;
+/** Mirrors `MAX_DURATION_SECS` in shared/domain.rs. */
+export const MAX_DURATION_SECS = 7200;
 export const PLAYLIST_COVER_MAX_BYTES = 5 * 1024 * 1024;
 export const PLAYLIST_COVER_MIN_DIM = 256;
 export const PLAYLIST_COVER_MAX_DIM = 4096;
@@ -191,6 +207,7 @@ export interface SharedProps {
     build_display: string;
     tools: ToolsStatus;
     prefs?: AppPrefs;
+    accent_swatches: AccentSwatch[];
     total_size_bytes: number;
     flash?: {
         success?: string;
@@ -202,10 +219,16 @@ export const PLAYBACK_SPEEDS = [0.5, 1, 1.25, 1.5, 2] as const;
 
 // Top-right floating Toast Notification bus (Task 1)
 export type ToastKind = "success" | "error" | "warning";
+export interface ToastAction {
+    label: string;
+    href: string;
+}
+
 export interface ToastItem {
     id: number;
     kind: ToastKind;
     message: string;
+    action?: ToastAction;
 }
 
 let _nextToastId = 1;
@@ -217,11 +240,12 @@ function emitToasts() {
     _toastListeners.forEach((fn) => fn(snap));
 }
 
-export function pushToast(kind: ToastKind, message: string): void {
+export function pushToast(kind: ToastKind, message: string, action?: ToastAction): void {
     const id = _nextToastId++;
-    _toasts = [..._toasts, { id, kind, message }];
+    _toasts = [..._toasts, { id, kind, message, action }];
     emitToasts();
-    setTimeout(() => dismissToast(id), 4500);
+    // A toast with something to press stays until the user closes it.
+    if (!action) setTimeout(() => dismissToast(id), 4500);
 }
 
 export function dismissToast(id: number): void {
@@ -296,6 +320,12 @@ export function formatBytes(bytes: number): string {
     if (bytes >= mb) return `${(bytes / mb).toFixed(2)} MB`;
     if (bytes >= kb) return `${(bytes / kb).toFixed(1)} KB`;
     return `${bytes} B`;
+}
+
+/** Mirrors `split_part_stem` in shared/domain.rs. */
+export function splitPartStem(base: string, index: number, total: number): string {
+    const width = Math.max(2, String(total).length);
+    return `${base}_parte${String(index).padStart(width, "0")}`;
 }
 
 export function formatDuration(secs: number): string {

@@ -23,8 +23,11 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -47,7 +50,10 @@ final class LocalYtDlpEngine {
     private static final String BASE_DIR_NAME = "doclip-ytdlp";
     private static final String YTDLP_LATEST_URL =
             "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
-    private static final double MAX_DURATION_SECS = 600.0;
+    static final double MAX_DURATION_SECS = 7200.0;
+    private static final int HTTP_403_MAX_ATTEMPTS = 5;
+    private static final long HTTP_403_BACKOFF_MS = 1_000L;
+    private static final int STDERR_TAIL_CHARS = 16_384;
     private static final Pattern PCT_PATTERN = Pattern.compile("DOCLIP_PCT:\\s*([0-9]+(?:\\.[0-9]+)?)%");
     private static final Pattern GENERIC_PCT_PATTERN = Pattern.compile("\\[download\\]\\s+([0-9]+(?:\\.[0-9]+)?)%");
     private static final Object INIT_LOCK = new Object();
@@ -200,7 +206,7 @@ final class LocalYtDlpEngine {
             File ytdlp = ytdlpFile(context);
             Map<String, String> env = buildRuntimeEnv(context);
 
-            // Stage 1: Probe URL metadata and enforce 10-minute ceiling
+            // Stage 1: Probe URL metadata and enforce 2-hour ceiling
             sink.onProgress(1, 20, "Stage 1/2: Inspecting URL metadata on device...");
             List<String> probeCmd = new ArrayList<>();
             probeCmd.add(pythonBin.getAbsolutePath());
@@ -215,7 +221,7 @@ final class LocalYtDlpEngine {
             }
             probeCmd.add(url);
 
-            CommandResult probeRes = runCommand(probeCmd, env, null);
+            CommandResult probeRes = runRetryingHttp403(probeCmd, env, outDir, stem, null);
             if (probeRes.exitCode != 0) {
                 throw new IOException(compactError(probeRes.stderr, probeRes.stdout, "yt-dlp probe failed."));
             }
@@ -231,7 +237,7 @@ final class LocalYtDlpEngine {
             int height = meta.optInt("height", 0);
 
             if (durationSecs > MAX_DURATION_SECS) {
-                throw new IOException("Video exceeds the maximum 10-minute (10:00) DoClip ceiling.");
+                throw new IOException("Video exceeds the maximum 2-hour (02:00:00) DoClip ceiling.");
             }
 
             // Stage 2: Download & mux directly on device with live 0..100% progress
@@ -277,7 +283,7 @@ final class LocalYtDlpEngine {
             dlCmd.add(outTemplate);
             dlCmd.add(url);
 
-            CommandResult dlRes = runCommand(dlCmd, env, line -> {
+            CommandResult dlRes = runRetryingHttp403(dlCmd, env, outDir, stem, line -> {
                 Matcher m = PCT_PATTERN.matcher(line);
                 if (!m.find()) {
                     m = GENERIC_PCT_PATTERN.matcher(line);
@@ -323,7 +329,7 @@ final class LocalYtDlpEngine {
 
             if (durationSecs > MAX_DURATION_SECS) {
                 finalFile.delete();
-                throw new IOException("Downloaded file exceeds the 10-minute (10:00) DoClip limit.");
+                throw new IOException("Downloaded file exceeds the 2-hour (02:00:00) DoClip limit.");
             }
 
             JSONObject payload = new JSONObject();
@@ -394,6 +400,49 @@ final class LocalYtDlpEngine {
         }
     }
 
+    /** Same retry decision as `retry_on_http_403` in shared/media.rs. */
+    static boolean isHttp403(int exitCode, String stderr) {
+        if (exitCode == 0 || stderr == null) return false;
+        String lower = stderr.toLowerCase(Locale.ROOT);
+        return lower.contains("http error 403") || lower.contains("403: forbidden");
+    }
+
+    private static CommandResult runRetryingHttp403(
+            List<String> cmd,
+            Map<String, String> env,
+            File outDir,
+            String stem,
+            LineConsumer onLine
+    ) throws IOException, InterruptedException {
+        Set<File> preexisting = filesWithStem(outDir, stem);
+        for (int attempt = 1; ; attempt++) {
+            CommandResult result = runCommand(cmd, env, onLine);
+            if (result.exitCode != 0) {
+                // A stale `.part` would be resumed against the new (re-signed) media URL.
+                for (File leftover : filesWithStem(outDir, stem)) {
+                    if (!preexisting.contains(leftover)) leftover.delete();
+                }
+            }
+            if (!isHttp403(result.exitCode, result.stderr)) return result;
+            if (attempt >= HTTP_403_MAX_ATTEMPTS) {
+                throw new IOException("The site refused access (HTTP 403 Forbidden) "
+                        + HTTP_403_MAX_ATTEMPTS
+                        + " times in a row. Wait a few minutes or update yt-dlp in Settings.");
+            }
+            Thread.sleep(HTTP_403_BACKOFF_MS * attempt);
+        }
+    }
+
+    private static Set<File> filesWithStem(File dir, String stem) {
+        Set<File> found = new HashSet<>();
+        File[] files = dir.listFiles();
+        if (files == null) return found;
+        for (File f : files) {
+            if (f.getName().startsWith(stem + ".")) found.add(f);
+        }
+        return found;
+    }
+
     private static CommandResult runCommand(
             List<String> cmd,
             Map<String, String> env,
@@ -411,8 +460,10 @@ final class LocalYtDlpEngine {
                     new InputStreamReader(proc.getErrorStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = br.readLine()) != null) {
-                    if (errBuf.length() < 16_384) {
-                        errBuf.append(line).append('\n');
+                    // Keep the tail: yt-dlp prints the failing `ERROR:` line last.
+                    errBuf.append(line).append('\n');
+                    if (errBuf.length() > STDERR_TAIL_CHARS) {
+                        errBuf.delete(0, errBuf.length() - STDERR_TAIL_CHARS);
                     }
                     if (onLine != null) onLine.accept(line);
                 }

@@ -12,6 +12,8 @@ pub mod media;
 pub mod routes;
 #[path = "../../shared/store.rs"]
 pub mod store;
+#[path = "../../shared/telemetry.rs"]
+pub mod telemetry;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BUILD_TAG: &str = env!("DOCLIP_BUILD_TAG");

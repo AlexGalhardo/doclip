@@ -19,8 +19,8 @@ All core business invariants live in `shared/domain.rs` and `shared/store.rs` an
 - **Global duplicate blocking:** Saving two assets with the same name is blocked across ALL vaults and ALL categories.
 - **Duplicate audio blocking:** Extracting `.mp3` audio from the same video asset twice is blocked.
 
-## 4. 10-Minute Maximum Duration
-- Every download, local upload/import, edit, and 60-second split enforces `duration_secs <= 600.0` (10 minutes).
+## 4. 2-Hour Maximum Duration
+- Every download, local upload/import, edit, and 60-second split enforces `duration_secs <= 7200.0` (2 hours).
 
 ## 5. Session Delete Protection
 - At startup of every session, item deletion is **disabled** (`session_delete_enabled = false`) and all Delete buttons remain completely hidden from the UI.
@@ -28,3 +28,8 @@ All core business invariants live in `shared/domain.rs` and `shared/store.rs` an
 
 ## 6. Internationalization (i18n)
 - Supported languages: **English (Default)**, **Português**, and **Español**, persisted in SQLite (`app_prefs.lang`).
+
+## Display profile and accent color
+
+- `DisplayProfile` (`shared/domain.rs`, mirrored in `web/resources/js/display.ts`) is tiered by width. Monitors with `width / height >= 2.3` are ultrawide: base and mono fonts x1.2 (100% zoom matches the previous 120%), sidebar x1.25, download screens in three columns (history, inputs, preview). The layout needs a window of at least 1600 px; narrower windows use the regular one. Android is not affected.
+- `AccentColor` (`app_prefs.accent`) paints what used to be green: player controls, Library highlights and badges. The rest of the chrome stays monochrome. Black video surfaces always use the dark-theme tone.

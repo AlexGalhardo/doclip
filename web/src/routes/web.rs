@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::pages;
+use crate::http::handlers::{error_reports, pages};
 
 pub fn routes(route: &mut Router) {
     route.get("/assets/app.js", pages::asset_js);
@@ -10,7 +10,15 @@ pub fn routes(route: &mut Router) {
     route.get("/favicon.ico", pages::logo_png);
     route.get("/media/{id}", pages::stream_media);
     route.get("/thumb/{id}", pages::stream_thumb);
+    route.get("/filmstrip/{id}/{index}", pages::stream_filmstrip_frame);
     route.get("/vault-cover/{id}", pages::stream_vault_cover);
+
+    route.get("/telemetry", error_reports::status);
+    route.put("/telemetry/token", error_reports::save_token);
+    route.delete("/telemetry/token", error_reports::remove_token);
+    route.post("/telemetry/token/test", error_reports::test_token);
+    route.post("/telemetry/prompt", error_reports::take_prompt);
+    route.post("/telemetry/browser-error", error_reports::browser_error);
 
     route.get("/", pages::root);
     route.get("/login", pages::login_page);

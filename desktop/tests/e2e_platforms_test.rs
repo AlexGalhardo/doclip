@@ -209,6 +209,7 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
             "reels_e2e".into(),
             filmes_id,
             first_cat,
+            None,
         )
         .expect("split 60s");
     assert_eq!(parts.len(), 3, "125s video must produce 3 parts");

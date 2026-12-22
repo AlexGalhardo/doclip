@@ -174,9 +174,9 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
 }
 
 #[test]
-fn desktop_enforces_ten_minute_limit_and_60s_reels_split() {
-    assert!(validate_duration(599.0).is_ok());
-    assert!(validate_duration(601.0).is_err());
+fn desktop_enforces_two_hour_limit_and_60s_reels_split() {
+    assert!(validate_duration(7199.0).is_ok());
+    assert!(validate_duration(7201.0).is_err());
 
     let parts = plan_60s_splits(145.0).expect("2m25s splits into 3 parts");
     assert_eq!(parts.len(), 3);
@@ -680,15 +680,18 @@ fn desktop_library_playlist_and_category_rename_move_and_transfer_delete() {
     // 8. Auto-logout default (30 min) + persistence + First-time setup account creation + 5 backup codes
     let prefs = backend.load_prefs().expect("load default prefs");
     assert_eq!(prefs.auto_logout_mins, 30);
+    assert_eq!(prefs.volume_pct, 85);
     let mut updated_prefs = prefs;
     updated_prefs.auto_logout_mins = 15;
+    updated_prefs.volume_pct = 130;
+    updated_prefs.accent = app::domain::AccentColor::Orange;
     backend
         .save_prefs(&updated_prefs)
         .expect("save auto_logout_mins");
-    assert_eq!(
-        backend.load_prefs().expect("reload prefs").auto_logout_mins,
-        15
-    );
+    let reloaded = backend.load_prefs().expect("reload prefs");
+    assert_eq!(reloaded.auto_logout_mins, 15);
+    assert_eq!(reloaded.volume_pct, 100);
+    assert_eq!(reloaded.accent, app::domain::AccentColor::Orange);
 
     // Reject weak password & short username
     assert!(backend.register_user_account("abc", "Strong1!").is_err());

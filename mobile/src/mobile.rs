@@ -8,24 +8,32 @@ use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel, Weak};
 
+mod reports;
+pub mod screens;
+
 use crate::auth;
 #[cfg(target_os = "android")]
 use crate::domain::validate_duration;
 use crate::domain::{
-    AppPrefs, CreatedAccount, DownloadFormat, HistoryEntry, MediaPlatform, TrimRange,
-    VaultSnapshot, format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct,
-    parse_timestamp, plan_60s_splits, sanitize_filename, validate_asset_name, vault_media_subdir,
+    AccentColor, AppPrefs, CreatedAccount, DEFAULT_VOLUME_PCT, DownloadFormat, HistoryEntry,
+    MediaPlatform, VaultSnapshot, format_bytes, format_duration, hex_color,
+    normalize_auto_logout_mins, normalize_zoom_pct, plan_60s_splits, sanitize_filename,
+    split_part_stem, validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
+#[cfg(target_os = "android")]
+use crate::media::unique_output_path;
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
+use crate::telemetry;
 use crate::{
-    AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, SplitPartData, VaultItemData,
+    AccentOption, AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, SplitPartData,
+    VaultItemData,
 };
 
 /// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
 pub trait PlatformBridge {
     fn configure(&self, window: Weak<DoClipWindow>);
-    fn play_video(&self, path_or_url: &str, title: &str) -> Result<(), String>;
+    fn play_video(&self, path_or_url: &str, title: &str, options: &str) -> Result<(), String>;
     fn pick_video(&self, purpose: &str) -> Result<(), String>;
     fn pick_image(&self, vault_id: i64) -> Result<(), String> {
         let _ = vault_id;
@@ -44,7 +52,14 @@ pub trait PlatformBridge {
         output_dir: &str,
         base_name: &str,
         total_duration_secs: f64,
+        selected_parts: &str,
     ) -> Result<(), String>;
+    /// Drives the native playback session: `toggle`, `seek`, `expand`, `stop`, `suppress`, `restore`.
+    fn player_command(&self, _command: &str, _value: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// Queues frames of a video; `kind` is `grid` for one poster or `strip` for the timeline.
+    fn request_thumbnail(&self, _kind: &str, _video_path: &str) {}
     fn local_download(&self, request_json: &str, output_dir: &str) -> Result<(), String>;
     fn update_ytdlp(&self) -> Result<(), String>;
     fn remote_download(
@@ -69,8 +84,8 @@ pub struct PreviewBridge;
 
 impl PlatformBridge for PreviewBridge {
     fn configure(&self, _: Weak<DoClipWindow>) {}
-    fn play_video(&self, path: &str, title: &str) -> Result<(), String> {
-        let _ = (path, title);
+    fn play_video(&self, path: &str, title: &str, options: &str) -> Result<(), String> {
+        let _ = (path, title, options);
         Ok(())
     }
     fn pick_video(&self, _: &str) -> Result<(), String> {
@@ -79,7 +94,7 @@ impl PlatformBridge for PreviewBridge {
     fn trim_video(&self, _: &str, _: &str, _: f64, _: f64) -> Result<(), String> {
         Err("Trim nativo via MediaMuxer disponível no Android.".into())
     }
-    fn split_video_60(&self, _: &str, _: &str, _: &str, _: f64) -> Result<(), String> {
+    fn split_video_60(&self, _: &str, _: &str, _: &str, _: f64, _: &str) -> Result<(), String> {
         Err("Split 60s nativo via MediaMuxer disponível no Android.".into())
     }
     fn local_download(&self, _: &str, _: &str) -> Result<(), String> {
@@ -150,9 +165,7 @@ impl MobileBackend {
     }
 
     pub fn load_snapshot(&self) -> Result<VaultSnapshot, String> {
-        self.rt
-            .block_on(self.app.scope(store::load_snapshot))
-            .map_err(|err| err.to_string())
+        watch_db(self.rt.block_on(self.app.scope(store::load_snapshot)))
     }
 
     pub fn list_users(&self) -> Result<Vec<crate::domain::UserAccount>, String> {
@@ -200,9 +213,46 @@ impl MobileBackend {
     }
 
     pub fn save_prefs(&self, prefs: &AppPrefs) -> Result<(), String> {
-        self.rt
-            .block_on(self.app.scope(async || store::save_prefs(prefs).await))
-            .map_err(|err| err.to_string())
+        watch_db(
+            self.rt
+                .block_on(self.app.scope(async || store::save_prefs(prefs).await)),
+        )
+    }
+
+    /// Persists the volume chosen in the native player.
+    pub fn save_volume(&self, volume_pct: i32) -> Result<(), String> {
+        let mut prefs = self.load_prefs()?;
+        prefs.volume_pct = u8::try_from(volume_pct.clamp(0, 100)).unwrap_or(DEFAULT_VOLUME_PCT);
+        self.save_prefs(&prefs)
+    }
+
+    /// Saved volume and localized labels handed to the native player dialog.
+    #[must_use]
+    pub fn player_options(&self) -> String {
+        let prefs = self.load_prefs().unwrap_or_default();
+        let lang = Lang::from_code(&prefs.lang);
+        // The player is black in both themes, so it always takes the dark tone.
+        let tone = prefs.accent.tone(true);
+        serde_json::json!({
+            "accent": hex_color(tone.accent),
+            "onAccent": hex_color(tone.foreground),
+            "volume": prefs.volume_pct,
+            "defaultVolume": DEFAULT_VOLUME_PCT,
+            "play": tr(lang, "btn.play"),
+            "pause": tr(lang, "btn.pause"),
+            "replay": tr(lang, "player.replay"),
+            "close": tr(lang, "btn.close"),
+            "seek": tr(lang, "player.timeline_hint"),
+            "volumeLabel": tr(lang, "player.volume"),
+            "mute": tr(lang, "player.mute"),
+            "unmute": tr(lang, "player.unmute"),
+            "fullscreen": tr(lang, "player.fullscreen"),
+            "exitFullscreen": tr(lang, "player.exit_fullscreen"),
+            "minimize": tr(lang, "mobile.minimize"),
+            "stop": tr(lang, "mobile.stop_playback"),
+            "expand": tr(lang, "mobile.expand_player"),
+        })
+        .to_string()
     }
 
     pub fn create_vault(&self, name: &str) -> Result<(), String> {
@@ -364,9 +414,10 @@ impl MobileBackend {
     }
 
     pub fn create_asset(&self, rec: &NewAssetRecord) -> Result<i64, String> {
-        self.rt
-            .block_on(self.app.scope(async || store::create_asset(rec).await))
-            .map_err(|err| err.to_string())
+        watch_db(
+            self.rt
+                .block_on(self.app.scope(async || store::create_asset(rec).await)),
+        )
     }
 
     pub fn create_asset_with_compressed(
@@ -374,12 +425,12 @@ impl MobileBackend {
         rec: &NewAssetRecord,
         compressed: bool,
     ) -> Result<i64, String> {
-        self.rt
-            .block_on(
+        watch_db(
+            self.rt.block_on(
                 self.app
                     .scope(async || store::create_asset_with_compressed(rec, compressed).await),
-            )
-            .map_err(|err| err.to_string())
+            ),
+        )
     }
 
     pub fn resolve_upload_target_vault(
@@ -439,10 +490,12 @@ impl MobileBackend {
                 DownloadFormat::Mp4
             };
             if tools.ffmpeg.is_some() {
-                match crate::media::compress_media_in_place(
+                match telemetry::watch_media(
+                    "compress",
                     &tools,
-                    Path::new(&asset.file_path),
-                    fmt,
+                    &[&asset.title],
+                    &[("format", fmt.extension())],
+                    crate::media::compress_media_in_place(&tools, Path::new(&asset.file_path), fmt),
                 ) {
                     Ok(res) => {
                         let _ = self.mark_asset_compressed(
@@ -517,7 +570,11 @@ impl MobileBackend {
 
 struct PickedVideo {
     path: String,
+    title: String,
     duration_secs: f64,
+    size_bytes: u64,
+    /// Folder of a library asset; `None` for a file just picked from the phone.
+    vault_id: Option<i64>,
 }
 
 pub(crate) struct UiController {
@@ -536,12 +593,15 @@ pub(crate) struct UiController {
     search: String,
     edit_source: Option<PickedVideo>,
     split_source: Option<PickedVideo>,
+    media: screens::MediaState,
+    bridge: Rc<dyn PlatformBridge>,
 }
 
 impl UiController {
     fn reload(&mut self) {
         if let Ok(snap) = self.backend.load_snapshot() {
             self.snapshot = snap;
+            self.media.forget_missing_posters(&self.snapshot.assets);
         }
         if let Ok(hist) = self.backend.list_history(150) {
             self.history = hist;
@@ -597,23 +657,12 @@ impl UiController {
 
     fn reset_media_preview_context(&mut self, ui: &DoClipWindow) {
         if !ui.get_edit_busy() {
-            self.edit_source = None;
-            ui.set_edit_source_label("No video selected".into());
-            ui.set_edit_start("00:00".into());
-            ui.set_edit_end("00:30".into());
-            ui.set_edit_trim_start_frac(0.0);
-            ui.set_edit_trim_end_frac(1.0);
-            ui.set_edit_crop_pos_x(0.5);
-            ui.set_edit_crop_pos_y(0.5);
-            ui.set_edit_output_name("".into());
+            self.clear_edit_source(ui);
         }
         if !ui.get_split_busy() {
-            self.split_source = None;
-            ui.set_split_source_label("Pick a video > 1 min (max 10 min)".into());
-            ui.set_split_plan_summary("".into());
-            ui.set_split_base_name("".into());
-            ui.set_split_parts(ModelRc::new(VecModel::from(Vec::new())));
+            self.clear_split_source(ui);
         }
+        self.reset_picker(ui);
         ui.set_vault_open_dropdown("".into());
         if ui.get_download_stage() == 0 {
             ui.set_download_url("".into());
@@ -901,26 +950,23 @@ impl UiController {
             .unwrap_or_default();
         ui.set_download_recent_assets(ModelRc::new(VecModel::from(recent_dl_items)));
 
+        let history_visible = ui.get_active_tab() == 9;
         let hist_items: Vec<HistoryItemData> = self
             .history
             .iter()
             .filter(|h| matches_history_filter(&h.action, &self.history_filter))
-            .map(|h| HistoryItemData {
-                id: i32::try_from(h.id).unwrap_or(0),
-                action: h.action.clone().into(),
-                title: h.title.clone().into(),
-                details: h.details.clone().into(),
-                source_url: h.source_url.clone().into(),
-                asset_id: h.asset_id.and_then(|v| i32::try_from(v).ok()).unwrap_or(0),
-                vault_id: h.vault_id.and_then(|v| i32::try_from(v).ok()).unwrap_or(0),
-                asset_exists: h.asset_exists,
-                created_at: h.created_at.clone().into(),
-            })
+            .map(|h| self.history_card(h, history_visible))
             .collect();
         ui.set_history_entries(ModelRc::new(VecModel::from(hist_items)));
         ui.set_history_filter(self.history_filter.clone().into());
         ui.set_format_filter(self.format_filter.clone().into());
+        self.sync_media(ui);
     }
+}
+
+/// A database write or read that must work: its failure is reported.
+fn watch_db<T>(result: laravel::Result<T>) -> Result<T, String> {
+    telemetry::watch("database", result.map_err(|err| err.to_string()))
 }
 
 /// Filters SQLite activity audit entries for the mobile History filter chips.
@@ -948,8 +994,10 @@ pub fn build_split_part_rows(base_name: &str, duration_secs: f64) -> Vec<SplitPa
     parts
         .into_iter()
         .map(|part| SplitPartData {
+            index: i32::try_from(part.index).unwrap_or(0),
+            selected: true,
             index_label: format!("{}/{total}", part.index).into(),
-            file_name: format!("{stem}_parte{:02}.mp4", part.index).into(),
+            file_name: format!("{}.mp4", split_part_stem(&stem, part.index, total)).into(),
             range_label: format!(
                 "{} → {} · {:.0}s",
                 format_duration(part.start_secs),
@@ -984,8 +1032,38 @@ fn platform_to_tab(p: MediaPlatform) -> i32 {
     }
 }
 
+fn accent_option(accent: AccentColor, lang: Lang) -> AccentOption {
+    let color = |rgb: u32| {
+        let [_, r, g, b] = rgb.to_be_bytes();
+        slint::Color::from_rgb_u8(r, g, b)
+    };
+    let dark = accent.tone(true);
+    let light = accent.tone(false);
+    AccentOption {
+        code: accent.code().into(),
+        name: tr(lang, accent.label_key()).into(),
+        dark: color(dark.accent),
+        dark_on: color(dark.foreground),
+        dark_soft: color(dark.soft),
+        dark_outline: color(dark.outline),
+        light: color(light.accent),
+        light_on: color(light.foreground),
+        light_soft: color(light.soft),
+        light_outline: color(light.outline),
+    }
+}
+
 fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.set_lang(lang.code().into());
+    let accents: Vec<_> = AccentColor::ALL
+        .into_iter()
+        .map(|accent| accent_option(accent, lang))
+        .collect();
+    ui.set_accent_options(ModelRc::new(VecModel::from(accents)));
+    ui.set_lbl_accent_title(tr(lang, "cfg.accent_title").into());
+    ui.set_lbl_accent_desc(tr(lang, "cfg.accent_desc").into());
+    ui.set_media_text(screens::media_text(lang));
+    ui.set_report_text(reports::text(lang));
     ui.set_lbl_home(tr(lang, "nav.home").into());
     ui.set_lbl_library(tr(lang, "nav.library").into());
     ui.set_lbl_edit_video(tr(lang, "nav.edit_video").into());
@@ -1033,6 +1111,7 @@ pub fn run(
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_dark_mode(prefs.theme != "light");
     apply_lang_to_window(&window, Lang::from_code(&prefs.lang));
+    window.set_accent(accent_option(prefs.accent, Lang::from_code(&prefs.lang)));
     window.set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
     window.set_auto_upgrade(prefs.auto_upgrade);
     let initial_auto_logout = normalize_auto_logout_mins(prefs.auto_logout_mins);
@@ -1075,6 +1154,8 @@ pub fn run(
         search: String::new(),
         edit_source: None,
         split_source: None,
+        media: screens::MediaState::default(),
+        bridge: Rc::clone(&bridge),
     }));
     state.borrow().sync_window(&window);
 
@@ -1169,9 +1250,14 @@ pub fn run(
 
     // Logout
     {
+        let br = Rc::clone(&bridge);
         let weak = window.as_weak();
         window.on_logout(move || {
             if let Some(ui) = weak.upgrade() {
+                if let Err(err) = br.player_command("stop", "") {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
                 ui.set_logged_in(false);
                 ui.set_current_user("".into());
                 ui.set_login_password("".into());
@@ -1196,7 +1282,19 @@ pub fn run(
             ui.set_status_message(format!("Language: {}", lang.label()).into());
         });
     }
-    // Theme toggle, Session Delete guard, Auto-upgrade & Zoom
+    // Theme toggle, accent color, Session Delete guard, Auto-upgrade & Zoom
+    {
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.on_set_accent(move |code| {
+            let Some(ui) = weak.upgrade() else { return };
+            let accent = AccentColor::parse(&code).unwrap_or_default();
+            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
+            prefs.accent = accent;
+            let _ = st.borrow().backend.save_prefs(&prefs);
+            ui.set_accent(accent_option(accent, Lang::from_code(&prefs.lang)));
+        });
+    }
     {
         let st = Rc::clone(&state);
         let weak = window.as_weak();
@@ -1642,7 +1740,7 @@ pub fn run(
         });
     }
 
-    // Play asset (Native Android VideoView fullscreen!)
+    // Play asset in the native Android player dialog
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(&bridge);
@@ -1660,8 +1758,9 @@ pub fn run(
                     .find(|a| a.id == i64::from(aid))
                     .cloned()
             };
+            let options = st.borrow().backend.player_options();
             if let Some(a) = asset
-                && let Err(err) = br.play_video(&a.file_path, &a.title)
+                && let Err(err) = br.play_video(&a.file_path, &a.title, &options)
                 && let Some(ui) = weak.upgrade()
             {
                 ui.set_status_is_error(true);
@@ -1866,15 +1965,24 @@ pub fn run(
             let Some(ui) = weak.upgrade() else { return };
             let platform = tab_to_platform(ui.get_active_tab());
             let url = ui.get_download_url().to_string();
-            let custom_name = ui.get_download_name().to_string();
             if let Err(err) = platform.validate_url(&url) {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
                 return;
             }
-            if let Err(err) = validate_asset_name(&custom_name) {
+            let custom_name = match validate_asset_name(&ui.get_download_name()) {
+                Ok(name) => name,
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                    return;
+                }
+            };
+            if screens::name_taken(&st.borrow().snapshot.assets, &custom_name) {
+                // The download would overwrite that file, or fail to be saved in the library.
+                let lang = Lang::from_code(ui.get_lang().as_str());
                 ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                ui.set_status_message(tr(lang, "mobile.name_taken").into());
                 return;
             }
             let Some((vault_id, folder_path)) = st.borrow().active_target_vault() else {
@@ -1950,148 +2058,7 @@ pub fn run(
         });
     }
 
-    // Interactive Trim Range bar + Live Preview on Mobile Edit Video
-    {
-        let st = Rc::clone(&state);
-        let weak = window.as_weak();
-        window.on_edit_trim_changed(move |start_frac, end_frac| {
-            let Some(ui) = weak.upgrade() else { return };
-            let dur = st
-                .borrow()
-                .edit_source
-                .as_ref()
-                .map_or(30.0, |src| src.duration_secs.max(1.0));
-            let s = f64::from(start_frac.clamp(0.0, 0.95)) * dur;
-            let e = f64::from(end_frac.clamp(0.05, 1.0)) * dur;
-            ui.set_edit_start(format_duration(s).into());
-            ui.set_edit_end(format_duration(e.max(s + 0.5).min(dur)).into());
-        });
-    }
-    {
-        let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
-        let weak = window.as_weak();
-        window.on_preview_edit_video(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let Some(path) = st.borrow().edit_source.as_ref().map(|src| src.path.clone()) else {
-                return;
-            };
-            let title = ui.get_edit_source_label().to_string();
-            if let Err(err) = br.play_video(&path, &title) {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
-            }
-        });
-    }
-
-    // Start Edit Video (Native Android MediaMuxer trim!)
-    {
-        let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
-        let weak = window.as_weak();
-        window.on_start_edit(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let (input_path, duration, output_dir) = {
-                let ctrl = st.borrow();
-                let Some(src) = &ctrl.edit_source else {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message("Escolha um vídeo da galeria primeiro.".into());
-                    return;
-                };
-                let Some((_, dir)) = ctrl.active_target_vault() else {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message("Crie uma pasta (Vault) primeiro.".into());
-                    return;
-                };
-                (src.path.clone(), src.duration_secs, dir)
-            };
-
-            let start = match parse_timestamp(&ui.get_edit_start()) {
-                Ok(v) => v,
-                Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
-                    return;
-                }
-            };
-            let end = match parse_timestamp(&ui.get_edit_end()) {
-                Ok(v) => v,
-                Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
-                    return;
-                }
-            };
-            let trim = match TrimRange::try_new(start, end, duration) {
-                Ok(t) => t,
-                Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
-                    return;
-                }
-            };
-            let stem = sanitize_filename(&ui.get_edit_output_name(), "video_editado");
-            let video_dir = vault_media_subdir(Path::new(&output_dir), "mp4");
-            let _ = std::fs::create_dir_all(&video_dir);
-            let out_path = video_dir.join(format!("{stem}.mp4"));
-            ui.set_edit_busy(true);
-            ui.set_status_is_error(false);
-            ui.set_status_message("Cortando vídeo nativamente no Android...".into());
-            if let Err(err) = br.trim_video(
-                &input_path,
-                &out_path.to_string_lossy(),
-                trim.start_secs,
-                trim.end_secs,
-            ) {
-                ui.set_edit_busy(false);
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
-            }
-        });
-    }
-
-    // Start 60-Second Auto Split (Native Android MediaMuxer!)
-    {
-        let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
-        let weak = window.as_weak();
-        window.on_start_split60(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let (input_path, duration, output_dir) = {
-                let ctrl = st.borrow();
-                let Some(src) = &ctrl.split_source else {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(
-                        "Escolha um vídeo (> 1 min e <= 10 min) primeiro.".into(),
-                    );
-                    return;
-                };
-                let Some((_, dir)) = ctrl.active_target_vault() else {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message("Crie uma pasta (Vault) primeiro.".into());
-                    return;
-                };
-                (src.path.clone(), src.duration_secs, dir)
-            };
-            if let Err(err) = plan_60s_splits(duration) {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
-                return;
-            }
-            let base = sanitize_filename(&ui.get_split_base_name(), "reels");
-            let video_dir = vault_media_subdir(Path::new(&output_dir), "mp4");
-            let _ = std::fs::create_dir_all(&video_dir);
-            let video_dir_str = video_dir.to_string_lossy().to_string();
-            ui.set_split_busy(true);
-            ui.set_status_is_error(false);
-            ui.set_status_message("Gerando blocos automáticos de 60 segundos...".into());
-            if let Err(err) = br.split_video_60(&input_path, &video_dir_str, &base, duration) {
-                ui.set_split_busy(false);
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
-            }
-        });
-    }
+    screens::wire(&window, &state, &bridge);
 
     // Save PC LAN server URL
     {
@@ -2117,11 +2084,15 @@ pub fn run(
                     ui.set_modal_kind("".into());
                 } else if ui.get_menu_open() {
                     ui.set_menu_open(false);
-                } else if ui.get_active_tab() != 0 {
-                    st.borrow_mut().reset_media_preview_context(&ui);
-                    ui.set_active_tab(0);
-                } else {
-                    let _ = ui.hide();
+                } else if ui.get_target_open() {
+                    ui.set_target_open(false);
+                } else if !st.borrow_mut().leave_source(&ui) {
+                    if ui.get_active_tab() != 0 {
+                        st.borrow_mut().reset_media_preview_context(&ui);
+                        ui.set_active_tab(0);
+                    } else {
+                        let _ = ui.hide();
+                    }
                 }
             }
         });
@@ -2579,6 +2550,7 @@ pub fn run(
     let _idle_logout_timer = slint::Timer::default();
     {
         let la = Rc::clone(&last_activity);
+        let br = Rc::clone(&bridge);
         let weak = window.as_weak();
         _idle_logout_timer.start(
             slint::TimerMode::Repeated,
@@ -2592,6 +2564,11 @@ pub fn run(
                 if mins == 0 {
                     return;
                 }
+                // Watching or listening is use of the app, even without touching it.
+                if ui.get_player_playing() {
+                    *la.borrow_mut() = Instant::now();
+                    return;
+                }
                 if la.borrow().elapsed() >= Duration::from_secs(mins * 60) {
                     ui.set_logged_in(false);
                     ui.set_auth_mode("login".into());
@@ -2599,10 +2576,15 @@ pub fn run(
                     ui.set_session_delete_enabled(false);
                     ui.set_menu_open(false);
                     ui.set_modal_kind("".into());
+                    if let Err(err) = br.player_command("stop", "") {
+                        ui.set_login_error(err.into());
+                    }
                 }
             },
         );
     }
+
+    let _report_timer = reports::wire(&window, &state.borrow().backend, &bridge);
 
     bridge.query_safe_insets();
     bridge.check_pending_share();
@@ -2632,70 +2614,26 @@ pub(crate) fn handle_video_picked(
     }
 
     match purpose {
-        "edit" => {
-            let stem = Path::new(&name)
+        "edit" | "split60" => {
+            let title = Path::new(&name)
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("video")
                 .to_string();
-            ui.set_edit_source_label(
-                format!(
-                    "{name} ({} · {}×{} · {})",
-                    format_duration(duration_secs),
-                    width,
-                    height,
-                    format_bytes(size_bytes)
-                )
-                .into(),
-            );
-            ui.set_edit_start("00:00".into());
-            ui.set_edit_end(format_duration(duration_secs).into());
-            ui.set_edit_trim_start_frac(0.0);
-            ui.set_edit_trim_end_frac(1.0);
-            ui.set_edit_crop_pos_x(0.5);
-            ui.set_edit_crop_pos_y(0.5);
-            ui.set_edit_output_name(format!("{stem}_edit").into());
-            ctrl_rc.borrow_mut().edit_source = Some(PickedVideo {
+            let source = PickedVideo {
                 path,
+                title,
                 duration_secs,
-            });
-        }
-        "split60" => {
-            let stem = Path::new(&name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("reels")
-                .to_string();
-            ui.set_split_source_label(
-                format!(
-                    "{name} ({} · {})",
-                    format_duration(duration_secs),
-                    format_bytes(size_bytes)
-                )
-                .into(),
-            );
-            ui.set_split_base_name(stem.clone().into());
-            match plan_60s_splits(duration_secs) {
-                Ok(parts) => {
-                    ui.set_split_plan_summary(
-                        format!(
-                            "{} clips of up to 60s ready to export automatically.",
-                            parts.len()
-                        )
-                        .into(),
-                    );
-                    let rows = build_split_part_rows(&stem, duration_secs);
-                    ui.set_split_parts(ModelRc::new(VecModel::from(rows)));
-                }
-                Err(err) => {
-                    ui.set_split_plan_summary(err.into());
-                    ui.set_split_parts(ModelRc::new(VecModel::from(Vec::<SplitPartData>::new())));
-                }
+                size_bytes,
+                vault_id: None,
+            };
+            let tab = if purpose == "edit" { 6 } else { 7 };
+            let mut ctrl = ctrl_rc.borrow_mut();
+            if let Err(err) = ctrl.load_source(ui, tab, source) {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
             }
-            ctrl_rc.borrow_mut().split_source = Some(PickedVideo {
-                path,
-                duration_secs,
-            });
+            ctrl.sync_window(ui);
         }
         _ => {
             // Import directly into active Vault
@@ -2706,12 +2644,21 @@ pub(crate) fn handle_video_picked(
                 };
                 (vid, dir, ctrl.active_target_category())
             };
-            let stem = sanitize_filename(&name, "video");
-            let video_dir = vault_media_subdir(Path::new(&folder_path), "mp4");
-            let _ = std::fs::create_dir_all(&video_dir);
-            let dest = video_dir.join(format!("{stem}.mp4"));
-            let final_path = if std::fs::copy(&path, &dest).is_ok() {
-                let _ = std::fs::remove_file(&path);
+            let ext = if name.to_ascii_lowercase().ends_with(".mp3") {
+                "mp3"
+            } else {
+                "mp4"
+            };
+            let media_dir = vault_media_subdir(Path::new(&folder_path), ext);
+            let _ = std::fs::create_dir_all(&media_dir);
+            let dest = unique_output_path(&media_dir, &sanitize_filename(&name, "video"), ext);
+            let stem = dest
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("video")
+                .to_string();
+            // A rename, not a copy: this runs on the event loop and a 2 h file would freeze it.
+            let final_path = if std::fs::rename(&path, &dest).is_ok() {
                 dest
             } else {
                 PathBuf::from(&path)
@@ -2720,9 +2667,9 @@ pub(crate) fn handle_video_picked(
                 vault_id,
                 category_id,
                 title: stem.clone(),
-                file_name: format!("{stem}.mp4"),
+                file_name: format!("{stem}.{ext}"),
                 file_path: final_path.to_string_lossy().to_string(),
-                format: "mp4".into(),
+                format: ext.into(),
                 platform: MediaPlatform::Local.as_str().into(),
                 source_url: String::new(),
                 duration_secs,
@@ -2731,7 +2678,13 @@ pub(crate) fn handle_video_picked(
                 size_bytes,
                 thumbnail_path: String::new(),
             };
-            let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+            let created = ctrl_rc.borrow().backend.create_asset(&rec);
+            if let Err(err) = created {
+                let _ = std::fs::remove_file(&final_path);
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+                return;
+            }
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
             ui.set_status_is_error(false);
@@ -2751,17 +2704,29 @@ pub(crate) fn handle_media_job_finished(
     let Ok(val) = serde_json::from_str::<serde_json::Value>(json_payload) else {
         return;
     };
+    match kind {
+        "edit" | "edit_failed" => ui.set_edit_busy(false),
+        "split60" | "split60_failed" => ui.set_split_busy(false),
+        _ => {}
+    }
     let (vault_id, category_id) = {
         let ctrl = ctrl_rc.borrow();
-        let Some((vid, _)) = ctrl.active_target_vault() else {
-            return;
-        };
-        (vid, ctrl.active_target_category())
+        let output = val["file_path"]
+            .as_str()
+            .or_else(|| val["clips"][0]["file_path"].as_str());
+        let destination = output.and_then(|path| screens::output_destination(&ctrl.snapshot, path));
+        if let Some((vid, category)) = destination {
+            (vid, category.or_else(|| ctrl.active_target_category()))
+        } else {
+            let Some((vid, _)) = ctrl.active_target_vault() else {
+                return;
+            };
+            (vid, ctrl.active_target_category())
+        }
     };
 
     match kind {
         "edit" => {
-            ui.set_edit_busy(false);
             let file_path = val["file_path"].as_str().unwrap_or("").to_string();
             let file_name = val["file_name"]
                 .as_str()
@@ -2769,6 +2734,7 @@ pub(crate) fn handle_media_job_finished(
                 .to_string();
             let duration_secs = val["duration_secs"].as_f64().unwrap_or(0.0);
             let size_bytes = val["size_bytes"].as_u64().unwrap_or(0);
+            let output = file_path.clone();
             let rec = NewAssetRecord {
                 vault_id,
                 category_id,
@@ -2784,16 +2750,28 @@ pub(crate) fn handle_media_job_finished(
                 size_bytes,
                 thumbnail_path: String::new(),
             };
-            let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+            let created = ctrl_rc.borrow().backend.create_asset(&rec);
+            if let Err(err) = created {
+                let _ = std::fs::remove_file(&output);
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+                return;
+            }
             ctrl_rc.borrow_mut().reload();
-            ctrl_rc.borrow().sync_window(ui);
+            let ctrl = ctrl_rc.borrow();
+            if let Some(source) = &ctrl.edit_source {
+                ui.set_edit_output_name(
+                    screens::free_asset_name(&ctrl.snapshot.assets, &source.title).into(),
+                );
+            }
+            ctrl.sync_window(ui);
             ui.set_status_is_error(false);
             ui.set_status_message("Corte salvo no Vault! Toque em Assistir na aba Vault.".into());
         }
         "split60" => {
-            ui.set_split_busy(false);
             let clips = val["clips"].as_array().cloned().unwrap_or_default();
-            let count = clips.len();
+            let mut count = 0_usize;
+            let mut failure = None;
             for clip in clips {
                 let rec = NewAssetRecord {
                     vault_id,
@@ -2813,12 +2791,19 @@ pub(crate) fn handle_media_job_finished(
                     size_bytes: clip["size_bytes"].as_u64().unwrap_or(0),
                     thumbnail_path: String::new(),
                 };
-                let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+                match ctrl_rc.borrow().backend.create_asset(&rec) {
+                    Ok(_) => count += 1,
+                    Err(err) => failure = Some(err),
+                }
             }
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.set_status_is_error(false);
-            ui.set_status_message(format!("{count} partes de 60s salvas no Vault!").into());
+            ui.set_status_is_error(failure.is_some());
+            ui.set_status_message(
+                failure
+                    .unwrap_or_else(|| format!("{count} partes de 60s salvas no Vault!"))
+                    .into(),
+            );
         }
         "download" => {
             let rec = NewAssetRecord {
@@ -2842,7 +2827,12 @@ pub(crate) fn handle_media_job_finished(
                 size_bytes: val["local_size_bytes"].as_u64().unwrap_or(0),
                 thumbnail_path: String::new(),
             };
-            let _ = ctrl_rc.borrow().backend.create_asset(&rec);
+            let created = ctrl_rc.borrow().backend.create_asset(&rec);
+            if let Err(err) = created {
+                ui.set_status_is_error(true);
+                ui.set_status_message(err.into());
+                return;
+            }
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
             ui.set_download_url("".into());
@@ -2911,6 +2901,19 @@ pub(crate) fn handle_github_release_json(ui: &DoClipWindow, json_body: &str) {
         ui.set_remote_update_url(url.into());
     } else {
         ui.set_remote_update_available(false);
+    }
+}
+
+/// Called by Android JNI when the native player's volume changes.
+#[cfg(target_os = "android")]
+pub(crate) fn handle_volume_changed(
+    ctrl_rc: &Rc<RefCell<UiController>>,
+    ui: &DoClipWindow,
+    volume_pct: i32,
+) {
+    if let Err(err) = ctrl_rc.borrow().backend.save_volume(volume_pct) {
+        ui.set_status_is_error(true);
+        ui.set_status_message(err.into());
     }
 }
 

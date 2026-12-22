@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use app::store;
+use app::telemetry::{self, ErrorReport, ProcessTransport, ReportTarget, Reporter};
 use laravel::testing::MakesConsoleRequests as _;
 
 fn main() -> ExitCode {
@@ -59,6 +60,12 @@ fn main() -> ExitCode {
         let _ = std::fs::create_dir_all(parent);
     }
 
+    let state_dir = telemetry::state_dir_for(&db_path);
+    telemetry::install(Reporter::new(
+        state_dir.clone(),
+        ReportTarget::Web,
+        Box::new(ProcessTransport),
+    ));
     let db_url = store::sqlite_url_for_path(&db_path);
     let default_vault_root = store::resolve_default_vault_root(&db_path);
     let application = app::app::configure_for_sqlite(&db_url, &db_path).create();
@@ -87,9 +94,12 @@ fn main() -> ExitCode {
             .scope(async || {
                 store::configure_sqlite_pragmas().await?;
                 store::ensure_seeded(&default_vault_root).await?;
+                // Loading the preferences applies the "error reports" switch.
+                store::load_prefs().await?;
                 Ok::<(), laravel::Error>(())
             })
             .await?;
+        telemetry::send_pending_crash();
 
         let addr: SocketAddr = format!("{host}:{port}")
             .parse()
@@ -108,6 +118,8 @@ fn main() -> ExitCode {
     });
 
     if let Err(err) = result {
+        let report = ErrorReport::new(ReportTarget::Web, "startup", &err.to_string());
+        telemetry::store_pending_crash(&state_dir, &report);
         eprintln!("Erro no servidor DoClip Web: {err}");
         return ExitCode::FAILURE;
     }

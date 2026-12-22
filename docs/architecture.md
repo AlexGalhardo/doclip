@@ -23,7 +23,7 @@ vault/
 Each target includes `shared/` modules via `#[path = "../../shared/..."]` inside its crate root (`src/lib.rs`):
 
 - `shared/auth.rs`: PBKDF2-HMAC-SHA256 (`ring`) hashing and verification (`alex` / `alex123` initial seed).
-- `shared/domain.rs`: Pure domain types (`MediaPlatform`, `DownloadFormat`, `VaultFolder`, `Category`, `MediaAsset`, `AppPrefs`, `TrimRange`, `CropRect`, `SplitSegment`), `snake_case` Vault normalization, UPPERCASE alphanumeric category validation (max 20), 4–128 char unified asset naming, and the 10-minute (`600s`) duration ceiling.
+- `shared/domain.rs`: Pure domain types (`MediaPlatform`, `DownloadFormat`, `VaultFolder`, `Category`, `MediaAsset`, `AppPrefs`, `TrimRange`, `CropRect`, `SplitSegment`), `snake_case` Vault normalization, UPPERCASE alphanumeric category validation (max 20), 4–128 char unified asset naming, and the 2-hour (`7200s`) duration ceiling.
 - `shared/i18n.rs`: Tri-lingual UI dictionary (`en` default, `pt`, `es`).
 - `shared/store.rs`: SQLite persistence via `laravel-rust`, auto-seeding 12 default vaults + 12 linked UPPERCASE categories, automatic Vault-to-Category linking, global asset name uniqueness, duplicate MP3 extraction blocking, and workspace-relative `exports/` / `uploads/` resolution.
 - `shared/media.rs`: External tool discovery (`yt-dlp`, `ffmpeg`, `ffprobe`, plus `cookies.txt` / `--cookies-from-browser`), two-stage downloads with progress callbacks, FFmpeg trim & visual crop, MP4-to-MP3 extraction, and 60-second Reels splitting.

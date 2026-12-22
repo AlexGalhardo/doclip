@@ -8,8 +8,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::domain::{
-    CropRect, DownloadFormat, MediaPlatform, TrimRange, format_bytes, format_duration,
-    normalize_auto_logout_mins, normalize_zoom_pct,
+    AccentColor, CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, TrimRange,
+    format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct,
 };
 use crate::services::backend::DesktopBackend;
 use crate::services::display::detect_primary_monitor;
@@ -210,7 +210,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "upload_local_media",
-            description: "Import and auto-compress a local video (.mp4/.mov/.mkv/.webm/.avi/.m4v/.flv/.wmv) or audio (.mp3/.wav/.m4a/.ogg/.flac/.aac/.opus) into a playlist (or lazily into exports/outros/ when vault_id is omitted), enforcing <= 10 min.",
+            description: "Import and auto-compress a local video (.mp4/.mov/.mkv/.webm/.avi/.m4v/.flv/.wmv) or audio (.mp3/.wav/.m4a/.ogg/.flac/.aac/.opus) into a playlist (or lazily into exports/outros/ when vault_id is omitted), enforcing <= 2 h.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -234,7 +234,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "probe_media_url",
-            description: "Inspect a public YouTube, X.com, Reddit, Instagram, or TikTok URL (title, duration, resolution, 10-minute ceiling check) before downloading.",
+            description: "Inspect a public YouTube, X.com, Reddit, Instagram, or TikTok URL (title, duration, resolution, 2-hour ceiling check) before downloading.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -246,7 +246,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "download_media",
-            description: "Download and auto-compress a short video (.mp4) or audio (.mp3) from YouTube, X.com, Reddit, Instagram, or TikTok (max 10 min).",
+            description: "Download and auto-compress a video (.mp4) or audio (.mp3) from YouTube, X.com, Reddit, Instagram, or TikTok (max 2 h).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -293,7 +293,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "split_video_60s",
-            description: "Automatically split a >1 min (<=10 min) video asset into numbered 60-second Reels clips.",
+            description: "Automatically split a >1 min (<=2 h) video asset into numbered 60-second Reels clips.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -349,7 +349,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "update_settings",
-            description: "Update DoClip preferences (lang: en/pt/es, theme: dark/light, zoom_pct: 80..150, auto_upgrade, auto_logout_mins: 0/5/15/30/60).",
+            description: "Update DoClip preferences (lang: en/pt/es, theme: dark/light, zoom_pct: 80..150, auto_upgrade, auto_logout_mins: 0/5/15/30/60, accent: green/blue/red/orange/mono/purple, error_reports).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -357,7 +357,9 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                     "theme": { "type": "string", "enum": ["dark", "light"] },
                     "zoom_pct": { "type": "integer", "minimum": 80, "maximum": 150 },
                     "auto_upgrade": { "type": "boolean" },
-                    "auto_logout_mins": { "type": "integer", "enum": [0, 5, 15, 30, 60] }
+                    "auto_logout_mins": { "type": "integer", "enum": [0, 5, 15, 30, 60] },
+                    "accent": { "type": "string", "enum": ["green", "blue", "red", "orange", "mono", "purple"] },
+                    "error_reports": { "type": "boolean", "description": "Automatic error reports to GitHub issues" }
                 }
             }),
         },
@@ -378,7 +380,9 @@ fn build_settings_payload(backend: &DesktopBackend) -> Result<Value, String> {
             "side_min": prefs.side_min,
             "auto_upgrade": prefs.auto_upgrade,
             "auto_logout_mins": prefs.auto_logout_mins,
+            "accent": prefs.accent,
             "setup_completed": prefs.setup_completed,
+            "error_reports": prefs.error_reports,
         },
         "display_profile": {
             "screen_width": monitor.screen_width,
@@ -386,6 +390,7 @@ fn build_settings_payload(backend: &DesktopBackend) -> Result<Value, String> {
             "work_width": monitor.work_width,
             "work_height": monitor.work_height,
             "tier": profile.tier.label(),
+            "ultrawide": profile.ultrawide,
             "base_font_px": profile.base_font_px,
             "sidebar_w": profile.sidebar_w,
             "library_rail_w": profile.library_rail_w,
@@ -835,7 +840,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 "height": info.height,
                 "thumbnail_url": info.thumbnail_url,
                 "local_thumbnail": info.local_thumbnail.map(|p| p.display().to_string()),
-                "within_10min_limit": info.duration_secs <= 600.0
+                "within_duration_limit": info.duration_secs <= MAX_DURATION_SECS
             }))
         }
         "download_media" => {
@@ -905,7 +910,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 args.get("start_secs").and_then(Value::as_f64),
                 args.get("end_secs").and_then(Value::as_f64),
             ) {
-                (Some(s), Some(e)) => Some(TrimRange::try_new(s, e, src.duration_secs.max(e))?),
+                (Some(s), Some(e)) => Some(TrimRange::try_new(s, e, src.duration_secs)?),
                 _ => None,
             };
             let crop = match (
@@ -959,6 +964,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 base_name.to_string(),
                 vault_id,
                 category_id,
+                None,
             )?;
             Ok(json!({ "count": parts.len(), "parts": parts }))
         }
@@ -1042,6 +1048,16 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 .and_then(|v| u32::try_from(v).ok())
             {
                 prefs.auto_logout_mins = normalize_auto_logout_mins(mins);
+            }
+            if let Some(code) = args.get("accent").and_then(Value::as_str) {
+                prefs.accent = AccentColor::parse(code).ok_or_else(|| {
+                    format!(
+                        "Unsupported accent '{code}'. Use 'green', 'blue', 'red', 'orange', 'mono', or 'purple'."
+                    )
+                })?;
+            }
+            if let Some(error_reports) = args.get("error_reports").and_then(Value::as_bool) {
+                prefs.error_reports = error_reports;
             }
             backend.save_prefs(&prefs)?;
             build_settings_payload(backend)

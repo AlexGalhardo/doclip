@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use app::services::backend::DesktopBackend;
 use app::services::updater::{self, UpdateCheckResult};
 use app::store::resolve_default_db_path;
+use app::telemetry::{self, ErrorReport, ProcessTransport, ReportTarget, Reporter};
 use app::ui::assets::AppAssets;
 use app::ui::login::DesktopRoot;
 use gpui_kit::component::Root;
@@ -49,13 +50,25 @@ fn main() -> ExitCode {
     }
 
     let db_path = db_override.clone().unwrap_or_else(resolve_default_db_path);
+    let state_dir = telemetry::state_dir_for(&db_path);
+    telemetry::install(Reporter::new(
+        state_dir.clone(),
+        ReportTarget::Desktop,
+        Box::new(ProcessTransport),
+    ));
     let backend = match DesktopBackend::boot(db_path) {
         Ok(b) => b,
         Err(err) => {
+            let report = ErrorReport::new(ReportTarget::Desktop, "database", &err);
+            telemetry::store_pending_crash(&state_dir, &report);
             eprintln!("Erro ao inicializar DoClip Desktop: {err}");
             return ExitCode::FAILURE;
         }
     };
+
+    // Loading the preferences applies the "error reports" switch before anything is sent.
+    let auto_upgrade = backend.load_prefs().is_ok_and(|prefs| prefs.auto_upgrade);
+    telemetry::send_pending_crash();
 
     if mcp_stdio {
         app::services::mcp::run_stdio_server(backend);
@@ -63,12 +76,13 @@ fn main() -> ExitCode {
     }
 
     if !no_auto_upgrade
-        && backend
-            .load_prefs()
-            .map(|p| p.auto_upgrade)
-            .unwrap_or(false)
+        && auto_upgrade
         && let Ok(UpdateCheckResult::Available(update)) = updater::check_for_update()
-        && updater::launch_upgrade(&update, db_override.as_deref()).is_ok()
+        && telemetry::watch(
+            "update",
+            updater::launch_upgrade(&update, db_override.as_deref()),
+        )
+        .is_ok()
     {
         return ExitCode::SUCCESS;
     }
@@ -85,11 +99,15 @@ fn main() -> ExitCode {
             let bounds = Bounds::centered(None, size(px(win_w), px(win_h)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(
+                    px(app::domain::MIN_WINDOW_WIDTH),
+                    px(app::domain::MIN_WINDOW_HEIGHT),
+                )),
                 ..WindowOptions::default()
             };
             let backend = backend.clone();
             gpui_kit::open_window(options, cx, move |window, cx| {
-                window.set_window_title(&format!("DoClip · {}", app::BUILD_DISPLAY));
+                window.set_window_title(&format!("DoClip {}", app::VERSION));
                 let root_view = cx.new(|cx| DesktopRoot::new(backend, window, cx));
                 cx.new(|cx| Root::new(root_view, window, cx))
             })

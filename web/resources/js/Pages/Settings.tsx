@@ -17,6 +17,7 @@ import {
     Monitor,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
+import { ErrorReportsCard } from "../components/ErrorReportsCard";
 import {
     AUTO_LOGOUT_OPTIONS,
     AppPrefs,
@@ -135,6 +136,55 @@ export default function Settings({
             subtitle={t(lang, "sub.settings")}
         >
             <div className="max-w-4xl space-y-5">
+                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                    <h2 className="text-base font-bold text-white">
+                        {t(lang, "cfg.accent_title")}
+                    </h2>
+                    <p className="text-xs text-slate-400">{t(lang, "cfg.accent_desc")}</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                        {shared.accent_swatches.map((swatch) => {
+                            const active = (prefs.accent ?? "green") === swatch.code;
+                            const color = prefs.theme === "light" ? swatch.light : swatch.dark;
+                            return (
+                                <button
+                                    key={swatch.code}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                        savePrefs(
+                                            { accent: swatch.code },
+                                            `${t(lang, "cfg.accent_title")}: ${t(lang, `accent.${swatch.code}`)}`
+                                        )
+                                    }
+                                    className="flex flex-col gap-2 rounded-xl border border-slate-700 bg-slate-950 p-3 text-left transition hover:bg-slate-800"
+                                    style={active ? { borderColor: color } : undefined}
+                                >
+                                    <span className="flex items-center justify-between gap-2">
+                                        <span
+                                            className="h-10 w-10 shrink-0 rounded-full"
+                                            style={{ backgroundColor: color }}
+                                        />
+                                        {active && (
+                                            <span className="text-xs font-bold" style={{ color }}>
+                                                {t(lang, "cfg.accent_active")}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <span className="text-sm font-semibold text-white">
+                                        {t(lang, `accent.${swatch.code}`)}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </section>
+
+                <ErrorReportsCard
+                    lang={lang}
+                    enabled={prefs.error_reports !== false}
+                    onToggle={(enabled) => void savePrefs({ error_reports: enabled })}
+                />
+
                 {/* 0. Language (i18n): English (Default), Português, Español */}
                 <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -236,7 +286,8 @@ export default function Settings({
                         </div>
                         <span className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 font-mono text-xs font-semibold text-slate-100">
                             {display.width}×{display.height} · {display.tier.toUpperCase()} ·{" "}
-                            {display.baseFontPx}px · sidebar {display.sidebarPx}px
+                            {Math.round(display.baseFontPx * 10) / 10}px · sidebar{" "}
+                            {Math.round(display.sidebarPx)}px
                         </span>
                     </div>
                 </section>

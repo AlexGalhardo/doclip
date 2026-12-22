@@ -12,8 +12,10 @@ DoClip delegates remote video downloading to **`yt-dlp`** (or `youtube-dl`) and 
 
 ## Two-Stage Downloads
 
-1. **Stage 1 (Probe):** Runs `yt-dlp --dump-json --no-playlist --no-warnings <url>`, validates the 10-minute ceiling, and downloads the preview thumbnail.
+1. **Stage 1 (Probe):** Runs `yt-dlp --dump-json --no-playlist --no-warnings <url>`, validates the 2-hour ceiling, and downloads the preview thumbnail.
 2. **Stage 2 (Download):** Runs `yt-dlp` with `--progress-template download:DOCLIP_PCT:%(progress._percent_str)s`, streaming live 0..100% progress into the UI and writing `.mp4` into `exports/<vault>/video/` or `.mp3` into `exports/<vault>/audio/`.
+
+Both stages retry an `HTTP 403 Forbidden` failure automatically, up to 5 attempts in total with a linear 1–4 s backoff; partial files from a failed attempt are removed first. Any other error fails immediately. The Android engine (`LocalYtDlpEngine.java`) follows the same policy.
 
 ## Reddit & Login-Gated Platform Authentication
 
@@ -32,7 +34,9 @@ DoClip supports two official `yt-dlp` authentication modes configurable directly
 
 - **Edit Video:** Applies optional `-ss`/`-to` trim and FFmpeg `crop=w:h:x:y` (with even H.264-compatible dimensions derived from the visual mouse-drag crop box).
 - **MP4 → MP3 Extraction:** Runs `ffmpeg -vn -c:a libmp3lame -q:a 2` into `exports/<vault>/audio/<stem>_audio.mp3`, blocking duplicate extractions.
-- **60 Seconds Split:** Splits videos `> 60s` and `<= 600s` into sequential 60-second `.mp4` parts (`<base>_parte01.mp4`, `<base>_parte02.mp4`, ...).
+- **60 Seconds Split:** Splits videos `> 60s` and `<= 7200s` (up to 120 parts) into sequential 60-second `.mp4` parts (`<base>_parte01.mp4`, `<base>_parte02.mp4`, ...; three digits when there are 100 or more).
+- **Part selection:** Desktop and Web let the user uncheck parts (`Split60Request.parts`, web `parts` field); names keep their position in the full plan. MCP and requests without `parts` generate everything.
+- **Timeline filmstrip:** 16 frames per video (`FILMSTRIP_FRAMES`), each extracted with input seeking (`-ss` before `-i`), cached under `thumbnails/filmstrip/` by path, size and modification time. Web serves them from `/filmstrip/{id}/{index}`.
 - **Encoder Selection:** Automatically probes `ffmpeg -encoders` and selects `libx264`, `libopenh264`, `h264_mf`, or `mpeg4`.
 
 ## Mobile Standalone On-Device Runtime (Android ARM64)

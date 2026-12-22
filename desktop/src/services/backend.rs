@@ -13,6 +13,7 @@ use crate::media::{
     self, DownloadRequest, EditRequest, MediaProbe, MediaTools, RemoteProbe, Split60Request,
 };
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
+use crate::telemetry;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt as _;
@@ -145,7 +146,7 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
-    /// Stage 1 of two-stage download: fetches remote metadata & preview thumbnail and validates <= 10 min.
+    /// Stage 1 of two-stage download: fetches remote metadata & preview thumbnail and validates <= 2 h.
     pub fn probe_remote_url(
         &self,
         platform: MediaPlatform,
@@ -153,7 +154,13 @@ impl DesktopBackend {
     ) -> Result<RemoteProbe, String> {
         let valid_url = platform.validate_url(url)?;
         let tools = self.discover_tools();
-        media::probe_remote_url_with_thumb(&tools, &valid_url, Some(&self.thumb_dir))
+        telemetry::watch_media(
+            "probe",
+            &tools,
+            &[],
+            &[("platform", platform.as_str())],
+            media::probe_remote_url_with_thumb(&tools, &valid_url, Some(&self.thumb_dir)),
+        )
     }
 
     /// Stage 2 of two-stage download: downloads media with live 0..100% progress callbacks.
@@ -194,8 +201,16 @@ impl DesktopBackend {
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir: self.thumb_dir.clone(),
         };
-        let processed =
-            media::download_from_platform_with_progress(&tools, &req, prefetched, on_progress)?;
+        let processed = telemetry::watch_media(
+            "download",
+            &tools,
+            &[&req.custom_name],
+            &[
+                ("platform", platform.as_str()),
+                ("format", format.extension()),
+            ],
+            media::download_from_platform_with_progress(&tools, &req, prefetched, on_progress),
+        )?;
         let rec = NewAssetRecord {
             vault_id,
             category_id,
@@ -211,12 +226,9 @@ impl DesktopBackend {
             size_bytes: processed.size_bytes,
             thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
         };
-        let id = self
-            .rt
-            .block_on(self.app.scope(async || {
-                store::create_asset_with_compressed(&rec, processed.compressed).await
-            }))
-            .map_err(|err| err.to_string())?;
+        let id = watch_db(self.rt.block_on(self.app.scope(async || {
+            store::create_asset_with_compressed(&rec, processed.compressed).await
+        })))?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -229,9 +241,7 @@ impl DesktopBackend {
     }
 
     pub fn load_snapshot(&self) -> Result<VaultSnapshot, String> {
-        self.rt
-            .block_on(self.app.scope(store::load_snapshot))
-            .map_err(|err| err.to_string())
+        watch_db(self.rt.block_on(self.app.scope(store::load_snapshot)))
     }
 
     pub fn list_users(&self) -> Result<Vec<UserAccount>, String> {
@@ -279,9 +289,10 @@ impl DesktopBackend {
     }
 
     pub fn save_prefs(&self, prefs: &AppPrefs) -> Result<(), String> {
-        self.rt
-            .block_on(self.app.scope(async || store::save_prefs(prefs).await))
-            .map_err(|err| err.to_string())
+        watch_db(
+            self.rt
+                .block_on(self.app.scope(async || store::save_prefs(prefs).await)),
+        )
     }
 
     #[must_use]
@@ -457,7 +468,7 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
-    /// Scans a Vault's physical directory on disk and imports any untracked `.mp4`/`.mp3` files <= 10 min.
+    /// Scans a Vault's physical directory on disk and imports any untracked `.mp4`/`.mp3` files <= 2 h.
     pub fn scan_vault_folder(
         &self,
         vault_id: i64,
@@ -581,11 +592,17 @@ impl DesktopBackend {
             .find(|v| v.id == asset.vault_id)
             .ok_or_else(|| "Pasta (Vault) não encontrada.".to_string())?;
         let tools = self.discover_tools();
-        let processed = media::extract_audio_mp3(
+        let processed = telemetry::watch_media(
+            "mp3",
             &tools,
-            Path::new(&asset.file_path),
-            Path::new(&vault.folder_path),
-            &clean_audio_stem,
+            &[&clean_audio_stem, &asset.title],
+            &[],
+            media::extract_audio_mp3(
+                &tools,
+                Path::new(&asset.file_path),
+                Path::new(&vault.folder_path),
+                &clean_audio_stem,
+            ),
         )?;
         let record = NewAssetRecord {
             vault_id: vault.id,
@@ -602,10 +619,10 @@ impl DesktopBackend {
             size_bytes: processed.size_bytes,
             thumbnail_path: String::new(),
         };
-        let id = self
-            .rt
-            .block_on(self.app.scope(async || store::create_asset(&record).await))
-            .map_err(|err| err.to_string())?;
+        let id = watch_db(
+            self.rt
+                .block_on(self.app.scope(async || store::create_asset(&record).await)),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -643,7 +660,16 @@ impl DesktopBackend {
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir: self.thumb_dir.clone(),
         };
-        let processed = media::download_from_platform(&tools, &req)?;
+        let processed = telemetry::watch_media(
+            "download",
+            &tools,
+            &[&req.custom_name],
+            &[
+                ("platform", platform.as_str()),
+                ("format", format.extension()),
+            ],
+            media::download_from_platform(&tools, &req),
+        )?;
         let rec = NewAssetRecord {
             vault_id,
             category_id,
@@ -659,12 +685,9 @@ impl DesktopBackend {
             size_bytes: processed.size_bytes,
             thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
         };
-        let id = self
-            .rt
-            .block_on(self.app.scope(async || {
-                store::create_asset_with_compressed(&rec, processed.compressed).await
-            }))
-            .map_err(|err| err.to_string())?;
+        let id = watch_db(self.rt.block_on(self.app.scope(async || {
+            store::create_asset_with_compressed(&rec, processed.compressed).await
+        })))?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -711,7 +734,13 @@ impl DesktopBackend {
             trim,
             crop,
         };
-        let processed = media::edit_video(&tools, &req)?;
+        let processed = telemetry::watch_media(
+            "edit",
+            &tools,
+            &[&req.output_name, file_stem(&req.input_path)],
+            &[],
+            media::edit_video(&tools, &req),
+        )?;
         let rec = NewAssetRecord {
             vault_id,
             category_id,
@@ -727,12 +756,9 @@ impl DesktopBackend {
             size_bytes: processed.size_bytes,
             thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
         };
-        let id = self
-            .rt
-            .block_on(self.app.scope(async || {
-                store::create_asset_with_compressed(&rec, processed.compressed).await
-            }))
-            .map_err(|err| err.to_string())?;
+        let id = watch_db(self.rt.block_on(self.app.scope(async || {
+            store::create_asset_with_compressed(&rec, processed.compressed).await
+        })))?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -745,6 +771,7 @@ impl DesktopBackend {
         base_name: String,
         vault_id: i64,
         category_id: Option<i64>,
+        parts: Option<Vec<usize>>,
     ) -> Result<Vec<MediaAsset>, String> {
         let snap = self.load_snapshot()?;
         let vault = snap
@@ -758,8 +785,15 @@ impl DesktopBackend {
             base_name,
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir: self.thumb_dir.clone(),
+            parts,
         };
-        let (_, outputs) = media::split_video_60s(&tools, &req)?;
+        let (_, outputs) = telemetry::watch_media(
+            "split",
+            &tools,
+            &[&req.base_name, file_stem(&req.input_path)],
+            &[],
+            media::split_video_60s(&tools, &req),
+        )?;
         let mut saved = Vec::with_capacity(outputs.len());
         for processed in outputs {
             let rec = NewAssetRecord {
@@ -777,10 +811,10 @@ impl DesktopBackend {
                 size_bytes: processed.size_bytes,
                 thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
             };
-            let id = self
-                .rt
-                .block_on(self.app.scope(async || store::create_asset(&rec).await))
-                .map_err(|err| err.to_string())?;
+            let id = watch_db(
+                self.rt
+                    .block_on(self.app.scope(async || store::create_asset(&rec).await)),
+            )?;
             if let Ok(Some(asset)) = self
                 .rt
                 .block_on(self.app.scope(async || store::find_asset(id).await))
@@ -793,7 +827,7 @@ impl DesktopBackend {
 
     /// Uploads a local video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...) or audio
     /// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a pre-created playlist OR without a
-    /// playlist (falling back to `exports/outros/`), enforcing <= 10 min and auto-compressing.
+    /// playlist (falling back to `exports/outros/`), enforcing <= 2 h and auto-compressing.
     pub fn import_local_media(
         &self,
         source_path: &Path,
@@ -810,12 +844,18 @@ impl DesktopBackend {
                 .map_err(|err| err.to_string())?;
 
         let tools = self.discover_tools();
-        let processed = media::import_local_media_to_vault(
+        let processed = telemetry::watch_media(
+            "upload",
             &tools,
-            source_path,
-            custom_name,
-            Path::new(&vault.folder_path),
-            &self.thumb_dir,
+            &[custom_name.unwrap_or_default(), file_stem(source_path)],
+            &[],
+            media::import_local_media_to_vault(
+                &tools,
+                source_path,
+                custom_name,
+                Path::new(&vault.folder_path),
+                &self.thumb_dir,
+            ),
         )?;
 
         let rec = NewAssetRecord {
@@ -833,12 +873,9 @@ impl DesktopBackend {
             size_bytes: processed.size_bytes,
             thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
         };
-        let id = self
-            .rt
-            .block_on(self.app.scope(async || {
-                store::create_asset_with_compressed(&rec, processed.compressed).await
-            }))
-            .map_err(|err| err.to_string())?;
+        let id = watch_db(self.rt.block_on(self.app.scope(async || {
+            store::create_asset_with_compressed(&rec, processed.compressed).await
+        })))?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -871,7 +908,13 @@ impl DesktopBackend {
             } else {
                 DownloadFormat::Mp4
             };
-            match media::compress_media_in_place(&tools, Path::new(&asset.file_path), fmt) {
+            match telemetry::watch_media(
+                "compress",
+                &tools,
+                &[&asset.title],
+                &[("format", fmt.extension())],
+                media::compress_media_in_place(&tools, Path::new(&asset.file_path), fmt),
+            ) {
                 Ok(res) => {
                     let _ = self.rt.block_on(self.app.scope(async || {
                         store::mark_asset_compressed(
@@ -934,7 +977,13 @@ impl DesktopBackend {
 
     pub fn probe_local(&self, path: &Path) -> Result<MediaProbe, String> {
         let tools = self.discover_tools();
-        media::probe_local_media(&tools, path)
+        telemetry::watch_media(
+            "probe",
+            &tools,
+            &[file_stem(path)],
+            &[],
+            media::probe_local_media(&tools, path),
+        )
     }
 
     /// Extracts a single JPEG frame at `timestamp_secs` for inline scrubbing/preview in GPUI.
@@ -986,6 +1035,17 @@ impl DesktopBackend {
             None
         }
     }
+}
+
+/// A database write or read that must work: its failure is reported.
+fn watch_db<T>(result: laravel::Result<T>) -> Result<T, String> {
+    telemetry::watch("database", result.map_err(|err| err.to_string()))
+}
+
+fn file_stem(path: &Path) -> &str {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default()
 }
 
 /// Opens a media file in the OS native player for full-video playback with synchronized audio.

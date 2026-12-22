@@ -14,7 +14,7 @@ flowchart TD
     CTRL -->|server_url empty (default)| JNI_LOCAL["JNI AndroidBridge::local_download()"]
     CTRL -->|server_url configured| JNI_LAN["JNI AndroidBridge::remote_download()<br/>(Optional PC LAN Override)"]
     JNI_LOCAL --> ENGINE["LocalYtDlpEngine.java<br/>ensureInitialized()"]
-    ENGINE --> STAGE1["Stage 1: Probe Metadata<br/>libpython.so + yt-dlp --dump-json + libqjs.so<br/>Enforces 10-minute (600s) ceiling"]
+    ENGINE --> STAGE1["Stage 1: Probe Metadata<br/>libpython.so + yt-dlp --dump-json + libqjs.so<br/>Enforces 2-hour (7200s) ceiling"]
     STAGE1 --> STAGE2["Stage 2: Download & Mux<br/>libpython.so + yt-dlp + libqjs.so + libffmpeg.so<br/>Live 0..100% progress + MP4/MP3 output"]
     STAGE2 --> VAULT["Local Vault Disk + SQLite<br/>exports/<vault>/{video,audio}/ + activity_history"]
 ```
@@ -83,13 +83,14 @@ Every `libpython.so` invocation runs with:
 
 1. **Stage 1 — Probe (`--dump-json --no-playlist --no-warnings`):**
    - Fetches remote video title, duration, width, and height.
-   - Enforces DoClip's **10-minute (`600s`) maximum duration ceiling** before downloading media bytes.
+   - Enforces DoClip's **2-hour (`7200s`) maximum duration ceiling** before downloading media bytes.
+   - Both stages retry `HTTP 403 Forbidden` failures up to 5 times in total before reporting an error.
 2. **Stage 2 — Download (`--newline --progress --progress-template download:DOCLIP_PCT:%(progress._percent_str)s`):**
    - Passes `--js-runtimes quickjs:<nativeLibraryDir>/libqjs.so` and `--ffmpeg-location <nativeLibraryDir>/libffmpeg.so`.
    - For **MP4:** selects up to 1080p MP4 (`bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[ext=mp4]/best`) and muxes with `--merge-output-format mp4`.
    - For **MP3:** extracts audio (`-x --audio-format mp3 --audio-quality 0`).
    - Streams live `0..100%` progress back to Slint via JNI `onDownloadProgress`.
-   - Falls back to Android's `MediaMetadataRetriever` if duration or frame dimensions are missing from remote metadata, re-checks the 600s ceiling, and saves the asset + `source_url` into local SQLite (`assets` + `activity_history`).
+   - Falls back to Android's `MediaMetadataRetriever` if duration or frame dimensions are missing from remote metadata, re-checks the 7200s ceiling, and saves the asset + `source_url` into local SQLite (`assets` + `activity_history`).
 
 ---
 

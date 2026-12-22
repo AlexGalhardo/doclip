@@ -22,6 +22,7 @@ import {
     sanitizeUsernameInput,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { useAccent } from "../accent";
 
 interface LoginProps {
     error?: string;
@@ -35,6 +36,7 @@ export default function Login({ error: serverError, first_setup }: LoginProps) {
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
     const dark = (shared.prefs?.theme ?? "dark") !== "light";
+    useAccent(shared);
 
     const [mode, setMode] = useState<AuthMode>(first_setup ? "register" : "login");
     const [username, setUsername] = useState(first_setup ? "" : "alex");

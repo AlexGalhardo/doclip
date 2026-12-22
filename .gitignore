@@ -56,3 +56,11 @@ doclip-backup-*.json
 desktop/doclip_*.json
 .DS_Store
 Thumbs.db
+
+# Python helper scripts (design/tools)
+__pycache__/
+
+# Error report token and state (shared/telemetry.rs)
+telemetry_token
+telemetry_state.json
+telemetry_pending_crash.json

@@ -15,7 +15,7 @@ use crate::domain::{
 };
 use crate::i18n::tr;
 use crate::ui::DoClipApp;
-use crate::ui::common::{indigo_soft, parse_hex_color, spotify_green};
+use crate::ui::common::{Highlight, highlight, indigo_soft, parse_hex_color};
 use crate::ui::modals::{ActiveModal, ManageTab};
 use crate::ui::preview::render_preview_panel;
 
@@ -126,7 +126,7 @@ pub fn pick_and_import_playlist_cover(
 
 /// Opens a native media picker on a dedicated OS thread (fixing the Win32 COM / GPUI crash)
 /// and imports + auto-compresses local videos or audios asynchronously in the background into
-/// the active playlist (or `exports/outros/` when no playlist is selected), enforcing `<= 10 min`.
+/// the active playlist (or `exports/outros/` when no playlist is selected), enforcing `<= 2 h`.
 pub fn pick_and_upload_media(
     app: &mut DoClipApp,
     vault_id: Option<i64>,
@@ -143,7 +143,7 @@ pub fn pick_and_upload_media(
         .name("doclip-pick-upload-media".into())
         .spawn(move || {
             let picked = rfd::FileDialog::new()
-                .set_title("Upload Video or Audio (max 10 min · auto-compressed)")
+                .set_title("Upload Video or Audio (max 2 h · auto-compressed)")
                 .add_filter(
                     "Videos & Audios",
                     &[
@@ -322,8 +322,8 @@ fn sync_library_preview(app: &mut DoClipApp, window: &mut Window, cx: &mut Conte
         .as_ref()
         .is_some_and(|cur| matching.iter().any(|m| m.id == cur.id));
     if !cur_still_matches && let Some(first) = matching.into_iter().next() {
-        app.stop_video_player(window, cx);
-        app.preview.set_asset(first);
+        app.detach_session();
+        app.show_in_preview(first, window);
     }
 }
 
@@ -391,27 +391,13 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
     let fg = theme.foreground;
     let snap = &app.snapshot;
     let can_delete = app.session_delete_enabled;
-    let accent = spotify_green(dark);
-    let accent_fg = if dark {
-        gpui_kit::black()
-    } else {
-        gpui_kit::white()
-    };
-    let hero_bg = if dark {
-        Hsla::from(rgb(0x11281b))
-    } else {
-        Hsla::from(rgb(0xecfdf3))
-    };
-    let hero_border = if dark {
-        Hsla::from(rgb(0x1f4d32))
-    } else {
-        Hsla::from(rgb(0xbbf7d0))
-    };
-    let row_active_bg = if dark {
-        Hsla::from(rgb(0x1b2e22))
-    } else {
-        Hsla::from(rgb(0xdcfce7))
-    };
+    let Highlight {
+        color: accent,
+        foreground: accent_fg,
+        soft: row_active_bg,
+        outline: hero_border,
+    } = highlight(app.accent, dark);
+    let hero_bg = row_active_bg;
     let mp4_bg = if dark {
         Hsla::from(rgb(0x1e3a5f))
     } else {
@@ -563,16 +549,29 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
     let tile_sz = if compact { px(30.) } else { px(34.) };
     let hero_cover_sz = if compact { px(68.) } else { px(84.) };
     let gap_main = if compact { px(10.) } else { px(14.) };
-    let col_fmt_w = if compact { px(62.) } else { px(70.) };
-    let col_time_w = if compact { px(42.) } else { px(48.) };
-    let col_size_w = if compact { px(56.) } else { px(64.) };
+    let type_scale = if dp.ultrawide { 1.2 } else { 1.0 };
+    let col = |compact_w: f32, width: f32| px(type_scale * if compact { compact_w } else { width });
+    let col_fmt_w = col(62., 70.);
+    let col_time_w = col(42., 48.);
+    let col_size_w = col(56., 64.);
     let col_act_w = if can_delete {
-        if compact { px(124.) } else { px(136.) }
-    } else if compact {
-        px(96.)
+        col(124., 136.)
     } else {
-        px(108.)
+        col(96., 108.)
     };
+    // Too narrow for every column: format, time and size move under the title.
+    let sidebar_w = if app.side_min {
+        dp.sidebar_min_w
+    } else {
+        dp.sidebar_w
+    };
+    let list_w = dp.width as f32
+        - sidebar_w
+        - dp.page_pad_px * 2.0
+        - dp.library_rail_w
+        - dp.library_preview_w
+        - if compact { 20.0 } else { 28.0 };
+    let narrow_list = list_w < 540.0;
 
     h_flex()
         .w_full()
@@ -1204,9 +1203,12 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                 .text_color(muted)
                                 .child(div().w(px(20.)).flex_shrink_0().child("#"))
                                 .child(div().flex_1().min_w_0().child("TITLE"))
-                                .child(div().w(col_fmt_w).flex_shrink_0().child("FORMAT"))
-                                .child(div().w(col_time_w).flex_shrink_0().child("TIME"))
-                                .child(div().w(col_size_w).flex_shrink_0().child("SIZE"))
+                                .when(!narrow_list, |header| {
+                                    header
+                                        .child(div().w(col_fmt_w).flex_shrink_0().child("FORMAT"))
+                                        .child(div().w(col_time_w).flex_shrink_0().child("TIME"))
+                                        .child(div().w(col_size_w).flex_shrink_0().child("SIZE"))
+                                })
                                 .child(div().w(col_act_w).flex_shrink_0().child("ACTIONS")),
                         )
                         .when(filtered_tracks.is_empty(), |tbl| {
@@ -1271,21 +1273,27 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                         .min_w_0()
                                         .items_center()
                                         .gap_2()
-                                        .child(
-                                            div()
-                                                .w(px(28.))
-                                                .h(px(28.))
-                                                .flex_shrink_0()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .rounded_sm()
-                                                .bg(if is_mp4 { mp4_bg } else { mp3_bg })
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(if is_mp4 { mp4_fg } else { mp3_fg })
-                                                .child(if is_mp4 { "▶" } else { "♪" }),
-                                        )
+                                        .when(!narrow_list, |row| {
+                                            row.child(
+                                                div()
+                                                    .w(px(28.))
+                                                    .h(px(28.))
+                                                    .flex_shrink_0()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .rounded_sm()
+                                                    .bg(if is_mp4 { mp4_bg } else { mp3_bg })
+                                                    .text_xs()
+                                                    .font_bold()
+                                                    .text_color(if is_mp4 {
+                                                        mp4_fg
+                                                    } else {
+                                                        mp3_fg
+                                                    })
+                                                    .child(if is_mp4 { "▶" } else { "♪" }),
+                                            )
+                                        })
                                         .child(
                                             v_flex()
                                                 .flex_1()
@@ -1320,70 +1328,96 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                                                 .text_xs()
                                                                 .text_color(muted)
                                                                 .truncate()
-                                                                .child(format!(
-                                                                    "{} · {}/{}/",
-                                                                    asset.category_name,
-                                                                    asset.vault_name,
-                                                                    if is_mp4 {
-                                                                        "video"
-                                                                    } else {
-                                                                        "audio"
-                                                                    }
-                                                                )),
+                                                                .child(if narrow_list {
+                                                                    format!(
+                                                                        "{} · {} · .{}",
+                                                                        format_duration(
+                                                                            asset.duration_secs
+                                                                        ),
+                                                                        format_bytes(
+                                                                            asset.size_bytes
+                                                                        ),
+                                                                        asset.format.to_uppercase()
+                                                                    )
+                                                                } else {
+                                                                    format!(
+                                                                        "{} · {}/{}/",
+                                                                        asset.category_name,
+                                                                        asset.vault_name,
+                                                                        if is_mp4 {
+                                                                            "video"
+                                                                        } else {
+                                                                            "audio"
+                                                                        }
+                                                                    )
+                                                                }),
                                                         ),
                                                 ),
                                         ),
                                 )
                                 // Format badge + green ✓ compressed check indicator
-                                .child(
-                                    h_flex()
-                                        .w(col_fmt_w)
-                                        .flex_shrink_0()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(if is_mp4 { mp4_bg } else { mp3_bg })
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(if is_mp4 { mp4_fg } else { mp3_fg })
-                                                .child(format!(".{}", asset.format.to_uppercase())),
-                                        )
-                                        .when(asset.compressed, |row| {
-                                            row.child(
+                                .when(!narrow_list, |row| {
+                                    row.child(
+                                        h_flex()
+                                            .w(col_fmt_w)
+                                            .flex_shrink_0()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
                                                 div()
-                                                    .px_1()
+                                                    .px_1p5()
                                                     .py_0p5()
                                                     .rounded_sm()
-                                                    .bg(accent)
+                                                    .bg(if is_mp4 { mp4_bg } else { mp3_bg })
                                                     .text_xs()
                                                     .font_bold()
-                                                    .text_color(accent_fg)
-                                                    .child("✓"),
+                                                    .text_color(if is_mp4 {
+                                                        mp4_fg
+                                                    } else {
+                                                        mp3_fg
+                                                    })
+                                                    .child(format!(
+                                                        ".{}",
+                                                        asset.format.to_uppercase()
+                                                    )),
                                             )
-                                        }),
-                                )
+                                            .when(asset.compressed, |row| {
+                                                row.child(
+                                                    div()
+                                                        .px_1()
+                                                        .py_0p5()
+                                                        .rounded_sm()
+                                                        .bg(accent)
+                                                        .text_xs()
+                                                        .font_bold()
+                                                        .text_color(accent_fg)
+                                                        .child("✓"),
+                                                )
+                                            }),
+                                    )
+                                })
                                 // Duration
-                                .child(
-                                    div()
-                                        .w(col_time_w)
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(format_duration(asset.duration_secs)),
-                                )
+                                .when(!narrow_list, |row| {
+                                    row.child(
+                                        div()
+                                            .w(col_time_w)
+                                            .flex_shrink_0()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(format_duration(asset.duration_secs)),
+                                    )
+                                })
                                 // Size
-                                .child(
-                                    div()
-                                        .w(col_size_w)
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .child(format_bytes(asset.size_bytes)),
-                                )
+                                .when(!narrow_list, |row| {
+                                    row.child(
+                                        div()
+                                            .w(col_size_w)
+                                            .flex_shrink_0()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .child(format_bytes(asset.size_bytes)),
+                                    )
+                                })
                                 // Quick Row Actions
                                 .child(
                                     h_flex()

@@ -38,6 +38,18 @@ import {
     vaultCoverUrl,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
+import { applyVolume, usePlayerVolume } from "../playerVolume";
+import { pathOf, trackFromAsset } from "../playerQueue";
+import {
+    playTrack as playMedia,
+    sessionAssetOn,
+    togglePlay,
+    useElementState,
+    usePlayerSession,
+    usePreviewMedia,
+} from "../playerSession";
+import { MediaSlot } from "../components/MediaSlot";
+import { PlayerBar, useIsFullscreen } from "../components/PlayerControls";
 
 interface LibraryPageProps {
     vaults: VaultFolder[];
@@ -72,7 +84,8 @@ function playlistColor(name: string, idx: number, categories: Category[]): strin
 }
 
 export default function Library({ vaults, assets, categories }: LibraryPageProps) {
-    const { props } = usePage<{ [key: string]: unknown }>();
+    const { props, url } = usePage<{ [key: string]: unknown }>();
+    const originUrl = pathOf(url);
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
 
@@ -83,12 +96,20 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     const [canDelete, setCanDelete] = useState<boolean>(getSessionDeleteEnabled());
 
     // Playback state
-    const [activeAsset, setActiveAsset] = useState<MediaAsset | null>(assets[0] ?? null);
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [playbackRate, setPlaybackRate] = useState<number>(1);
-    const [curTime, setCurTime] = useState(0);
-    const [durTime, setDurTime] = useState(0);
-    const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+    const [activeAsset, setActiveAsset] = useState<MediaAsset | null>(
+        () => sessionAssetOn(assets, null) ?? assets[0] ?? null
+    );
+    const session = usePlayerSession();
+    const [followedSrc, setFollowedSrc] = useState(session.track?.src);
+    // Follow the session when it moves to another track (auto-advance), before anything is painted.
+    if (session.track?.src !== followedSrc) {
+        setFollowedSrc(session.track?.src);
+        const next = assets.find((a) => a.id === session.track?.assetId);
+        if (next) setActiveAsset(next);
+    }
+    const videoStageRef = useRef<HTMLDivElement | null>(null);
+    const isFullscreen = useIsFullscreen(videoStageRef);
+    const volume = usePlayerVolume(shared.prefs?.volume_pct);
     const heroCoverInputRef = useRef<HTMLInputElement | null>(null);
 
     // Modals
@@ -112,12 +133,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     const [compressing, setCompressing] = useState(false);
 
     useEffect(() => subscribeSessionDelete(setCanDelete), []);
-
-    useEffect(() => {
-        if (mediaRef.current) {
-            mediaRef.current.playbackRate = playbackRate;
-        }
-    }, [playbackRate, activeAsset?.id]);
 
     const totalVaultBytes = useMemo(
         () => vaults.reduce((sum, v) => sum + v.size_bytes, 0),
@@ -192,16 +207,28 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         }
     }, [tracks, activeAsset]);
 
+    const queue = useMemo(
+        () => tracks.map((item) => trackFromAsset(item, originUrl)),
+        [tracks, originUrl]
+    );
+    const media = usePreviewMedia(
+        activeAsset ? trackFromAsset(activeAsset, originUrl) : null,
+        queue,
+        true
+    );
+    const {
+        playing: isPlaying,
+        currentTime: curTime,
+        duration: durTime,
+    } = useElementState(media);
+
+    useEffect(() => {
+        if (media) applyVolume(media, volume);
+    }, [media, volume]);
+
     const playTrack = (asset: MediaAsset) => {
         setActiveAsset(asset);
-        setCurTime(0);
-        setDurTime(asset.duration_secs);
-        setTimeout(() => {
-            if (mediaRef.current) {
-                mediaRef.current.playbackRate = playbackRate;
-                mediaRef.current.play().catch(() => {});
-            }
-        }, 40);
+        playMedia(trackFromAsset(asset, originUrl), queue, true);
     };
 
     const togglePlayPause = () => {
@@ -209,13 +236,11 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             if (tracks[0]) playTrack(tracks[0]);
             return;
         }
-        const el = mediaRef.current;
-        if (!el) return;
-        if (el.paused) {
-            el.play().catch(() => {});
-        } else {
-            el.pause();
-        }
+        if (media) togglePlay(media);
+    };
+
+    const seekTo = (time: number) => {
+        if (media) media.currentTime = time;
     };
 
     const stepTrack = (delta: number) => {
@@ -246,7 +271,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         }
         if (activeAsset?.id === asset.id) {
             setActiveAsset(null);
-            setIsPlaying(false);
         }
         pushToast("success", "Asset deleted.");
         router.reload();
@@ -439,7 +463,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
     const heroColor = selectedVault
         ? playlistColor(selectedVault.name, selectedVaultIdx, categories)
-        : "#1db954";
+        : "var(--accent)";
 
     const headerActions = (
         <>
@@ -510,9 +534,9 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             title={t(lang, "nav.library")}
             headerActions={headerActions}
         >
-            <div className="grid items-start gap-5 xl:grid-cols-12">
+            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,2.4fr)_minmax(0,4.3fr)_minmax(0,5.2fr)]">
                 {/* LEFT RAIL: Spotify Playlists (exports/ folders) + Categories */}
-                <aside className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs xl:col-span-3 dark:border-slate-800 dark:bg-slate-900/70">
+                <aside className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900/70">
                     <div className="mb-3 flex items-center justify-between px-1">
                         <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                             {t(lang, "lib.playlists")} ({vaults.length})
@@ -696,7 +720,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
                 {/* CENTER STAGE: Spotify Playlist Hero + Search + Tracklist */}
                 <section
-                    className="min-w-0 space-y-4 xl:col-span-5"
+                    className="min-w-0 space-y-4"
                 >
                     {/* Spotify Hero Card */}
                     <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
@@ -853,9 +877,9 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                         <th className="w-10 px-4 py-2.5">#</th>
                                         <th className="px-3 py-2.5">Title</th>
                                         <th className="px-3 py-2.5">Format</th>
-                                        <th className="px-3 py-2.5">Category</th>
+                                        <th className="hidden px-3 py-2.5 2xl:table-cell">Category</th>
                                         <th className="px-3 py-2.5">Time</th>
-                                        <th className="px-3 py-2.5">Size</th>
+                                        <th className="hidden px-3 py-2.5 2xl:table-cell">Size</th>
                                         <th className="px-4 py-2.5 text-right">Actions</th>
                                     </tr>
                                 </thead>
@@ -892,7 +916,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                                             idx + 1
                                                         )}
                                                     </td>
-                                                    <td className="px-3 py-2.5">
+                                                    <td className="w-full max-w-0 px-3 py-2.5">
                                                         <div className="flex items-center gap-3">
                                                             <div
                                                                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
@@ -945,7 +969,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                                             )}
                                                         </div>
                                                     </td>
-                                                    <td className="px-3 py-2.5">
+                                                    <td className="hidden px-3 py-2.5 2xl:table-cell">
                                                         <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-bold dark:border-slate-700 dark:bg-slate-950">
                                                             <span
                                                                 className="h-2 w-2 rounded-full"
@@ -960,7 +984,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                                     <td className="px-3 py-2.5 text-xs text-slate-600 dark:text-slate-400">
                                                         {formatDuration(asset.duration_secs)}
                                                     </td>
-                                                    <td className="px-3 py-2.5 text-xs font-semibold">
+                                                    <td className="hidden px-3 py-2.5 text-xs font-semibold 2xl:table-cell">
                                                         {formatBytes(asset.size_bytes)}
                                                     </td>
                                                     <td
@@ -1012,7 +1036,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
                 {/* RIGHT STICKY PANEL: Live Video Preview (.mp4) & Audio Player */}
                 {(
-                    <aside className="space-y-4 rounded-2xl border border-emerald-500/40 bg-white p-4 shadow-sm xl:sticky xl:top-5 xl:col-span-4 dark:border-emerald-500/30 dark:bg-slate-900/80">
+                    <aside className="space-y-4 rounded-2xl border border-emerald-500/40 bg-white p-4 shadow-sm xl:sticky xl:top-5 dark:border-emerald-500/30 dark:bg-slate-900/80">
                         <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                                 {activeAsset
@@ -1047,30 +1071,36 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                         {activeAsset ? (
                             <>
                                 {activeIsMp4 ? (
-                                    <div className="overflow-hidden rounded-xl border border-slate-800 bg-black shadow-md">
-                                        <video
-                                            key={activeAsset.id}
-                                            ref={(el) => {
-                                                if (activeIsMp4) mediaRef.current = el;
-                                            }}
-                                            src={`/media/${activeAsset.id}`}
-                                            poster={`/thumb/${activeAsset.id}`}
-                                            controls
-                                            playsInline
-                                            className="aspect-video w-full bg-black object-contain"
-                                            onPlay={() => setIsPlaying(true)}
-                                            onPause={() => setIsPlaying(false)}
-                                            onTimeUpdate={(e) =>
-                                                setCurTime(e.currentTarget.currentTime)
+                                    <div
+                                        ref={videoStageRef}
+                                        className={`overflow-hidden border border-slate-800 bg-black text-white shadow-md ${
+                                            isFullscreen ? "flex flex-col" : "rounded-xl"
+                                        }`}
+                                    >
+                                        <div
+                                            onClick={togglePlayPause}
+                                            className={
+                                                isFullscreen ? "min-h-0 flex-1" : "aspect-video"
                                             }
-                                            onLoadedMetadata={(e) => {
-                                                e.currentTarget.playbackRate = playbackRate;
-                                                setDurTime(
-                                                    e.currentTarget.duration ||
-                                                        activeAsset.duration_secs
-                                                );
+                                        >
+                                            <MediaSlot
+                                                element={media}
+                                                className="h-full w-full cursor-pointer bg-black object-contain"
+                                                poster={`/thumb/${activeAsset.id}`}
+                                            />
+                                        </div>
+                                        <PlayerBar
+                                            lang={lang}
+                                            volume={volume}
+                                            playing={isPlaying}
+                                            currentTime={curTime}
+                                            duration={durTime || activeAsset.duration_secs}
+                                            onTogglePlay={togglePlayPause}
+                                            onSeek={seekTo}
+                                            fullscreen={{
+                                                targetRef: videoStageRef,
+                                                active: isFullscreen,
                                             }}
-                                            onEnded={() => stepTrack(1)}
                                         />
                                     </div>
                                 ) : (
@@ -1088,27 +1118,15 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                                 </div>
                                             </div>
                                         </div>
-                                        <audio
-                                            key={activeAsset.id}
-                                            ref={(el) => {
-                                                if (!activeIsMp4) mediaRef.current = el;
-                                            }}
-                                            src={`/media/${activeAsset.id}`}
-                                            controls
-                                            className="w-full"
-                                            onPlay={() => setIsPlaying(true)}
-                                            onPause={() => setIsPlaying(false)}
-                                            onTimeUpdate={(e) =>
-                                                setCurTime(e.currentTarget.currentTime)
-                                            }
-                                            onLoadedMetadata={(e) => {
-                                                e.currentTarget.playbackRate = playbackRate;
-                                                setDurTime(
-                                                    e.currentTarget.duration ||
-                                                        activeAsset.duration_secs
-                                                );
-                                            }}
-                                            onEnded={() => stepTrack(1)}
+                                        <MediaSlot element={media} className="hidden" />
+                                        <PlayerBar
+                                            lang={lang}
+                                            volume={volume}
+                                            playing={isPlaying}
+                                            currentTime={curTime}
+                                            duration={durTime || activeAsset.duration_secs}
+                                            onTogglePlay={togglePlayPause}
+                                            onSeek={seekTo}
                                         />
                                     </div>
                                 )}
@@ -1219,7 +1237,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-400">
                             Supports .mp4, .mov, .mkv, .webm, .avi, .m4v, .mp3, .wav, .m4a, .ogg,
-                            .flac (max 10 min · auto-compressed on save).
+                            .flac (max 2 h · auto-compressed on save).
                         </p>
                         <input
                             type="file"
