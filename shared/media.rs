@@ -759,26 +759,24 @@ pub fn probe_remote_url_with_thumb(
 
 const PREVIEW_PREFIX: &str = "remote_preview_";
 
-/// Probes leave one preview each behind, and the UI only needs the latest ones.
-const PREVIEW_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// Work files older than this belong to an operation that ended long ago.
+const WORK_FILE_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
-fn prune_old_previews(thumb_dir: &Path, now: SystemTime) {
-    let Ok(entries) = std::fs::read_dir(thumb_dir) else {
+/// Deletes the files of `dir` whose name starts with `prefix` and that are too old to be in use.
+fn remove_old_files(dir: &Path, prefix: &str, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        let is_preview = entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(PREVIEW_PREFIX);
+        let matches = entry.file_name().to_string_lossy().starts_with(prefix);
         let expired = entry
             .metadata()
             .and_then(|meta| meta.modified())
             .is_ok_and(|modified| {
                 now.duration_since(modified)
-                    .is_ok_and(|age| age > PREVIEW_MAX_AGE)
+                    .is_ok_and(|age| age > WORK_FILE_MAX_AGE)
             });
-        if is_preview && expired {
+        if matches && expired {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -806,7 +804,8 @@ fn download_preview_thumbnail(
         let _ = std::fs::remove_file(&raw_file);
         return None;
     }
-    prune_old_previews(thumb_dir, SystemTime::now());
+    // Every probe leaves one preview behind, and the UI only needs the latest ones.
+    remove_old_files(thumb_dir, PREVIEW_PREFIX, SystemTime::now());
 
     // Convert any webp/png/jpg thumbnail to clean JPEG via ffmpeg so GPUI & browsers always load it.
     if let Some(ff) = ffmpeg {
@@ -1676,6 +1675,117 @@ pub fn extract_audio_mp3(
     })
 }
 
+/// Start of the name of the file a compression writes before it replaces the original.
+const COMPRESSION_FILE_PREFIX: &str = ".doclip_cmp_";
+
+/// Whether a file found in a vault folder is unfinished work and not a clip: a hidden file, or one of
+/// the parts `yt-dlp` downloads before joining them (`name.f137.mp4`, `name.temp.mp4`).
+#[must_use]
+pub fn is_work_file(file_name: &str) -> bool {
+    if file_name.starts_with('.') {
+        return true;
+    }
+    let Some(tag) = Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| Path::new(stem).extension())
+        .and_then(|tag| tag.to_str())
+    else {
+        return false;
+    };
+    // The tag is `f` and the format id. One digit is left out: `monaco.f1.mp4` is a clip.
+    let is_format_id = |id: &str| {
+        let digits = id.bytes().take_while(u8::is_ascii_digit).count();
+        digits >= 2
+            || ["hls-", "dash-", "http-"]
+                .iter()
+                .any(|kind| id.starts_with(kind))
+    };
+    tag == "temp" || tag.strip_prefix('f').is_some_and(is_format_id)
+}
+
+/// Deletes what compressions interrupted more than a day ago left in `dir`.
+pub fn remove_stale_compressions(dir: &Path) {
+    remove_old_files(dir, COMPRESSION_FILE_PREFIX, SystemTime::now());
+}
+
+fn encode_compressed_copy(
+    ffmpeg: &Path,
+    source: &Path,
+    dest: &Path,
+    format: DownloadFormat,
+) -> Result<(), String> {
+    let mut cmd = new_hidden_command(ffmpeg);
+    cmd.args(["-y", "-i"]).arg(source);
+    match format {
+        DownloadFormat::Mp4 => {
+            let enc = select_video_encoder_args(ffmpeg);
+            cmd.args(["-vf", "scale='min(1920,iw)':-2"])
+                .args(&enc)
+                .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
+        }
+        DownloadFormat::Mp3 => {
+            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
+        }
+    }
+    let output = cmd
+        .arg(dest)
+        .output()
+        .map_err(|err| format!("Failed to execute FFmpeg compression: {err}"))?;
+    if !output.status.success() || !dest.is_file() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let snippet = stderr.lines().last().unwrap_or("FFmpeg error").trim();
+        return Err(format!("Compression failed: {snippet}"));
+    }
+    Ok(())
+}
+
+/// Within 1 second or 1 percent, whichever is larger.
+fn durations_match(source_secs: f64, result_secs: f64) -> bool {
+    (source_secs - result_secs).abs() <= (source_secs * 0.01).max(1.0)
+}
+
+/// Refuses a compressed copy that lost part of the original. Without `ffprobe`, or for a source of
+/// unknown duration, there is nothing to compare.
+fn ensure_same_duration(
+    tools: &MediaTools,
+    source: &Path,
+    result: &Path,
+    format: DownloadFormat,
+) -> Result<(), String> {
+    let source_secs = probe_local_media(tools, source)?.duration_secs;
+    let result_secs = probe_local_media(tools, result)?.duration_secs;
+    if source_secs <= 0.0 || durations_match(source_secs, result_secs) {
+        return Ok(());
+    }
+    // The duration of a VBR MP3 without a Xing header is a guess from its first frames.
+    if format == DownloadFormat::Mp3
+        && audio_packets_end(tools, source)
+            .is_some_and(|measured_secs| durations_match(measured_secs, result_secs))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "The compressed version has {result_secs:.1}s instead of {source_secs:.1}s, so it was discarded. The original was kept."
+    ))
+}
+
+/// Instant where the last audio packet ends. It reads the whole file, unlike a normal probe.
+fn audio_packets_end(tools: &MediaTools, path: &Path) -> Option<f64> {
+    let output = new_hidden_command(tools.ffprobe.as_deref()?)
+        .args(["-v", "error", "-select_streams", "a:0"])
+        .args(["-show_entries", "packet=pts_time,duration_time"])
+        .args(["-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .ok()?;
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let (start, duration) = listing
+        .lines()
+        .rfind(|line| !line.trim().is_empty())?
+        .split_once(',')?;
+    Some(start.trim().parse::<f64>().ok()? + duration.trim().parse::<f64>().unwrap_or(0.0))
+}
+
 /// Compresses an existing `.mp4` video or `.mp3` audio file in-place using FFmpeg.
 /// Keeps the original file untouched when re-encoding does not reduce file size.
 ///
@@ -1695,45 +1805,31 @@ pub fn compress_media_in_place(
     let original_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let ts = chrono::Local::now().timestamp_millis();
-    let tmp_path = parent.join(format!(".doclip_cmp_{ts}.{}", format.extension()));
+    let tmp_path = parent.join(format!(
+        "{COMPRESSION_FILE_PREFIX}{ts}.{}",
+        format.extension()
+    ));
 
-    let mut cmd = new_hidden_command(ffmpeg);
-    cmd.args(["-y", "-i"]).arg(path);
-    match format {
-        DownloadFormat::Mp4 => {
-            let enc = select_video_encoder_args(ffmpeg);
-            cmd.args(["-vf", "scale='min(1920,iw)':-2"])
-                .args(&enc)
-                .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
+    let outcome = encode_compressed_copy(ffmpeg, path, &tmp_path, format).and_then(|()| {
+        let tmp_bytes = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
+        if tmp_bytes == 0 || tmp_bytes >= original_bytes {
+            return Ok(None);
         }
-        DownloadFormat::Mp3 => {
-            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
-        }
-    }
-    cmd.arg(&tmp_path);
-
-    let output = cmd
-        .output()
-        .map_err(|err| format!("Failed to execute FFmpeg compression: {err}"))?;
-    if !output.status.success() || !tmp_path.is_file() {
+        ensure_same_duration(tools, path, &tmp_path, format)?;
+        // Never copied over the original: a crash half way would leave the only copy broken.
+        crate::store::retry_while_locked(|| std::fs::rename(&tmp_path, path)).map_err(|err| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            format!(
+                "Could not replace '{name}' with its compressed version, the file is in use ({err}). The original was kept."
+            )
+        })?;
+        Ok(Some(tmp_bytes))
+    });
+    if !matches!(outcome, Ok(Some(_))) {
         let _ = std::fs::remove_file(&tmp_path);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let snippet = stderr.lines().last().unwrap_or("FFmpeg error").trim();
-        return Err(format!("Compression failed: {snippet}"));
     }
-
-    let tmp_bytes = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
-    let (final_bytes, saved_bytes, replaced) = if tmp_bytes > 0 && tmp_bytes < original_bytes {
-        if std::fs::rename(&tmp_path, path).is_err() {
-            std::fs::copy(&tmp_path, path)
-                .map_err(|err| format!("Failed to replace file with compressed version: {err}"))?;
-            let _ = std::fs::remove_file(&tmp_path);
-        }
-        (tmp_bytes, original_bytes.saturating_sub(tmp_bytes), true)
-    } else {
-        let _ = std::fs::remove_file(&tmp_path);
-        (original_bytes, 0, false)
-    };
+    let compressed_bytes = outcome?;
+    let final_bytes = compressed_bytes.unwrap_or(original_bytes);
 
     let probe = probe_local_media(tools, path).unwrap_or(MediaProbe {
         duration_secs: 0.0,
@@ -1744,10 +1840,10 @@ pub fn compress_media_in_place(
     Ok(CompressResult {
         original_bytes,
         final_bytes,
-        saved_bytes,
+        saved_bytes: original_bytes.saturating_sub(final_bytes),
         width: probe.width,
         height: probe.height,
-        replaced,
+        replaced: compressed_bytes.is_some(),
     })
 }
 
@@ -2006,6 +2102,37 @@ mod tests {
     }
 
     #[test]
+    fn unfinished_downloads_and_compressions_are_not_clips() {
+        for work in [
+            ".doclip_cmp_1.mp4",
+            "a.f137.mp4",
+            "a.f251-drc.mp3",
+            "a.fhls-1080.mp4",
+            "a.temp.mp4",
+        ] {
+            assert!(is_work_file(work), "{work}");
+        }
+        for clip in [
+            "a.mp4",
+            "f137.mp4",
+            "temp.mp4",
+            "monaco.f1.mp4",
+            "john.frank.mp4",
+        ] {
+            assert!(!is_work_file(clip), "{clip}");
+        }
+    }
+
+    #[test]
+    fn a_compressed_copy_may_differ_by_a_second_or_one_percent() {
+        assert!(durations_match(10.0, 9.0));
+        assert!(!durations_match(10.0, 8.9));
+        assert!(durations_match(7200.0, 7130.0));
+        assert!(!durations_match(7200.0, 7100.0));
+        assert!(!durations_match(60.0, 0.0));
+    }
+
+    #[test]
     fn split_generates_every_part_unless_some_are_picked() {
         let plan = plan_60s_splits(145.0).expect("2m25s splits");
 
@@ -2125,7 +2252,7 @@ mod tests {
         let recent_preview = add("remote_preview_2.jpg", hour * 23);
         let old_thumbnail = add("my_clip.jpg", hour * 500);
 
-        prune_old_previews(dir.path(), now);
+        remove_old_files(dir.path(), PREVIEW_PREFIX, now);
 
         assert!(!old_preview.exists());
         assert!(recent_preview.exists());
