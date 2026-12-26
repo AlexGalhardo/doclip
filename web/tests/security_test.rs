@@ -372,3 +372,50 @@ async fn network_peers_cannot_create_accounts_or_use_the_default_password() {
         .await
         .assert_redirect();
 }
+
+/// Adds a preference whose value cannot be read as text.
+async fn break_prefs(application: &Application) {
+    application
+        .scope(async || {
+            laravel::db::query!("INSERT INTO app_prefs (key, value) VALUES ('broken', x'ff')")
+                .insert()
+                .await
+        })
+        .await
+        .expect("break the preferences");
+}
+
+#[tokio::test]
+async fn preferences_that_cannot_be_read_are_not_replaced_by_the_defaults() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let session = signed_in_cookie(&application).await;
+    let change = async |body: Value| {
+        application
+            .put("/api/v1/prefs")
+            .cookie(SESSION_COOKIE, &session)
+            .header("sec-fetch-site", "same-origin")
+            .json(body)
+            .await
+    };
+    change(json!({ "accent": "blue", "lang": "pt" }))
+        .await
+        .assert_ok();
+    break_prefs(&application).await;
+
+    let refused = change(json!({ "theme": "light" })).await;
+    assert_eq!(refused.status().as_u16(), 500);
+
+    let prefs = application
+        .scope(async || {
+            laravel::db::query!("DELETE FROM app_prefs WHERE key = 'broken'")
+                .delete()
+                .await?;
+            store::load_prefs().await
+        })
+        .await
+        .expect("prefs");
+    assert_eq!(prefs.accent.code(), "blue");
+    assert_eq!(prefs.lang, "pt");
+    assert_eq!(prefs.theme, "dark");
+}

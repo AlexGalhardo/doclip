@@ -2583,6 +2583,18 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Changes some preferences and saves them. Every key is written back, so preferences that could not
+/// be read are an error: starting from the defaults would erase the user's own.
+///
+/// # Errors
+/// Returns an error when the preferences cannot be read or saved.
+pub async fn update_prefs(change: impl FnOnce(&mut AppPrefs)) -> laravel::Result<AppPrefs> {
+    let mut prefs = load_prefs().await?;
+    change(&mut prefs);
+    save_prefs(&prefs).await?;
+    Ok(prefs)
+}
+
 /// Marks the initial open-source onboarding setup as completed.
 pub async fn mark_setup_completed() -> laravel::Result<()> {
     db::query!(
