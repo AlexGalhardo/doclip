@@ -730,6 +730,9 @@ pub fn parse_ytdlp_percent(line: &str) -> Option<f32> {
 /// Without this, yt-dlp on Windows writes to a pipe in the system code page.
 const YTDLP_UTF8_OUTPUT: [&str; 2] = ["--encoding", "utf-8"];
 
+/// Part of the progress bar given to the download; the rest belongs to the re-encode that follows.
+const DOWNLOAD_PROGRESS_SHARE: f32 = 0.9;
+
 /// Reports every percentage `yt-dlp` prints, always reading to the end: a pipe closed early makes
 /// it abort the download, so a line that is not valid UTF-8 must not stop the loop.
 fn read_ytdlp_progress(mut output: impl BufRead, mut on_pct: impl FnMut(f32)) {
@@ -919,7 +922,7 @@ where
 
         if let Some(stdout) = child.stdout.take() {
             read_ytdlp_progress(BufReader::new(stdout), |pct| {
-                on_pct(pct);
+                on_pct(pct * DOWNLOAD_PROGRESS_SHARE);
             });
         }
 
@@ -958,8 +961,6 @@ where
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format_ytdlp_error(&stderr, &url));
     }
-
-    on_progress(100.0);
 
     let final_path = if dest_path.is_file() {
         dest_path
@@ -1003,6 +1004,7 @@ where
     } else {
         PathBuf::new()
     };
+    on_progress(100.0);
 
     Ok(ProcessedMedia {
         title: stem,
