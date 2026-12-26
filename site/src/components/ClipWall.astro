@@ -12,7 +12,7 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
 <div class="wall" data-tilt-page aria-hidden="true">
     <div class="lean">
         <div class="scroll-turn">
-            <div class="ring">
+            <div class="carousel">
                 {cards.map((i) => (
                     <span
                         class="card"
@@ -32,14 +32,12 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
         height: calc(var(--card) * 1.62);
         margin-top: 1.25rem;
         overflow-x: clip;
-        /* A card crossing the camera plane would paint a stray line down the page */
-        clip-path: inset(-3rem 0);
         perspective: calc(var(--card) * 5.2);
         pointer-events: none;
     }
     .lean,
     .scroll-turn,
-    .ring {
+    .carousel {
         position: absolute;
         inset: 0;
         transform-style: preserve-3d;
@@ -68,7 +66,7 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
         .wall {
             animation: appear 700ms ease-out both;
         }
-        .ring {
+        .carousel {
             animation: spool 2.6s cubic-bezier(0.12, 0.85, 0.2, 1) both;
         }
         @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
@@ -84,7 +82,7 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
             transform: rotateY(-200deg);
         }
     }
-    /* On the wall and not on the ring: opacity would flatten the 3D scene */
+    /* On the wall and not on the carousel: opacity would flatten the 3D scene */
     @keyframes appear {
         from {
             opacity: 0;

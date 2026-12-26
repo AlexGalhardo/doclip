@@ -52,8 +52,8 @@ const contents = [
     </header>
 
     <div class="unbox-grid">
-        <div class="table" data-tilt aria-hidden="true">
-            <div class="shadow"></div>
+        <div class="tabletop" data-tilt aria-hidden="true">
+            <div class="floor"></div>
             <div class="world">
                 <div class="face bottom"></div>
                 <div class="face back"></div>
@@ -90,7 +90,7 @@ const contents = [
             </div>
         </div>
 
-        <ul class="contents">
+        <ul class="unpacked">
             {contents.map((entry) => (
                 <li data-for={entry.item} style={`--tone:${entry.tone}`}>
                     <h3 class="ink-primary">{entry.title}</h3>
@@ -137,14 +137,14 @@ const contents = [
     }
 
     /* The box, in px so every face lines up; the scene scales as a whole */
-    .table {
+    .tabletop {
         --s: 0.56;
         position: relative;
         height: calc(700px * var(--s));
         perspective: 1500px;
     }
     .world,
-    .shadow {
+    .floor {
         position: absolute;
         left: 50%;
         bottom: 60px;
@@ -160,7 +160,7 @@ const contents = [
         transform: scale(var(--s)) rotateX(var(--rx)) rotateY(var(--ry));
         transition: transform 500ms var(--ease);
     }
-    .shadow {
+    .floor {
         bottom: 30px;
         height: 90px;
         border-radius: 50%;
@@ -168,7 +168,7 @@ const contents = [
         filter: blur(28px);
         transform: scale(var(--s)) scaleX(1.35);
     }
-    :global(html[data-theme='dark']) .shadow {
+    :global(html[data-theme='dark']) .floor {
         background: rgb(255 100 0 / 0.28);
     }
 
@@ -486,17 +486,17 @@ const contents = [
         }
     }
 
-    .contents {
+    .unpacked {
         display: grid;
         gap: 0 3rem;
         margin: 0;
         padding: 0;
         list-style: none;
     }
-    .contents li {
+    .unpacked li {
         padding: 1.1rem 0;
     }
-    .contents h3 {
+    .unpacked h3 {
         display: inline;
         margin: 0;
         font-size: 1.375rem;
@@ -507,10 +507,10 @@ const contents = [
         padding-bottom: 0.3rem;
         transition: background-size 450ms var(--ease);
     }
-    .contents li:hover h3 {
+    .unpacked li:hover h3 {
         background-size: 100% 4px;
     }
-    .contents p {
+    .unpacked p {
         margin: 0.75rem 0 0;
         max-width: 44ch;
         line-height: 1.55;
@@ -541,10 +541,10 @@ const contents = [
     }
 
     @media (min-width: 40rem) {
-        .table {
+        .tabletop {
             --s: 1;
         }
-        .contents {
+        .unpacked {
             grid-template-columns: 1fr 1fr;
         }
     }
@@ -557,10 +557,10 @@ const contents = [
             align-items: center;
             gap: 3rem;
         }
-        .contents {
+        .unpacked {
             grid-template-columns: 1fr;
         }
-        .table {
+        .tabletop {
             --s: 0.92;
         }
         .unbox-toggle {
@@ -572,7 +572,7 @@ const contents = [
 <script>
     const unbox = document.querySelector<HTMLElement>('[data-unbox]');
     const toggle = unbox?.querySelector<HTMLButtonElement>('[data-unbox-toggle]');
-    const table = unbox?.querySelector<HTMLElement>('.table');
+    const table = unbox?.querySelector<HTMLElement>('.tabletop');
     if (unbox && toggle && table) {
         let settle: number | undefined;
         const setOpen = (open: boolean) => {
