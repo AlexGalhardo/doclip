@@ -339,10 +339,7 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
     assert_eq!(category_id, linked);
     assert!(output_destination(&snap, "/elsewhere/video/x.mp4").is_none());
 
-    let download = serde_json::json!({
-        "file_path": "C:/on/the/pc/video/trimmed.mp4",
-        "local_file_path": output.to_string_lossy(),
-    });
+    let download = serde_json::json!({ "local_file_path": output.to_string_lossy() });
     let written = job_output(&download).expect("download output");
     assert_eq!(output_destination(&snap, written), Some((vault.id, linked)));
     let split = serde_json::json!({ "clips": [{ "file_path": "/a/video/part.mp4" }] });
@@ -456,9 +453,6 @@ impl app::mobile::PlatformBridge for FakeDownloads {
         Ok(())
     }
     fn update_ytdlp(&self) -> Result<(), String> {
-        Ok(())
-    }
-    fn remote_download(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
 }

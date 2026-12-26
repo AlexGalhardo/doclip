@@ -90,7 +90,7 @@ final class LocalYtDlpEngine {
             File pythonZip = new File(binDir, "libpython.zip.so");
             if (!pythonBin.isFile() || !pythonZip.isFile()) {
                 throw new IOException(
-                        "Embedded yt-dlp runtime not bundled in this APK. Build via mobile/build-apk.bat or set a PC LAN Server URL in Settings.");
+                        "Embedded yt-dlp runtime not bundled in this APK. Build via mobile/build-apk.bat.");
             }
 
             File pyDir = pythonDir(context);
