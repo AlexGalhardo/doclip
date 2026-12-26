@@ -652,6 +652,16 @@ pub async fn delete_asset(Params(id): Params<i64>) -> Response {
 /// Extracts `.mp3` audio from an existing video asset directly into `<vault>/audio/`.
 /// Blocks extracting the same audio twice and enforces global name uniqueness.
 pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
+    run_detached(extract_mp3(id)).await
+}
+
+async fn extract_mp3(id: i64) -> Response {
+    let Some(_running) = start_exclusive(&format!("mp3 of {id}")) else {
+        return json_err(
+            StatusCode::CONFLICT,
+            "The audio of this video is already being extracted.",
+        );
+    };
     let Ok(Some(asset)) = store::find_asset(id).await else {
         return json_err(StatusCode::NOT_FOUND, "Vídeo não encontrado.");
     };
@@ -661,25 +671,32 @@ pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
             "Este asset já é um arquivo de áudio (.mp3).",
         );
     }
-    let clean_audio_stem = match store::assert_audio_not_extracted_yet(&asset).await {
+    let audio_stem = match store::assert_audio_not_extracted_yet(&asset).await {
         Ok(s) => s,
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
     };
     let Ok(Some(vault)) = store::find_vault(asset.vault_id).await else {
         return json_err(StatusCode::NOT_FOUND, "Pasta (Vault) não encontrada.");
     };
+    let vault_dir = PathBuf::from(&vault.folder_path);
+    // A file the library does not know, left by an interrupted extraction for example, must not
+    // block this one. It can also be the user's, so it is not overwritten.
+    let audio_dir = vault_media_subdir(&vault_dir, "mp3");
+    let audio_stem = match store::first_free_asset_name(&audio_stem, &audio_dir, "mp3").await {
+        Ok(s) => s,
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
     let tools = resolve_tools().await;
     let video_path = PathBuf::from(&asset.file_path);
-    let vault_dir = PathBuf::from(&vault.folder_path);
 
-    let title = asset.title.clone();
+    let title = asset.title;
     let processed = match tokio::task::spawn_blocking(move || {
         telemetry::watch_media(
             "mp3",
             &tools,
-            &[&clean_audio_stem, &title],
+            &[&audio_stem, &title],
             &[],
-            media::extract_audio_mp3(&tools, &video_path, &vault_dir, &clean_audio_stem),
+            media::extract_audio_mp3(&tools, &video_path, &vault_dir, &audio_stem),
         )
     })
     .await
@@ -689,31 +706,16 @@ pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
         Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
     };
 
-    let record = NewAssetRecord {
-        vault_id: vault.id,
-        category_id: asset.category_id,
-        title: processed.title,
-        file_name: processed.file_name,
-        file_path: processed.file_path.to_string_lossy().to_string(),
-        format: "mp3".into(),
-        platform: asset.platform,
-        source_url: format!("extracted:{id}"),
-        duration_secs: processed.duration_secs,
-        width: 0,
-        height: 0,
-        size_bytes: processed.size_bytes,
-        thumbnail_path: String::new(),
-    };
-
-    match store::create_asset_with_compressed(&record, processed.compressed).await {
-        Ok(new_id) => {
-            let created = store::find_asset(new_id).await.ok().flatten();
-            Json(json!({ "asset": created }))
-                .into_response()
-                .with_status(StatusCode::CREATED)
-        }
-        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-    }
+    asset_response(
+        save_output(
+            processed,
+            vault.id,
+            asset.category_id,
+            &asset.platform,
+            format!("extracted:{id}"),
+        )
+        .await,
+    )
 }
 
 #[derive(Deserialize, Validate)]
@@ -834,6 +836,17 @@ pub struct CompressAssetsPayload {
 /// Compresses all uncompressed `.mp4` and `.mp3` assets (filtered by optional `vault_id` or `asset_id`),
 /// skipping every asset already marked `compressed == true`.
 pub async fn compress_assets(AxumJson(payload): AxumJson<CompressAssetsPayload>) -> Response {
+    run_detached(execute_compress(payload)).await
+}
+
+async fn execute_compress(payload: CompressAssetsPayload) -> Response {
+    // It goes on after the tab is closed, so a second click could reach the same files.
+    let Some(_running) = start_exclusive("compress") else {
+        return json_err(
+            StatusCode::CONFLICT,
+            "A compression is already running. Wait for it to finish.",
+        );
+    };
     let tools = resolve_tools().await;
     if tools.ffmpeg.is_none() {
         return json_err(
