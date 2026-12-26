@@ -246,49 +246,51 @@ pub struct UpdatePrefsPayload {
 
 /// Persists UI preferences (theme, lang, side_min, zoom, fullscreen, auto_upgrade, volume, accent, cookies).
 pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Response {
-    let mut prefs = store::load_prefs().await.unwrap_or_default();
-    if let Some(theme) = payload.theme {
-        prefs.theme = if theme == "light" {
-            "light".into()
-        } else {
-            "dark".into()
-        };
-    }
-    if let Some(lang) = payload.lang {
-        prefs.lang = crate::i18n::Lang::from_code(&lang).code().to_string();
-    }
-    if let Some(side_min) = payload.side_min {
-        prefs.side_min = side_min;
-    }
-    if let Some(zoom) = payload.zoom_pct {
-        prefs.zoom_pct = normalize_zoom_pct(zoom);
-    }
-    if let Some(fs) = payload.fullscreen {
-        prefs.fullscreen = fs;
-    }
-    if let Some(au) = payload.auto_upgrade {
-        prefs.auto_upgrade = au;
-    }
-    if let Some(mins) = payload.auto_logout_mins {
-        prefs.auto_logout_mins = normalize_auto_logout_mins(mins);
-    }
-    if let Some(pct) = payload.volume_pct {
-        prefs.volume_pct = normalize_volume_pct(pct);
-    }
-    if let Some(accent) = payload.accent {
-        prefs.accent = AccentColor::parse(&accent).unwrap_or_default();
-    }
-    if let Some(error_reports) = payload.error_reports {
-        prefs.error_reports = error_reports;
-    }
-    if let Some(browser) = payload.yt_dlp_cookies_browser {
-        prefs.yt_dlp_cookies_browser = browser.trim().to_ascii_lowercase();
-    }
-    if let Some(file) = payload.yt_dlp_cookies_file {
-        prefs.yt_dlp_cookies_file = file.trim().to_string();
-    }
-    match store::save_prefs(&prefs).await {
-        Ok(()) => Json(json!({ "ok": true, "prefs": prefs })).into_response(),
+    let saved = store::update_prefs(|prefs| {
+        if let Some(theme) = payload.theme {
+            prefs.theme = if theme == "light" {
+                "light".into()
+            } else {
+                "dark".into()
+            };
+        }
+        if let Some(lang) = payload.lang {
+            prefs.lang = crate::i18n::Lang::from_code(&lang).code().to_string();
+        }
+        if let Some(side_min) = payload.side_min {
+            prefs.side_min = side_min;
+        }
+        if let Some(zoom) = payload.zoom_pct {
+            prefs.zoom_pct = normalize_zoom_pct(zoom);
+        }
+        if let Some(fs) = payload.fullscreen {
+            prefs.fullscreen = fs;
+        }
+        if let Some(au) = payload.auto_upgrade {
+            prefs.auto_upgrade = au;
+        }
+        if let Some(mins) = payload.auto_logout_mins {
+            prefs.auto_logout_mins = normalize_auto_logout_mins(mins);
+        }
+        if let Some(pct) = payload.volume_pct {
+            prefs.volume_pct = normalize_volume_pct(pct);
+        }
+        if let Some(accent) = payload.accent {
+            prefs.accent = AccentColor::parse(&accent).unwrap_or_default();
+        }
+        if let Some(error_reports) = payload.error_reports {
+            prefs.error_reports = error_reports;
+        }
+        if let Some(browser) = payload.yt_dlp_cookies_browser {
+            prefs.yt_dlp_cookies_browser = browser.trim().to_ascii_lowercase();
+        }
+        if let Some(file) = payload.yt_dlp_cookies_file {
+            prefs.yt_dlp_cookies_file = file.trim().to_string();
+        }
+    })
+    .await;
+    match saved {
+        Ok(prefs) => Json(json!({ "ok": true, "prefs": prefs })).into_response(),
         Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
     }
 }
