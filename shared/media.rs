@@ -549,6 +549,27 @@ struct YtDlpJson {
     thumbnail: Option<String>,
     #[serde(default)]
     uploader: Option<String>,
+    #[serde(default)]
+    is_live: Option<bool>,
+    #[serde(default)]
+    live_status: Option<String>,
+}
+
+/// Refuses streams that are live or scheduled: they have no end, so a download would only stop
+/// when the disk is full. A missing duration is no sign of one, as some Reddit and X clips lack it.
+fn ensure_not_live(probe: &YtDlpJson) -> Result<(), String> {
+    let live = probe.is_live == Some(true)
+        || matches!(
+            probe.live_status.as_deref(),
+            Some("is_live" | "is_upcoming")
+        );
+    if live {
+        return Err(
+            "Transmissão ao vivo ou agendada não tem duração definida e excede o limite de 2 horas. Tente de novo quando a gravação estiver disponível."
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 /// Probes remote video metadata via `yt-dlp --dump-json` and enforces the 2-hour ceiling.
@@ -616,6 +637,7 @@ pub fn probe_remote_url_with_thumb(
     let parsed: YtDlpJson = serde_json::from_str(&first_line)
         .map_err(|err| format!("Metadados inválidos retornados pelo downloader: {err}"))?;
 
+    ensure_not_live(&parsed)?;
     let duration_secs = parsed.duration.unwrap_or(0.0);
     if duration_secs > 0.0 {
         validate_duration(duration_secs)?;
@@ -847,6 +869,8 @@ where
         cmd.args(YTDLP_UTF8_OUTPUT).args([
             "--no-playlist",
             "--no-warnings",
+            "--match-filter",
+            "!is_live",
             "--newline",
             "--progress-template",
             "download:DOCLIP_PCT:%(progress._percent_str)s",
@@ -1802,6 +1826,20 @@ mod tests {
         read_ytdlp_progress(&output[..], |pct| seen.push(pct));
 
         assert_eq!(seen, [10.0, 55.5, 100.0]);
+    }
+
+    #[test]
+    fn live_streams_are_refused_and_a_missing_duration_is_not() {
+        let check = |json: &str| {
+            ensure_not_live(&serde_json::from_str::<YtDlpJson>(json).expect("probe json"))
+        };
+
+        assert!(check(r#"{"title":"radio","is_live":true}"#).is_err());
+        assert!(check(r#"{"title":"radio","live_status":"is_live"}"#).is_err());
+        assert!(check(r#"{"title":"show","is_live":false,"live_status":"is_upcoming"}"#).is_err());
+        assert!(check(r#"{"title":"clip"}"#).is_ok());
+        assert!(check(r#"{"title":"clip","is_live":null,"live_status":null}"#).is_ok());
+        assert!(check(r#"{"title":"vod","is_live":false,"live_status":"was_live"}"#).is_ok());
     }
 
     #[test]
