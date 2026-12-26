@@ -3,6 +3,8 @@ use std::process::Command;
 
 use serde::Deserialize;
 
+use crate::media::system_tool;
+
 /// GitHub Releases remote update check is ENABLED for the public open-source
 /// repository (`AlexGalhardo/doclip`), polling `/releases/latest` at session start
 /// and every 1 hour when Auto-Upgrade is enabled in Settings.
@@ -164,15 +166,18 @@ pub fn parse_github_release_json(
     }))
 }
 
+#[cfg(windows)]
+fn powershell() -> PathBuf {
+    system_tool("WindowsPowerShell\\v1.0\\powershell.exe", "powershell")
+}
+
 /// Fetches raw JSON from the public GitHub `/releases/latest` API endpoint without blocking UI.
 pub fn fetch_github_latest_release_json() -> Result<String, String> {
     if !GITHUB_RELEASE_UPGRADE_ENABLED {
         return Err("GitHub Releases update check is disabled.".into());
     }
 
-    let mut cmd = Command::new(crate::services::self_update::system_tool(
-        "curl.exe", "curl",
-    ));
+    let mut cmd = Command::new(system_tool("curl.exe", "curl"));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
@@ -205,7 +210,7 @@ pub fn fetch_github_latest_release_json() -> Result<String, String> {
     {
         use std::os::windows::process::CommandExt as _;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let ps = Command::new("powershell")
+        let ps = Command::new(powershell())
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -665,7 +670,7 @@ fn spawn_windows_stamped_upgrade(
          Start-Process -FilePath '{src}' -ArgumentList {args_expr}"
     );
 
-    Command::new("powershell")
+    Command::new(powershell())
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -706,7 +711,7 @@ fn spawn_windows_launcher_swap(
          Start-Process -FilePath $target -ArgumentList {args_expr}"
     );
 
-    Command::new("powershell")
+    Command::new(powershell())
         .args([
             "-NoProfile",
             "-NonInteractive",

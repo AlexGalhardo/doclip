@@ -305,7 +305,7 @@ pub struct UpdateCheckQuery {
 }
 
 fn fetch_github_latest_blocking() -> Result<Option<crate::domain::RemoteReleaseInfo>, String> {
-    let mut cmd = std::process::Command::new("curl");
+    let mut cmd = std::process::Command::new(crate::media::system_tool("curl.exe", "curl"));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;

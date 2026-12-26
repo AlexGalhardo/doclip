@@ -147,6 +147,57 @@ fn new_hidden_command(program: &Path) -> Command {
     }
 }
 
+/// `%SystemRoot%`, where Windows keeps its own programs.
+#[must_use]
+pub fn windows_dir() -> PathBuf {
+    std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+}
+
+/// Path of a program that comes with the system: `relative` to `System32` on Windows, `name`
+/// elsewhere. Windows resolves a bare name in the application folder first, which for a portable
+/// build is usually Downloads, so system tools are addressed by their full path.
+#[must_use]
+pub fn system_tool(relative: &str, name: &str) -> PathBuf {
+    if !cfg!(windows) {
+        return PathBuf::from(name);
+    }
+    let path = windows_dir().join("System32").join(relative);
+    if path.is_file() {
+        return path;
+    }
+    // Older Windows 10 builds have no `curl.exe` of their own.
+    find_on_path(name).unwrap_or(path)
+}
+
+/// Path of a program the user installed, looked up in `PATH` but never in the application folder or
+/// the current one, even when `PATH` lists them.
+#[must_use]
+pub fn find_on_path(name: &str) -> Option<PathBuf> {
+    let app_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let skipped: Vec<PathBuf> = [app_dir, std::env::current_dir().ok()]
+        .into_iter()
+        .flatten()
+        .collect();
+    let path = std::env::var_os("PATH")?;
+    find_in_dirs(std::env::split_paths(&path), name, &skipped)
+}
+
+fn find_in_dirs(
+    dirs: impl IntoIterator<Item = PathBuf>,
+    name: &str,
+    skipped: &[PathBuf],
+) -> Option<PathBuf> {
+    let file_name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let real = |dir: &Path| std::fs::canonicalize(dir).ok();
+    let skipped: Vec<PathBuf> = skipped.iter().filter_map(|dir| real(dir)).collect();
+    dirs.into_iter()
+        .filter(|dir| dir.is_absolute() && real(dir).is_some_and(|dir| !skipped.contains(&dir)))
+        .map(|dir| dir.join(&file_name))
+        .find(|candidate| candidate.is_file())
+}
+
 /// Returns the user-local `%LOCALAPPDATA%\DoClip\bin` directory for managed tools.
 #[must_use]
 pub fn managed_bin_dir() -> PathBuf {
@@ -409,32 +460,29 @@ pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
         .map_err(|err| format!("Erro ao criar pasta {}: {err}", bin_dir.display()))?;
 
     #[cfg(windows)]
-    let (file_name, url, curl_bin) = (
+    let (file_name, url) = (
         "yt-dlp.exe",
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-        "curl.exe",
     );
     #[cfg(target_os = "macos")]
-    let (file_name, url, curl_bin) = (
+    let (file_name, url) = (
         "yt-dlp",
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
-        "curl",
     );
     #[cfg(all(unix, not(target_os = "macos")))]
-    let (file_name, url, curl_bin) = (
+    let (file_name, url) = (
         "yt-dlp",
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
-        "curl",
     );
 
     let target = bin_dir.join(file_name);
 
-    let status = new_hidden_command(Path::new(curl_bin))
+    let status = new_hidden_command(&system_tool("curl.exe", "curl"))
         .args(["-fSL", "--retry", "2", "-o"])
         .arg(&target)
         .arg(url)
         .status()
-        .map_err(|err| format!("Falha ao executar {curl_bin} para baixar yt-dlp: {err}"))?;
+        .map_err(|err| format!("Falha ao executar curl para baixar yt-dlp: {err}"))?;
 
     if !status.success() || !target.is_file() {
         let _ = std::fs::remove_file(&target);
@@ -717,12 +765,7 @@ fn download_preview_thumbnail(
     let raw_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.img"));
     let jpg_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.jpg"));
 
-    #[cfg(windows)]
-    let curl_bin = Path::new("curl.exe");
-    #[cfg(not(windows))]
-    let curl_bin = Path::new("curl");
-
-    let ok = new_hidden_command(curl_bin)
+    let ok = new_hidden_command(&system_tool("curl.exe", "curl"))
         .args(["-fSL", "--max-time", "12", "-o"])
         .arg(&raw_file)
         .arg(url)
@@ -1863,6 +1906,38 @@ pub fn move_asset_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_are_not_taken_from_the_app_folder_or_a_relative_one() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let file_name = format!("gh{}", std::env::consts::EXE_SUFFIX);
+        let app_dir = root.path().join("Downloads");
+        let tools = root.path().join("tools");
+        for dir in [&app_dir, &tools] {
+            std::fs::create_dir_all(dir).expect("create dir");
+            std::fs::write(dir.join(&file_name), b"").expect("write program");
+        }
+        let skipped = [app_dir.clone()];
+
+        assert_eq!(
+            find_in_dirs([app_dir.clone(), tools.clone()], "gh", &skipped),
+            Some(tools.join(&file_name))
+        );
+        assert_eq!(
+            find_in_dirs([app_dir.join("..").join("Downloads")], "gh", &skipped),
+            None
+        );
+        assert_eq!(find_in_dirs([PathBuf::from(".")], "Cargo", &[]), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_tools_have_a_full_path() {
+        let cmd = system_tool("cmd.exe", "cmd");
+        assert!(cmd.is_absolute() && cmd.is_file(), "{cmd:?}");
+        // One that is missing must fail to start, not be searched by its bare name.
+        assert!(system_tool("doclip-none.exe", "doclip-none").is_absolute());
+    }
 
     #[test]
     fn split_generates_every_part_unless_some_are_picked() {
