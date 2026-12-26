@@ -137,3 +137,20 @@ fn the_download_engine_uses_the_zip_reader_covered_by_the_jvm_test() {
     assert!(ENGINE.contains("ZipModes.read("));
     assert!(!ENGINE.contains("readZipCentralUnixModes"));
 }
+
+/// Body of the method that cuts without re-encoding.
+fn mux_segment() -> &'static str {
+    ACTIVITY
+        .split_once("double muxSegment(")
+        .and_then(|(_, rest)| rest.split_once("extractor.release();"))
+        .map(|(body, _)| body)
+        .expect("muxSegment in DoClipActivity")
+}
+
+#[test]
+fn cuts_are_rebased_to_the_keyframe_instead_of_the_requested_time() {
+    let body = mux_segment();
+    assert!(body.contains("seekToSegmentStart(extractor, videoTrack, startUs)"));
+    assert!(body.contains("pts >= baseUs"));
+    assert!(!body.contains("pts >= startUs"));
+}

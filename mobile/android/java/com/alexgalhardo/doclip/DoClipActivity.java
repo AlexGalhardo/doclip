@@ -524,12 +524,12 @@ public final class DoClipActivity extends NativeActivity {
             try {
                 double startSecs = Double.parseDouble(startSecsStr);
                 double endSecs = Double.parseDouble(endSecsStr);
-                muxSegment(inputPath, outputPath, (long) (startSecs * 1_000_000.0), (long) (endSecs * 1_000_000.0));
+                double durationSecs = muxSegment(inputPath, outputPath, (long) (startSecs * 1_000_000.0), (long) (endSecs * 1_000_000.0));
                 File outFile = new File(outputPath);
                 JSONObject obj = new JSONObject();
                 obj.put("file_path", outFile.getAbsolutePath());
                 obj.put("file_name", outFile.getName());
-                obj.put("duration_secs", Math.max(0.0, endSecs - startSecs));
+                obj.put("duration_secs", durationSecs);
                 obj.put("size_bytes", outFile.length());
                 onMediaJobFinished("edit", obj.toString());
             } catch (Exception ex) {
@@ -579,14 +579,14 @@ public final class DoClipActivity extends NativeActivity {
                     String fileName = stem + ".mp4";
                     File outFile = new File(dir, fileName);
                     written.add(outFile);
-                    muxSegment(inputPath, outFile.getAbsolutePath(),
+                    double durationSecs = muxSegment(inputPath, outFile.getAbsolutePath(),
                             (long) (cursor * 1_000_000.0),
                             (long) (end * 1_000_000.0));
                     JSONObject item = new JSONObject();
                     item.put("title", stem);
                     item.put("file_name", fileName);
                     item.put("file_path", outFile.getAbsolutePath());
-                    item.put("duration_secs", end - cursor);
+                    item.put("duration_secs", durationSecs);
                     item.put("size_bytes", outFile.length());
                     arr.put(item);
                     cursor = end;
@@ -775,7 +775,25 @@ public final class DoClipActivity extends NativeActivity {
         return body;
     }
 
-    private static void muxSegment(String srcPath, String dstPath, long startUs, long endUs) throws IOException {
+    /**
+     * Time that becomes zero in the output: the keyframe at or before {@code startUs}, since the
+     * frames after it cannot be decoded without it. Leaves the extractor positioned to read it.
+     */
+    private static long seekToSegmentStart(MediaExtractor extractor, int videoTrack, long startUs)
+            throws IOException {
+        if (startUs <= 0) return extractor.getSampleTime();
+        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        while (videoTrack >= 0 && extractor.getSampleTrackIndex() != videoTrack) {
+            if (!extractor.advance()) throw new IOException("No video frame at the start of the cut");
+        }
+        long baseUs = extractor.getSampleTime();
+        // Again, because the search above walked past audio that belongs to the clip.
+        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        return baseUs;
+    }
+
+    /** Copies a time range without re-encoding and returns the duration written, in seconds. */
+    private static double muxSegment(String srcPath, String dstPath, long startUs, long endUs) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         extractor.setDataSource(srcPath);
         MediaMuxer muxer = new MediaMuxer(dstPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -784,6 +802,7 @@ public final class DoClipActivity extends NativeActivity {
             int trackCount = extractor.getTrackCount();
             Map<Integer, Integer> trackMap = new HashMap<>();
             int maxBufSize = 256 * 1024;
+            int videoTrack = -1;
 
             for (int i = 0; i < trackCount; i++) {
                 MediaFormat format = extractor.getTrackFormat(i);
@@ -792,6 +811,7 @@ public final class DoClipActivity extends NativeActivity {
                     extractor.selectTrack(i);
                     int dstIdx = muxer.addTrack(format);
                     trackMap.put(i, dstIdx);
+                    if (videoTrack < 0 && mime.startsWith("video/")) videoTrack = i;
                     if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                         maxBufSize = Math.max(maxBufSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
                     }
@@ -799,13 +819,10 @@ public final class DoClipActivity extends NativeActivity {
             }
 
             muxer.start();
-            if (startUs > 0) {
-                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-            }
+            long baseUs = seekToSegmentStart(extractor, videoTrack, startUs);
 
             ByteBuffer buffer = ByteBuffer.allocate(maxBufSize);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long basePts = -1;
 
             while (true) {
                 info.offset = 0;
@@ -815,9 +832,9 @@ public final class DoClipActivity extends NativeActivity {
                 long pts = extractor.getSampleTime();
                 if (endUs > 0 && pts > endUs) break;
 
-                if (pts >= startUs) {
-                    if (basePts < 0) basePts = pts;
-                    info.presentationTimeUs = Math.max(0, pts - basePts);
+                // Earlier samples are audio from before the keyframe, or frames of the previous group.
+                if (pts >= baseUs) {
+                    info.presentationTimeUs = pts - baseUs;
                     info.flags = extractor.getSampleFlags();
                     Integer mapped = trackMap.get(extractor.getSampleTrackIndex());
                     if (mapped != null) {
@@ -827,6 +844,7 @@ public final class DoClipActivity extends NativeActivity {
                 extractor.advance();
             }
             muxer.stop();
+            return (endUs - baseUs) / 1_000_000.0;
         } finally {
             muxer.release();
             extractor.release();
