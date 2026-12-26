@@ -1,4 +1,4 @@
-import { ButtonIntent, ControlWidth, KitButton, KitTextField, KitTheme, KitThemes, TextPurpose } from "@kit";
+import { ButtonIntent, ControlWidth, IconGlyph, KitButton, KitGlyphs, KitIcon, KitTextField, KitTheme, KitThemes, TextPurpose } from "@kit";
 import { ScrollView } from "std-widgets.slint";
 
 export struct VaultItemData {
@@ -152,6 +152,69 @@ export struct AccentOption {
     light-outline: color,
 }
 
+// Shapes the Slint Kit set lacks, on its 24-unit grid.
+global AppGlyphs {
+    public pure function play() -> IconGlyph { return { stroke: "", fill: "M 6 3 L 21 12 L 6 21 Z", viewbox: 24 }; }
+    public pure function pause() -> IconGlyph { return { stroke: "", fill: "M 5 3 L 10 3 L 10 21 L 5 21 Z M 14 3 L 19 3 L 19 21 L 14 21 Z", viewbox: 24 }; }
+    public pure function note() -> IconGlyph { return { stroke: "M 9 18 L 9 5 L 20 3 L 20 16 M 9 18 C 9 22 3 22 3 18 C 3 14 9 14 9 18 Z M 20 16 C 20 20 14 20 14 16 C 14 12 20 12 20 16 Z", fill: "", viewbox: 24 }; }
+    public pure function scissors() -> IconGlyph { return { stroke: "M 9 6 C 9 10 3 10 3 6 C 3 2 9 2 9 6 Z M 9 18 C 9 22 3 22 3 18 C 3 14 9 14 9 18 Z M 20 4 L 8.1 15.9 M 14.5 14.5 L 20 20 M 8.1 8.1 L 12 12", fill: "", viewbox: 24 }; }
+    public pure function refresh() -> IconGlyph { return { stroke: "M 20 12 C 20 22.6 4 22.6 4 12 C 4 3 15 1 19 7 M 19 2.5 L 19 7 L 14.5 7", fill: "", viewbox: 24 }; }
+    public pure function circle() -> IconGlyph { return { stroke: "M 21 12 C 21 24 3 24 3 12 C 3 0 21 0 21 12 Z", fill: "", viewbox: 24 }; }
+    public pure function contrast() -> IconGlyph { return { stroke: "M 21 12 C 21 24 3 24 3 12 C 3 0 21 0 21 12 Z", fill: "M 12 3 C 0 3 0 21 12 21 Z", viewbox: 24 }; }
+    public pure function camera() -> IconGlyph { return { stroke: "M 4 4 L 20 4 L 20 20 L 4 20 Z M 16 12 C 16 17.3 8 17.3 8 12 C 8 6.7 16 6.7 16 12 Z", fill: "", viewbox: 24 }; }
+    public pure function person() -> IconGlyph { return { stroke: "M 16 8 C 16 13.3 8 13.3 8 8 C 8 2.7 16 2.7 16 8 Z M 4 21 C 4 14 20 14 20 21", fill: "", viewbox: 24 }; }
+    public pure function arrow-up() -> IconGlyph { return { stroke: "M 12 20 L 12 4 M 5 11 L 12 4 L 19 11", fill: "", viewbox: 24 }; }
+    public pure function more() -> IconGlyph { return { stroke: "", fill: "M 7 12 C 7 14.7 3 14.7 3 12 C 3 9.3 7 9.3 7 12 Z M 14 12 C 14 14.7 10 14.7 10 12 C 10 9.3 14 9.3 14 12 Z M 21 12 C 21 14.7 17 14.7 17 12 C 17 9.3 21 9.3 21 12 Z", viewbox: 24 }; }
+}
+
+// An icon centered in the space it gets. Icons are drawn because the Android font has no glyph for
+// many symbol characters and shows an empty box instead.
+component Symbol inherits Rectangle {
+    in property <IconGlyph> glyph;
+    in property <length> size: 12px;
+    in property <color> ink;
+
+    min-width: root.size;
+    min-height: root.size;
+    preferred-width: root.size;
+    preferred-height: root.size;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    KitIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        glyph: root.glyph;
+        ink: root.ink;
+    }
+}
+
+// One password rule and whether it is met.
+component Requirement inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> met;
+    in property <length> text-size: 11px;
+    in property <color> met-color;
+    in property <color> unmet-color;
+
+    spacing: 5px;
+    alignment: start;
+    Symbol {
+        glyph: root.met ? KitGlyphs.check() : AppGlyphs.circle();
+        size: root.text-size;
+        ink: root.met ? root.met-color : root.unmet-color;
+    }
+    Text {
+        text: root.label;
+        font-size: root.text-size;
+        font-weight: root.met ? 700 : 500;
+        color: root.met ? root.met-color : root.unmet-color;
+        vertical-alignment: center;
+    }
+}
+
 component AccentTile inherits Rectangle {
     in property <string> label;
     in property <color> swatch;
@@ -198,12 +261,16 @@ component AccentTile inherits Rectangle {
 
 component MonoChip inherits Rectangle {
     in property <string> label: "";
+    in property <IconGlyph> glyph;
     in property <bool> active: false;
     in property <bool> dark-mode: true;
     in property <bool> danger: false;
     in property <length> chip-height: 32px;
     in property <length> chip-radius: 9px;
     in property <length> chip-font-size: 11px;
+    property <color> ink: root.danger ? #ffffff :
+                          root.active ? (root.dark-mode ? #000000 : #ffffff) :
+                          (root.dark-mode ? #ffffff : #1e293b);
     callback clicked();
 
     height: root.chip-height;
@@ -223,14 +290,18 @@ component MonoChip inherits Rectangle {
     HorizontalLayout {
         padding-left: 11px;
         padding-right: 11px;
+        spacing: 6px;
         alignment: center;
-        Text {
+        if root.glyph.viewbox > 0: Symbol {
+            glyph: root.glyph;
+            size: root.chip-font-size;
+            ink: root.ink;
+        }
+        if root.label != "": Text {
             text: root.label;
             font-size: root.chip-font-size;
             font-weight: (root.active || root.danger) ? 700 : 600;
-            color: root.danger ? #ffffff :
-                   root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                   (root.dark-mode ? #ffffff : #1e293b);
+            color: root.ink;
             vertical-alignment: center;
             horizontal-alignment: center;
         }
@@ -240,6 +311,7 @@ component MonoChip inherits Rectangle {
 // Reusable Drawer Navigation Row
 component DrawerRow inherits Rectangle {
     in property <string> icon-text: "";
+    in property <IconGlyph> glyph;
     in property <string> label: "";
     in property <string> tag: "";
     in property <bool> active: false;
@@ -262,7 +334,14 @@ component DrawerRow inherits Rectangle {
 
         HorizontalLayout {
             spacing: 10px;
-            Text {
+            if root.glyph.viewbox > 0: Symbol {
+                width: 22px;
+                glyph: root.glyph;
+                size: 15px;
+                ink: root.active ? (root.dark-mode ? #000000 : #ffffff) :
+                     (root.dark-mode ? #a3a3a3 : #64748b);
+            }
+            if root.icon-text != "": Text {
                 width: 22px;
                 text: root.icon-text;
                 font-size: 13px;
@@ -296,6 +375,7 @@ component DrawerRow inherits Rectangle {
 // Reusable Bottom Navigation Tab
 component BottomNavTab inherits Rectangle {
     in property <string> icon-text: "";
+    in property <IconGlyph> glyph;
     in property <string> label: "";
     in property <bool> active: false;
     in property <bool> dark-mode: true;
@@ -313,7 +393,13 @@ component BottomNavTab inherits Rectangle {
     VerticalLayout {
         alignment: center;
         spacing: 2px;
-        Text {
+        if root.glyph.viewbox > 0: Symbol {
+            glyph: root.glyph;
+            size: 16px;
+            ink: root.active ? (root.dark-mode ? #000000 : #ffffff) :
+                 (root.dark-mode ? #a3a3a3 : #64748b);
+        }
+        if root.icon-text != "": Text {
             text: root.icon-text;
             font-size: 13px;
             font-weight: 800;
@@ -427,12 +513,10 @@ component Poster inherits Rectangle {
         image-fit: cover;
     }
 
-    Text {
-        text: "▶";
-        font-size: 18px;
-        color: #ffffffcc;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Symbol {
+        glyph: AppGlyphs.play();
+        size: 18px;
+        ink: #ffffffcc;
     }
 
     if root.duration != "": Rectangle {
@@ -550,11 +634,10 @@ component FolderSelect inherits VerticalLayout {
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Text {
-                text: root.open ? "▴" : "▾";
-                font-size: 13px;
-                color: root.palette.fg-muted;
-                vertical-alignment: center;
+            Symbol {
+                glyph: root.open ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                size: 13px;
+                ink: root.palette.fg-muted;
             }
         }
     }
@@ -611,12 +694,10 @@ component MiniAudioBar inherits Rectangle {
                 TouchArea {
                     clicked => { root.toggle(); }
                 }
-                Text {
-                    text: root.playing ? "❚❚" : "▶";
-                    font-size: 13px;
-                    color: root.palette.accent-fg;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                Symbol {
+                    glyph: root.playing ? AppGlyphs.pause() : AppGlyphs.play();
+                    size: 13px;
+                    ink: root.palette.accent-fg;
                 }
             }
             Rectangle {
@@ -653,12 +734,10 @@ component MiniAudioBar inherits Rectangle {
                 TouchArea {
                     clicked => { root.stop(); }
                 }
-                Text {
-                    text: "✕";
-                    font-size: 15px;
-                    color: root.palette.fg-muted;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                Symbol {
+                    glyph: KitGlyphs.close();
+                    size: 15px;
+                    ink: root.palette.fg-muted;
                 }
             }
         }
@@ -1228,13 +1307,10 @@ export component DoClipWindow inherits Window {
                                             border-width: 1px;
                                             border-color: root.login-remember ? root.highlight : root.border-line;
                                             background: root.login-remember ? root.highlight : root.bg-surface;
-                                            Text {
-                                                text: root.login-remember ? "✓" : "";
-                                                font-size: 12px;
-                                                font-weight: 700;
-                                                color: #000000;
-                                                horizontal-alignment: center;
-                                                vertical-alignment: center;
+                                            if root.login-remember: Symbol {
+                                                glyph: KitGlyphs.check();
+                                                size: 12px;
+                                                ink: #000000;
                                             }
                                         }
                                         Text {
@@ -1331,35 +1407,35 @@ export component DoClipWindow inherits Window {
                                     VerticalLayout {
                                         padding: 10px;
                                         spacing: 4px;
-                                        Text {
-                                            text: (root.pw-has-len ? "✓ " : "○ ") + "Min 8 characters";
-                                            font-size: 11px;
-                                            font-weight: root.pw-has-len ? 700 : 500;
-                                            color: root.pw-has-len ? root.highlight : root.fg-muted;
+                                        Requirement {
+                                            label: "Min 8 characters";
+                                            met: root.pw-has-len;
+                                            met-color: root.highlight;
+                                            unmet-color: root.fg-muted;
                                         }
-                                        Text {
-                                            text: (root.pw-has-upper ? "✓ " : "○ ") + "1 uppercase letter (A-Z)";
-                                            font-size: 11px;
-                                            font-weight: root.pw-has-upper ? 700 : 500;
-                                            color: root.pw-has-upper ? root.highlight : root.fg-muted;
+                                        Requirement {
+                                            label: "1 uppercase letter (A-Z)";
+                                            met: root.pw-has-upper;
+                                            met-color: root.highlight;
+                                            unmet-color: root.fg-muted;
                                         }
-                                        Text {
-                                            text: (root.pw-has-lower ? "✓ " : "○ ") + "1 lowercase letter (a-z)";
-                                            font-size: 11px;
-                                            font-weight: root.pw-has-lower ? 700 : 500;
-                                            color: root.pw-has-lower ? root.highlight : root.fg-muted;
+                                        Requirement {
+                                            label: "1 lowercase letter (a-z)";
+                                            met: root.pw-has-lower;
+                                            met-color: root.highlight;
+                                            unmet-color: root.fg-muted;
                                         }
-                                        Text {
-                                            text: (root.pw-has-digit ? "✓ " : "○ ") + "1 number (0-9)";
-                                            font-size: 11px;
-                                            font-weight: root.pw-has-digit ? 700 : 500;
-                                            color: root.pw-has-digit ? root.highlight : root.fg-muted;
+                                        Requirement {
+                                            label: "1 number (0-9)";
+                                            met: root.pw-has-digit;
+                                            met-color: root.highlight;
+                                            unmet-color: root.fg-muted;
                                         }
-                                        Text {
-                                            text: (root.pw-has-special ? "✓ " : "○ ") + "1 special character (!@#$%...)";
-                                            font-size: 11px;
-                                            font-weight: root.pw-has-special ? 700 : 500;
-                                            color: root.pw-has-special ? root.highlight : root.fg-muted;
+                                        Requirement {
+                                            label: "1 special character (!@#$%...)";
+                                            met: root.pw-has-special;
+                                            met-color: root.highlight;
+                                            unmet-color: root.fg-muted;
                                         }
                                     }
                                 }
@@ -1480,7 +1556,7 @@ export component DoClipWindow inherits Window {
                                     }
 
                                     MonoChip {
-                                        label: "Continue to DoClip →";
+                                        label: "Continue to DoClip";
                                         active: true;
                                         dark-mode: root.dark-mode;
                                         chip-height: 44px;
@@ -1528,15 +1604,48 @@ export component DoClipWindow inherits Window {
                                     VerticalLayout {
                                         padding: 10px;
                                         spacing: 4px;
-                                        Text {
-                                            text: (root.pw-has-len ? "✓ " : "○ ") + "Min 8 characters · " + (root.pw-has-upper ? "✓ A-Z" : "○ A-Z") + " · " + (root.pw-has-lower ? "✓ a-z" : "○ a-z");
-                                            font-size: 10px;
-                                            color: (root.pw-has-len && root.pw-has-upper && root.pw-has-lower) ? root.highlight : root.fg-muted;
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            alignment: start;
+                                            Requirement {
+                                                label: "Min 8 characters";
+                                                met: root.pw-has-len;
+                                                text-size: 10px;
+                                                met-color: root.highlight;
+                                                unmet-color: root.fg-muted;
+                                            }
+                                            Requirement {
+                                                label: "A-Z";
+                                                met: root.pw-has-upper;
+                                                text-size: 10px;
+                                                met-color: root.highlight;
+                                                unmet-color: root.fg-muted;
+                                            }
+                                            Requirement {
+                                                label: "a-z";
+                                                met: root.pw-has-lower;
+                                                text-size: 10px;
+                                                met-color: root.highlight;
+                                                unmet-color: root.fg-muted;
+                                            }
                                         }
-                                        Text {
-                                            text: (root.pw-has-digit ? "✓ 0-9" : "○ 0-9") + " · " + (root.pw-has-special ? "✓ Special char" : "○ Special char");
-                                            font-size: 10px;
-                                            color: (root.pw-has-digit && root.pw-has-special) ? root.highlight : root.fg-muted;
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            alignment: start;
+                                            Requirement {
+                                                label: "0-9";
+                                                met: root.pw-has-digit;
+                                                text-size: 10px;
+                                                met-color: root.highlight;
+                                                unmet-color: root.fg-muted;
+                                            }
+                                            Requirement {
+                                                label: "Special char";
+                                                met: root.pw-has-special;
+                                                text-size: 10px;
+                                                met-color: root.highlight;
+                                                unmet-color: root.fg-muted;
+                                            }
                                         }
                                     }
                                 }
@@ -1669,13 +1778,10 @@ export component DoClipWindow inherits Window {
                                         TouchArea {
                                             clicked => { root.menu-open = !root.menu-open; }
                                         }
-                                        Text {
-                                            text: root.menu-open ? "✕" : "≡";
-                                            font-size: 16px;
-                                            font-weight: 700;
-                                            color: root.menu-open ? root.accent-fg : root.fg-text;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                        Symbol {
+                                            glyph: root.menu-open ? KitGlyphs.close() : KitGlyphs.menu();
+                                            size: 16px;
+                                            ink: root.menu-open ? root.accent-fg : root.fg-text;
                                         }
                                         if root.remote-update-available && !root.menu-open: Rectangle {
                                             x: 24px;
@@ -1849,12 +1955,10 @@ export component DoClipWindow inherits Window {
                                                 color: root.fg-text;
                                                 vertical-alignment: center;
                                             }
-                                            Text {
-                                                text: root.vault-open-dropdown == "format" ? "▴" : "▾";
-                                                font-size: 11px;
-                                                font-weight: 700;
-                                                color: root.fg-muted;
-                                                vertical-alignment: center;
+                                            Symbol {
+                                                glyph: root.vault-open-dropdown == "format" ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                                                size: 11px;
+                                                ink: root.fg-muted;
                                             }
                                         }
                                     }
@@ -1897,12 +2001,10 @@ export component DoClipWindow inherits Window {
                                                     color: root.format-filter == "all" ? root.accent-fg : root.fg-text;
                                                     vertical-alignment: center;
                                                 }
-                                                if root.format-filter == "all": Text {
-                                                    text: "✓";
-                                                    font-size: 12px;
-                                                    font-weight: 700;
-                                                    color: root.accent-fg;
-                                                    vertical-alignment: center;
+                                                if root.format-filter == "all": Symbol {
+                                                    glyph: KitGlyphs.check();
+                                                    size: 12px;
+                                                    ink: root.accent-fg;
                                                 }
                                             }
                                         }
@@ -1927,12 +2029,10 @@ export component DoClipWindow inherits Window {
                                                     color: root.format-filter == "mp4" ? root.accent-fg : root.fg-text;
                                                     vertical-alignment: center;
                                                 }
-                                                if root.format-filter == "mp4": Text {
-                                                    text: "✓";
-                                                    font-size: 12px;
-                                                    font-weight: 700;
-                                                    color: root.accent-fg;
-                                                    vertical-alignment: center;
+                                                if root.format-filter == "mp4": Symbol {
+                                                    glyph: KitGlyphs.check();
+                                                    size: 12px;
+                                                    ink: root.accent-fg;
                                                 }
                                             }
                                         }
@@ -1957,12 +2057,10 @@ export component DoClipWindow inherits Window {
                                                     color: root.format-filter == "mp3" ? root.accent-fg : root.fg-text;
                                                     vertical-alignment: center;
                                                 }
-                                                if root.format-filter == "mp3": Text {
-                                                    text: "✓";
-                                                    font-size: 12px;
-                                                    font-weight: 700;
-                                                    color: root.accent-fg;
-                                                    vertical-alignment: center;
+                                                if root.format-filter == "mp3": Symbol {
+                                                    glyph: KitGlyphs.check();
+                                                    size: 12px;
+                                                    ink: root.accent-fg;
                                                 }
                                             }
                                         }
@@ -1995,12 +2093,10 @@ export component DoClipWindow inherits Window {
                                                 color: root.fg-text;
                                                 vertical-alignment: center;
                                             }
-                                            Text {
-                                                text: root.vault-open-dropdown == "folder" ? "▴" : "▾";
-                                                font-size: 11px;
-                                                font-weight: 700;
-                                                color: root.fg-muted;
-                                                vertical-alignment: center;
+                                            Symbol {
+                                                glyph: root.vault-open-dropdown == "folder" ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                                                size: 11px;
+                                                ink: root.fg-muted;
                                             }
                                         }
                                     }
@@ -2027,12 +2123,10 @@ export component DoClipWindow inherits Window {
                                                 color: root.fg-text;
                                                 vertical-alignment: center;
                                             }
-                                            Text {
-                                                text: root.vault-open-dropdown == "category" ? "▴" : "▾";
-                                                font-size: 11px;
-                                                font-weight: 700;
-                                                color: root.fg-muted;
-                                                vertical-alignment: center;
+                                            Symbol {
+                                                glyph: root.vault-open-dropdown == "category" ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                                                size: 11px;
+                                                ink: root.fg-muted;
                                             }
                                         }
                                     }
@@ -2070,17 +2164,15 @@ export component DoClipWindow inherits Window {
                                                         color: v.selected ? root.accent-fg : root.fg-text;
                                                         vertical-alignment: center;
                                                     }
-                                                    if v.selected: Text {
-                                                        text: "✓";
-                                                        font-size: 12px;
-                                                        font-weight: 700;
-                                                        color: root.accent-fg;
-                                                        vertical-alignment: center;
+                                                    if v.selected: Symbol {
+                                                        glyph: KitGlyphs.check();
+                                                        size: 12px;
+                                                        ink: root.accent-fg;
                                                     }
                                                 }
                                             }
                                             if v.id > 0 && root.session-delete-enabled: MonoChip {
-                                                label: "✕";
+                                                glyph: KitGlyphs.close();
                                                 danger: true;
                                                 dark-mode: root.dark-mode;
                                                 chip-height: 36px;
@@ -2120,12 +2212,10 @@ export component DoClipWindow inherits Window {
                                                     color: c.selected ? root.accent-fg : root.fg-text;
                                                     vertical-alignment: center;
                                                 }
-                                                if c.selected: Text {
-                                                    text: "✓";
-                                                    font-size: 12px;
-                                                    font-weight: 700;
-                                                    color: root.accent-fg;
-                                                    vertical-alignment: center;
+                                                if c.selected: Symbol {
+                                                    glyph: KitGlyphs.check();
+                                                    size: 12px;
+                                                    ink: root.accent-fg;
                                                 }
                                             }
                                         }
@@ -2204,13 +2294,10 @@ export component DoClipWindow inherits Window {
                                                     border-width: 1px;
                                                     border-color: root.border-strong;
                                                     background: root.bg-surface-2;
-                                                    Text {
-                                                        text: a.format == "mp3" ? "♪" : "▶";
-                                                        font-size: 13px;
-                                                        font-weight: 700;
-                                                        color: root.fg-text;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
+                                                    Symbol {
+                                                        glyph: a.format == "mp3" ? AppGlyphs.note() : AppGlyphs.play();
+                                                        size: 13px;
+                                                        ink: root.fg-text;
                                                     }
                                                 }
 
@@ -2260,7 +2347,8 @@ export component DoClipWindow inherits Window {
                                             spacing: 6px;
                                             MonoChip {
                                                 horizontal-stretch: 2;
-                                                label: "▶ " + root.lbl-watch;
+                                                glyph: AppGlyphs.play();
+                                                label: root.lbl-watch;
                                                 active: true;
                                                 dark-mode: root.dark-mode;
                                                 chip-height: 36px;
@@ -2486,12 +2574,10 @@ export component DoClipWindow inherits Window {
                                                 color: root.fg-text;
                                                 vertical-alignment: center;
                                             }
-                                            Text {
-                                                text: root.download-open-dropdown == "folder" ? "▴" : "▾";
-                                                font-size: 12px;
-                                                font-weight: 700;
-                                                color: root.fg-muted;
-                                                vertical-alignment: center;
+                                            Symbol {
+                                                glyph: root.download-open-dropdown == "folder" ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                                                size: 12px;
+                                                ink: root.fg-muted;
                                             }
                                         }
                                     }
@@ -2526,12 +2612,10 @@ export component DoClipWindow inherits Window {
                                                             color: v.selected ? root.accent-fg : root.fg-text;
                                                             vertical-alignment: center;
                                                         }
-                                                        if v.selected: Text {
-                                                            text: "✓";
-                                                            font-size: 12px;
-                                                            font-weight: 700;
-                                                            color: root.accent-fg;
-                                                            vertical-alignment: center;
+                                                        if v.selected: Symbol {
+                                                            glyph: KitGlyphs.check();
+                                                            size: 12px;
+                                                            ink: root.accent-fg;
                                                         }
                                                     }
                                                 }
@@ -2572,12 +2656,10 @@ export component DoClipWindow inherits Window {
                                                 color: root.fg-text;
                                                 vertical-alignment: center;
                                             }
-                                            Text {
-                                                text: root.download-open-dropdown == "category" ? "▴" : "▾";
-                                                font-size: 12px;
-                                                font-weight: 700;
-                                                color: root.fg-muted;
-                                                vertical-alignment: center;
+                                            Symbol {
+                                                glyph: root.download-open-dropdown == "category" ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                                                size: 12px;
+                                                ink: root.fg-muted;
                                             }
                                         }
                                     }
@@ -2612,12 +2694,10 @@ export component DoClipWindow inherits Window {
                                                             color: c.selected ? root.accent-fg : root.fg-text;
                                                             vertical-alignment: center;
                                                         }
-                                                        if c.selected: Text {
-                                                            text: "✓";
-                                                            font-size: 12px;
-                                                            font-weight: 700;
-                                                            color: root.accent-fg;
-                                                            vertical-alignment: center;
+                                                        if c.selected: Symbol {
+                                                            glyph: KitGlyphs.check();
+                                                            size: 12px;
+                                                            ink: root.accent-fg;
                                                         }
                                                     }
                                                 }
@@ -2741,7 +2821,8 @@ export component DoClipWindow inherits Window {
                                                 }
                                             }
                                             MonoChip {
-                                                label: "▶ " + root.lbl-watch;
+                                                glyph: AppGlyphs.play();
+                                                label: root.lbl-watch;
                                                 active: true;
                                                 dark-mode: root.dark-mode;
                                                 chip-height: 30px;
@@ -2856,12 +2937,10 @@ export component DoClipWindow inherits Window {
                                         border-color: root.highlight;
                                     }
 
-                                    Text {
-                                        text: "▶";
-                                        font-size: 40px;
-                                        color: #ffffffcc;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
+                                    Symbol {
+                                        glyph: AppGlyphs.play();
+                                        size: 40px;
+                                        ink: #ffffffcc;
                                     }
                                 }
 
@@ -3167,13 +3246,10 @@ export component DoClipWindow inherits Window {
                                                     border-width: p.selected ? 0px : 1px;
                                                     border-color: root.border-strong;
                                                     background: p.selected ? root.highlight : transparent;
-                                                    if p.selected: Text {
-                                                        text: "✓";
-                                                        font-size: 14px;
-                                                        font-weight: 800;
-                                                        color: root.highlight-fg;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
+                                                    if p.selected: Symbol {
+                                                        glyph: KitGlyphs.check();
+                                                        size: 14px;
+                                                        ink: root.highlight-fg;
                                                     }
                                                 }
                                             }
@@ -3489,12 +3565,10 @@ export component DoClipWindow inherits Window {
                                                     color: root.fg-text;
                                                     vertical-alignment: center;
                                                 }
-                                                Text {
-                                                    text: root.auto-logout-dropdown-open ? "▴" : "▾";
-                                                    font-size: 12px;
-                                                    font-weight: 700;
-                                                    color: root.fg-muted;
-                                                    vertical-alignment: center;
+                                                Symbol {
+                                                    glyph: root.auto-logout-dropdown-open ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                                                    size: 12px;
+                                                    ink: root.fg-muted;
                                                 }
                                             }
                                         }
@@ -4058,13 +4132,18 @@ export component DoClipWindow inherits Window {
                                                         height: 100%;
                                                         image-fit: cover;
                                                     }
-                                                    if !v.has-cover: Text {
-                                                        text: v.id == 0 ? "ALL" : "♫";
+                                                    if !v.has-cover && v.id == 0: Text {
+                                                        text: "ALL";
                                                         font-size: 11px;
                                                         font-weight: 800;
                                                         color: v.selected ? root.highlight-fg : root.accent-fg;
                                                         horizontal-alignment: center;
                                                         vertical-alignment: center;
+                                                    }
+                                                    if !v.has-cover && v.id != 0: Symbol {
+                                                        glyph: AppGlyphs.note();
+                                                        size: 15px;
+                                                        ink: v.selected ? root.highlight-fg : root.accent-fg;
                                                     }
                                                 }
                                                 VerticalLayout {
@@ -4084,12 +4163,10 @@ export component DoClipWindow inherits Window {
                                                 }
                                             }
 
-                                            if v.selected: Text {
-                                                text: "✓";
-                                                font-size: 13px;
-                                                font-weight: 800;
-                                                color: root.highlight;
-                                                vertical-alignment: center;
+                                            if v.selected: Symbol {
+                                                glyph: KitGlyphs.check();
+                                                size: 13px;
+                                                ink: root.highlight;
                                             }
                                         }
                                     }
@@ -4120,13 +4197,18 @@ export component DoClipWindow inherits Window {
                                                     height: 100%;
                                                     image-fit: cover;
                                                 }
-                                                if !root.library-hero-has-cover: Text {
-                                                    text: root.selected-vault-id == 0 ? "ALL" : "♫";
+                                                if !root.library-hero-has-cover && root.selected-vault-id == 0: Text {
+                                                    text: "ALL";
                                                     font-size: 16px;
                                                     font-weight: 800;
                                                     color: root.highlight-fg;
                                                     horizontal-alignment: center;
                                                     vertical-alignment: center;
+                                                }
+                                                if !root.library-hero-has-cover && root.selected-vault-id != 0: Symbol {
+                                                    glyph: AppGlyphs.note();
+                                                    size: 22px;
+                                                    ink: root.highlight-fg;
                                                 }
                                             }
                                             VerticalLayout {
@@ -4206,7 +4288,8 @@ export component DoClipWindow inherits Window {
                                             }
                                             MonoChip {
                                                 horizontal-stretch: 1;
-                                                label: root.library-uncompressed-count > 0 ? "Compress (" + root.library-uncompressed-count + ")" : "✓ Compressed";
+                                                glyph: root.library-uncompressed-count > 0 ? { stroke: "", fill: "", viewbox: 0 } : KitGlyphs.check();
+                                                label: root.library-uncompressed-count > 0 ? "Compress (" + root.library-uncompressed-count + ")" : "Compressed";
                                                 active: root.library-uncompressed-count > 0;
                                                 dark-mode: root.dark-mode;
                                                 chip-height: 34px;
@@ -4235,13 +4318,13 @@ export component DoClipWindow inherits Window {
                                         HorizontalLayout {
                                             alignment: space-between;
                                             Text {
-                                                text: root.library-active-is-mp4 ? "● VIDEO PREVIEW (.MP4)" : "♪ NOW PLAYING · AUDIO (.MP3)";
+                                                text: root.library-active-is-mp4 ? "VIDEO PREVIEW (.MP4)" : "NOW PLAYING · AUDIO (.MP3)";
                                                 font-size: 10px;
                                                 font-weight: 800;
                                                 color: root.library-active-is-mp4 ? root.accent.dark : root.fg-muted;
                                             }
                                             Text {
-                                                text: root.library-active-is-mp4 ? "Tap to Watch ↗" : "Tap to Listen";
+                                                text: root.library-active-is-mp4 ? "Tap to Watch" : "Tap to Listen";
                                                 font-size: 10px;
                                                 font-weight: 700;
                                                 color: root.library-active-is-mp4 ? #93c5fd : root.fg-muted;
@@ -4265,13 +4348,10 @@ export component DoClipWindow inherits Window {
                                                         height: 48px;
                                                         border-radius: 24px;
                                                         background: root.accent.dark;
-                                                        Text {
-                                                            text: "▶";
-                                                            font-size: 18px;
-                                                            font-weight: 800;
-                                                            color: root.accent.dark-on;
-                                                            horizontal-alignment: center;
-                                                            vertical-alignment: center;
+                                                        Symbol {
+                                                            glyph: AppGlyphs.play();
+                                                            size: 18px;
+                                                            ink: root.accent.dark-on;
                                                         }
                                                     }
                                                 }
@@ -4373,13 +4453,10 @@ export component DoClipWindow inherits Window {
                                                     height: 38px;
                                                     border-radius: 9px;
                                                     background: a.format == "mp3" ? #3b1f47 : #1e3a5f;
-                                                    Text {
-                                                        text: a.format == "mp3" ? "♪" : "▶";
-                                                        font-size: 14px;
-                                                        font-weight: 800;
-                                                        color: #ffffff;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
+                                                    Symbol {
+                                                        glyph: a.format == "mp3" ? AppGlyphs.note() : AppGlyphs.play();
+                                                        size: 14px;
+                                                        ink: #ffffff;
                                                     }
                                                 }
                                                 VerticalLayout {
@@ -4387,14 +4464,14 @@ export component DoClipWindow inherits Window {
                                                     alignment: center;
                                                     spacing: 2px;
                                                     Text {
-                                                        text: (a.compressed ? "✓ " : "") + a.title;
+                                                        text: a.title;
                                                         font-size: 13px;
                                                         font-weight: 700;
                                                         color: root.fg-text;
                                                         overflow: elide;
                                                     }
                                                     Text {
-                                                        text: "." + a.format + (a.compressed ? " · ✓ Compressed" : "") + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
+                                                        text: "." + a.format + (a.compressed ? " · Compressed" : "") + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
                                                         font-size: 10px;
                                                         color: root.fg-muted;
                                                         overflow: elide;
@@ -4407,7 +4484,8 @@ export component DoClipWindow inherits Window {
                                             spacing: 6px;
                                             MonoChip {
                                                 horizontal-stretch: 1;
-                                                label: "▶ " + root.lbl-watch;
+                                                glyph: AppGlyphs.play();
+                                                label: root.lbl-watch;
                                                 active: true;
                                                 dark-mode: root.dark-mode;
                                                 chip-height: 32px;
@@ -4431,7 +4509,7 @@ export component DoClipWindow inherits Window {
                                                 clicked => { root.move-asset-next(a.id); }
                                             }
                                             if root.session-delete-enabled: MonoChip {
-                                                label: "✕";
+                                                glyph: KitGlyphs.close();
                                                 danger: true;
                                                 dark-mode: root.dark-mode;
                                                 chip-height: 32px;
@@ -4492,14 +4570,14 @@ export component DoClipWindow inherits Window {
                                 spacing: 4px;
 
                                 BottomNavTab {
-                                    icon-text: "■";
+                                    glyph: KitGlyphs.home();
                                     label: root.lbl-home;
                                     active: root.active-tab == 0;
                                     dark-mode: root.dark-mode;
                                     clicked => { root.select-tab(0); root.menu-open = false; }
                                 }
                                 BottomNavTab {
-                                    icon-text: "↓";
+                                    glyph: KitGlyphs.download();
                                     label: "Download";
                                     active: root.active-tab >= 1 && root.active-tab <= 5;
                                     dark-mode: root.dark-mode;
@@ -4511,7 +4589,7 @@ export component DoClipWindow inherits Window {
                                     }
                                 }
                                 BottomNavTab {
-                                    icon-text: "✂";
+                                    glyph: AppGlyphs.scissors();
                                     label: "Edit";
                                     active: root.active-tab == 6;
                                     dark-mode: root.dark-mode;
@@ -4525,7 +4603,7 @@ export component DoClipWindow inherits Window {
                                     clicked => { root.select-tab(7); root.menu-open = false; }
                                 }
                                 BottomNavTab {
-                                    icon-text: "⋯";
+                                    glyph: AppGlyphs.more();
                                     label: "More";
                                     active: root.active-tab == 8 || root.active-tab == 9 || root.active-tab == 10 || root.menu-open;
                                     dark-mode: root.dark-mode;
@@ -4601,7 +4679,7 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 MonoChip {
-                                    label: "✕";
+                                    glyph: KitGlyphs.close();
                                     active: false;
                                     dark-mode: root.dark-mode;
                                     chip-height: 34px;
@@ -4634,7 +4712,7 @@ export component DoClipWindow inherits Window {
                                     }
 
                                     DrawerRow {
-                                        icon-text: "■";
+                                        glyph: KitGlyphs.home();
                                         label: root.lbl-home;
                                         tag: root.assets.length + " clips";
                                         active: root.active-tab == 0;
@@ -4642,7 +4720,7 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.select-tab(0); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "♫";
+                                        glyph: AppGlyphs.note();
                                         label: root.lbl-library;
                                         tag: "Spotify";
                                         active: root.active-tab == 10;
@@ -4650,7 +4728,7 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.select-tab(10); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "▶";
+                                        glyph: AppGlyphs.play();
                                         label: "YouTube";
                                         tag: "yt-dlp";
                                         active: root.active-tab == 1;
@@ -4673,21 +4751,21 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.select-tab(3); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "◉";
+                                        glyph: AppGlyphs.camera();
                                         label: "Instagram";
                                         active: root.active-tab == 4;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(4); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "♪";
+                                        glyph: AppGlyphs.note();
                                         label: "TikTok";
                                         active: root.active-tab == 5;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(5); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "✂";
+                                        glyph: AppGlyphs.scissors();
                                         label: root.lbl-edit-video;
                                         tag: "Trim";
                                         active: root.active-tab == 6;
@@ -4703,7 +4781,7 @@ export component DoClipWindow inherits Window {
                                         clicked => { root.select-tab(7); root.menu-open = false; }
                                     }
                                     DrawerRow {
-                                        icon-text: "↻";
+                                        glyph: KitGlyphs.clock();
                                         label: root.lbl-history;
                                         tag: "Audit";
                                         active: root.active-tab == 9;
@@ -4767,13 +4845,21 @@ export component DoClipWindow inherits Window {
                                                 root.open-update-url();
                                             }
                                         }
-                                        Text {
-                                            text: "↑  " + root.lbl-update-cta + " " + root.remote-update-version;
-                                            font-size: 12px;
-                                            font-weight: 800;
-                                            color: #ffffff;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 6px;
+                                            Symbol {
+                                                glyph: AppGlyphs.arrow-up();
+                                                size: 13px;
+                                                ink: #ffffff;
+                                            }
+                                            Text {
+                                                text: root.lbl-update-cta + " " + root.remote-update-version;
+                                                font-size: 12px;
+                                                font-weight: 800;
+                                                color: #ffffff;
+                                                vertical-alignment: center;
+                                            }
                                         }
                                     }
                                 }
@@ -4786,14 +4872,14 @@ export component DoClipWindow inherits Window {
                             }
 
                             DrawerRow {
-                                icon-text: "≡";
+                                glyph: KitGlyphs.settings();
                                 label: root.lbl-settings;
                                 active: root.active-tab == 8;
                                 dark-mode: root.dark-mode;
                                 clicked => { root.select-tab(8); root.menu-open = false; }
                             }
                             DrawerRow {
-                                icon-text: "◐";
+                                glyph: AppGlyphs.contrast();
                                 label: root.dark-mode ? "Light Theme" : "Dark Theme";
                                 active: false;
                                 dark-mode: root.dark-mode;
@@ -4813,11 +4899,10 @@ export component DoClipWindow inherits Window {
                                     HorizontalLayout {
                                         spacing: 8px;
                                         alignment: start;
-                                        Text {
-                                            text: "●";
-                                            font-size: 13px;
-                                            color: root.fg-muted;
-                                            vertical-alignment: center;
+                                        Symbol {
+                                            glyph: AppGlyphs.person();
+                                            size: 13px;
+                                            ink: root.fg-muted;
                                         }
                                         Text {
                                             text: root.current-user;
@@ -4892,13 +4977,10 @@ export component DoClipWindow inherits Window {
                         TouchArea {
                             width: 24px;
                             clicked => { root.status-message = ""; }
-                            Text {
-                                text: "✕";
-                                color: #a3a3a3;
-                                font-size: 14px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            Symbol {
+                                glyph: KitGlyphs.close();
+                                size: 14px;
+                                ink: #a3a3a3;
                             }
                         }
                     }
@@ -5207,7 +5289,8 @@ export component DoClipWindow inherits Window {
                                     if root.manage-tab == "playlists": VerticalLayout {
                                         spacing: 8px;
                                         MonoChip {
-                                            label: "Playlist: " + root.manage-src-vault-label + "  ↻";
+                                            glyph: AppGlyphs.refresh();
+                                            label: "Playlist: " + root.manage-src-vault-label;
                                             active: false;
                                             dark-mode: root.dark-mode;
                                             chip-height: 36px;
@@ -5248,13 +5331,10 @@ export component DoClipWindow inherits Window {
                                                         height: 100%;
                                                         image-fit: cover;
                                                     }
-                                                    if !root.manage-vault-has-cover: Text {
-                                                        text: "♫";
-                                                        font-size: 15px;
-                                                        font-weight: 800;
-                                                        color: root.highlight-fg;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
+                                                    if !root.manage-vault-has-cover: Symbol {
+                                                        glyph: AppGlyphs.note();
+                                                        size: 15px;
+                                                        ink: root.highlight-fg;
                                                     }
                                                 }
                                                 VerticalLayout {
@@ -5290,7 +5370,8 @@ export component DoClipWindow inherits Window {
                                             }
                                         }
                                         MonoChip {
-                                            label: "Destination: " + root.manage-dst-vault-label + "  ↻";
+                                            glyph: AppGlyphs.refresh();
+                                            label: "Destination: " + root.manage-dst-vault-label;
                                             active: false;
                                             dark-mode: root.dark-mode;
                                             chip-height: 36px;
@@ -5336,7 +5417,8 @@ export component DoClipWindow inherits Window {
                                     if root.manage-tab == "categories": VerticalLayout {
                                         spacing: 8px;
                                         MonoChip {
-                                            label: "Category: " + root.manage-src-cat-label + "  ↻";
+                                            glyph: AppGlyphs.refresh();
+                                            label: "Category: " + root.manage-src-cat-label;
                                             active: false;
                                             dark-mode: root.dark-mode;
                                             chip-height: 36px;
@@ -5357,7 +5439,8 @@ export component DoClipWindow inherits Window {
                                             clicked => { root.manage-rename-cat(root.manage-cat-name); }
                                         }
                                         MonoChip {
-                                            label: "Destination: " + root.manage-dst-cat-label + "  ↻";
+                                            glyph: AppGlyphs.refresh();
+                                            label: "Destination: " + root.manage-dst-cat-label;
                                             active: false;
                                             dark-mode: root.dark-mode;
                                             chip-height: 36px;

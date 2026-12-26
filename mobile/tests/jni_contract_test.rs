@@ -176,3 +176,17 @@ fn imports_are_classified_by_content_and_only_mp3_audio_is_accepted() {
     let delivery = import.find("onVideoPicked(").expect("delivery to Rust");
     assert!(refusal < delivery);
 }
+
+/// The Android font shows an empty box for many symbols, so icons are drawn, never written.
+#[test]
+fn no_icon_is_written_as_a_text_character() {
+    const PUNCTUATION: &str = "·×–—…";
+    for (number, line) in UI.lines().enumerate() {
+        if let Some(symbol) = line
+            .chars()
+            .find(|c| !c.is_ascii() && !c.is_alphabetic() && !PUNCTUATION.contains(*c))
+        {
+            panic!("ui/app.slint:{}: draw {symbol:?} as a glyph", number + 1);
+        }
+    }
+}

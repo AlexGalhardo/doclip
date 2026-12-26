@@ -1125,7 +1125,7 @@ pub fn build_split_part_rows(base_name: &str, duration_secs: f64) -> Vec<SplitPa
             index_label: format!("{}/{total}", part.index).into(),
             file_name: format!("{}.mp4", split_part_stem(&stem, part.index, total)).into(),
             range_label: format!(
-                "{} → {} · {:.0}s",
+                "{} – {} · {:.0}s",
                 format_duration(part.start_secs),
                 format_duration(part.end_secs),
                 part.duration_secs.max(0.0)
@@ -2064,7 +2064,7 @@ pub fn wire(
             if !ui.get_session_delete_enabled() {
                 ui.set_status_is_error(true);
                 ui.set_status_message(
-                    "Exclusão desativada nesta sessão. Ative em Configurações → 'Deletar itens nessa sessão?'."
+                    "Exclusão desativada nesta sessão. Ative em Configurações: 'Deletar itens nessa sessão?'."
                         .into(),
                 );
                 return;
@@ -2295,7 +2295,7 @@ pub fn wire(
             if !ui.get_session_delete_enabled() {
                 ui.set_status_is_error(true);
                 ui.set_status_message(
-                    "Exclusão desativada nesta sessão. Ative em Configurações → 'Deletar itens nessa sessão?'."
+                    "Exclusão desativada nesta sessão. Ative em Configurações: 'Deletar itens nessa sessão?'."
                         .into(),
                 );
                 return;
@@ -2743,12 +2743,12 @@ pub fn wire(
                     ui.set_status_is_error(false);
                     if s.compressed_count == 0 {
                         ui.set_status_message(
-                            "All videos & .mp3 audios here are already compressed ✓".into(),
+                            "All videos & .mp3 audios here are already compressed.".into(),
                         );
                     } else {
                         ui.set_status_message(
                             format!(
-                                "Compressed {} item(s) · Saved {} (skipped {} already ✓).",
+                                "Compressed {} item(s) · Saved {} (skipped {} already done).",
                                 s.compressed_count,
                                 format_bytes(s.saved_bytes),
                                 s.skipped_already_compressed
