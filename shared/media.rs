@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -664,6 +664,33 @@ pub fn probe_remote_url_with_thumb(
     })
 }
 
+const PREVIEW_PREFIX: &str = "remote_preview_";
+
+/// Probes leave one preview each behind, and the UI only needs the latest ones.
+const PREVIEW_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+fn prune_old_previews(thumb_dir: &Path, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(thumb_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let is_preview = entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(PREVIEW_PREFIX);
+        let expired = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|modified| {
+                now.duration_since(modified)
+                    .is_ok_and(|age| age > PREVIEW_MAX_AGE)
+            });
+        if is_preview && expired {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn download_preview_thumbnail(
     url: &str,
     thumb_dir: &Path,
@@ -671,8 +698,8 @@ fn download_preview_thumbnail(
 ) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(thumb_dir);
     let ts = chrono::Local::now().timestamp_millis();
-    let raw_file = thumb_dir.join(format!("remote_preview_{ts}.img"));
-    let jpg_file = thumb_dir.join(format!("remote_preview_{ts}.jpg"));
+    let raw_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.img"));
+    let jpg_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.jpg"));
 
     #[cfg(windows)]
     let curl_bin = Path::new("curl.exe");
@@ -689,6 +716,7 @@ fn download_preview_thumbnail(
         let _ = std::fs::remove_file(&raw_file);
         return None;
     }
+    prune_old_previews(thumb_dir, SystemTime::now());
 
     // Convert any webp/png/jpg thumbnail to clean JPEG via ffmpeg so GPUI & browsers always load it.
     if let Some(ff) = ffmpeg {
@@ -1864,6 +1892,28 @@ mod tests {
         assert!(validate_downloaded_duration(7202.0).is_ok());
         assert!(validate_downloaded_duration(7202.1).is_err());
         assert!(validate_downloaded_duration(0.0).is_err());
+    }
+
+    #[test]
+    fn pruning_removes_only_old_previews() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let now = SystemTime::now();
+        let add = |name: &str, age: Duration| {
+            let path = dir.path().join(name);
+            let file = std::fs::File::create(&path).expect("create file");
+            file.set_modified(now - age).expect("set modified time");
+            path
+        };
+        let hour = Duration::from_secs(60 * 60);
+        let old_preview = add("remote_preview_1.jpg", hour * 25);
+        let recent_preview = add("remote_preview_2.jpg", hour * 23);
+        let old_thumbnail = add("my_clip.jpg", hour * 500);
+
+        prune_old_previews(dir.path(), now);
+
+        assert!(!old_preview.exists());
+        assert!(recent_preview.exists());
+        assert!(old_thumbnail.exists());
     }
 
     #[test]
