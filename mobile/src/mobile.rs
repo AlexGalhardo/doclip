@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1211,6 +1211,28 @@ pub fn run(
     Ok(())
 }
 
+/// Window handle given to user callbacks: using it restarts the inactivity countdown.
+#[derive(Clone)]
+struct ActiveWindow {
+    window: Weak<DoClipWindow>,
+    last_activity: Rc<Cell<Instant>>,
+}
+
+impl ActiveWindow {
+    fn upgrade(&self) -> Option<DoClipWindow> {
+        self.last_activity.set(Instant::now());
+        self.window.upgrade()
+    }
+}
+
+/// Playing or processing media is use of the app, even without touching it.
+fn is_working(ui: &DoClipWindow) -> bool {
+    ui.get_player_playing()
+        || ui.get_download_stage() != 0
+        || ui.get_edit_busy()
+        || ui.get_split_busy()
+}
+
 /// Library behind a wired window. Its periodic jobs stop when this is dropped.
 #[must_use]
 pub struct WiredWindow {
@@ -1276,7 +1298,11 @@ pub fn wire(
         window.set_totp_enabled(backend.is_totp_enabled("alex").unwrap_or(false));
     }
 
-    let last_activity = Rc::new(RefCell::new(Instant::now()));
+    let last_activity = Rc::new(Cell::new(Instant::now()));
+    let user = ActiveWindow {
+        window: window.as_weak(),
+        last_activity: Rc::clone(&last_activity),
+    };
     let pending_backup_codes: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let pending_created_user: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
     let pending_totp_session: Rc<RefCell<Option<crate::domain::AuthSession>>> =
@@ -1315,7 +1341,7 @@ pub fn wire(
     }
     {
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_open_update_url(move || {
             let Some(ui) = weak.upgrade() else { return };
             let url = ui.get_remote_update_url().to_string();
@@ -1333,7 +1359,7 @@ pub fn wire(
 
     // Auth: live lowercase username sanitization & strong password checklist
     {
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_auth_inputs_changed(move || {
             let Some(ui) = weak.upgrade() else { return };
             let raw_user = ui.get_login_username().to_string();
@@ -1352,7 +1378,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_switch_auth_mode(move |mode| {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_auth_mode(mode.clone());
@@ -1386,9 +1412,8 @@ pub fn wire(
     // Login
     {
         let st = Rc::clone(&state);
-        let la = Rc::clone(&last_activity);
         let pending_2fa = Rc::clone(&pending_totp_session);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_login_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
             let user = auth::sanitize_username_input(&ui.get_login_username());
@@ -1413,7 +1438,6 @@ pub fn wire(
                     ui.set_login_totp_code("".into());
                     ui.set_auth_mode("totp".into());
                 } else {
-                    *la.borrow_mut() = Instant::now();
                     ui.set_first_setup(false);
                     ui.set_logged_in(true);
                     ui.set_current_user(session.username.into());
@@ -1432,9 +1456,8 @@ pub fn wire(
     // Offline 2FA verification during login
     {
         let st = Rc::clone(&state);
-        let la = Rc::clone(&last_activity);
         let pending_2fa = Rc::clone(&pending_totp_session);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_totp_login_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
             let Some(session) = pending_2fa.borrow().clone() else {
@@ -1449,7 +1472,6 @@ pub fn wire(
                 .unwrap_or(false);
             if ok {
                 *pending_2fa.borrow_mut() = None;
-                *la.borrow_mut() = Instant::now();
                 ui.set_first_setup(false);
                 ui.set_logged_in(true);
                 ui.set_current_user(session.username.into());
@@ -1469,7 +1491,7 @@ pub fn wire(
     // Offline 2FA setup & management in Settings
     {
         let secret_rc = Rc::clone(&pending_totp_secret);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_totp_start_setup(move || {
             let Some(ui) = weak.upgrade() else { return };
             let uname = ui.get_current_user().to_string();
@@ -1499,7 +1521,7 @@ pub fn wire(
     }
     {
         let secret_rc = Rc::clone(&pending_totp_secret);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_totp_cancel_setup(move || {
             let Some(ui) = weak.upgrade() else { return };
             secret_rc.borrow_mut().clear();
@@ -1510,7 +1532,7 @@ pub fn wire(
     {
         let br = Rc::clone(bridge);
         let secret_rc = Rc::clone(&pending_totp_secret);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_totp_copy_key(move || {
             let Some(ui) = weak.upgrade() else { return };
             let key = secret_rc.borrow().clone();
@@ -1524,7 +1546,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let secret_rc = Rc::clone(&pending_totp_secret);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_totp_confirm_setup(move || {
             let Some(ui) = weak.upgrade() else { return };
             let uname = ui.get_current_user().to_string();
@@ -1549,7 +1571,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_totp_disable(move || {
             let Some(ui) = weak.upgrade() else { return };
             let uname = ui.get_current_user().to_string();
@@ -1574,7 +1596,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_logout(move || {
             if let Some(ui) = weak.upgrade() {
                 if let Err(err) = br.player_command("stop", "") {
@@ -1603,7 +1625,7 @@ pub fn wire(
     // Language (i18n) selector
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_set_language(move |code| {
             let Some(ui) = weak.upgrade() else { return };
             let lang = Lang::from_code(code.as_str());
@@ -1620,7 +1642,7 @@ pub fn wire(
     // Theme toggle, accent color, Session Delete guard, Auto-upgrade & Zoom
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_set_accent(move |code| {
             let Some(ui) = weak.upgrade() else { return };
             let accent = AccentColor::parse(&code).unwrap_or_default();
@@ -1632,7 +1654,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_toggle_theme(move || {
             let Some(ui) = weak.upgrade() else { return };
             let next = !ui.get_dark_mode();
@@ -1643,7 +1665,7 @@ pub fn wire(
         });
     }
     {
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_toggle_session_delete(move || {
             let Some(ui) = weak.upgrade() else { return };
             let next = !ui.get_session_delete_enabled();
@@ -1662,7 +1684,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_toggle_auto_upgrade(move || {
             let Some(ui) = weak.upgrade() else { return };
             let next = !ui.get_auto_upgrade();
@@ -1688,7 +1710,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_set_zoom_pct(move |pct| {
             let Some(ui) = weak.upgrade() else { return };
             let normalized = normalize_zoom_pct(u16::try_from(pct.max(80)).unwrap_or(100));
@@ -1706,7 +1728,7 @@ pub fn wire(
         let st = Rc::clone(&state);
         let codes_rc = Rc::clone(&pending_backup_codes);
         let user_rc = Rc::clone(&pending_created_user);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_register_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
             let user = auth::sanitize_username_input(&ui.get_login_username());
@@ -1735,7 +1757,7 @@ pub fn wire(
         let br = Rc::clone(bridge);
         let codes_rc = Rc::clone(&pending_backup_codes);
         let user_rc = Rc::clone(&pending_created_user);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_copy_backup_codes(move || {
             let Some(ui) = weak.upgrade() else { return };
             let codes = codes_rc.borrow();
@@ -1748,16 +1770,14 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let la = Rc::clone(&last_activity);
         let user_rc = Rc::clone(&pending_created_user);
         let codes_rc = Rc::clone(&pending_backup_codes);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_finish_backup_codes(move || {
             let Some(ui) = weak.upgrade() else { return };
             let uname = user_rc.borrow().clone();
             codes_rc.borrow_mut().clear();
             ui.set_generated_backup_codes(ModelRc::new(VecModel::<SharedString>::default()));
-            *la.borrow_mut() = Instant::now();
             ui.set_current_user(uname.into());
             ui.set_totp_enabled(false);
             ui.set_totp_setup_open(false);
@@ -1769,8 +1789,7 @@ pub fn wire(
     // Recover password with one of the 5 backup codes
     {
         let st = Rc::clone(&state);
-        let la = Rc::clone(&last_activity);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_recover_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
             let user = auth::sanitize_username_input(&ui.get_login_username());
@@ -1782,7 +1801,6 @@ pub fn wire(
                 .reset_password_with_backup_code(&user, &code, &new_pw);
             match result {
                 Ok(session) => {
-                    *la.borrow_mut() = Instant::now();
                     ui.set_current_user(session.username.into());
                     ui.set_totp_enabled(false);
                     ui.set_totp_setup_open(false);
@@ -1802,14 +1820,12 @@ pub fn wire(
     // Auto-logout setting dropdown
     {
         let st = Rc::clone(&state);
-        let la = Rc::clone(&last_activity);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_set_auto_logout_mins(move |mins| {
             let Some(ui) = weak.upgrade() else { return };
             let normalized = normalize_auto_logout_mins(u32::try_from(mins).unwrap_or(30));
             ui.set_auto_logout_mins(i32::try_from(normalized).unwrap_or(30));
             ui.set_auto_logout_dropdown_open(false);
-            *la.borrow_mut() = Instant::now();
             let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
             prefs.auto_logout_mins = normalized;
             let _ = st.borrow().backend.save_prefs(&prefs);
@@ -1829,11 +1845,9 @@ pub fn wire(
     // Tabs
     {
         let st = Rc::clone(&state);
-        let la = Rc::clone(&last_activity);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_select_tab(move |tab| {
             if let Some(ui) = weak.upgrade() {
-                *la.borrow_mut() = Instant::now();
                 let prev_tab = ui.get_active_tab();
                 if prev_tab != tab {
                     st.borrow_mut().reset_media_preview_context(&ui);
@@ -1849,7 +1863,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_refresh_history(move || {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().reload();
@@ -1858,7 +1872,7 @@ pub fn wire(
     }
     {
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_copy_history_link(move |url| {
             let Some(ui) = weak.upgrade() else { return };
             match br.copy_to_clipboard(url.as_str()) {
@@ -1875,7 +1889,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_view_history_asset_in_folder(move |vid, _aid| {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -1900,7 +1914,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_select_format_filter(move |fmt| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().format_filter = fmt.to_string();
@@ -1909,7 +1923,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_select_history_filter(move |flt| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().history_filter = flt.to_string();
@@ -1920,7 +1934,7 @@ pub fn wire(
     // Vault selection & search
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_select_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().selected_vault_id = i64::from(vid);
@@ -1929,7 +1943,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_select_category(move |cid| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().selected_category_id = i64::from(cid);
@@ -1938,7 +1952,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_search_changed(move |q| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().search = q.to_string();
@@ -1949,7 +1963,7 @@ pub fn wire(
     // Create & Delete Vault (supports Level-2 subfolders!)
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_create_vault(move |name| {
             let Some(ui) = weak.upgrade() else { return };
             let res = st.borrow().backend.create_vault(name.as_str());
@@ -1969,7 +1983,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_create_vault_in_parent(move |name, as_subfolder| {
             let Some(ui) = weak.upgrade() else { return };
             let parent_id = if as_subfolder {
@@ -1998,7 +2012,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_create_category(move |name| {
             let Some(ui) = weak.upgrade() else { return };
             let result = st.borrow().backend.create_category(name.as_str());
@@ -2018,7 +2032,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_request_delete_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             if !ui.get_session_delete_enabled() {
@@ -2044,7 +2058,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_confirm_delete_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             let res = st.borrow().backend.delete_vault(i64::from(vid));
@@ -2070,11 +2084,10 @@ pub fn wire(
     // Import video from gallery
     {
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_import_local_video(move |purpose| {
-            if let Err(err) = br.pick_video(purpose.as_str())
-                && let Some(ui) = weak.upgrade()
-            {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Err(err) = br.pick_video(purpose.as_str()) {
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
             }
@@ -2085,7 +2098,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_play_asset(move |aid| {
             let asset = {
                 let mut ctrl = st.borrow_mut();
@@ -2113,7 +2126,7 @@ pub fn wire(
     // Move asset to next vault
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_move_asset_next(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             let (target_opt, target_name) = {
@@ -2155,7 +2168,7 @@ pub fn wire(
     // Cycle asset category
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_cycle_asset_category(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             let (title, next_cat) = {
@@ -2189,7 +2202,7 @@ pub fn wire(
     // Open & Save Edit/Rename Asset modal
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_open_edit_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             let found = st
@@ -2214,7 +2227,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_save_edit_asset(move |aid, title, stem| {
             let Some(ui) = weak.upgrade() else { return };
             let (cat_id, vault_id) = st
@@ -2250,7 +2263,7 @@ pub fn wire(
     // Request & Confirm Delete asset (guarded by session_delete_enabled)
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_request_delete_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             if !ui.get_session_delete_enabled() {
@@ -2276,7 +2289,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_confirm_delete_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             if st.borrow().backend.delete_asset(i64::from(aid)).is_ok() {
@@ -2291,7 +2304,7 @@ pub fn wire(
     // Live update download destination path
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_download_inputs_changed(move || {
             if let Some(ui) = weak.upgrade() {
                 st.borrow().update_download_dest_path(&ui);
@@ -2303,7 +2316,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_start_download(move || {
             let Some(ui) = weak.upgrade() else { return };
             if ui.get_download_stage() != 0 {
@@ -2398,7 +2411,7 @@ pub fn wire(
     // Update built-in on-device yt-dlp zipapp from GitHub Releases
     {
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_update_ytdlp(move || {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_status_is_error(false);
@@ -2410,12 +2423,12 @@ pub fn wire(
         });
     }
 
-    screens::wire(window, &state, bridge);
+    screens::wire(window, &user, &state, bridge);
 
     // Save PC LAN server URL
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_save_server_url(move |url| {
             let Some(ui) = weak.upgrade() else { return };
             let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
@@ -2429,7 +2442,7 @@ pub fn wire(
     // Back key
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_back(move || {
             if let Some(ui) = weak.upgrade() {
                 if !ui.get_modal_kind().is_empty() {
@@ -2453,7 +2466,7 @@ pub fn wire(
     // Manage Playlists (Folders) & Categories Modal Callbacks
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_open_manage_modal(move |tab| {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -2497,7 +2510,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_cycle_src_vault(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -2533,7 +2546,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_cycle_dst_vault(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -2557,7 +2570,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_rename_vault(move |new_name| {
             let Some(ui) = weak.upgrade() else { return };
             let (vid, desc) = {
@@ -2591,7 +2604,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_move_vault_items(move || {
             let Some(ui) = weak.upgrade() else { return };
             let (src, dst) = {
@@ -2617,7 +2630,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_delete_vault(move |transfer_first| {
             let Some(ui) = weak.upgrade() else { return };
             if !ui.get_session_delete_enabled() {
@@ -2663,7 +2676,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_pick_playlist_cover(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             let target_id = if vid > 0 {
@@ -2682,7 +2695,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_compress_library_media(move || {
             let Some(ui) = weak.upgrade() else { return };
             let target_vid = {
@@ -2720,7 +2733,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_clear_playlist_cover(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             let target_id = if vid > 0 {
@@ -2748,7 +2761,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_cycle_src_cat(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -2779,7 +2792,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_cycle_dst_cat(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -2803,7 +2816,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_rename_cat(move |new_name| {
             let Some(ui) = weak.upgrade() else { return };
             let cid = st.borrow().manage_src_cat_id;
@@ -2824,7 +2837,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_move_cat_items(move || {
             let Some(ui) = weak.upgrade() else { return };
             let (src, dst) = {
@@ -2860,7 +2873,7 @@ pub fn wire(
     }
     {
         let st = Rc::clone(&state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_manage_delete_cat(move |transfer_first| {
             let Some(ui) = weak.upgrade() else { return };
             if !ui.get_session_delete_enabled() {
@@ -2907,7 +2920,6 @@ pub fn wire(
     // Inactivity auto-logout watchdog timer (checks every 15s)
     let idle_logout = slint::Timer::default();
     {
-        let la = Rc::clone(&last_activity);
         let br = Rc::clone(bridge);
         let weak = window.as_weak();
         idle_logout.start(
@@ -2922,12 +2934,11 @@ pub fn wire(
                 if mins == 0 {
                     return;
                 }
-                // Watching or listening is use of the app, even without touching it.
-                if ui.get_player_playing() {
-                    *la.borrow_mut() = Instant::now();
+                if is_working(&ui) {
+                    last_activity.set(Instant::now());
                     return;
                 }
-                if la.borrow().elapsed() >= Duration::from_secs(mins * 60) {
+                if last_activity.get().elapsed() >= Duration::from_secs(mins * 60) {
                     ui.set_logged_in(false);
                     ui.set_auth_mode("login".into());
                     ui.set_current_user("".into());
