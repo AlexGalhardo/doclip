@@ -6,6 +6,8 @@ const MANIFEST: &str = include_str!("../android/AndroidManifest.xml");
 const MINI_WINDOW: &str =
     include_str!("../android/java/com/alexgalhardo/doclip/MiniVideoWindow.java");
 const THUMBNAILS: &str = include_str!("../android/java/com/alexgalhardo/doclip/Thumbnails.java");
+const ENGINE: &str =
+    include_str!("../android/java/com/alexgalhardo/doclip/LocalYtDlpEngine.java");
 const UI: &str = include_str!("../ui/app.slint");
 const SCREENS: &str = include_str!("../src/mobile/screens.rs");
 const CRASH_REPORT: &str = include_str!("../android/java/com/alexgalhardo/doclip/CrashReport.java");
@@ -129,4 +131,10 @@ fn java_crashes_are_written_where_rust_reads_them() {
         );
     }
     assert!(ACTIVITY.contains("CrashReport.install("));
+}
+
+#[test]
+fn the_download_engine_uses_the_zip_reader_covered_by_the_jvm_test() {
+    assert!(ENGINE.contains("ZipModes.read("));
+    assert!(!ENGINE.contains("readZipCentralUnixModes"));
 }
