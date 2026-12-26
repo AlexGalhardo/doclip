@@ -198,3 +198,16 @@ fn posters_skip_the_opening_frame_and_fall_back_to_it() {
     assert!(THUMBNAILS.contains(": posterTimeUs(durationUs);"));
     assert!(THUMBNAILS.contains("save(retriever, 0, width, cached)"));
 }
+
+#[test]
+fn names_sent_by_a_pc_never_reach_the_file_system_unchecked() {
+    let (_, download) = ACTIVITY
+        .split_once("public void remoteDownload(")
+        .expect("LAN download");
+    assert!(download.contains("File localFile = freeFile(dir, fileName);"));
+    assert!(!ACTIVITY.contains("new File(dir, fileName);\n                HttpURLConnection"));
+    let (_, helper) = ACTIVITY
+        .split_once("private static File freeFile(")
+        .expect("name check");
+    assert!(helper.contains("LocalYtDlpEngine.sanitizeStem(base)"));
+}

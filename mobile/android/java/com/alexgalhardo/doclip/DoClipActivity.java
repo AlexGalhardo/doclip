@@ -730,7 +730,7 @@ public final class DoClipActivity extends NativeActivity {
 
                 File dir = new File(outputDir);
                 dir.mkdirs();
-                File localFile = new File(dir, fileName);
+                File localFile = freeFile(dir, fileName);
 
                 URL mediaUrl = new URL(base + "/media/" + remoteId);
                 HttpURLConnection dl = (HttpURLConnection) mediaUrl.openConnection();
@@ -744,6 +744,8 @@ public final class DoClipActivity extends NativeActivity {
                     }
                 }
 
+                // The library is told the name on this phone, not the one on the PC.
+                asset.put("file_name", localFile.getName());
                 asset.put("local_file_path", localFile.getAbsolutePath());
                 asset.put("local_size_bytes", localFile.length());
                 onDownloadProgress(0, 100, "");
@@ -753,6 +755,19 @@ public final class DoClipActivity extends NativeActivity {
                 fail("download", "Falha no download via servidor PC LAN: " + ex.getMessage(), ex);
             }
         }, "DoClip-Download").start();
+    }
+
+    /** File inside {@code dir} for a name sent by another machine, never one that already exists. */
+    private static File freeFile(File dir, String remoteName) {
+        String base = remoteName.substring(
+                Math.max(remoteName.lastIndexOf('/'), remoteName.lastIndexOf('\\')) + 1);
+        String extension = base.toLowerCase(Locale.ROOT).endsWith(".mp3") ? ".mp3" : ".mp4";
+        String stem = LocalYtDlpEngine.sanitizeStem(base);
+        File file = new File(dir, stem + extension);
+        for (int i = 2; file.exists(); i++) {
+            file = new File(dir, stem + "_" + i + extension);
+        }
+        return file;
     }
 
     private static String postJson(String endpoint, String jsonBody, int readTimeoutMs) throws IOException {
