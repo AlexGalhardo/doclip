@@ -569,6 +569,23 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
+    /// Deletes what compressions interrupted by a crash or a shutdown left in the library.
+    pub fn remove_stale_compressions(&self) {
+        for vault in self
+            .load_snapshot()
+            .map_or_else(|_| Vec::new(), |snap| snap.vaults)
+        {
+            let folder = Path::new(&vault.folder_path);
+            for dir in [
+                folder.to_path_buf(),
+                folder.join("video"),
+                folder.join("audio"),
+            ] {
+                media::remove_stale_compressions(&dir);
+            }
+        }
+    }
+
     /// Scans a Vault's physical directory on disk and imports any untracked `.mp4`/`.mp3` files <= 2 h.
     pub fn scan_vault_folder(
         &self,
@@ -597,7 +614,7 @@ impl DesktopBackend {
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if !path.is_file() {
+                if !path.is_file() || media::is_work_file(&entry.file_name().to_string_lossy()) {
                     continue;
                 }
                 let ext = path

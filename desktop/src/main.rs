@@ -77,6 +77,10 @@ fn main() -> ExitCode {
     }
 
     self_update::cleanup_in_background();
+    std::thread::spawn({
+        let backend = backend.clone();
+        move || backend.remove_stale_compressions()
+    });
 
     if !no_auto_upgrade
         && auto_upgrade

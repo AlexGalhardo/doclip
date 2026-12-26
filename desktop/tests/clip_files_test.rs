@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use app::domain::{MediaAsset, VaultFolder};
+use app::domain::{DownloadFormat, MediaAsset, VaultFolder};
 use app::services::backend::DesktopBackend;
 use app::store::{self, VaultDeleteMode};
 
@@ -236,4 +236,105 @@ fn scanning_a_file_whose_name_is_taken_keeps_the_file_and_no_poster() {
         .backend
         .delete_vault(other.id, VaultDeleteMode::AlsoRemoveDiskFiles)
         .expect("delete vault");
+}
+
+/// Encodes `seconds` of sound, half tone and half noise so that a VBR bitrate estimate is wrong.
+fn vbr_mp3(ffmpeg: &Path, dest: &Path, seconds: u32, extra: &[&str]) {
+    let half = seconds / 2;
+    let status = Command::new(ffmpeg)
+        .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+        .arg(format!("sine=frequency=440:duration={half}"))
+        .args(["-f", "lavfi", "-i"])
+        .arg(format!("anoisesrc=duration={half}:amplitude=0.5"))
+        .args(["-filter_complex", "[0][1]concat=n=2:v=0:a=1"])
+        .args(["-c:a", "libmp3lame", "-q:a", "0"])
+        .args(extra)
+        .arg(dest)
+        .status()
+        .expect("run ffmpeg");
+    assert!(status.success());
+}
+
+fn work_files(dir: &Path) -> usize {
+    std::fs::read_dir(dir)
+        .expect("read dir")
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with('.'))
+        .count()
+}
+
+#[test]
+fn a_vbr_mp3_without_a_duration_header_can_be_compressed() {
+    let tools = app::media::discover_tools("", "", "");
+    let Some(ffmpeg) = &tools.ffmpeg else { return };
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let song = tmp.path().join("song.mp3");
+    vbr_mp3(ffmpeg, &song, 60, &["-write_xing", "0"]);
+    let guessed = app::media::probe_local_media(&tools, &song).expect("probe");
+    assert!(
+        (guessed.duration_secs - 60.0).abs() > 1.0,
+        "the fixture must have a misleading duration, got {}",
+        guessed.duration_secs
+    );
+
+    let result =
+        app::media::compress_media_in_place(&tools, &song, DownloadFormat::Mp3).expect("compress");
+
+    assert!(result.replaced);
+    assert_eq!(work_files(tmp.path()), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_in_use_is_kept_as_it_was_when_compressed() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+
+    let tools = app::media::discover_tools("", "", "");
+    let Some(ffmpeg) = &tools.ffmpeg else { return };
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let song = tmp.path().join("song.mp3");
+    vbr_mp3(ffmpeg, &song, 10, &[]);
+    let original = std::fs::read(&song).expect("read original");
+    let open = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&song)
+        .expect("open like a player");
+
+    let err = app::media::compress_media_in_place(&tools, &song, DownloadFormat::Mp3)
+        .expect_err("the file is in use");
+    drop(open);
+
+    assert!(err.contains("in use"), "{err}");
+    assert_eq!(std::fs::read(&song).expect("read again"), original);
+    assert_eq!(work_files(tmp.path()), 0);
+}
+
+#[test]
+fn unfinished_work_is_not_imported_and_old_leftovers_are_removed() {
+    let Some(studio) = Studio::new() else { return };
+    let video = Path::new(&studio.vault.folder_path).join("video");
+    let [old, recent, part] =
+        [".doclip_cmp_1.mp4", ".doclip_cmp_2.mp4", "clip.f137.mp4"].map(|name| video.join(name));
+    for path in [&old, &recent, &part] {
+        std::fs::copy(&studio.source, path).expect("copy file");
+    }
+    let two_days_ago =
+        std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&old)
+        .and_then(|file| file.set_modified(two_days_ago))
+        .expect("age the file");
+
+    assert_eq!(
+        studio.backend.scan_vault_folder(studio.vault.id, None),
+        Ok(0)
+    );
+    studio.backend.remove_stale_compressions();
+
+    assert!(!old.exists());
+    assert!(recent.exists());
+    assert!(part.exists());
 }
