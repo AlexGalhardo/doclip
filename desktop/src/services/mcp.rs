@@ -1312,8 +1312,10 @@ fn respond(
     }
 
     let reply = match serde_json::from_slice::<Value>(&body_buf) {
-        Ok(req) => handle_jsonrpc_request(backend, &req)
-            .unwrap_or_else(|| json!({ "jsonrpc": "2.0", "result": "accepted" })),
+        Ok(req) => match handle_jsonrpc_request(backend, &req) {
+            Some(reply) => reply,
+            None => return ("202 Accepted", String::new()),
+        },
         Err(err) => json!({
             "jsonrpc": "2.0",
             "id": Value::Null,

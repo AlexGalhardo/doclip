@@ -76,6 +76,17 @@ fn http_transport_answers_local_programs() {
 }
 
 #[test]
+fn http_transport_accepts_notifications_without_a_reply() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let server = start_server(boot(tmp.path()));
+    let initialized = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    let response = post(&server, JSON, initialized, Duration::ZERO);
+    assert!(response.starts_with("HTTP/1.1 202 "), "{response}");
+    assert!(response.contains("Content-Length: 0\r\n"), "{response}");
+    assert!(response.ends_with("\r\n\r\n"), "{response}");
+}
+
+#[test]
 fn http_transport_waits_for_a_body_sent_after_the_headers() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let server = start_server(boot(tmp.path()));

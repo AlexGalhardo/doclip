@@ -40,6 +40,7 @@ The server is off by default, listens on `127.0.0.1` only and is meant for progr
 
 | Request | Reply |
 | :--- | :--- |
+| A notification (`notifications/...`, without `id`) | `202` with no body |
 | Has an `Origin` header (every browser sends it with a `POST`) | `403` |
 | `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the server's port | `403` |
 | `POST` without `Content-Type: application/json` | `415` |
