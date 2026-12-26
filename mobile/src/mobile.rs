@@ -10,6 +10,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel, Weak};
 
 mod reports;
 pub mod screens;
+pub mod text;
 
 use crate::auth;
 #[cfg(target_os = "android")]
@@ -895,6 +896,9 @@ impl UiController {
                 created_at: a.created_at.clone().into(),
                 format: a.format.clone().into(),
                 compressed: a.compressed,
+                is_video: !a.format.eq_ignore_ascii_case("mp3"),
+                has_thumb: false,
+                thumb: slint::Image::default(),
             })
             .collect();
         ui.app()
@@ -1084,6 +1088,9 @@ impl UiController {
                         created_at: a.created_at.clone().into(),
                         format: a.format.clone().into(),
                         compressed: a.compressed,
+                        is_video: !a.format.eq_ignore_ascii_case("mp3"),
+                        has_thumb: false,
+                        thumb: slint::Image::default(),
                     })
                     .collect()
             })
@@ -1247,6 +1254,7 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.app()
         .set_lbl_accent_desc(tr(lang, "cfg.accent_desc").into());
     ui.app().set_media_text(screens::media_text(lang));
+    ui.app().set_text(text::ui_text(lang));
     ui.app().set_report_text(reports::text(lang));
     ui.app().set_lbl_home(tr(lang, "nav.home").into());
     ui.app().set_lbl_library(tr(lang, "nav.library").into());

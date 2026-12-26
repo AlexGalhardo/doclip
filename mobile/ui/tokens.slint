@@ -4,6 +4,8 @@ import { AccentOption } from "types.slint";
 
 export global Tokens {
     in-out property <bool> dark: true;
+    // The open sheet (`AppState.modal-kind`), read by the components to give the focus back.
+    in-out property <string> sheet;
     // The accent the user picked, filled by Rust from `AccentColor` in `shared/domain.rs`.
     in-out property <AccentOption> accent-option: {
         code: "green",

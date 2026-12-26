@@ -5,7 +5,7 @@ export global AppGlyphs {
     public pure function play() -> IconGlyph { return { stroke: "", fill: "M 6 3 L 21 12 L 6 21 Z", viewbox: 24 }; }
     public pure function pause() -> IconGlyph { return { stroke: "", fill: "M 5 3 L 10 3 L 10 21 L 5 21 Z M 14 3 L 19 3 L 19 21 L 14 21 Z", viewbox: 24 }; }
     public pure function note() -> IconGlyph { return { stroke: "M 9 18 L 9 5 L 20 3 L 20 16 M 9 18 C 9 22 3 22 3 18 C 3 14 9 14 9 18 Z M 20 16 C 20 20 14 20 14 16 C 14 12 20 12 20 16 Z", fill: "", viewbox: 24 }; }
-    public pure function scissors() -> IconGlyph { return { stroke: "M 9 6 C 9 10 3 10 3 6 C 3 2 9 2 9 6 Z M 9 18 C 9 22 3 22 3 18 C 3 14 9 14 9 18 Z M 20 4 L 8.1 15.9 M 14.5 14.5 L 20 20 M 8.1 8.1 L 12 12", fill: "", viewbox: 24 }; }
+    public pure function scissors() -> IconGlyph { return { stroke: "M3.0 6.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0 M8.12 8.12 12 12 M20 4 8.12 15.88 M3.0 18.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0 M14.8 14.8 20 20", fill: "", viewbox: 24 }; }
     public pure function refresh() -> IconGlyph { return { stroke: "M 20 12 C 20 22.6 4 22.6 4 12 C 4 3 15 1 19 7 M 19 2.5 L 19 7 L 14.5 7", fill: "", viewbox: 24 }; }
     public pure function circle() -> IconGlyph { return { stroke: "M 21 12 C 21 24 3 24 3 12 C 3 0 21 0 21 12 Z", fill: "", viewbox: 24 }; }
     public pure function contrast() -> IconGlyph { return { stroke: "M 21 12 C 21 24 3 24 3 12 C 3 0 21 0 21 12 Z", fill: "M 12 3 C 0 3 0 21 12 21 Z", viewbox: 24 }; }
@@ -13,6 +13,33 @@ export global AppGlyphs {
     public pure function person() -> IconGlyph { return { stroke: "M 16 8 C 16 13.3 8 13.3 8 8 C 8 2.7 16 2.7 16 8 Z M 4 21 C 4 14 20 14 20 21", fill: "", viewbox: 24 }; }
     public pure function arrow-up() -> IconGlyph { return { stroke: "M 12 20 L 12 4 M 5 11 L 12 4 L 19 11", fill: "", viewbox: 24 }; }
     public pure function more() -> IconGlyph { return { stroke: "", fill: "M 7 12 C 7 14.7 3 14.7 3 12 C 3 9.3 7 9.3 7 12 Z M 14 12 C 14 14.7 10 14.7 10 12 C 10 9.3 14 9.3 14 12 Z M 21 12 C 21 14.7 17 14.7 17 12 C 17 9.3 21 9.3 21 12 Z", viewbox: 24 }; }
+    // Lucide (ISC), the icon set of the design.
+    public pure function library() -> IconGlyph { return { stroke: "M16 6l4 14 M12 6v14 M8 8v12 M4 4v16", fill: "", viewbox: 24 }; }
+    public pure function download() -> IconGlyph { return { stroke: "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5", fill: "", viewbox: 24 }; }
+    public pure function timer() -> IconGlyph { return { stroke: "M10.0 2.0L14.0 2.0 M12.0 14.0L15.0 11.0 M4.0 14.0a8.0 8.0 0 1 0 16.0 0a8.0 8.0 0 1 0 -16.0 0", fill: "", viewbox: 24 }; }
+    public pure function history() -> IconGlyph { return { stroke: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5 M12 7v5l4 2", fill: "", viewbox: 24 }; }
+    public pure function settings() -> IconGlyph { return { stroke: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M9.0 12.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0", fill: "", viewbox: 24 }; }
+    public pure function search() -> IconGlyph { return { stroke: "M21 21l-4.34-4.34 M3.0 11.0a8.0 8.0 0 1 0 16.0 0a8.0 8.0 0 1 0 -16.0 0", fill: "", viewbox: 24 }; }
+    public pure function plus() -> IconGlyph { return { stroke: "M5 12h14 M12 5v14", fill: "", viewbox: 24 }; }
+    public pure function ellipsis() -> IconGlyph { return { stroke: "M11.0 12.0a1.0 1.0 0 1 0 2.0 0a1.0 1.0 0 1 0 -2.0 0 M18.0 12.0a1.0 1.0 0 1 0 2.0 0a1.0 1.0 0 1 0 -2.0 0 M4.0 12.0a1.0 1.0 0 1 0 2.0 0a1.0 1.0 0 1 0 -2.0 0", fill: "", viewbox: 24 }; }
+    public pure function x() -> IconGlyph { return { stroke: "M18 6 6 18 M6 6l12 12", fill: "", viewbox: 24 }; }
+    public pure function pencil() -> IconGlyph { return { stroke: "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M15 5l4 4", fill: "", viewbox: 24 }; }
+    public pure function tag() -> IconGlyph { return { stroke: "M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z M7.0 7.5a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0", fill: "", viewbox: 24 }; }
+    public pure function copy() -> IconGlyph { return { stroke: "M10.0 8.0H20.0A2.0 2.0 0 0 1 22.0 10.0V20.0A2.0 2.0 0 0 1 20.0 22.0H10.0A2.0 2.0 0 0 1 8.0 20.0V10.0A2.0 2.0 0 0 1 10.0 8.0 M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2", fill: "", viewbox: 24 }; }
+    public pure function trash() -> IconGlyph { return { stroke: "M3 6h18 M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6 M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2 M10.0 11.0L10.0 17.0 M14.0 11.0L14.0 17.0", fill: "", viewbox: 24 }; }
+    public pure function layout-grid() -> IconGlyph { return { stroke: "M4.0 3.0H9.0A1.0 1.0 0 0 1 10.0 4.0V9.0A1.0 1.0 0 0 1 9.0 10.0H4.0A1.0 1.0 0 0 1 3.0 9.0V4.0A1.0 1.0 0 0 1 4.0 3.0 M15.0 3.0H20.0A1.0 1.0 0 0 1 21.0 4.0V9.0A1.0 1.0 0 0 1 20.0 10.0H15.0A1.0 1.0 0 0 1 14.0 9.0V4.0A1.0 1.0 0 0 1 15.0 3.0 M15.0 14.0H20.0A1.0 1.0 0 0 1 21.0 15.0V20.0A1.0 1.0 0 0 1 20.0 21.0H15.0A1.0 1.0 0 0 1 14.0 20.0V15.0A1.0 1.0 0 0 1 15.0 14.0 M4.0 14.0H9.0A1.0 1.0 0 0 1 10.0 15.0V20.0A1.0 1.0 0 0 1 9.0 21.0H4.0A1.0 1.0 0 0 1 3.0 20.0V15.0A1.0 1.0 0 0 1 4.0 14.0", fill: "", viewbox: 24 }; }
+    public pure function audio-lines() -> IconGlyph { return { stroke: "M2 10v3 M6 6v11 M10 3v18 M14 8v7 M18 5v13 M22 10v3", fill: "", viewbox: 24 }; }
+    public pure function chevron-down() -> IconGlyph { return { stroke: "M6 9l6 6 6-6", fill: "", viewbox: 24 }; }
+    public pure function check() -> IconGlyph { return { stroke: "M20 6 9 17l-5-5", fill: "", viewbox: 24 }; }
+    public pure function arrow-left() -> IconGlyph { return { stroke: "M12 19l-7-7 7-7 M19 12H5", fill: "", viewbox: 24 }; }
+    public pure function upload() -> IconGlyph { return { stroke: "M12 3v12 M17 8l-5-5-5 5 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", fill: "", viewbox: 24 }; }
+    public pure function folder() -> IconGlyph { return { stroke: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z", fill: "", viewbox: 24 }; }
+    public pure function folder-plus() -> IconGlyph { return { stroke: "M12 10v6 M9 13h6 M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z", fill: "", viewbox: 24 }; }
+    public pure function image() -> IconGlyph { return { stroke: "M5.0 3.0H19.0A2.0 2.0 0 0 1 21.0 5.0V19.0A2.0 2.0 0 0 1 19.0 21.0H5.0A2.0 2.0 0 0 1 3.0 19.0V5.0A2.0 2.0 0 0 1 5.0 3.0 M7.0 9.0a2.0 2.0 0 1 0 4.0 0a2.0 2.0 0 1 0 -4.0 0 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21", fill: "", viewbox: 24 }; }
+    public pure function triangle-alert() -> IconGlyph { return { stroke: "M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3 M12 9v4 M12 17h.01", fill: "", viewbox: 24 }; }
+    public pure function info() -> IconGlyph { return { stroke: "M2.0 12.0a10.0 10.0 0 1 0 20.0 0a10.0 10.0 0 1 0 -20.0 0 M12 16v-4 M12 8h.01", fill: "", viewbox: 24 }; }
+    public pure function log-out() -> IconGlyph { return { stroke: "M16 17l5-5-5-5 M21 12H9 M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", fill: "", viewbox: 24 }; }
+    public pure function refresh-cw() -> IconGlyph { return { stroke: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5", fill: "", viewbox: 24 }; }
 }
 
 // An icon centered in the space it gets. Icons are drawn because the Android font has no glyph for

@@ -1,7 +1,7 @@
 import { KitTheme } from "@kit";
 import { MediaPalette } from "components.slint";
 import { Tokens } from "tokens.slint";
-import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, MediaText, AccentOption } from "types.slint";
+import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, MediaText, AccentOption, UiText } from "types.slint";
 
 // State and actions of the whole app, shared by the screens and by Rust (`DoClipWindow::app`).
 export global AppState {
@@ -34,6 +34,8 @@ export global AppState {
     out property <color> fg-text: Tokens.text;
     out property <color> fg-sec: Tokens.muted;
     out property <color> fg-muted: Tokens.muted;
+
+    in-out property <UiText> text;
 
     // Language (i18n: "en" default, "pt", "es")
     in-out property <string> lang: "en";
@@ -126,7 +128,7 @@ export global AppState {
     in-out property <int> zoom-pct: 100;
 
     // Modals: "", "create-vault", "create-category", "edit-asset", "confirm-delete-asset", "confirm-delete-vault", "manage-library"
-    in-out property <string> modal-kind: "";
+    in-out property <string> modal-kind <=> Tokens.sheet;
     in-out property <int> modal-target-id: 0;
     in-out property <string> modal-target-label: "";
     in-out property <string> edit-asset-title: "";

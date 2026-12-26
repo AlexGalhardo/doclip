@@ -637,3 +637,12 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     window.app().invoke_logout();
     assert!(!window.app().get_session_delete_enabled());
 }
+
+#[test]
+fn every_text_of_the_screens_exists_in_the_three_languages() {
+    for &lang in app::i18n::Lang::all() {
+        for key in app::mobile::text::UI_TEXT_KEYS {
+            assert!(!app::i18n::tr(lang, key).is_empty(), "{lang:?}: {key}");
+        }
+    }
+}

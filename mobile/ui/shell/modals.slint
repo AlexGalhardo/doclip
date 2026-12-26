@@ -1,512 +1,355 @@
 import { KitTextField } from "@kit";
 import { AppState } from "../state.slint";
-import { MonoChip } from "../components.slint";
+import { Tokens } from "../tokens.slint";
 import { AppGlyphs, Symbol } from "../icons.slint";
+import { Button, ButtonKind, Chip, SheetAction, Switch, BottomSheet } from "../widgets.slint";
 
+// Every sheet of the app. `AppState.modal-kind` says which one is open.
 export component Modals inherits Rectangle {
     width: 100%;
     height: 100%;
-    background: #000000bb;
 
-    TouchArea {
-        clicked => { AppState.modal-kind = ""; }
-    }
+    // New playlist, optionally inside the selected one.
+    if AppState.modal-kind == "create-vault": BottomSheet {
+        title: AppState.text.new-playlist;
+        dismissed => { AppState.modal-kind = ""; }
 
-    VerticalLayout {
-        alignment: center;
-        padding: 18px;
-
-        Rectangle {
-            border-radius: 14px;
-            border-width: 1.5px;
-            border-color: (AppState.modal-kind == "confirm-delete-asset" || AppState.modal-kind == "confirm-delete-vault") ? #dc2626 : AppState.accent-mono;
-            background: AppState.bg-surface;
-
-            TouchArea {}
-
-            VerticalLayout {
-                padding: 18px;
-                spacing: 12px;
-
-                // Create Vault Folder Modal (supports Level-2 subfolder toggle)
-                if AppState.modal-kind == "create-vault": VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Create Vault Folder";
-                        font-size: 16px;
-                        font-weight: 700;
-                        color: AppState.fg-text;
-                    }
-                    Text {
-                        text: "Lowercase ASCII snake_case · creates video/ & audio/ automatically.";
-                        font-size: 11px;
-                        color: AppState.fg-muted;
-                        wrap: word-wrap;
-                    }
-                    KitTextField {
-                        theme: AppState.theme;
-                        label: "Folder Name";
-                        placeholder: "e.g. gta6_clips";
-                        text <=> AppState.new-vault-name;
-                    }
-                    MonoChip {
-                        label: AppState.new-vault-as-subfolder ? "Parent: Selected Folder (Level 2 max)" : "Parent: Root (exports/)";
-                        active: AppState.new-vault-as-subfolder;
-                        dark-mode: AppState.dark-mode;
-                        chip-height: 36px;
-                        chip-radius: 8px;
-                        clicked => { AppState.new-vault-as-subfolder = !AppState.new-vault-as-subfolder; }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Cancel";
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => { AppState.modal-kind = ""; }
-                        }
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Create Folder";
-                            active: true;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => {
-                                AppState.create-vault-in-parent(AppState.new-vault-name, AppState.new-vault-as-subfolder);
-                                AppState.new-vault-name = "";
-                                AppState.modal-kind = "";
-                            }
-                        }
-                    }
-                }
-
-                // Create Category Modal
-                if AppState.modal-kind == "create-category": VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Create Category";
-                        font-size: 16px;
-                        font-weight: 700;
-                        color: AppState.fg-text;
-                    }
-                    Text {
-                        text: "UPPERCASE alphanumeric only (max 20 categories).";
-                        font-size: 11px;
-                        color: AppState.fg-muted;
-                        wrap: word-wrap;
-                    }
-                    KitTextField {
-                        theme: AppState.theme;
-                        label: "Category Name";
-                        placeholder: "e.g. CORTES TOP";
-                        text <=> AppState.new-category-name;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Cancel";
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => { AppState.modal-kind = ""; }
-                        }
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Create Category";
-                            active: true;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => {
-                                AppState.create-category(AppState.new-category-name);
-                                AppState.new-category-name = "";
-                                AppState.modal-kind = "";
-                            }
-                        }
-                    }
-                }
-
-                // Rename / Move Asset Modal (Unified title = file_stem)
-                if AppState.modal-kind == "edit-asset": VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Rename / Move Asset";
-                        font-size: 16px;
-                        font-weight: 700;
-                        color: AppState.fg-text;
-                    }
-                    Text {
-                        text: "4–128 chars · Unified title = disk file_stem (globally unique).";
-                        font-size: 11px;
-                        color: AppState.fg-muted;
-                        wrap: word-wrap;
-                    }
-                    KitTextField {
-                        theme: AppState.theme;
-                        label: "Unified Asset Name *";
-                        text <=> AppState.edit-asset-stem;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Cancel";
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => { AppState.modal-kind = ""; }
-                        }
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Save Changes";
-                            active: true;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => {
-                                AppState.save-edit-asset(AppState.modal-target-id, AppState.edit-asset-stem, AppState.edit-asset-stem);
-                                AppState.modal-kind = "";
-                            }
-                        }
-                    }
-                }
-
-                // Confirm Delete Asset Modal
-                if AppState.modal-kind == "confirm-delete-asset": VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Confirm Permanent Delete";
-                        font-size: 16px;
-                        font-weight: 700;
-                        color: #f87171;
-                    }
-                    Text {
-                        text: "\"" + AppState.modal-target-label + "\"";
-                        font-size: 13px;
-                        font-weight: 700;
-                        color: AppState.fg-text;
-                        wrap: word-wrap;
-                    }
-                    Text {
-                        text: "Removes media file from disk and SQLite index.";
-                        font-size: 11px;
-                        color: AppState.fg-muted;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Cancel";
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => { AppState.modal-kind = ""; }
-                        }
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Confirm Delete";
-                            danger: true;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => {
-                                AppState.confirm-delete-asset(AppState.modal-target-id);
-                                AppState.modal-kind = "";
-                            }
-                        }
-                    }
-                }
-
-                // Confirm Delete Vault Modal
-                if AppState.modal-kind == "confirm-delete-vault": VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Confirm Delete Vault";
-                        font-size: 16px;
-                        font-weight: 700;
-                        color: #f87171;
-                    }
-                    Text {
-                        text: "\"" + AppState.modal-target-label + "\"";
-                        font-size: 13px;
-                        font-weight: 700;
-                        color: AppState.fg-text;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Cancel";
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => { AppState.modal-kind = ""; }
-                        }
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Confirm Delete";
-                            danger: true;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 38px;
-                            chip-radius: 9px;
-                            clicked => {
-                                AppState.confirm-delete-vault(AppState.modal-target-id);
-                                AppState.modal-kind = "";
-                            }
-                        }
-                    }
-                }
-
-                // Manage Playlists (Folders) & Categories Modal (Rename, Bulk-Move, Transfer & Delete)
-                if AppState.modal-kind == "manage-library": VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Manage Playlists & Categories";
-                        font-size: 16px;
-                        font-weight: 700;
-                        color: AppState.fg-text;
-                    }
-
-                    HorizontalLayout {
-                        spacing: 6px;
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Playlists";
-                            active: AppState.manage-tab == "playlists";
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 34px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-tab = "playlists"; }
-                        }
-                        MonoChip {
-                            horizontal-stretch: 1;
-                            label: "Categories";
-                            active: AppState.manage-tab == "categories";
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 34px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-tab = "categories"; }
-                        }
-                    }
-
-                    if AppState.manage-tab == "playlists": VerticalLayout {
-                        spacing: 8px;
-                        MonoChip {
-                            glyph: AppGlyphs.refresh();
-                            label: "Playlist: " + AppState.manage-src-vault-label;
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-cycle-src-vault(); }
-                        }
-                        KitTextField {
-                            theme: AppState.theme;
-                            label: "Rename Playlist (snake_case)";
-                            text <=> AppState.manage-vault-name;
-                        }
-                        MonoChip {
-                            label: "Save Playlist Name";
-                            active: true;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-rename-vault(AppState.manage-vault-name); }
-                        }
-                        // Playlist Cover / Logo Import
-                        Rectangle {
-                            border-radius: 10px;
-                            border-width: 1px;
-                            border-color: AppState.border-line;
-                            background: AppState.bg-canvas;
-                            HorizontalLayout {
-                                padding: 10px;
-                                spacing: 10px;
-                                Rectangle {
-                                    width: 48px;
-                                    height: 48px;
-                                    border-radius: 9px;
-                                    clip: true;
-                                    background: AppState.highlight;
-                                    if AppState.manage-vault-has-cover: Image {
-                                        source: AppState.manage-vault-cover;
-                                        width: 100%;
-                                        height: 100%;
-                                        image-fit: cover;
-                                    }
-                                    if !AppState.manage-vault-has-cover: Symbol {
-                                        glyph: AppGlyphs.note();
-                                        size: 15px;
-                                        ink: AppState.highlight-fg;
-                                    }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 5px;
-                                    Text {
-                                        text: "Playlist Cover · PNG/JPG/WebP · 256–4096px (ideal 512×512 1:1) · max 5 MB";
-                                        font-size: 10px;
-                                        color: AppState.fg-muted;
-                                        wrap: word-wrap;
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        MonoChip {
-                                            horizontal-stretch: 1;
-                                            label: "Import Cover";
-                                            active: true;
-                                            dark-mode: AppState.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 7px;
-                                            clicked => { AppState.pick-playlist-cover(0); }
-                                        }
-                                        if AppState.manage-vault-has-cover: MonoChip {
-                                            label: "Remove";
-                                            active: false;
-                                            dark-mode: AppState.dark-mode;
-                                            chip-height: 30px;
-                                            chip-radius: 7px;
-                                            clicked => { AppState.clear-playlist-cover(0); }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        MonoChip {
-                            glyph: AppGlyphs.refresh();
-                            label: "Destination: " + AppState.manage-dst-vault-label;
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-cycle-dst-vault(); }
-                        }
-                        MonoChip {
-                            label: "Move All Items to Destination";
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-move-vault-items(); }
-                        }
-                        if AppState.session-delete-enabled: HorizontalLayout {
-                            spacing: 6px;
-                            MonoChip {
-                                horizontal-stretch: 1;
-                                label: "Move & Delete";
-                                danger: true;
-                                dark-mode: AppState.dark-mode;
-                                chip-height: 36px;
-                                chip-radius: 8px;
-                                clicked => {
-                                    AppState.manage-delete-vault(true);
-                                    AppState.modal-kind = "";
-                                }
-                            }
-                            MonoChip {
-                                label: "Delete";
-                                danger: true;
-                                dark-mode: AppState.dark-mode;
-                                chip-height: 36px;
-                                chip-radius: 8px;
-                                clicked => {
-                                    AppState.manage-delete-vault(false);
-                                    AppState.modal-kind = "";
-                                }
-                            }
-                        }
-                    }
-
-                    if AppState.manage-tab == "categories": VerticalLayout {
-                        spacing: 8px;
-                        MonoChip {
-                            glyph: AppGlyphs.refresh();
-                            label: "Category: " + AppState.manage-src-cat-label;
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-cycle-src-cat(); }
-                        }
-                        KitTextField {
-                            theme: AppState.theme;
-                            label: "Rename Category (UPPERCASE)";
-                            text <=> AppState.manage-cat-name;
-                        }
-                        MonoChip {
-                            label: "Save Category Name";
-                            active: true;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-rename-cat(AppState.manage-cat-name); }
-                        }
-                        MonoChip {
-                            glyph: AppGlyphs.refresh();
-                            label: "Destination: " + AppState.manage-dst-cat-label;
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-cycle-dst-cat(); }
-                        }
-                        MonoChip {
-                            label: "Move All Items to Destination";
-                            active: false;
-                            dark-mode: AppState.dark-mode;
-                            chip-height: 36px;
-                            chip-radius: 8px;
-                            clicked => { AppState.manage-move-cat-items(); }
-                        }
-                        if AppState.session-delete-enabled: HorizontalLayout {
-                            spacing: 6px;
-                            MonoChip {
-                                horizontal-stretch: 1;
-                                label: "Move & Delete";
-                                danger: true;
-                                dark-mode: AppState.dark-mode;
-                                chip-height: 36px;
-                                chip-radius: 8px;
-                                clicked => {
-                                    AppState.manage-delete-cat(true);
-                                    AppState.modal-kind = "";
-                                }
-                            }
-                            MonoChip {
-                                label: "Delete";
-                                danger: true;
-                                dark-mode: AppState.dark-mode;
-                                chip-height: 36px;
-                                chip-radius: 8px;
-                                clicked => {
-                                    AppState.manage-delete-cat(false);
-                                    AppState.modal-kind = "";
-                                }
-                            }
-                        }
-                    }
-
-                    MonoChip {
-                        label: "Close";
-                        active: false;
-                        dark-mode: AppState.dark-mode;
-                        chip-height: 36px;
-                        chip-radius: 8px;
-                        clicked => { AppState.modal-kind = ""; }
-                    }
+        KitTextField {
+            theme: AppState.theme;
+            height: Tokens.touch + 26px;
+            label: AppState.text.name;
+            description: AppState.text.playlist-hint;
+            text <=> AppState.new-vault-name;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: AppState.text.inside-selected;
+                font-size: Tokens.text-body;
+                color: Tokens.text;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            Switch {
+                accessible-name: AppState.text.inside-selected;
+                checked: AppState.new-vault-as-subfolder;
+                toggled => { AppState.new-vault-as-subfolder = !AppState.new-vault-as-subfolder; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: AppState.text.cancel;
+                kind: ButtonKind.quiet;
+                clicked => { AppState.modal-kind = ""; }
+            }
+            Button {
+                text: AppState.text.create;
+                kind: ButtonKind.primary;
+                clicked => {
+                    AppState.create-vault-in-parent(AppState.new-vault-name, AppState.new-vault-as-subfolder);
+                    AppState.new-vault-name = "";
+                    AppState.modal-kind = "";
                 }
             }
+        }
+    }
+
+    if AppState.modal-kind == "create-category": BottomSheet {
+        title: AppState.text.new-category;
+        dismissed => { AppState.modal-kind = ""; }
+
+        KitTextField {
+            theme: AppState.theme;
+            label: AppState.text.name;
+            description: AppState.text.category-hint;
+            text <=> AppState.new-category-name;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: AppState.text.cancel;
+                kind: ButtonKind.quiet;
+                clicked => { AppState.modal-kind = ""; }
+            }
+            Button {
+                text: AppState.text.create;
+                kind: ButtonKind.primary;
+                clicked => {
+                    AppState.create-category(AppState.new-category-name);
+                    AppState.new-category-name = "";
+                    AppState.modal-kind = "";
+                }
+            }
+        }
+    }
+
+    // Rename a clip.
+    if AppState.modal-kind == "edit-asset": BottomSheet {
+        title: AppState.text.rename-move;
+        dismissed => { AppState.modal-kind = ""; }
+
+        KitTextField {
+            theme: AppState.theme;
+            label: AppState.text.name;
+            description: AppState.text.name-hint;
+            text <=> AppState.edit-asset-stem;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: AppState.text.cancel;
+                kind: ButtonKind.quiet;
+                clicked => { AppState.modal-kind = ""; }
+            }
+            Button {
+                text: AppState.text.save;
+                kind: ButtonKind.primary;
+                clicked => {
+                    AppState.save-edit-asset(AppState.modal-target-id, AppState.edit-asset-stem, AppState.edit-asset-stem);
+                    AppState.modal-kind = "";
+                }
+            }
+        }
+    }
+
+    if AppState.modal-kind == "confirm-delete-asset": BottomSheet {
+        title: AppState.text.delete-clip-title;
+        dismissed => { AppState.modal-kind = ""; }
+
+        Text {
+            text: AppState.modal-target-label;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppState.text.delete-clip-body;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: AppState.text.cancel;
+                kind: ButtonKind.quiet;
+                clicked => { AppState.modal-kind = ""; }
+            }
+            Button {
+                text: AppState.text.delete;
+                icon: AppGlyphs.trash();
+                kind: ButtonKind.danger;
+                clicked => {
+                    AppState.confirm-delete-asset(AppState.modal-target-id);
+                    AppState.modal-kind = "";
+                }
+            }
+        }
+    }
+
+    if AppState.modal-kind == "confirm-delete-vault": BottomSheet {
+        title: AppState.text.delete-playlist-title;
+        dismissed => { AppState.modal-kind = ""; }
+
+        Text {
+            text: AppState.modal-target-label;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppState.text.delete-playlist-body;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: AppState.text.cancel;
+                kind: ButtonKind.quiet;
+                clicked => { AppState.modal-kind = ""; }
+            }
+            Button {
+                text: AppState.text.delete;
+                icon: AppGlyphs.trash();
+                kind: ButtonKind.danger;
+                clicked => {
+                    AppState.confirm-delete-vault(AppState.modal-target-id);
+                    AppState.modal-kind = "";
+                }
+            }
+        }
+    }
+
+    // Rename, move and delete playlists and categories.
+    if AppState.modal-kind == "manage-library": BottomSheet {
+        title: AppState.text.manage-title;
+        dismissed => { AppState.modal-kind = ""; }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Chip {
+                text: AppState.text.playlists;
+                active: AppState.manage-tab != "categories";
+                clicked => { AppState.manage-tab = "playlists"; }
+            }
+            Chip {
+                text: AppState.text.categories;
+                active: AppState.manage-tab == "categories";
+                clicked => { AppState.manage-tab = "categories"; }
+            }
+        }
+
+        // The sheets of the kit open manage with "folders" as the playlist tab.
+        if AppState.manage-tab != "categories": VerticalLayout {
+            spacing: 8px;
+            SheetAction {
+                icon: AppGlyphs.refresh();
+                text: AppState.manage-src-vault-label;
+                value: AppState.text.playlist;
+                accessible-description: AppState.text.next-playlist;
+                clicked => { AppState.manage-cycle-src-vault(); }
+            }
+            KitTextField {
+                theme: AppState.theme;
+                label: AppState.text.name;
+                description: AppState.text.playlist-hint;
+                text <=> AppState.manage-vault-name;
+            }
+            Button {
+                text: AppState.text.save;
+                clicked => { AppState.manage-rename-vault(AppState.manage-vault-name); }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: Tokens.radius-control;
+                    clip: true;
+                    background: Tokens.raised;
+                    if AppState.manage-vault-has-cover: Image {
+                        source: AppState.manage-vault-cover;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: cover;
+                    }
+                    if !AppState.manage-vault-has-cover: Symbol {
+                        width: 100%;
+                        height: 100%;
+                        glyph: AppGlyphs.image();
+                        size: 24px;
+                        ink: Tokens.muted;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: AppState.text.cover-hint;
+                    font-size: Tokens.text-caption;
+                    color: Tokens.muted;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            Button {
+                text: AppState.text.cover-change;
+                icon: AppGlyphs.image();
+                clicked => { AppState.pick-playlist-cover(0); }
+            }
+            if AppState.manage-vault-has-cover: Button {
+                text: AppState.text.cover-remove;
+                kind: ButtonKind.quiet;
+                clicked => { AppState.clear-playlist-cover(0); }
+            }
+            SheetAction {
+                icon: AppGlyphs.folder();
+                text: AppState.manage-dst-vault-label;
+                value: AppState.text.destination;
+                accessible-description: AppState.text.next-playlist;
+                clicked => { AppState.manage-cycle-dst-vault(); }
+            }
+            Button {
+                text: AppState.text.move-all;
+                clicked => { AppState.manage-move-vault-items(); }
+            }
+            if AppState.session-delete-enabled: Button {
+                text: AppState.text.move-delete;
+                kind: ButtonKind.danger;
+                clicked => {
+                    AppState.manage-delete-vault(true);
+                    AppState.modal-kind = "";
+                }
+            }
+            if AppState.session-delete-enabled: Button {
+                text: AppState.text.delete;
+                icon: AppGlyphs.trash();
+                kind: ButtonKind.danger;
+                clicked => {
+                    AppState.manage-delete-vault(false);
+                    AppState.modal-kind = "";
+                }
+            }
+        }
+
+        if AppState.manage-tab == "categories": VerticalLayout {
+            spacing: 8px;
+            SheetAction {
+                icon: AppGlyphs.refresh();
+                text: AppState.manage-src-cat-label;
+                value: AppState.text.category;
+                accessible-description: AppState.text.next-category;
+                clicked => { AppState.manage-cycle-src-cat(); }
+            }
+            KitTextField {
+                theme: AppState.theme;
+                label: AppState.text.name;
+                description: AppState.text.category-hint;
+                text <=> AppState.manage-cat-name;
+            }
+            Button {
+                text: AppState.text.save;
+                clicked => { AppState.manage-rename-cat(AppState.manage-cat-name); }
+            }
+            SheetAction {
+                icon: AppGlyphs.tag();
+                text: AppState.manage-dst-cat-label;
+                value: AppState.text.destination;
+                accessible-description: AppState.text.next-category;
+                clicked => { AppState.manage-cycle-dst-cat(); }
+            }
+            Button {
+                text: AppState.text.move-all;
+                clicked => { AppState.manage-move-cat-items(); }
+            }
+            if AppState.session-delete-enabled: Button {
+                text: AppState.text.move-delete;
+                kind: ButtonKind.danger;
+                clicked => {
+                    AppState.manage-delete-cat(true);
+                    AppState.modal-kind = "";
+                }
+            }
+            if AppState.session-delete-enabled: Button {
+                text: AppState.text.delete;
+                icon: AppGlyphs.trash();
+                kind: ButtonKind.danger;
+                clicked => {
+                    AppState.manage-delete-cat(false);
+                    AppState.modal-kind = "";
+                }
+            }
+        }
+
+        Button {
+            text: AppState.text.close;
+            kind: ButtonKind.quiet;
+            clicked => { AppState.modal-kind = ""; }
         }
     }
 }

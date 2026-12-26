@@ -26,6 +26,9 @@ export struct AssetItemData {
     created-at: string,
     format: string,
     compressed: bool,
+    is-video: bool,
+    has-thumb: bool,
+    thumb: image,
 }
 
 export struct HistoryItemData {
@@ -147,4 +150,38 @@ export struct AccentOption {
     light-on: color,
     light-soft: color,
     light-outline: color,
+}
+
+// Texts of the v2 screens, filled by `text::ui_text`.
+export struct UiText {
+    cancel: string,
+    close: string,
+    create: string,
+    save: string,
+    delete: string,
+    name: string,
+    new-playlist: string,
+    new-category: string,
+    inside-selected: string,
+    playlist-hint: string,
+    category-hint: string,
+    name-hint: string,
+    rename-move: string,
+    playlist: string,
+    category: string,
+    delete-clip-title: string,
+    delete-clip-body: string,
+    delete-playlist-title: string,
+    delete-playlist-body: string,
+    manage-title: string,
+    playlists: string,
+    categories: string,
+    next-playlist: string,
+    next-category: string,
+    destination: string,
+    move-all: string,
+    move-delete: string,
+    cover-change: string,
+    cover-remove: string,
+    cover-hint: string,
 }
