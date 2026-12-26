@@ -1317,7 +1317,8 @@ pub fn wire(
     let initial_auto_logout = normalize_auto_logout_mins(prefs.auto_logout_mins);
     window.set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
     window.set_session_delete_enabled(false);
-    window.set_server_url(prefs.server_url.into());
+    // An address saved by an earlier version is ignored: the app no longer allows plain HTTP, which
+    // is all the PC bridge speaks, and Settings has no field left to clear it.
 
     let initial_users = backend.list_users().unwrap_or_default();
     let is_first_setup = !prefs.setup_completed && initial_users.len() <= 1;
