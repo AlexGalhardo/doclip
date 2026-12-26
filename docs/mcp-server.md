@@ -36,6 +36,17 @@ Open **DoClip Desktop -> MCP** in the sidebar and click **Start Local HTTP MCP S
 - Health check: `GET http://127.0.0.1:7337/health`
 - JSON-RPC endpoint: `POST http://127.0.0.1:7337/mcp`
 
+The server is off by default, listens on `127.0.0.1` only and is meant for programs on this computer, not for web pages:
+
+| Request | Reply |
+| :--- | :--- |
+| Has an `Origin` header (every browser sends it with a `POST`) | `403` |
+| `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the server's port | `403` |
+| `POST` without `Content-Type: application/json` | `415` |
+| More than 16 KiB or 100 lines of headers | `431` |
+
+There are no CORS headers. Other programs on the same computer can still call the server while it is on.
+
 ---
 
 ## Available Tools (25)

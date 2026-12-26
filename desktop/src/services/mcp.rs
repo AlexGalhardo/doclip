@@ -1,5 +1,5 @@
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read as _, Write as _};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1129,6 +1129,12 @@ impl Drop for McpHttpServer {
     }
 }
 
+/// Limits for the request line plus headers. Real MCP clients send well under 2 KiB.
+const MAX_HEAD_BYTES: u64 = 16 * 1024;
+const MAX_HEADERS: usize = 100;
+/// How much of a refused request is read and thrown away before closing the connection.
+const MAX_DISCARDED_BYTES: u64 = 1024 * 1024;
+
 fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
     // On Windows an accepted socket inherits the listener's non-blocking mode, which cancels the
     // read timeout and fails every request whose body arrives after the headers.
@@ -1136,33 +1142,111 @@ fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
         return;
     }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut reader = BufReader::new(match stream.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    });
-
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
+    let (Ok(address), Ok(read_half)) = (stream.local_addr(), stream.try_clone()) else {
         return;
-    }
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    let method = parts.first().copied().unwrap_or("");
-    let path = parts.get(1).copied().unwrap_or("/");
+    };
+    let mut reader = BufReader::new(read_half);
+    let (status, body) = respond(&mut reader, address.port(), backend);
+    write_http_json(&mut stream, status, &body);
+    // Closing with unread input resets the connection, and the client would lose the reply.
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = std::io::copy(&mut reader.take(MAX_DISCARDED_BYTES), &mut std::io::sink());
+}
 
-    let mut content_length: usize = 0;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
-            break;
+struct RequestHead {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+}
+
+impl RequestHead {
+    /// Reads the request line and headers, or returns the HTTP status that refuses them.
+    fn read(reader: impl BufRead) -> Result<Self, &'static str> {
+        const MALFORMED: &str = "400 Bad Request";
+        const TOO_LARGE: &str = "431 Request Header Fields Too Large";
+
+        let mut reader = reader.take(MAX_HEAD_BYTES);
+        let mut next_line = || {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(_) if line.ends_with('\n') => Ok(line),
+                Ok(_) if reader.limit() == 0 => Err(TOO_LARGE),
+                _ => Err(MALFORMED),
+            }
+        };
+
+        let request_line = next_line()?;
+        let mut parts = request_line.split_whitespace();
+        let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
+            return Err(MALFORMED);
+        };
+        let mut headers = Vec::new();
+        loop {
+            let line = next_line()?;
+            if line.trim().is_empty() {
+                break;
+            }
+            if headers.len() == MAX_HEADERS {
+                return Err(TOO_LARGE);
+            }
+            let (name, value) = line.split_once(':').ok_or(MALFORMED)?;
+            headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
-        if let Some((k, v)) = header.split_once(':')
-            && k.trim().eq_ignore_ascii_case("content-length")
-        {
-            content_length = v.trim().parse().unwrap_or(0);
-        }
+        Ok(Self {
+            method: method.to_string(),
+            path: path.to_string(),
+            headers,
+        })
     }
 
-    if method == "GET" && path == "/health" {
+    /// `name` in lower case.
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// Browsers send `Origin` with every cross-site POST. A page that points its own domain at
+    /// 127.0.0.1 (DNS rebinding) is same-site for the browser, but still sends its domain as `Host`.
+    fn is_from_local_program(&self, port: u16) -> bool {
+        let is_local_host = self.header("host").is_some_and(|host| {
+            ["127.0.0.1", "localhost", "[::1]"]
+                .iter()
+                .any(|name| host.eq_ignore_ascii_case(&format!("{name}:{port}")))
+        });
+        is_local_host && self.header("origin").is_none()
+    }
+
+    fn has_json_body(&self) -> bool {
+        self.header("content-type")
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
+    }
+}
+
+fn error_body(message: &str) -> String {
+    json!({ "error": message }).to_string()
+}
+
+/// Reads one HTTP request and returns the status line and JSON body of its reply.
+fn respond(
+    reader: &mut impl BufRead,
+    port: u16,
+    backend: &DesktopBackend,
+) -> (&'static str, String) {
+    let head = match RequestHead::read(&mut *reader) {
+        Ok(head) => head,
+        Err(status) => return (status, error_body("Invalid request headers")),
+    };
+    if !head.is_from_local_program(port) {
+        return (
+            "403 Forbidden",
+            error_body("Only programs on this computer can use this server, not web pages"),
+        );
+    }
+
+    if head.method == "GET" && head.path == "/health" {
         let body = json!({
             "status": "ok",
             "server": "doclip-mcp",
@@ -1170,39 +1254,33 @@ fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "tools": tool_specs().len(),
             "resources": MCP_RESOURCES.len()
-        })
-        .to_string();
-        write_http_json(&mut stream, "200 OK", &body);
-        return;
+        });
+        return ("200 OK", body.to_string());
     }
 
-    if method == "OPTIONS" {
-        let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: POST, GET, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\n\r\n";
-        let _ = stream.write_all(resp.as_bytes());
-        return;
-    }
-
-    if method != "POST" || (path != "/mcp" && path != "/") {
-        write_http_json(
-            &mut stream,
+    if head.method != "POST" || (head.path != "/mcp" && head.path != "/") {
+        return (
             "404 Not Found",
-            r#"{"error":"Use POST /mcp for JSON-RPC 2.0 or GET /health"}"#,
+            error_body("Use POST /mcp for JSON-RPC 2.0 or GET /health"),
         );
-        return;
+    }
+    if !head.has_json_body() {
+        return (
+            "415 Unsupported Media Type",
+            error_body("Send the request with Content-Type: application/json"),
+        );
     }
 
+    let content_length: usize = head
+        .header("content-length")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     let mut body_buf = vec![0u8; content_length.min(4 * 1024 * 1024)];
-    if content_length > 0 && reader.read_exact(&mut body_buf).is_err() {
-        write_http_json(
-            &mut stream,
-            "400 Bad Request",
-            r#"{"error":"Incomplete body"}"#,
-        );
-        return;
+    if reader.read_exact(&mut body_buf).is_err() {
+        return ("400 Bad Request", error_body("Incomplete body"));
     }
 
-    let body_str = String::from_utf8_lossy(&body_buf);
-    let reply = match serde_json::from_str::<Value>(&body_str) {
+    let reply = match serde_json::from_slice::<Value>(&body_buf) {
         Ok(req) => handle_jsonrpc_request(backend, &req)
             .unwrap_or_else(|| json!({ "jsonrpc": "2.0", "result": "accepted" })),
         Err(err) => json!({
@@ -1211,12 +1289,12 @@ fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
             "error": { "code": -32700, "message": format!("Invalid JSON: {err}") }
         }),
     };
-    write_http_json(&mut stream, "200 OK", &reply.to_string());
+    ("200 OK", reply.to_string())
 }
 
 fn write_http_json(stream: &mut TcpStream, status: &str, body: &str) {
     let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(resp.as_bytes());
