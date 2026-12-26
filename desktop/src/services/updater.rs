@@ -296,36 +296,50 @@ pub fn check_github_release_update() -> Result<Option<GitHubReleaseCandidate>, S
     Ok(None)
 }
 
-/// Returns directories to scan for newer local `doclip-desktop_DD-MM-YYYY_HH-MM.exe` builds.
+/// Returns the directories trusted to hold a newer local build: `DOCLIP_UPDATE_DIR`, and `desktop/`
+/// when running from its own Cargo output. The folder of the executable is not one of them, because
+/// a portable copy usually lives in Downloads, where any site can drop a file with the right name.
 #[must_use]
 pub fn candidate_update_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(raw) = std::env::var("DOCLIP_UPDATE_DIR") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            let p = PathBuf::from(trimmed);
-            if p.is_dir() {
-                dirs.push(p);
-            }
-        }
-    }
+    let configured = std::env::var("DOCLIP_UPDATE_DIR").unwrap_or_default();
+    trusted_update_dirs(&configured, std::env::current_exe().ok().as_deref())
+}
+
+fn trusted_update_dirs(configured: &str, exe: Option<&Path>) -> Vec<PathBuf> {
+    let configured = PathBuf::from(configured.trim());
+    let mut dirs: Vec<PathBuf> = [Some(configured), exe.and_then(source_checkout_dir)]
+        .into_iter()
+        .flatten()
+        .filter(|dir| dir.is_dir())
+        .collect();
+    dirs.dedup();
+    dirs
+}
+
+/// `desktop/` for an executable in `desktop/target/{debug,release}`.
+fn source_checkout_dir(exe: &Path) -> Option<PathBuf> {
+    let named = |dir: &Path, names: &[&str]| {
+        dir.file_name()
+            .is_some_and(|dir_name| names.iter().any(|name| dir_name.eq_ignore_ascii_case(name)))
+    };
+    let profile_dir = exe.parent()?;
+    let target_dir = profile_dir.parent()?;
+    let desktop_dir = target_dir.parent()?;
+    (named(profile_dir, &["debug", "release"])
+        && named(target_dir, &["target"])
+        && named(desktop_dir, &["desktop"]))
+    .then(|| desktop_dir.to_path_buf())
+}
+
+/// Directories cleaned of obsolete builds. Removing an old build beside the executable is harmless,
+/// so this includes the folder that [`candidate_update_dirs`] does not trust.
+fn cleanup_dirs() -> Vec<PathBuf> {
+    let mut dirs = candidate_update_dirs();
     if let Ok(exe) = std::env::current_exe()
         && let Some(exe_dir) = exe.parent()
+        && !dirs.iter().any(|dir| dir == exe_dir)
     {
-        if !dirs.iter().any(|d| d == exe_dir) {
-            dirs.push(exe_dir.to_path_buf());
-        }
-        // When launched from `desktop/target/{debug,release}`, also check `desktop/`.
-        if let Some(target_dir) = exe_dir.parent()
-            && target_dir
-                .file_name()
-                .is_some_and(|n| n.eq_ignore_ascii_case("target"))
-            && let Some(desktop_dir) = target_dir.parent()
-            && desktop_dir.is_dir()
-            && !dirs.iter().any(|d| d == desktop_dir)
-        {
-            dirs.push(desktop_dir.to_path_buf());
-        }
+        dirs.push(exe_dir.to_path_buf());
     }
     dirs
 }
@@ -550,7 +564,7 @@ pub fn cleanup_obsolete_builds_for_result(result: &UpdateCheckResult) -> Cleanup
     let Some(keep_stamp) = keep_stamp else {
         return CleanupReport::default();
     };
-    let dirs = candidate_update_dirs();
+    let dirs = cleanup_dirs();
     let current_exe = std::env::current_exe().ok();
     cleanup_obsolete_builds_in_dirs(&dirs, keep_stamp, current_exe.as_deref())
 }
@@ -564,7 +578,7 @@ pub fn launch_upgrade(update: &LocalUpdate, db_override: Option<&Path>) -> Resul
         ));
     }
 
-    let dirs = candidate_update_dirs();
+    let dirs = cleanup_dirs();
     let current_exe = std::env::current_exe().ok();
     let _ = cleanup_obsolete_builds_in_dirs(&dirs, update.stamp, current_exe.as_deref());
 
@@ -722,6 +736,30 @@ mod tests {
         assert!(newer > older);
         assert!(next_day > newer);
         assert_eq!(newer.display(), "15/12/2026 11:30");
+    }
+
+    #[test]
+    fn only_a_configured_folder_or_the_source_checkout_can_hold_a_local_build() {
+        let root = tempdir().unwrap();
+        let downloads = root.path().join("Downloads");
+        let desktop = root.path().join("desktop");
+        let release = desktop.join("target").join("release");
+        let configured = root.path().join("builds");
+        for dir in [&downloads, &release, &configured] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let portable = downloads.join("doclip-desktop.exe");
+
+        assert!(trusted_update_dirs("", Some(&portable)).is_empty());
+        assert!(trusted_update_dirs("", Some(&desktop.join("doclip-desktop.exe"))).is_empty());
+        assert_eq!(
+            trusted_update_dirs("", Some(&release.join("doclip-desktop.exe"))),
+            [desktop]
+        );
+        assert_eq!(
+            trusted_update_dirs(&configured.display().to_string(), Some(&portable)),
+            [configured]
+        );
     }
 
     #[test]
