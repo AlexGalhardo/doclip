@@ -1,0 +1,449 @@
+import { KitGlyphs } from "@kit";
+import { ScrollView } from "std-widgets.slint";
+import { AppState } from "../state.slint";
+import { MonoChip } from "../components.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+
+export component LibraryScreen inherits ScrollView {
+    width: 100%;
+    height: 100%;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        // Playlist Selector Strip (exports/ folders as Playlists)
+        Text {
+            text: "PLAYLISTS (exports/)";
+            font-size: 10px;
+            font-weight: 700;
+            color: AppState.fg-muted;
+        }
+
+        VerticalLayout {
+            spacing: 6px;
+            for v in AppState.vaults: Rectangle {
+                height: 50px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: v.selected ? AppState.highlight : AppState.border-line;
+                background: v.selected ? AppState.highlight-soft : AppState.bg-surface;
+
+                TouchArea {
+                    clicked => { AppState.select-vault(v.id); }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 8px;
+                                clip: true;
+                                background: v.selected ? AppState.highlight : AppState.accent-mono;
+                                if v.has-cover: Image {
+                                    source: v.cover-image;
+                                    width: 100%;
+                                    height: 100%;
+                                    image-fit: cover;
+                                }
+                                if !v.has-cover && v.id == 0: Text {
+                                    text: "ALL";
+                                    font-size: 11px;
+                                    font-weight: 800;
+                                    color: v.selected ? AppState.highlight-fg : AppState.accent-fg;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                if !v.has-cover && v.id != 0: Symbol {
+                                    glyph: AppGlyphs.note();
+                                    size: 15px;
+                                    ink: v.selected ? AppState.highlight-fg : AppState.accent-fg;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            Text {
+                                text: v.name;
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: AppState.fg-text;
+                            }
+                            Text {
+                                text: (v.id == 0 ? "exports/" : "exports/" + v.name + "/") + " · " + v.count-label + " · " + v.size-label;
+                                font-size: 10px;
+                                color: AppState.fg-muted;
+                            }
+                        }
+                    }
+
+                    if v.selected: Symbol {
+                        glyph: KitGlyphs.check();
+                        size: 13px;
+                        ink: AppState.highlight;
+                    }
+                }
+            }
+        }
+
+        // Active Playlist Spotify Hero Card
+        Rectangle {
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: AppState.highlight-border;
+            background: AppState.highlight-soft;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 6px;
+                        clip: true;
+                        background: AppState.highlight;
+                        if AppState.library-hero-has-cover: Image {
+                            source: AppState.library-hero-cover;
+                            width: 100%;
+                            height: 100%;
+                            image-fit: cover;
+                        }
+                        if !AppState.library-hero-has-cover && AppState.selected-vault-id == 0: Text {
+                            text: "ALL";
+                            font-size: 16px;
+                            font-weight: 800;
+                            color: AppState.highlight-fg;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        if !AppState.library-hero-has-cover && AppState.selected-vault-id != 0: Symbol {
+                            glyph: AppGlyphs.note();
+                            size: 22px;
+                            ink: AppState.highlight-fg;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 3px;
+                        Text {
+                            text: AppState.library-hero-eyebrow;
+                            font-size: 10px;
+                            font-weight: 800;
+                            color: AppState.highlight;
+                        }
+                        Text {
+                            text: AppState.library-hero-title;
+                            font-size: 20px;
+                            font-weight: 800;
+                            color: AppState.fg-text;
+                            overflow: elide;
+                        }
+                    }
+                }
+                Text {
+                    text: AppState.library-hero-stats;
+                    font-size: 11px;
+                    color: AppState.fg-sec;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    if AppState.selected-vault-id > 0: MonoChip {
+                        label: "Cover";
+                        active: false;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 17px;
+                        clicked => { AppState.pick-playlist-cover(AppState.selected-vault-id); }
+                    }
+                    MonoChip {
+                        horizontal-stretch: 1;
+                        label: "Edit / Move";
+                        active: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 17px;
+                        clicked => { AppState.open-manage-modal("playlists"); }
+                    }
+                    MonoChip {
+                        horizontal-stretch: 1;
+                        label: "Categories";
+                        active: false;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 17px;
+                        clicked => { AppState.open-manage-modal("categories"); }
+                    }
+                    MonoChip {
+                        label: "+ Folder";
+                        active: false;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 17px;
+                        clicked => { AppState.modal-kind = "create-vault"; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    MonoChip {
+                        horizontal-stretch: 1;
+                        label: "+ Upload";
+                        active: false;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 17px;
+                        clicked => { AppState.import-local-video("vault"); }
+                    }
+                    MonoChip {
+                        horizontal-stretch: 1;
+                        glyph: AppState.library-uncompressed-count > 0 ? { stroke: "", fill: "", viewbox: 0 } : KitGlyphs.check();
+                        label: AppState.library-uncompressed-count > 0 ? "Compress (" + AppState.library-uncompressed-count + ")" : "Compressed";
+                        active: AppState.library-uncompressed-count > 0;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 17px;
+                        clicked => { AppState.compress-library-media(); }
+                    }
+                }
+            }
+        }
+
+        // Active Video Preview Card (.mp4 video player / .mp3 audio card)
+        if AppState.library-active-id > 0: Rectangle {
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: AppState.library-active-is-mp4 ? AppState.accent.dark : AppState.border-line;
+            background: AppState.library-active-is-mp4 ? #0b0d12 : AppState.bg-surface;
+
+            TouchArea {
+                clicked => { AppState.play-asset(AppState.library-active-id); }
+            }
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: AppState.library-active-is-mp4 ? "VIDEO PREVIEW (.MP4)" : "NOW PLAYING · AUDIO (.MP3)";
+                        font-size: 10px;
+                        font-weight: 800;
+                        color: AppState.library-active-is-mp4 ? AppState.accent.dark : AppState.fg-muted;
+                    }
+                    Text {
+                        text: AppState.library-active-is-mp4 ? "Tap to Watch" : "Tap to Listen";
+                        font-size: 10px;
+                        font-weight: 700;
+                        color: AppState.library-active-is-mp4 ? #93c5fd : AppState.fg-muted;
+                    }
+                }
+
+                if AppState.library-active-is-mp4: Rectangle {
+                    height: 126px;
+                    border-radius: 5px;
+                    border-width: 1px;
+                    border-color: #1f2937;
+                    background: #111827;
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 48px;
+                                height: 48px;
+                                border-radius: 24px;
+                                background: AppState.accent.dark;
+                                Symbol {
+                                    glyph: AppGlyphs.play();
+                                    size: 18px;
+                                    ink: AppState.accent.dark-on;
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Native VideoView · Synced Audio";
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: #d1d5db;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                Text {
+                    text: AppState.library-active-title;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: AppState.library-active-is-mp4 ? #ffffff : AppState.fg-text;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.library-active-meta;
+                    font-size: 10px;
+                    color: AppState.library-active-is-mp4 ? #9ca3af : AppState.fg-muted;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // Format Filter Pills: All | Videos (.mp4) | Audios (.mp3)
+        HorizontalLayout {
+            spacing: 6px;
+            MonoChip {
+                horizontal-stretch: 1;
+                label: "All";
+                active: AppState.format-filter == "all";
+                dark-mode: AppState.dark-mode;
+                chip-height: 34px;
+                chip-radius: 17px;
+                clicked => { AppState.select-format-filter("all"); }
+            }
+            MonoChip {
+                horizontal-stretch: 1;
+                label: "Videos .mp4";
+                active: AppState.format-filter == "mp4";
+                dark-mode: AppState.dark-mode;
+                chip-height: 34px;
+                chip-radius: 17px;
+                clicked => { AppState.select-format-filter("mp4"); }
+            }
+            MonoChip {
+                horizontal-stretch: 1;
+                label: "Audios .mp3";
+                active: AppState.format-filter == "mp3";
+                dark-mode: AppState.dark-mode;
+                chip-height: 34px;
+                chip-radius: 17px;
+                clicked => { AppState.select-format-filter("mp3"); }
+            }
+        }
+
+        // Tracklist
+        if AppState.assets.length == 0: Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: AppState.border-line;
+            background: AppState.bg-surface;
+            VerticalLayout {
+                padding: 20px;
+                Text {
+                    text: "No .mp4 videos or .mp3 audios in this playlist yet.";
+                    font-size: 12px;
+                    color: AppState.fg-muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        for a in AppState.assets: Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: a.id == AppState.library-active-id ? AppState.highlight : AppState.border-line;
+            background: a.id == AppState.library-active-id ? AppState.highlight-soft : AppState.bg-surface;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 38px;
+                            height: 38px;
+                            border-radius: 9px;
+                            background: a.format == "mp3" ? #3b1f47 : #1e3a5f;
+                            Symbol {
+                                glyph: a.format == "mp3" ? AppGlyphs.note() : AppGlyphs.play();
+                                size: 14px;
+                                ink: #ffffff;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: a.title;
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: AppState.fg-text;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: "." + a.format + (a.compressed ? " · Compressed" : "") + " · " + a.category-name + " · " + a.duration-label + " · " + a.size-label;
+                                font-size: 10px;
+                                color: AppState.fg-muted;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    MonoChip {
+                        horizontal-stretch: 1;
+                        glyph: AppGlyphs.play();
+                        label: AppState.lbl-watch;
+                        active: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 32px;
+                        chip-radius: 8px;
+                        clicked => { AppState.play-asset(a.id); }
+                    }
+                    MonoChip {
+                        label: AppState.lbl-rename;
+                        active: false;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 32px;
+                        chip-radius: 8px;
+                        clicked => { AppState.open-edit-asset(a.id); }
+                    }
+                    MonoChip {
+                        label: "Move";
+                        active: false;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 32px;
+                        chip-radius: 8px;
+                        clicked => { AppState.move-asset-next(a.id); }
+                    }
+                    if AppState.session-delete-enabled: MonoChip {
+                        glyph: KitGlyphs.close();
+                        danger: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 32px;
+                        chip-radius: 8px;
+                        clicked => { AppState.request-delete-asset(a.id); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,162 @@
+import { ScrollView } from "std-widgets.slint";
+import { AppState } from "../state.slint";
+import { Pill, ActionButton, Poster } from "../components.slint";
+
+export component HistoryScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 10px;
+
+    ScrollView {
+        height: 38px;
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: always-off;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Pill {
+                label: AppState.media-text.history-all;
+                active: AppState.history-filter == "all";
+                palette: AppState.media-palette;
+                clicked => { AppState.select-history-filter("all"); }
+            }
+            Pill {
+                label: AppState.media-text.history-downloads;
+                active: AppState.history-filter == "download";
+                palette: AppState.media-palette;
+                clicked => { AppState.select-history-filter("download"); }
+            }
+            Pill {
+                label: AppState.media-text.history-edits;
+                active: AppState.history-filter == "edit";
+                palette: AppState.media-palette;
+                clicked => { AppState.select-history-filter("edit"); }
+            }
+            Pill {
+                label: AppState.media-text.history-splits;
+                active: AppState.history-filter == "split60";
+                palette: AppState.media-palette;
+                clicked => { AppState.select-history-filter("split60"); }
+            }
+            Pill {
+                label: AppState.media-text.history-folders;
+                active: AppState.history-filter == "vault";
+                palette: AppState.media-palette;
+                clicked => { AppState.select-history-filter("vault"); }
+            }
+            Pill {
+                label: AppState.media-text.history-deletions;
+                active: AppState.history-filter == "delete";
+                palette: AppState.media-palette;
+                clicked => { AppState.select-history-filter("delete"); }
+            }
+        }
+    }
+
+    if AppState.history-entries.length == 0: Text {
+        text: AppState.media-text.history-empty;
+        font-size: 13px;
+        color: AppState.fg-muted;
+        horizontal-alignment: center;
+    }
+
+    for h in AppState.history-entries: Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                if h.is-video: Poster {
+                    width: 110px;
+                    height: 62px;
+                    has-thumb: h.has-thumb;
+                    thumb: h.thumb;
+                    duration: h.duration;
+                    palette: AppState.media-palette;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: h.title;
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: AppState.fg-text;
+                        overflow: elide;
+                    }
+                    if h.folder != "": Text {
+                        text: h.folder;
+                        font-size: 11px;
+                        color: AppState.fg-sec;
+                        overflow: elide;
+                    }
+                    if h.meta != "": Text {
+                        text: h.meta;
+                        font-size: 11px;
+                        color: AppState.fg-muted;
+                    }
+                    Text {
+                        text: h.action + " · " + h.created-at;
+                        font-size: 9px;
+                        color: AppState.fg-muted;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            if !h.asset-exists && h.details != "": Text {
+                text: h.details;
+                font-size: 11px;
+                color: AppState.fg-muted;
+                wrap: word-wrap;
+            }
+            if h.source-url != "": Text {
+                text: h.source-url;
+                font-size: 10px;
+                color: AppState.fg-muted;
+                overflow: elide;
+            }
+
+            if h.asset-exists: HorizontalLayout {
+                spacing: 8px;
+                if h.is-video: ActionButton {
+                    label: AppState.media-text.edit;
+                    primary: true;
+                    palette: AppState.media-palette;
+                    clicked => { AppState.open-history-asset(h.asset-id, 6); }
+                }
+                if h.can-split: ActionButton {
+                    label: AppState.media-text.cut60;
+                    palette: AppState.media-palette;
+                    clicked => { AppState.open-history-asset(h.asset-id, 7); }
+                }
+                ActionButton {
+                    label: AppState.media-text.view;
+                    palette: AppState.media-palette;
+                    clicked => { AppState.play-asset(h.asset-id); }
+                }
+            }
+            if h.asset-exists || h.source-url != "": HorizontalLayout {
+                spacing: 8px;
+                if h.source-url != "": ActionButton {
+                    height: 30px;
+                    label: AppState.media-text.copy-link;
+                    palette: AppState.media-palette;
+                    clicked => { AppState.copy-history-link(h.source-url); }
+                }
+                if h.asset-exists: ActionButton {
+                    height: 30px;
+                    label: AppState.media-text.show-folder;
+                    palette: AppState.media-palette;
+                    clicked => { AppState.view-history-asset-in-folder(h.vault-id, h.asset-id); }
+                }
+            }
+        }
+    }
+}

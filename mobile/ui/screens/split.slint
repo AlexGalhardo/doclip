@@ -1,0 +1,157 @@
+import { KitGlyphs, KitTextField } from "@kit";
+import { AppState } from "../state.slint";
+import { ActionButton, Poster, FolderSelect } from "../components.slint";
+import { Symbol } from "../icons.slint";
+
+export component SplitScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 10px;
+
+    // Source card: tap to preview
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        accessible-role: button;
+        accessible-label: AppState.split-source-label;
+        accessible-action-default => { AppState.preview-source(false); }
+
+        TouchArea {
+            clicked => { AppState.preview-source(false); }
+        }
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 12px;
+            Poster {
+                width: 110px;
+                height: 62px;
+                has-thumb: AppState.split-has-thumb;
+                thumb: AppState.split-thumb;
+                palette: AppState.media-palette;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+                Text {
+                    text: AppState.split-source-label;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: AppState.fg-text;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.split-source-meta;
+                    font-size: 11px;
+                    color: AppState.fg-muted;
+                }
+                Text {
+                    text: AppState.split-plan-summary;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: AppState.highlight;
+                }
+            }
+        }
+    }
+
+    Text {
+        text: AppState.media-text.parts-title;
+        font-size: 15px;
+        font-weight: 700;
+        color: AppState.fg-text;
+    }
+    Text {
+        text: AppState.media-text.parts-hint;
+        font-size: 11px;
+        color: AppState.fg-muted;
+        wrap: word-wrap;
+    }
+
+    VerticalLayout {
+        spacing: 6px;
+        for p in AppState.split-parts: Rectangle {
+            height: 50px;
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: AppState.border-line;
+            background: AppState.bg-surface;
+            accessible-role: checkbox;
+            accessible-label: p.file-name;
+            accessible-checkable: true;
+            accessible-checked: p.selected;
+            accessible-action-default => { AppState.toggle-split-part(p.index); }
+
+            TouchArea {
+                clicked => { AppState.toggle-split-part(p.index); }
+            }
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 5px;
+                        border-width: p.selected ? 0px : 1px;
+                        border-color: AppState.border-strong;
+                        background: p.selected ? AppState.highlight : transparent;
+                        if p.selected: Symbol {
+                            glyph: KitGlyphs.check();
+                            size: 14px;
+                            ink: AppState.highlight-fg;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: p.file-name;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: p.selected ? AppState.fg-text : AppState.fg-muted;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: p.range-label;
+                        font-size: 10px;
+                        color: AppState.fg-muted;
+                    }
+                }
+            }
+        }
+    }
+
+    KitTextField {
+        theme: AppState.theme;
+        label: AppState.media-text.base-name;
+        text <=> AppState.split-base-name;
+        edited(_) => { AppState.split-name-edited(); }
+    }
+
+    FolderSelect {
+        label: AppState.media-text.save-to;
+        current: AppState.target-folder-label;
+        open: AppState.target-open;
+        folders: AppState.target-folders;
+        palette: AppState.media-palette;
+        toggle => { AppState.target-open = !AppState.target-open; }
+        picked(id) => { AppState.select-target-vault(id); }
+    }
+
+    ActionButton {
+        height: 50px;
+        primary: true;
+        enabled: !AppState.split-busy && AppState.split-selected-count > 0;
+        label: AppState.split-busy ? AppState.media-text.processing : AppState.split-generate-label;
+        palette: AppState.media-palette;
+        clicked => { AppState.start-split60(); }
+    }
+}

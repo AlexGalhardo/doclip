@@ -1,0 +1,608 @@
+import { KitGlyphs, KitTextField, TextPurpose } from "@kit";
+import { ScrollView } from "std-widgets.slint";
+import { AppState } from "../state.slint";
+import { Requirement, MonoChip } from "../components.slint";
+import { Symbol } from "../icons.slint";
+
+export component LoginScreen inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    background: AppState.bg-canvas;
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding: 20px;
+        spacing: 12px;
+
+        // Top-right EN / PT / ES quick switcher
+        HorizontalLayout {
+            alignment: end;
+            Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: AppState.border-line;
+                background: AppState.bg-surface;
+
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 4px;
+                    MonoChip {
+                        label: "EN";
+                        active: AppState.lang == "en";
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 26px;
+                        chip-radius: 6px;
+                        chip-font-size: 10px;
+                        clicked => { AppState.set-language("en"); }
+                    }
+                    MonoChip {
+                        label: "PT";
+                        active: AppState.lang == "pt";
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 26px;
+                        chip-radius: 6px;
+                        chip-font-size: 10px;
+                        clicked => { AppState.set-language("pt"); }
+                    }
+                    MonoChip {
+                        label: "ES";
+                        active: AppState.lang == "es";
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 26px;
+                        chip-radius: 6px;
+                        chip-font-size: 10px;
+                        clicked => { AppState.set-language("es"); }
+                    }
+                }
+            }
+        }
+
+        // Centered auth flow: Login / Create Account (First Setup) / 5 Backup Codes / Recover
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 2px;
+                    Image {
+                        source: @image-url("../../assets/logo.png");
+                        width: 60px;
+                        height: 60px;
+                        image-fit: contain;
+                    }
+                }
+
+                Text {
+                    text: AppState.auth-mode == "login" ? "Login" :
+                          AppState.auth-mode == "totp" ? "Two-Factor Verification" :
+                          AppState.auth-mode == "register" ? "Create Account" :
+                          AppState.auth-mode == "backup-codes" ? "Backup Codes" : "Recover Account";
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: AppState.fg-text;
+                    horizontal-alignment: center;
+                }
+
+                if AppState.auth-mode == "totp": VerticalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: "Enter the 6-digit code from Google Authenticator (or a backup code).";
+                        font-size: 12px;
+                        color: AppState.fg-muted;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: "6-Digit Authenticator Code";
+                        placeholder: "123456";
+                        text <=> AppState.login-totp-code;
+                    }
+
+                    if AppState.login-error != "": Text {
+                        text: AppState.login-error;
+                        color: #f87171;
+                        font-size: 12px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+
+                    MonoChip {
+                        label: "Verify & Sign In";
+                        active: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 44px;
+                        chip-radius: 6px;
+                        chip-font-size: 14px;
+                        clicked => { AppState.totp-login-submit(); }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: 4px;
+                        TouchArea {
+                            height: 28px;
+                            clicked => { AppState.switch-auth-mode("login"); }
+                            Text {
+                                text: "Back to Login";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                if AppState.auth-mode == "login": VerticalLayout {
+                    spacing: 12px;
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: AppState.lbl-user;
+                        placeholder: "username (4-16 lowercase)";
+                        text <=> AppState.login-username;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                    }
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: AppState.lbl-pass;
+                        placeholder: "";
+                        purpose: TextPurpose.password;
+                        reveal-label: "Show";
+                        hide-label: "Hide";
+                        text <=> AppState.login-password;
+                    }
+
+                    TouchArea {
+                        height: 30px;
+                        clicked => { AppState.login-remember = !AppState.login-remember; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                border-radius: 4px;
+                                border-width: 1px;
+                                border-color: AppState.login-remember ? AppState.highlight : AppState.border-line;
+                                background: AppState.login-remember ? AppState.highlight : AppState.bg-surface;
+                                if AppState.login-remember: Symbol {
+                                    glyph: KitGlyphs.check();
+                                    size: 12px;
+                                    ink: #000000;
+                                }
+                            }
+                            Text {
+                                text: "Remember username & password";
+                                font-size: 12px;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if AppState.login-error != "": Text {
+                        text: AppState.login-error;
+                        color: #f87171;
+                        font-size: 12px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+
+                    MonoChip {
+                        label: "Login";
+                        active: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 44px;
+                        chip-radius: 6px;
+                        chip-font-size: 14px;
+                        clicked => { AppState.login-submit(); }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        padding-top: 4px;
+                        TouchArea {
+                            height: 28px;
+                            clicked => { AppState.switch-auth-mode("register"); }
+                            Text {
+                                text: "Create Account";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: "·";
+                            font-size: 12px;
+                            color: AppState.fg-muted;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            height: 28px;
+                            clicked => { AppState.switch-auth-mode("recover"); }
+                            Text {
+                                text: "Recover Account";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                if AppState.auth-mode == "register": VerticalLayout {
+                    spacing: 10px;
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: AppState.lbl-user + " (lowercase 4-16)";
+                        placeholder: "username";
+                        text <=> AppState.login-username;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                    }
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: AppState.lbl-pass;
+                        placeholder: "Strong password";
+                        purpose: TextPurpose.password;
+                        reveal-label: "Show";
+                        hide-label: "Hide";
+                        text <=> AppState.login-password;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                    }
+
+                    // Live Strong Password Checklist
+                    Rectangle {
+                        border-radius: 5px;
+                        border-width: 1px;
+                        border-color: AppState.border-line;
+                        background: AppState.bg-surface;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            Requirement {
+                                label: "Min 8 characters";
+                                met: AppState.pw-has-len;
+                                met-color: AppState.highlight;
+                                unmet-color: AppState.fg-muted;
+                            }
+                            Requirement {
+                                label: "1 uppercase letter (A-Z)";
+                                met: AppState.pw-has-upper;
+                                met-color: AppState.highlight;
+                                unmet-color: AppState.fg-muted;
+                            }
+                            Requirement {
+                                label: "1 lowercase letter (a-z)";
+                                met: AppState.pw-has-lower;
+                                met-color: AppState.highlight;
+                                unmet-color: AppState.fg-muted;
+                            }
+                            Requirement {
+                                label: "1 number (0-9)";
+                                met: AppState.pw-has-digit;
+                                met-color: AppState.highlight;
+                                unmet-color: AppState.fg-muted;
+                            }
+                            Requirement {
+                                label: "1 special character (!@#$%...)";
+                                met: AppState.pw-has-special;
+                                met-color: AppState.highlight;
+                                unmet-color: AppState.fg-muted;
+                            }
+                        }
+                    }
+
+                    if AppState.login-error != "": Text {
+                        text: AppState.login-error;
+                        color: #f87171;
+                        font-size: 12px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+
+                    MonoChip {
+                        label: "Create Account";
+                        active: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 44px;
+                        chip-radius: 6px;
+                        chip-font-size: 14px;
+                        clicked => { AppState.register-submit(); }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        padding-top: 4px;
+                        TouchArea {
+                            height: 28px;
+                            clicked => { AppState.switch-auth-mode("login"); }
+                            Text {
+                                text: "Login";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: "·";
+                            font-size: 12px;
+                            color: AppState.fg-muted;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            height: 28px;
+                            clicked => { AppState.switch-auth-mode("recover"); }
+                            Text {
+                                text: "Recover Account";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                if AppState.auth-mode == "backup-codes": Rectangle {
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: AppState.highlight;
+                    background: AppState.bg-surface;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+
+                        Text {
+                            text: AppState.lbl-backup-title;
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: AppState.highlight;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: AppState.lbl-backup-hint;
+                            font-size: 11px;
+                            color: AppState.fg-sec;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+
+                        for code[idx] in AppState.generated-backup-codes: Rectangle {
+                            height: 36px;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: AppState.border-strong;
+                            background: AppState.bg-surface-2;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                alignment: space-between;
+                                Text {
+                                    text: "#" + (idx + 1);
+                                    font-size: 11px;
+                                    color: AppState.fg-muted;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: code;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: AppState.highlight;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        MonoChip {
+                            label: "Copy All 5 Backup Codes";
+                            active: false;
+                            dark-mode: AppState.dark-mode;
+                            chip-height: 38px;
+                            chip-radius: 9px;
+                            chip-font-size: 12px;
+                            clicked => { AppState.copy-backup-codes(); }
+                        }
+
+                        MonoChip {
+                            label: "Continue to DoClip";
+                            active: true;
+                            dark-mode: AppState.dark-mode;
+                            chip-height: 44px;
+                            chip-radius: 10px;
+                            chip-font-size: 13px;
+                            clicked => { AppState.finish-backup-codes(); }
+                        }
+                    }
+                }
+
+                if AppState.auth-mode == "recover": VerticalLayout {
+                    spacing: 10px;
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: AppState.lbl-user;
+                        placeholder: "username";
+                        text <=> AppState.login-username;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                    }
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: "Backup Code (XXXX-XXXX)";
+                        placeholder: "ABCD-1234";
+                        text <=> AppState.recover-backup-code;
+                    }
+
+                    KitTextField {
+                        theme: AppState.theme;
+                        label: "New Strong Password";
+                        placeholder: "";
+                        purpose: TextPurpose.password;
+                        reveal-label: "Show";
+                        hide-label: "Hide";
+                        text <=> AppState.login-password;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                    }
+
+                    Rectangle {
+                        border-radius: 5px;
+                        border-width: 1px;
+                        border-color: AppState.border-line;
+                        background: AppState.bg-surface;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: start;
+                                Requirement {
+                                    label: "Min 8 characters";
+                                    met: AppState.pw-has-len;
+                                    text-size: 10px;
+                                    met-color: AppState.highlight;
+                                    unmet-color: AppState.fg-muted;
+                                }
+                                Requirement {
+                                    label: "A-Z";
+                                    met: AppState.pw-has-upper;
+                                    text-size: 10px;
+                                    met-color: AppState.highlight;
+                                    unmet-color: AppState.fg-muted;
+                                }
+                                Requirement {
+                                    label: "a-z";
+                                    met: AppState.pw-has-lower;
+                                    text-size: 10px;
+                                    met-color: AppState.highlight;
+                                    unmet-color: AppState.fg-muted;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: start;
+                                Requirement {
+                                    label: "0-9";
+                                    met: AppState.pw-has-digit;
+                                    text-size: 10px;
+                                    met-color: AppState.highlight;
+                                    unmet-color: AppState.fg-muted;
+                                }
+                                Requirement {
+                                    label: "Special char";
+                                    met: AppState.pw-has-special;
+                                    text-size: 10px;
+                                    met-color: AppState.highlight;
+                                    unmet-color: AppState.fg-muted;
+                                }
+                            }
+                        }
+                    }
+
+                    if AppState.login-error != "": Text {
+                        text: AppState.login-error;
+                        color: #f87171;
+                        font-size: 12px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+
+                    MonoChip {
+                        label: "Recover Account";
+                        active: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 44px;
+                        chip-radius: 6px;
+                        chip-font-size: 13px;
+                        clicked => { AppState.recover-submit(); }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        padding-top: 4px;
+                        TouchArea {
+                            height: 28px;
+                            clicked => { AppState.switch-auth-mode("login"); }
+                            Text {
+                                text: "Login";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: "·";
+                            font-size: 12px;
+                            color: AppState.fg-muted;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            height: 28px;
+                            clicked => { AppState.switch-auth-mode("register"); }
+                            Text {
+                                text: "Create Account";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: AppState.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom theme toggle + Build version
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            padding-bottom: 4px;
+
+            HorizontalLayout {
+                alignment: center;
+                MonoChip {
+                    label: AppState.dark-mode ? "Light Theme" : "Dark Theme";
+                    active: false;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 30px;
+                    chip-radius: 8px;
+                    chip-font-size: 11px;
+                    clicked => { AppState.toggle-theme(); }
+                }
+            }
+
+            Text {
+                text: "Build " + AppState.app-version;
+                font-size: 11px;
+                color: AppState.fg-muted;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

@@ -308,9 +308,9 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onDownloadPro
 ) {
     let label_str = env.get_string(&label).map(String::from).unwrap_or_default();
     on_window(move |ui| {
-        ui.set_download_stage(stage);
-        ui.set_download_progress(percent);
-        ui.set_download_progress_label(label_str.into());
+        ui.app().set_download_stage(stage);
+        ui.app().set_download_progress(percent);
+        ui.app().set_download_progress_label(label_str.into());
     });
 }
 
@@ -341,8 +341,8 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onStatusMessa
     if let Ok(msg) = env.get_string(&message).map(String::from) {
         let err_flag = is_error != 0;
         on_window(move |ui| {
-            ui.set_status_is_error(err_flag);
-            ui.set_status_message(msg.into());
+            ui.app().set_status_is_error(err_flag);
+            ui.app().set_status_message(msg.into());
         });
     }
 }
@@ -365,7 +365,7 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onBackKey(
     _env: JNIEnv<'_>,
     _activity: JObject<'_>,
 ) {
-    on_window(|ui| ui.invoke_back());
+    on_window(|ui| ui.app().invoke_back());
 }
 
 #[unsafe(no_mangle)]
@@ -378,8 +378,8 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onSafeInsetsC
     let top = f32::from(u16::try_from(top_dp.max(0)).unwrap_or(0));
     let bottom = f32::from(u16::try_from(bottom_dp.max(0)).unwrap_or(0));
     on_window(move |ui| {
-        ui.set_safe_inset_top(top);
-        ui.set_safe_inset_bottom(bottom);
+        ui.app().set_safe_inset_top(top);
+        ui.app().set_safe_inset_bottom(bottom);
     });
 }
 
@@ -475,8 +475,8 @@ fn android_main(app: AndroidApp) {
     slint::android::init(app.clone()).expect("inicializar Slint no Android");
     let window = DoClipWindow::new().expect("criar janela DoClip");
     // Safe non-fullscreen defaults from frame 0 before JNI WindowInsets callback fires
-    window.set_safe_inset_top(42.0);
-    window.set_safe_inset_bottom(56.0);
+    window.app().set_safe_inset_top(42.0);
+    window.app().set_safe_inset_bottom(56.0);
     mobile::run(
         window,
         directory.join("doclip.sqlite"),

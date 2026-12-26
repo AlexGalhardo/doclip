@@ -1,0 +1,150 @@
+export struct VaultItemData {
+    id: int,
+    name: string,
+    path: string,
+    count-label: string,
+    size-label: string,
+    selected: bool,
+    has-cover: bool,
+    cover-image: image,
+}
+
+export struct CategoryItemData {
+    id: int,
+    name: string,
+    selected: bool,
+}
+
+export struct AssetItemData {
+    id: int,
+    title: string,
+    subtitle: string,
+    vault-name: string,
+    category-name: string,
+    size-label: string,
+    duration-label: string,
+    created-at: string,
+    format: string,
+    compressed: bool,
+}
+
+export struct HistoryItemData {
+    id: int,
+    action: string,
+    title: string,
+    details: string,
+    source-url: string,
+    asset-id: int,
+    vault-id: int,
+    asset-exists: bool,
+    created-at: string,
+    folder: string,
+    meta: string,
+    duration: string,
+    is-video: bool,
+    can-split: bool,
+    has-thumb: bool,
+    thumb: image,
+}
+
+export struct SplitPartData {
+    index: int,
+    index-label: string,
+    file-name: string,
+    range-label: string,
+    selected: bool,
+}
+
+export struct MediaCardData {
+    id: int,
+    title: string,
+    folder: string,
+    duration: string,
+    has-thumb: bool,
+    thumb: image,
+}
+
+export struct ReportText {
+    title: string,
+    description: string,
+    on: string,
+    off: string,
+    token-label: string,
+    token-placeholder: string,
+    token-saved: string,
+    save: string,
+    remove: string,
+    test: string,
+    hint: string,
+    recent: string,
+    none: string,
+    action: string,
+    prompt: string,
+}
+
+export struct ReportItemData {
+    line: string,
+    url: string,
+    action: string,
+}
+
+export struct FilterChipData {
+    id: int,
+    name: string,
+    active: bool,
+}
+
+// Localized strings of the media screens and the mini player, filled by `screens::media_text`.
+export struct MediaText {
+    edit-subtitle: string,
+    split-subtitle: string,
+    search: string,
+    upload: string,
+    only-long: string,
+    empty: string,
+    trim-title: string,
+    change: string,
+    fullscreen: string,
+    start: string,
+    end: string,
+    original: string,
+    crop-note: string,
+    new-name: string,
+    save-to: string,
+    processing: string,
+    base-name: string,
+    parts-title: string,
+    parts-hint: string,
+    history-all: string,
+    history-downloads: string,
+    history-edits: string,
+    history-splits: string,
+    history-folders: string,
+    history-deletions: string,
+    history-empty: string,
+    edit: string,
+    cut60: string,
+    view: string,
+    copy-link: string,
+    show-folder: string,
+    refresh: string,
+    play: string,
+    pause: string,
+    stop: string,
+    expand: string,
+}
+
+// Reusable compact monochrome pill/chip button matching DoClip v0.8.0 FigCraft design
+// Accent chosen in Settings; the colors come from `AccentColor` in `shared/domain.rs`.
+export struct AccentOption {
+    code: string,
+    name: string,
+    dark: color,
+    dark-on: color,
+    dark-soft: color,
+    dark-outline: color,
+    light: color,
+    light-on: color,
+    light-soft: color,
+    light-outline: color,
+}

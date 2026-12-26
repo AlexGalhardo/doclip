@@ -515,17 +515,17 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     let bridge: Rc<dyn PlatformBridge> = Rc::<FakeDownloads>::clone(&downloads);
     let wired = wire(&window, backend.clone(), &bridge);
     let expect_success = |action: &str| {
-        let message = window.get_status_message();
-        assert!(!window.get_status_is_error(), "{action}: {message}");
+        let message = window.app().get_status_message();
+        assert!(!window.app().get_status_is_error(), "{action}: {message}");
         assert!(!message.is_empty(), "{action} reports nothing");
-        window.set_status_message("".into());
+        window.app().set_status_message("".into());
     };
 
-    window.invoke_create_category("ui category".into());
+    window.app().invoke_create_category("ui category".into());
     expect_success("create category");
     let created = category("UI CATEGORY").expect("created category");
 
-    window.invoke_save_edit_asset(
+    window.app().invoke_save_edit_asset(
         ui_id(asset_id),
         "renamed_clip".into(),
         "renamed_clip".into(),
@@ -533,60 +533,69 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     expect_success("rename asset");
     assert_eq!(asset().expect("asset").title, "renamed_clip");
 
-    window.invoke_move_asset_next(ui_id(asset_id));
+    window.app().invoke_move_asset_next(ui_id(asset_id));
     expect_success("move asset");
     assert_ne!(asset().expect("asset").vault_id, first.id);
 
-    window.invoke_select_category(ui_id(created.id));
-    window.invoke_select_vault(ui_id(first.id));
-    window.invoke_open_manage_modal("folders".into());
-    window.invoke_manage_rename_vault("renamed_list".into());
+    window.app().invoke_select_category(ui_id(created.id));
+    window.app().invoke_select_vault(ui_id(first.id));
+    window.app().invoke_open_manage_modal("folders".into());
+    window
+        .app()
+        .invoke_manage_rename_vault("renamed_list".into());
     expect_success("rename playlist");
     assert_eq!(vault("renamed_list").expect("renamed").id, first.id);
-    window.invoke_manage_move_vault_items();
+    window.app().invoke_manage_move_vault_items();
     expect_success("move playlist items");
-    window.invoke_clear_playlist_cover(ui_id(first.id));
+    window.app().invoke_clear_playlist_cover(ui_id(first.id));
     expect_success("clear cover");
 
-    window.invoke_manage_rename_cat("ui renamed".into());
+    window.app().invoke_manage_rename_cat("ui renamed".into());
     expect_success("rename category");
     assert_eq!(category("UI RENAMED").expect("renamed").id, created.id);
-    window.invoke_manage_move_cat_items();
+    window.app().invoke_manage_move_cat_items();
     expect_success("move category items");
 
-    window.invoke_toggle_session_delete();
-    window.invoke_manage_delete_cat(true);
+    window.app().invoke_toggle_session_delete();
+    window.app().invoke_manage_delete_cat(true);
     expect_success("delete category");
     assert!(category("UI RENAMED").is_none());
-    window.invoke_manage_delete_vault(true);
+    window.app().invoke_manage_delete_vault(true);
     expect_success("delete playlist");
     assert!(vault("renamed_list").is_none());
 
     // A download is saved where it was written, not in the folder selected when it ends.
     let target = vault("second_list").expect("second playlist");
-    window.invoke_create_category("chosen category".into());
+    window
+        .app()
+        .invoke_create_category("chosen category".into());
     expect_success("create the download category");
     let chosen = category("CHOSEN CATEGORY").expect("chosen category");
-    window.invoke_select_vault(ui_id(target.id));
-    window.invoke_select_category(ui_id(chosen.id));
-    window.invoke_select_tab(1);
-    window.set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
-    window.set_download_name("late_download".into());
-    window.invoke_start_download();
+    window.app().invoke_select_vault(ui_id(target.id));
+    window.app().invoke_select_category(ui_id(chosen.id));
+    window.app().invoke_select_tab(1);
+    window
+        .app()
+        .set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
+    window.app().set_download_name("late_download".into());
+    window.app().invoke_start_download();
     expect_success("start download");
-    assert_eq!(window.get_download_stage(), 1);
-    window.invoke_start_download();
-    assert!(window.get_status_is_error(), "a second download must wait");
+    assert_eq!(window.app().get_download_stage(), 1);
+    window.app().invoke_start_download();
+    assert!(
+        window.app().get_status_is_error(),
+        "a second download must wait"
+    );
     assert_eq!(downloads.folders.borrow().len(), 1);
-    window.set_status_is_error(false);
+    window.app().set_status_is_error(false);
     let folder = downloads.folders.borrow()[0].clone();
-    window.invoke_select_vault(0);
-    window.invoke_select_category(0);
+    window.app().invoke_select_vault(0);
+    window.app().invoke_select_category(0);
 
     let finish = |name: &str| {
         let file = std::path::Path::new(&folder).join(format!("{name}.mp4"));
         std::fs::write(&file, [0_u8; 32]).expect("downloaded file");
-        window.set_download_stage(0);
+        window.app().set_download_stage(0);
         let payload = serde_json::json!({
             "title": name,
             "file_name": format!("{name}.mp4"),
@@ -606,22 +615,25 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
 
     // Refused because of its name: the leftover goes away, a library file never does.
     let leftover = finish("bad");
-    assert!(window.get_status_is_error());
+    assert!(window.app().get_status_is_error());
     assert!(!leftover.exists());
     finish("late_download");
-    assert!(window.get_status_is_error());
+    assert!(window.app().get_status_is_error());
     assert!(saved.exists());
 
-    window.set_status_is_error(false);
-    window.invoke_confirm_delete_asset(ui_id(late.id));
+    window.app().set_status_is_error(false);
+    window.app().invoke_confirm_delete_asset(ui_id(late.id));
     expect_success("delete asset");
     assert!(!saved.exists());
-    window.invoke_confirm_delete_asset(ui_id(late.id));
-    assert!(window.get_status_is_error(), "a failed deletion is shown");
-    assert!(!window.get_status_message().is_empty());
+    window.app().invoke_confirm_delete_asset(ui_id(late.id));
+    assert!(
+        window.app().get_status_is_error(),
+        "a failed deletion is shown"
+    );
+    assert!(!window.app().get_status_message().is_empty());
 
     // Deletion was turned on above; the next session starts protected again.
-    assert!(window.get_session_delete_enabled());
-    window.invoke_logout();
-    assert!(!window.get_session_delete_enabled());
+    assert!(window.app().get_session_delete_enabled());
+    window.app().invoke_logout();
+    assert!(!window.app().get_session_delete_enabled());
 }

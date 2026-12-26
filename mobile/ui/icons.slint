@@ -1,0 +1,40 @@
+import { IconGlyph, KitIcon } from "@kit";
+
+// Shapes the Slint Kit set lacks, on its 24-unit grid.
+export global AppGlyphs {
+    public pure function play() -> IconGlyph { return { stroke: "", fill: "M 6 3 L 21 12 L 6 21 Z", viewbox: 24 }; }
+    public pure function pause() -> IconGlyph { return { stroke: "", fill: "M 5 3 L 10 3 L 10 21 L 5 21 Z M 14 3 L 19 3 L 19 21 L 14 21 Z", viewbox: 24 }; }
+    public pure function note() -> IconGlyph { return { stroke: "M 9 18 L 9 5 L 20 3 L 20 16 M 9 18 C 9 22 3 22 3 18 C 3 14 9 14 9 18 Z M 20 16 C 20 20 14 20 14 16 C 14 12 20 12 20 16 Z", fill: "", viewbox: 24 }; }
+    public pure function scissors() -> IconGlyph { return { stroke: "M 9 6 C 9 10 3 10 3 6 C 3 2 9 2 9 6 Z M 9 18 C 9 22 3 22 3 18 C 3 14 9 14 9 18 Z M 20 4 L 8.1 15.9 M 14.5 14.5 L 20 20 M 8.1 8.1 L 12 12", fill: "", viewbox: 24 }; }
+    public pure function refresh() -> IconGlyph { return { stroke: "M 20 12 C 20 22.6 4 22.6 4 12 C 4 3 15 1 19 7 M 19 2.5 L 19 7 L 14.5 7", fill: "", viewbox: 24 }; }
+    public pure function circle() -> IconGlyph { return { stroke: "M 21 12 C 21 24 3 24 3 12 C 3 0 21 0 21 12 Z", fill: "", viewbox: 24 }; }
+    public pure function contrast() -> IconGlyph { return { stroke: "M 21 12 C 21 24 3 24 3 12 C 3 0 21 0 21 12 Z", fill: "M 12 3 C 0 3 0 21 12 21 Z", viewbox: 24 }; }
+    public pure function camera() -> IconGlyph { return { stroke: "M 4 4 L 20 4 L 20 20 L 4 20 Z M 16 12 C 16 17.3 8 17.3 8 12 C 8 6.7 16 6.7 16 12 Z", fill: "", viewbox: 24 }; }
+    public pure function person() -> IconGlyph { return { stroke: "M 16 8 C 16 13.3 8 13.3 8 8 C 8 2.7 16 2.7 16 8 Z M 4 21 C 4 14 20 14 20 21", fill: "", viewbox: 24 }; }
+    public pure function arrow-up() -> IconGlyph { return { stroke: "M 12 20 L 12 4 M 5 11 L 12 4 L 19 11", fill: "", viewbox: 24 }; }
+    public pure function more() -> IconGlyph { return { stroke: "", fill: "M 7 12 C 7 14.7 3 14.7 3 12 C 3 9.3 7 9.3 7 12 Z M 14 12 C 14 14.7 10 14.7 10 12 C 10 9.3 14 9.3 14 12 Z M 21 12 C 21 14.7 17 14.7 17 12 C 17 9.3 21 9.3 21 12 Z", viewbox: 24 }; }
+}
+
+// An icon centered in the space it gets. Icons are drawn because the Android font has no glyph for
+// many symbol characters and shows an empty box instead.
+export component Symbol inherits Rectangle {
+    in property <IconGlyph> glyph;
+    in property <length> size: 12px;
+    in property <color> ink;
+
+    min-width: root.size;
+    min-height: root.size;
+    preferred-width: root.size;
+    preferred-height: root.size;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    KitIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        glyph: root.glyph;
+        ink: root.ink;
+    }
+}

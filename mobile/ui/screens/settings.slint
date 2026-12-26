@@ -1,0 +1,578 @@
+import { ButtonIntent, ControlWidth, KitButton, KitGlyphs, KitTextField, TextPurpose } from "@kit";
+import { AppState } from "../state.slint";
+import { AccentTile, MonoChip } from "../components.slint";
+import { Symbol } from "../icons.slint";
+
+export component SettingsScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    // 1. Language (i18n)
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: "Language (i18n)";
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: "English";
+                    active: AppState.lang == "en";
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 34px;
+                    chip-radius: 8px;
+                    clicked => { AppState.set-language("en"); }
+                }
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: "Português";
+                    active: AppState.lang == "pt";
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 34px;
+                    chip-radius: 8px;
+                    clicked => { AppState.set-language("pt"); }
+                }
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: "Español";
+                    active: AppState.lang == "es";
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 34px;
+                    chip-radius: 8px;
+                    clicked => { AppState.set-language("es"); }
+                }
+            }
+        }
+    }
+
+    // 1b. Auto-logout inactivity timer dropdown
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: AppState.lbl-auto-logout-title;
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+            }
+            Text {
+                text: AppState.lbl-auto-logout-desc;
+                font-size: 11px;
+                color: AppState.fg-muted;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                height: 40px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: AppState.auto-logout-dropdown-open ? AppState.accent-mono : AppState.border-strong;
+                background: AppState.bg-surface-2;
+                TouchArea {
+                    clicked => {
+                        AppState.auto-logout-dropdown-open = !AppState.auto-logout-dropdown-open;
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: space-between;
+                    Text {
+                        text: AppState.auto-logout-mins == 0 ? AppState.lbl-auto-logout-never :
+                              AppState.auto-logout-mins == 5 ? AppState.lbl-auto-logout-5m :
+                              AppState.auto-logout-mins == 15 ? AppState.lbl-auto-logout-15m :
+                              AppState.auto-logout-mins == 30 ? AppState.lbl-auto-logout-30m :
+                              AppState.lbl-auto-logout-60m;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: AppState.fg-text;
+                        vertical-alignment: center;
+                    }
+                    Symbol {
+                        glyph: AppState.auto-logout-dropdown-open ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                        size: 12px;
+                        ink: AppState.fg-muted;
+                    }
+                }
+            }
+            if AppState.auto-logout-dropdown-open: Rectangle {
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: AppState.accent-mono;
+                background: AppState.bg-surface-2;
+                VerticalLayout {
+                    padding: 4px;
+                    spacing: 3px;
+                    MonoChip {
+                        label: AppState.lbl-auto-logout-never;
+                        active: AppState.auto-logout-mins == 0;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 7px;
+                        clicked => { AppState.set-auto-logout-mins(0); }
+                    }
+                    MonoChip {
+                        label: AppState.lbl-auto-logout-5m;
+                        active: AppState.auto-logout-mins == 5;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 7px;
+                        clicked => { AppState.set-auto-logout-mins(5); }
+                    }
+                    MonoChip {
+                        label: AppState.lbl-auto-logout-15m;
+                        active: AppState.auto-logout-mins == 15;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 7px;
+                        clicked => { AppState.set-auto-logout-mins(15); }
+                    }
+                    MonoChip {
+                        label: AppState.lbl-auto-logout-30m;
+                        active: AppState.auto-logout-mins == 30;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 7px;
+                        clicked => { AppState.set-auto-logout-mins(30); }
+                    }
+                    MonoChip {
+                        label: AppState.lbl-auto-logout-60m;
+                        active: AppState.auto-logout-mins == 60;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 34px;
+                        chip-radius: 7px;
+                        clicked => { AppState.set-auto-logout-mins(60); }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Session Delete Guard
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: "Allow deleting items in this session?";
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+            }
+            Text {
+                text: AppState.session-delete-enabled ? "Enabled (Delete buttons visible)" : "Disabled · Protected (default)";
+                font-size: 11px;
+                font-weight: 700;
+                color: AppState.session-delete-enabled ? #f87171 : AppState.highlight;
+            }
+            MonoChip {
+                label: AppState.session-delete-enabled ? "Disable deletion for this session" : "Enable deletion for this session";
+                active: false;
+                danger: AppState.session-delete-enabled;
+                dark-mode: AppState.dark-mode;
+                chip-height: 36px;
+                chip-radius: 8px;
+                clicked => { AppState.toggle-session-delete(); }
+            }
+        }
+    }
+
+    // 3. Appearance & UI Scale
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: "Appearance & UI Scale (" + AppState.zoom-pct + "%)";
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+            }
+            Text {
+                text: "Pure Black & White monochrome · Non-fullscreen safe area";
+                font-size: 11px;
+                color: AppState.fg-muted;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: "80%";
+                    active: AppState.zoom-pct == 80;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 34px;
+                    chip-radius: 8px;
+                    clicked => { AppState.set-zoom-pct(80); }
+                }
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: "100%";
+                    active: AppState.zoom-pct == 100;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 34px;
+                    chip-radius: 8px;
+                    clicked => { AppState.set-zoom-pct(100); }
+                }
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: "120%";
+                    active: AppState.zoom-pct == 120;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 34px;
+                    chip-radius: 8px;
+                    clicked => { AppState.set-zoom-pct(120); }
+                }
+            }
+            Text {
+                text: AppState.lbl-accent-title;
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+            }
+            Text {
+                text: AppState.lbl-accent-desc;
+                font-size: 11px;
+                color: AppState.fg-muted;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                height: 132px;
+                for option[i] in AppState.accent-options: AccentTile {
+                    x: mod(i, 3) * (self.width + 6px);
+                    y: floor(i / 3) * (self.height + 6px);
+                    width: (parent.width - 12px) / 3;
+                    height: 63px;
+                    label: option.name;
+                    swatch: AppState.dark-mode ? option.dark : option.light;
+                    active: option.code == AppState.accent.code;
+                    idle-border: AppState.border-line;
+                    fg: AppState.fg-text;
+                    clicked => { AppState.set-accent(option.code); }
+                }
+            }
+            MonoChip {
+                label: AppState.dark-mode ? "Switch to Light Theme" : "Switch to Dark Theme";
+                active: false;
+                dark-mode: AppState.dark-mode;
+                chip-height: 36px;
+                chip-radius: 8px;
+                clicked => { AppState.toggle-theme(); }
+            }
+        }
+    }
+
+    // Two-Factor Authentication (100% Offline TOTP)
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.totp-enabled || AppState.totp-setup-open ? AppState.highlight : AppState.border-line;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: "Two-Factor Authentication (2FA — Optional, 100% Offline)";
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: AppState.totp-enabled
+                    ? "@" + AppState.current-user + " · Enabled (Google Authenticator / TOTP)"
+                    : "@" + AppState.current-user + " · Disabled by default (optional). Protect your signed-in account 100% offline with Google Authenticator, Aegis, or Authy.";
+                font-size: 11px;
+                color: AppState.totp-enabled ? AppState.highlight : AppState.fg-muted;
+                wrap: word-wrap;
+            }
+            if !AppState.totp-enabled && !AppState.totp-setup-open: MonoChip {
+                label: "Set Up 2FA (QR Code)";
+                active: true;
+                dark-mode: AppState.dark-mode;
+                chip-height: 38px;
+                chip-radius: 8px;
+                clicked => { AppState.totp-start-setup(); }
+            }
+            if AppState.totp-setup-open: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 176px;
+                        height: 176px;
+                        border-radius: 8px;
+                        background: #ffffff;
+                        Image {
+                            source: AppState.totp-qr-image;
+                            width: 164px;
+                            height: 164px;
+                            x: 6px;
+                            y: 6px;
+                            image-fit: contain;
+                        }
+                    }
+                }
+                Text {
+                    text: "Manual setup key: " + AppState.totp-manual-key;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: AppState.fg-text;
+                    wrap: word-wrap;
+                }
+                MonoChip {
+                    label: "Copy Setup Key";
+                    active: false;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 34px;
+                    chip-radius: 8px;
+                    clicked => { AppState.totp-copy-key(); }
+                }
+                KitTextField {
+                    theme: AppState.theme;
+                    label: "6-Digit Authenticator Code";
+                    placeholder: "123456";
+                    text <=> AppState.totp-verify-code;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    MonoChip {
+                        horizontal-stretch: 1;
+                        label: "Verify & Enable";
+                        active: true;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 36px;
+                        chip-radius: 8px;
+                        clicked => { AppState.totp-confirm-setup(); }
+                    }
+                    MonoChip {
+                        label: "Cancel";
+                        active: false;
+                        dark-mode: AppState.dark-mode;
+                        chip-height: 36px;
+                        chip-radius: 8px;
+                        clicked => { AppState.totp-cancel-setup(); }
+                    }
+                }
+            }
+            if AppState.totp-enabled: VerticalLayout {
+                spacing: 8px;
+                KitTextField {
+                    theme: AppState.theme;
+                    label: "Password or 6-digit code";
+                    placeholder: "Enter password or 2FA code";
+                    purpose: TextPurpose.password;
+                    text <=> AppState.totp-disable-input;
+                }
+                MonoChip {
+                    label: "Disable 2FA";
+                    active: false;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 36px;
+                    chip-radius: 8px;
+                    clicked => { AppState.totp-disable(); }
+                }
+            }
+        }
+    }
+
+    // Automatic error reports
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: AppState.report-text.title;
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: AppState.report-text.description;
+                font-size: 11px;
+                color: AppState.fg-muted;
+                wrap: word-wrap;
+            }
+            MonoChip {
+                label: AppState.error-reports-enabled ? AppState.report-text.on : AppState.report-text.off;
+                active: AppState.error-reports-enabled;
+                dark-mode: AppState.dark-mode;
+                chip-height: 36px;
+                chip-radius: 8px;
+                clicked => { AppState.toggle-error-reports(); }
+            }
+            KitTextField {
+                theme: AppState.theme;
+                label: AppState.report-text.token-label;
+                placeholder: AppState.report-has-token ? AppState.report-text.token-saved : AppState.report-text.token-placeholder;
+                purpose: TextPurpose.password;
+                text <=> AppState.report-token;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: AppState.report-text.save;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 36px;
+                    chip-radius: 8px;
+                    clicked => { AppState.save-report-token(); }
+                }
+                MonoChip {
+                    horizontal-stretch: 1;
+                    label: AppState.report-testing ? "…" : AppState.report-text.test;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 36px;
+                    chip-radius: 8px;
+                    clicked => {
+                        if (!AppState.report-testing) {
+                            AppState.test-report-token();
+                        }
+                    }
+                }
+                if AppState.report-has-token: MonoChip {
+                    horizontal-stretch: 1;
+                    label: AppState.report-text.remove;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 36px;
+                    chip-radius: 8px;
+                    clicked => { AppState.remove-report-token(); }
+                }
+            }
+            Text {
+                text: AppState.report-text.hint;
+                font-size: 11px;
+                color: AppState.fg-muted;
+                wrap: word-wrap;
+            }
+            Text {
+                text: AppState.report-text.recent;
+                font-size: 12px;
+                font-weight: 700;
+                color: AppState.fg-text;
+            }
+            if AppState.report-items.length == 0: Text {
+                text: AppState.report-text.none;
+                font-size: 11px;
+                color: AppState.fg-muted;
+            }
+            for item in AppState.report-items: VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: item.line;
+                    font-size: 11px;
+                    color: AppState.fg-text;
+                    wrap: word-wrap;
+                }
+                if item.url != "": MonoChip {
+                    label: item.action;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 32px;
+                    chip-radius: 8px;
+                    clicked => { AppState.open-report(item.url); }
+                }
+            }
+        }
+    }
+
+    // 4. Auto-Upgrade
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 10px;
+            alignment: space-between;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                Text {
+                    text: "Auto-Upgrade";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: AppState.fg-text;
+                }
+                Text {
+                    text: "Build " + AppState.build-display + " · Synced with GitHub Releases";
+                    font-size: 11px;
+                    color: AppState.fg-muted;
+                }
+            }
+            MonoChip {
+                label: AppState.auto-upgrade ? "ON" : "OFF";
+                active: AppState.auto-upgrade;
+                dark-mode: AppState.dark-mode;
+                chip-height: 34px;
+                chip-radius: 8px;
+                clicked => { AppState.toggle-auto-upgrade(); }
+            }
+        }
+    }
+
+    // 5. Built-in On-Device yt-dlp Engine (Standalone APK)
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.border-line;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: "Built-in yt-dlp Engine (On-Device)";
+                font-size: 14px;
+                font-weight: 700;
+                color: AppState.fg-text;
+            }
+            Text {
+                text: "Embedded CPython 3.12 + QuickJS + FFmpeg + yt-dlp ARM64. Downloads work standalone on Wi-Fi or 4G/5G.";
+                font-size: 11px;
+                color: AppState.fg-muted;
+                wrap: word-wrap;
+            }
+            KitButton {
+                theme: AppState.theme;
+                intent: ButtonIntent.primary;
+                control-width: ControlWidth.fill;
+                text: "Update Built-in yt-dlp";
+                activated => { AppState.update-ytdlp(); }
+            }
+        }
+    }
+
+    Text {
+        text: "Safe-Area Mode Active · Respects Camera Cutout & Native Nav Bar";
+        font-size: 10px;
+        font-weight: 600;
+        color: AppState.fg-muted;
+        horizontal-alignment: center;
+    }
+}

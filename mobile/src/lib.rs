@@ -20,6 +20,15 @@ pub mod telemetry;
 
 slint::include_modules!();
 
+impl DoClipWindow {
+    /// What the screens show and the actions they ask for.
+    #[must_use]
+    pub fn app(&self) -> AppState<'_> {
+        use slint::ComponentHandle as _;
+        self.global::<AppState>()
+    }
+}
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BUILD_TAG: &str = env!("DOCLIP_BUILD_TAG");
 pub const BUILD_DISPLAY: &str = env!("DOCLIP_BUILD_DISPLAY");

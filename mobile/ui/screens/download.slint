@@ -1,0 +1,438 @@
+import { ButtonIntent, ControlWidth, KitButton, KitGlyphs, KitTextField } from "@kit";
+import { AppState } from "../state.slint";
+import { MonoChip } from "../components.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+
+export component DownloadScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    // 5-Platform 1-Tap Switcher
+    HorizontalLayout {
+        spacing: 5px;
+        MonoChip {
+            horizontal-stretch: 1;
+            label: "YouTube";
+            active: AppState.active-tab == 1;
+            dark-mode: AppState.dark-mode;
+            chip-height: 32px;
+            chip-radius: 8px;
+            clicked => { AppState.select-tab(1); }
+        }
+        MonoChip {
+            horizontal-stretch: 1;
+            label: "X.com";
+            active: AppState.active-tab == 2;
+            dark-mode: AppState.dark-mode;
+            chip-height: 32px;
+            chip-radius: 8px;
+            clicked => { AppState.select-tab(2); }
+        }
+        MonoChip {
+            horizontal-stretch: 1;
+            label: "Reddit";
+            active: AppState.active-tab == 3;
+            dark-mode: AppState.dark-mode;
+            chip-height: 32px;
+            chip-radius: 8px;
+            clicked => { AppState.select-tab(3); }
+        }
+        MonoChip {
+            horizontal-stretch: 1;
+            label: "IG";
+            active: AppState.active-tab == 4;
+            dark-mode: AppState.dark-mode;
+            chip-height: 32px;
+            chip-radius: 8px;
+            clicked => { AppState.select-tab(4); }
+        }
+        MonoChip {
+            horizontal-stretch: 1;
+            label: "TikTok";
+            active: AppState.active-tab == 5;
+            dark-mode: AppState.dark-mode;
+            chip-height: 32px;
+            chip-radius: 8px;
+            clicked => { AppState.select-tab(5); }
+        }
+    }
+
+    KitTextField {
+        theme: AppState.theme;
+        label: "Video Link * (required)";
+        placeholder: "https://...";
+        text <=> AppState.download-url;
+        edited(_) => { AppState.download-inputs-changed(); }
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Text {
+                text: "File Name";
+                font-size: 11px;
+                font-weight: 600;
+                color: AppState.fg-sec;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: AppState.border-strong;
+                background: AppState.bg-surface;
+                TouchArea {
+                    clicked => {
+                        AppState.status-is-error = false;
+                        AppState.status-message = "File Name: 4–128 chars, without extension, unique across all folders (used as title & filename).";
+                    }
+                }
+                Text {
+                    text: "?";
+                    font-size: 10px;
+                    font-weight: 700;
+                    color: AppState.fg-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        KitTextField {
+            theme: AppState.theme;
+            placeholder: "funny_clip";
+            text <=> AppState.download-name;
+            edited(_) => { AppState.download-inputs-changed(); }
+        }
+    }
+
+    Text {
+        text: "Output Format";
+        font-size: 11px;
+        font-weight: 600;
+        color: AppState.fg-sec;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        MonoChip {
+            horizontal-stretch: 1;
+            label: ".mp4 Video (1080p)";
+            active: !AppState.download-is-mp3;
+            dark-mode: AppState.dark-mode;
+            chip-height: 38px;
+            chip-radius: 9px;
+            chip-font-size: 12px;
+            clicked => {
+                AppState.download-is-mp3 = false;
+                AppState.download-inputs-changed();
+            }
+        }
+        MonoChip {
+            horizontal-stretch: 1;
+            label: ".mp3 Audio Only";
+            active: AppState.download-is-mp3;
+            dark-mode: AppState.dark-mode;
+            chip-height: 38px;
+            chip-radius: 9px;
+            chip-font-size: 12px;
+            clicked => {
+                AppState.download-is-mp3 = true;
+                AppState.download-inputs-changed();
+            }
+        }
+    }
+
+    Text {
+        text: "Destination Folder";
+        font-size: 11px;
+        font-weight: 600;
+        color: AppState.fg-sec;
+    }
+
+    // Web-style vertical dropdown for Destination Folder
+    VerticalLayout {
+        spacing: 4px;
+        Rectangle {
+            height: 40px;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: AppState.download-open-dropdown == "folder" ? AppState.accent-mono : AppState.border-strong;
+            background: AppState.bg-surface;
+            TouchArea {
+                clicked => {
+                    AppState.download-open-dropdown = AppState.download-open-dropdown == "folder" ? "" : "folder";
+                }
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                alignment: space-between;
+                Text {
+                    text: AppState.download-vault-label;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: AppState.fg-text;
+                    vertical-alignment: center;
+                }
+                Symbol {
+                    glyph: AppState.download-open-dropdown == "folder" ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                    size: 12px;
+                    ink: AppState.fg-muted;
+                }
+            }
+        }
+        if AppState.download-open-dropdown == "folder": Rectangle {
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: AppState.accent-mono;
+            background: AppState.bg-surface;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for v in AppState.vaults: Rectangle {
+                    if v.id > 0: Rectangle {
+                        height: 36px;
+                        border-radius: 7px;
+                        background: v.selected ? AppState.accent-mono : transparent;
+                        TouchArea {
+                            clicked => {
+                                AppState.select-vault(v.id);
+                                AppState.download-open-dropdown = "";
+                                AppState.download-inputs-changed();
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            alignment: space-between;
+                            Text {
+                                text: "exports/" + v.name + "/";
+                                font-size: 12px;
+                                font-weight: v.selected ? 700 : 500;
+                                color: v.selected ? AppState.accent-fg : AppState.fg-text;
+                                vertical-alignment: center;
+                            }
+                            if v.selected: Symbol {
+                                glyph: KitGlyphs.check();
+                                size: 12px;
+                                ink: AppState.accent-fg;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        text: "Category";
+        font-size: 11px;
+        font-weight: 600;
+        color: AppState.fg-sec;
+    }
+
+    // Web-style vertical dropdown for Category
+    VerticalLayout {
+        spacing: 4px;
+        Rectangle {
+            height: 40px;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: AppState.download-open-dropdown == "category" ? AppState.accent-mono : AppState.border-strong;
+            background: AppState.bg-surface;
+            TouchArea {
+                clicked => {
+                    AppState.download-open-dropdown = AppState.download-open-dropdown == "category" ? "" : "category";
+                }
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                alignment: space-between;
+                Text {
+                    text: AppState.download-category-label;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: AppState.fg-text;
+                    vertical-alignment: center;
+                }
+                Symbol {
+                    glyph: AppState.download-open-dropdown == "category" ? KitGlyphs.chevron-up() : KitGlyphs.chevron-down();
+                    size: 12px;
+                    ink: AppState.fg-muted;
+                }
+            }
+        }
+        if AppState.download-open-dropdown == "category": Rectangle {
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: AppState.accent-mono;
+            background: AppState.bg-surface;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for c in AppState.categories: Rectangle {
+                    if c.id > 0: Rectangle {
+                        height: 36px;
+                        border-radius: 7px;
+                        background: c.selected ? AppState.accent-mono : transparent;
+                        TouchArea {
+                            clicked => {
+                                AppState.select-category(c.id);
+                                AppState.download-open-dropdown = "";
+                                AppState.download-inputs-changed();
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            alignment: space-between;
+                            Text {
+                                text: c.name;
+                                font-size: 12px;
+                                font-weight: c.selected ? 700 : 500;
+                                color: c.selected ? AppState.accent-fg : AppState.fg-text;
+                                vertical-alignment: center;
+                            }
+                            if c.selected: Symbol {
+                                glyph: KitGlyphs.check();
+                                size: 12px;
+                                ink: AppState.accent-fg;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Destination Path Preview Card
+    Rectangle {
+        border-radius: 5px;
+        border-width: 1px;
+        border-color: AppState.border-strong;
+        background: AppState.bg-surface;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 4px;
+            Text {
+                text: "DESTINATION PATH";
+                font-size: 10px;
+                font-weight: 700;
+                color: AppState.fg-muted;
+            }
+            Text {
+                text: AppState.download-dest-path;
+                font-size: 12px;
+                font-weight: 600;
+                color: AppState.fg-text;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // 2-Stage Monochrome Progress Card
+    if AppState.download-stage > 0: Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: AppState.accent-mono;
+        background: AppState.bg-surface;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    horizontal-stretch: 1;
+                    text: AppState.download-progress-label;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: AppState.fg-text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: AppState.download-progress + "%";
+                    font-size: 12px;
+                    font-weight: 800;
+                    color: AppState.fg-text;
+                }
+            }
+            Rectangle {
+                height: 10px;
+                border-radius: 5px;
+                background: AppState.border-line;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: 100%;
+                    width: parent.width * max(5, min(100, AppState.download-progress)) / 100;
+                    border-radius: 5px;
+                    background: AppState.accent-mono;
+                }
+            }
+        }
+    }
+
+    KitButton {
+        theme: AppState.theme;
+        intent: ButtonIntent.primary;
+        control-width: ControlWidth.fill;
+        text: AppState.download-stage == 1 ? "Stage 1/2: Fetching preview..." :
+              AppState.download-stage == 2 ? "Stage 2/2: Downloading (" + AppState.download-progress + "%)..." :
+              "Download to Vault";
+        disabled: AppState.download-stage != 0;
+        activated => { AppState.start-download(); }
+    }
+
+    // Recent Platform Videos LAST (at the bottom below save metadata)
+    if AppState.download-recent-assets.length > 0: VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: "RECENT VIDEOS (" + AppState.download-recent-assets.length + ")";
+            font-size: 10px;
+            font-weight: 700;
+            color: AppState.fg-muted;
+        }
+        for item in AppState.download-recent-assets: Rectangle {
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: AppState.border-line;
+            background: AppState.bg-surface;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 8px;
+                alignment: space-between;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: item.subtitle;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: AppState.fg-text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: item.vault-name + " · " + item.duration-label + " · " + item.size-label;
+                        font-size: 10px;
+                        color: AppState.fg-muted;
+                    }
+                }
+                MonoChip {
+                    glyph: AppGlyphs.play();
+                    label: AppState.lbl-watch;
+                    active: true;
+                    dark-mode: AppState.dark-mode;
+                    chip-height: 30px;
+                    chip-radius: 8px;
+                    clicked => { AppState.play-asset(item.id); }
+                }
+            }
+        }
+    }
+}

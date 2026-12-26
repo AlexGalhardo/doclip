@@ -1,0 +1,331 @@
+import { KitTheme, KitThemes } from "@kit";
+import { MediaPalette } from "components.slint";
+import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, MediaText, AccentOption } from "types.slint";
+
+// State and actions of the whole app, shared by the screens and by Rust (`DoClipWindow::app`).
+export global AppState {
+    // Android Non-Fullscreen Safe-Area Insets (dp) synced live from DoClipActivity WindowInsets
+    // Guarantees zero overlap with punch-hole camera cutout (top) and 3-button nav bar (bottom).
+    in-out property <float> safe-inset-top: 0;
+    in-out property <float> safe-inset-bottom: 0;
+
+    in-out property <bool> dark-mode: true;
+    out property <KitTheme> theme: root.dark-mode ? KitThemes.dark : KitThemes.light;
+
+    // DoClip Theme: Pure Black in Dark mode; soft, airy gray-toned palette in Light mode
+    out property <color> bg-canvas: root.dark-mode ? #000000 : #f8f9fb;
+    out property <color> bg-surface: root.dark-mode ? #0a0a0a : #ffffff;
+    out property <color> bg-surface-2: root.dark-mode ? #121212 : #f1f4f8;
+    out property <color> bg-nav: root.dark-mode ? #050505 : #ffffff;
+    out property <color> border-subtle: root.dark-mode ? #1f1f1f : #eceff4;
+    out property <color> border-line: root.dark-mode ? #262626 : #e2e6ec;
+    out property <color> border-strong: root.dark-mode ? #333333 : #cbd5e1;
+    out property <color> accent-mono: root.dark-mode ? #ffffff : #1e293b;
+    out property <color> accent-fg: root.dark-mode ? #000000 : #ffffff;
+    in-out property <[AccentOption]> accent-options;
+    in-out property <AccentOption> accent: {
+        code: "green",
+        dark: #1db954,
+        dark-on: #000000,
+        dark-soft: #0d2616,
+        dark-outline: #103f22,
+        light: #15803d,
+        light-on: #ffffff,
+        light-soft: #eff6f1,
+        light-outline: #b9d9c5,
+    };
+    callback set-accent(string);
+    in-out property <string> lbl-accent-title: "Player and highlight color";
+    in-out property <string> lbl-accent-desc: "Applies to the player, the Library and the badges";
+    out property <color> highlight: root.dark-mode ? root.accent.dark : root.accent.light;
+    out property <color> highlight-fg: root.dark-mode ? root.accent.dark-on : root.accent.light-on;
+    out property <color> highlight-soft: root.dark-mode ? root.accent.dark-soft : root.accent.light-soft;
+    out property <color> highlight-border: root.dark-mode ? root.accent.dark-outline : root.accent.light-outline;
+    out property <color> fg-text: root.dark-mode ? #ffffff : #1e293b;
+    out property <color> fg-sec: root.dark-mode ? #a3a3a3 : #475569;
+    out property <color> fg-muted: root.dark-mode ? #737373 : #64748b;
+
+    // Language (i18n: "en" default, "pt", "es")
+    in-out property <string> lang: "en";
+    in-out property <string> lbl-home: "Home";
+    in-out property <string> lbl-library: "Library";
+    in-out property <string> lbl-edit-video: "Edit Video";
+    in-out property <string> lbl-split60: "60 Seconds";
+    in-out property <string> lbl-history: "History";
+    in-out property <string> lbl-settings: "Settings";
+    in-out property <string> lbl-login-btn: "Sign In";
+    in-out property <string> lbl-user: "Username";
+    in-out property <string> lbl-pass: "Password";
+    in-out property <string> lbl-logout: "Logout";
+    in-out property <string> lbl-watch: "Watch";
+    in-out property <string> lbl-rename: "Rename";
+    in-out property <string> lbl-delete: "Delete";
+    in-out property <string> lbl-update-title: "Update Available";
+    in-out property <string> lbl-update-body: "A new DoClip release is ready on GitHub.";
+    in-out property <string> lbl-update-cta: "Update to";
+    in-out property <string> lbl-create-account: "Create Account";
+    in-out property <string> lbl-setup-title: "Initial Account Setup";
+    in-out property <string> lbl-back-to-login: "Go to Sign In";
+    in-out property <string> lbl-forgot-backup: "Forgot password? Use Backup Code";
+    in-out property <string> lbl-backup-title: "Save Your 5 Backup Codes";
+    in-out property <string> lbl-backup-hint: "Each code can be used once to recover your password. Store them safely now.";
+    in-out property <string> lbl-auto-logout-title: "Auto-logout";
+    in-out property <string> lbl-auto-logout-desc: "Automatically sign out after inactivity.";
+    in-out property <string> lbl-auto-logout-never: "Never";
+    in-out property <string> lbl-auto-logout-5m: "5 minutes";
+    in-out property <string> lbl-auto-logout-15m: "15 minutes";
+    in-out property <string> lbl-auto-logout-30m: "30 minutes";
+    in-out property <string> lbl-auto-logout-60m: "1 hour";
+    in-out property <bool> remote-update-available: false;
+    in-out property <string> remote-update-version: "";
+    in-out property <string> remote-update-url: "";
+
+    // Auth state
+    in-out property <bool> logged-in: false;
+    in-out property <string> auth-mode: "login"; // "login", "totp", "register", "backup-codes", "recover"
+    in-out property <bool> first-setup: false;
+    in-out property <string> current-user: "";
+    in-out property <string> login-username: "";
+    in-out property <string> login-password: "";
+    in-out property <bool> login-remember: false;
+    in-out property <string> login-totp-code: "";
+    in-out property <string> recover-backup-code: "";
+    in-out property <string> login-error: "";
+    in-out property <bool> totp-enabled: false;
+    in-out property <bool> totp-setup-open: false;
+    in-out property <string> totp-manual-key: "";
+    in-out property <image> totp-qr-image;
+    in-out property <string> totp-verify-code: "";
+    in-out property <string> totp-disable-input: "";
+    in-out property <bool> pw-has-len: false;
+    in-out property <bool> pw-has-upper: false;
+    in-out property <bool> pw-has-lower: false;
+    in-out property <bool> pw-has-digit: false;
+    in-out property <bool> pw-has-special: false;
+    in-out property <[string]> generated-backup-codes;
+    in-out property <string> build-display: "v0.16.0";
+    in-out property <string> app-version: "0.16.0";
+
+    // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History, 10 Library
+    in-out property <int> active-tab: 0;
+    in-out property <bool> menu-open: false;
+
+    // Floating Safe Toast notification (always strictly below safe-inset-top)
+    in-out property <string> status-message: "";
+    in-out property <bool> status-is-error: false;
+    in-out property <bool> status-is-warning: false;
+    in-out property <string> total-size-label: "0 B";
+
+    // Settings
+    in-out property <ReportText> report-text;
+    in-out property <[ReportItemData]> report-items;
+    in-out property <bool> error-reports-enabled: true;
+    in-out property <bool> report-has-token: false;
+    in-out property <bool> report-testing: false;
+    in-out property <string> report-url: "";
+    in-out property <string> report-token: "";
+    callback toggle-error-reports();
+    callback save-report-token();
+    callback remove-report-token();
+    callback test-report-token();
+    callback open-report(string);
+    in-out property <bool> session-delete-enabled: false;
+    in-out property <bool> auto-upgrade: true;
+    in-out property <int> auto-logout-mins: 30;
+    in-out property <bool> auto-logout-dropdown-open: false;
+    in-out property <int> zoom-pct: 100;
+
+    // Modals: "", "create-vault", "create-category", "edit-asset", "confirm-delete-asset", "confirm-delete-vault", "manage-library"
+    in-out property <string> modal-kind: "";
+    in-out property <int> modal-target-id: 0;
+    in-out property <string> modal-target-label: "";
+    in-out property <string> edit-asset-title: "";
+    in-out property <string> edit-asset-stem: "";
+
+    // Spotify-style Library & Manage Playlists/Categories Modal state
+    in-out property <string> library-hero-title: "All Playlists";
+    in-out property <string> library-hero-eyebrow: "LIBRARY · exports/";
+    in-out property <string> library-hero-stats: "0 items (0 .mp4 · 0 .mp3) · 0 B";
+    in-out property <int> library-uncompressed-count: 0;
+    in-out property <bool> library-hero-has-cover: false;
+    in-out property <image> library-hero-cover;
+    in-out property <int> library-active-id: 0;
+    in-out property <string> library-active-title: "";
+    in-out property <string> library-active-meta: "";
+    in-out property <bool> library-active-is-mp4: true;
+    in-out property <string> manage-tab: "playlists";
+    in-out property <string> manage-src-vault-label: "";
+    in-out property <string> manage-dst-vault-label: "";
+    in-out property <string> manage-vault-name: "";
+    in-out property <bool> manage-vault-has-cover: false;
+    in-out property <image> manage-vault-cover;
+    in-out property <string> manage-src-cat-label: "";
+    in-out property <string> manage-dst-cat-label: "";
+    in-out property <string> manage-cat-name: "";
+
+    // Vault data
+    in-out property <[VaultItemData]> vaults;
+    in-out property <[CategoryItemData]> categories;
+    in-out property <[AssetItemData]> assets;
+    in-out property <[HistoryItemData]> history-entries;
+    in-out property <string> history-filter: "all";
+    in-out property <string> search-query: "";
+    in-out property <string> format-filter: "all";
+    in-out property <string> new-vault-name: "";
+    in-out property <bool> new-vault-as-subfolder: false;
+    in-out property <string> new-category-name: "";
+    in-out property <int> selected-vault-id: 0;
+    in-out property <int> selected-category-id: 0;
+    in-out property <string> vault-open-dropdown: "";
+    in-out property <string> vault-folder-filter-label: "All Folders";
+    in-out property <string> vault-category-filter-label: "All Categories";
+
+    // Download form + target vault/category vertical dropdowns + 2-stage bar + destination path
+    in-out property <string> download-url: "";
+    in-out property <string> download-name: "";
+    in-out property <bool> download-is-mp3: false;
+    in-out property <string> download-dest-path: "";
+    in-out property <string> download-open-dropdown: "";
+    in-out property <string> download-vault-label: "Select folder";
+    in-out property <string> download-category-label: "Select category";
+    in-out property <[AssetItemData]> download-recent-assets;
+    in-out property <int> download-stage: 0;
+    in-out property <int> download-progress: 0;
+    in-out property <string> download-progress-label: "";
+
+    // Library picker shared by the trim and 60-second screens
+    in-out property <MediaText> media-text;
+    in-out property <string> picker-search: "";
+    in-out property <[FilterChipData]> picker-filters;
+    in-out property <[MediaCardData]> picker-cards;
+    in-out property <[FilterChipData]> target-folders;
+    in-out property <string> target-folder-label: "";
+    in-out property <bool> target-open: false;
+
+    // Edit Video form (visual movable crop + interactive trim bar — no manual X/Y/W/H!)
+    in-out property <bool> edit-ready: false;
+    in-out property <string> edit-source-label: "";
+    in-out property <bool> edit-has-thumb: false;
+    in-out property <image> edit-thumb;
+    in-out property <[image]> strip-frames;
+    in-out property <string> edit-duration-label: "00:00";
+    in-out property <string> edit-clip-label: "";
+    in-out property <string> edit-start: "00:00";
+    in-out property <string> edit-end: "00:30";
+    in-out property <float> edit-trim-start-frac: 0.0;
+    in-out property <float> edit-trim-end-frac: 1.0;
+    in-out property <string> edit-crop-preset: "9:16";
+    in-out property <float> edit-crop-pos-x: 0.5;
+    in-out property <float> edit-crop-pos-y: 0.5;
+    in-out property <string> edit-output-name: "";
+    in-out property <bool> edit-busy: false;
+
+    // 60 seconds form + structured plan list
+    in-out property <bool> split-ready: false;
+    in-out property <string> split-source-label: "";
+    in-out property <string> split-source-meta: "";
+    in-out property <bool> split-has-thumb: false;
+    in-out property <image> split-thumb;
+    in-out property <string> split-plan-summary: "";
+    in-out property <string> split-base-name: "";
+    in-out property <[SplitPartData]> split-parts;
+    in-out property <int> split-selected-count: 0;
+    in-out property <string> split-generate-label: "";
+    in-out property <bool> split-busy: false;
+
+    // Playback session mirrored from Java: 0 idle, 1 audio bar, 2 floating video, 3 full player
+    in-out property <int> player-mode: 0;
+    in-out property <string> player-title: "";
+    in-out property <bool> player-playing: false;
+    in-out property <float> player-progress: 0.0;
+    in-out property <string> player-clock: "";
+
+    out property <MediaPalette> media-palette: {
+        accent: root.highlight,
+        accent-fg: root.highlight-fg,
+        accent-soft: root.highlight-soft,
+        surface: root.bg-surface,
+        surface-2: root.bg-surface-2,
+        line: root.border-line,
+        fg: root.fg-text,
+        fg-muted: root.fg-muted,
+    };
+    // The floating video is a separate window that would otherwise cover drawers and modals.
+    out property <bool> overlay-open: root.menu-open || root.modal-kind != "";
+
+    callback login-submit();
+    callback totp-login-submit();
+    callback register-submit();
+    callback recover-submit();
+    callback auth-inputs-changed();
+    callback switch-auth-mode(string);
+    callback copy-backup-codes();
+    callback finish-backup-codes();
+    callback totp-start-setup();
+    callback totp-cancel-setup();
+    callback totp-confirm-setup();
+    callback totp-copy-key();
+    callback totp-disable();
+    callback logout();
+    callback toggle-theme();
+    callback set-language(string);
+    callback set-auto-logout-mins(int);
+    callback toggle-session-delete();
+    callback toggle-auto-upgrade();
+    callback set-zoom-pct(int);
+    callback select-tab(int);
+    callback search-changed(string);
+    callback select-format-filter(string);
+    callback select-history-filter(string);
+    callback select-vault(int);
+    callback select-category(int);
+    callback create-vault(string);
+    callback create-vault-in-parent(string, bool);
+    callback create-category(string);
+    callback refresh-history();
+    callback copy-history-link(string);
+    callback view-history-asset-in-folder(int, int);
+    callback request-delete-vault(int);
+    callback confirm-delete-vault(int);
+    callback import-local-video(string);
+    callback play-asset(int);
+    callback open-edit-asset(int);
+    callback save-edit-asset(int, string, string);
+    callback move-asset-next(int);
+    callback cycle-asset-category(int);
+    callback request-delete-asset(int);
+    callback confirm-delete-asset(int);
+    callback download-inputs-changed();
+    callback start-download();
+    callback start-edit();
+    callback edit-trim-changed(float, float);
+    callback preview-source(bool);
+    callback edit-range-typed();
+    callback pick-library-video(int);
+    callback open-history-asset(int, int);
+    callback media-search-changed(string);
+    callback select-media-filter(int);
+    callback change-source();
+    callback select-target-vault(int);
+    callback split-name-edited();
+    callback toggle-split-part(int);
+    callback player-command(string, string);
+    callback start-split60();
+    callback update-ytdlp();
+    callback back();
+    callback open-manage-modal(string);
+    callback manage-cycle-src-vault();
+    callback manage-cycle-dst-vault();
+    callback manage-rename-vault(string);
+    callback manage-move-vault-items();
+    callback manage-delete-vault(bool);
+    callback manage-cycle-src-cat();
+    callback manage-cycle-dst-cat();
+    callback manage-rename-cat(string);
+    callback manage-move-cat-items();
+    callback manage-delete-cat(bool);
+    callback pick-playlist-cover(int);
+    callback clear-playlist-cover(int);
+    callback compress-library-media();
+    callback open-update-url();
+}

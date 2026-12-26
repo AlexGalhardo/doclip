@@ -1,0 +1,50 @@
+import { KitGlyphs } from "@kit";
+import { AppState } from "../state.slint";
+import { Symbol } from "../icons.slint";
+
+export component Toast inherits Rectangle {
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: AppState.status-is-error ? #dc2626 : AppState.accent-mono;
+    background: AppState.dark-mode ? #111111 : #000000;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #00000088;
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: space-between;
+        Text {
+            horizontal-stretch: 1;
+            text: AppState.status-message;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if AppState.report-url != "" && AppState.status-message == AppState.report-text.prompt: TouchArea {
+            width: 72px;
+            clicked => {
+                AppState.status-message = "";
+                AppState.open-report(AppState.report-url);
+            }
+            Text {
+                text: AppState.report-text.action;
+                color: #ffffff;
+                font-size: 12px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        TouchArea {
+            width: 24px;
+            clicked => { AppState.status-message = ""; }
+            Symbol {
+                glyph: KitGlyphs.close();
+                size: 14px;
+                ink: #a3a3a3;
+            }
+        }
+    }
+}
