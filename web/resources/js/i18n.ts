@@ -14,6 +14,126 @@ export const LANG_OPTIONS: { code: Lang; label: string }[] = [
 ];
 
 const DICT: Record<string, Record<Lang, string>> = {
+    "auth.sign_in_title": {
+        en: "Sign in to your library",
+        pt: "Entre na sua biblioteca",
+        es: "Entra en tu biblioteca",
+    },
+    "auth.sign_in_note": {
+        en: "Your videos stay on this computer.",
+        pt: "Seus vídeos ficam só neste computador.",
+        es: "Tus videos se quedan solo en este equipo.",
+    },
+    "auth.create_title": {
+        en: "Create your account",
+        pt: "Crie sua conta",
+        es: "Crea tu cuenta",
+    },
+    "auth.create_note": {
+        en: "The account stays on this computer.",
+        pt: "A conta fica só neste computador.",
+        es: "La cuenta se queda solo en este equipo.",
+    },
+    "auth.recover_title": {
+        en: "Recover your account",
+        pt: "Recupere sua conta",
+        es: "Recupera tu cuenta",
+    },
+    "auth.recover_note": {
+        en: "Use one of your recovery codes to choose a new password.",
+        pt: "Use um dos seus códigos de recuperação para escolher uma nova senha.",
+        es: "Usa uno de tus códigos de recuperación para elegir una contraseña nueva.",
+    },
+    "auth.forgot": {
+        en: "Forgot the password",
+        pt: "Esqueci a senha",
+        es: "Olvidé la contraseña",
+    },
+    "auth.recover_submit": {
+        en: "Recover account",
+        pt: "Recuperar conta",
+        es: "Recuperar cuenta",
+    },
+    "auth.new_password": {
+        en: "New password",
+        pt: "Nova senha",
+        es: "Nueva contraseña",
+    },
+    "auth.backup_code": {
+        en: "Recovery code",
+        pt: "Código de recuperação",
+        es: "Código de recuperación",
+    },
+    "auth.copy_codes": {
+        en: "Copy the codes",
+        pt: "Copiar os códigos",
+        es: "Copiar los códigos",
+    },
+    "auth.enter": {
+        en: "Enter DoClip",
+        pt: "Entrar no DoClip",
+        es: "Entrar en DoClip",
+    },
+    "auth.show_password": {
+        en: "Show the password",
+        pt: "Mostrar a senha",
+        es: "Mostrar la contraseña",
+    },
+    "auth.hide_password": {
+        en: "Hide the password",
+        pt: "Esconder a senha",
+        es: "Ocultar la contraseña",
+    },
+    "auth.username_hint": {
+        en: "{min} to {max} lowercase letters",
+        pt: "De {min} a {max} letras minúsculas",
+        es: "De {min} a {max} letras minúsculas",
+    },
+    "auth.rule_length": {
+        en: "At least 8 characters",
+        pt: "Pelo menos 8 caracteres",
+        es: "Al menos 8 caracteres",
+    },
+    "auth.rule_upper": {
+        en: "One capital letter",
+        pt: "Uma letra maiúscula",
+        es: "Una letra mayúscula",
+    },
+    "auth.rule_lower": {
+        en: "One small letter",
+        pt: "Uma letra minúscula",
+        es: "Una letra minúscula",
+    },
+    "auth.rule_digit": {
+        en: "One number",
+        pt: "Um número",
+        es: "Un número",
+    },
+    "auth.rule_special": {
+        en: "One symbol, like ! @ # $",
+        pt: "Um símbolo, como ! @ # $",
+        es: "Un símbolo, como ! @ # $",
+    },
+    "auth.rule_met": {
+        en: "done",
+        pt: "atendido",
+        es: "cumplido",
+    },
+    "auth.rule_missing": {
+        en: "missing",
+        pt: "faltando",
+        es: "falta",
+    },
+    "msg.codes_copied": {
+        en: "Codes copied.",
+        pt: "Códigos copiados.",
+        es: "Códigos copiados.",
+    },
+    "cfg.credit": {
+        en: "Stills on the sign-in screen: Blender Foundation, CC BY",
+        pt: "Imagens da tela de entrada: Blender Foundation, CC BY",
+        es: "Imágenes de la pantalla de entrada: Blender Foundation, CC BY",
+    },
     "cfg.index": {
         en: "Sections of the settings",
         pt: "Seções das configurações",
@@ -1354,9 +1474,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Código 2FA inválido. Revisa tu aplicación autenticadora e intenta de nuevo.",
     },
     "auth.2fa_back": {
-        en: "Back to Login",
-        pt: "Voltar ao Login",
-        es: "Volver al Login",
+        en: "Back to sign in",
+        pt: "Voltar para entrar",
+        es: "Volver a entrar",
     },
     "cfg.2fa_title": {
         en: "Two-step sign-in",
@@ -1720,7 +1840,11 @@ const DICT: Record<string, Record<Lang, string>> = {
     "cfg.auto_logout_15m": { en: "15 minutes", pt: "15 minutos", es: "15 minutos" },
     "cfg.auto_logout_30m": { en: "30 minutes", pt: "30 minutos", es: "30 minutos" },
     "cfg.auto_logout_60m": { en: "1 hour", pt: "1 hora", es: "1 hora" },
-    "auth.create_account": { en: "Create Account", pt: "Criar Conta", es: "Crear Cuenta" },
+    "auth.create_account": {
+        en: "Create account",
+        pt: "Criar conta",
+        es: "Crear cuenta",
+    },
     "auth.setup_title": {
         en: "First-Time Setup",
         pt: "Configuração Inicial",
@@ -1737,14 +1861,14 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Recuperar con Código de Respaldo",
     },
     "auth.backup_codes_title": {
-        en: "Save Your 5 Backup Codes",
-        pt: "Salve seus 5 Códigos de Backup",
-        es: "Guarda tus 5 Códigos de Respaldo",
+        en: "Save your recovery codes",
+        pt: "Guarde seus códigos de recuperação",
+        es: "Guarda tus códigos de recuperación",
     },
     "auth.backup_codes_hint": {
-        en: "Each code can be used once to reset your password if you forget it. Store them safely.",
-        pt: "Cada código pode ser usado uma vez para redefinir sua senha caso você esqueça. Guarde em local seguro.",
-        es: "Cada código se puede usar una vez para restablecer tu contraseña. Guárdalos en un lugar seguro.",
+        en: "Each code works once, to choose a new password if you forget it. Keep them somewhere safe.",
+        pt: "Cada código vale uma vez, para escolher uma nova senha se você esquecer a sua. Guarde em um lugar seguro.",
+        es: "Cada código sirve una vez, para elegir una contraseña nueva si olvidas la tuya. Guárdalos en un lugar seguro.",
     },
     "lib.preview_always_on": {
         en: "PREVIEW · ALWAYS ON",

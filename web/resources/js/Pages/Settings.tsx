@@ -485,6 +485,7 @@ export default function Settings({
                             </Section>
                         </div>
                     </div>
+                    <p className="mt-5 text-label text-dim">{t(lang, "cfg.credit")}</p>
                 </div>
             </div>
         </AppLayout>

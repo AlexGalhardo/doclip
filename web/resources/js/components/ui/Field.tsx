@@ -55,6 +55,8 @@ interface FieldProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "
     hint?: React.ReactNode;
     error?: string | null;
     icon?: LucideIcon;
+    /** A small button inside the box, at its end. */
+    trailing?: React.ReactNode;
     size?: "md" | "sm";
     inputClassName?: string;
     ref?: React.Ref<HTMLInputElement>;
@@ -66,6 +68,7 @@ export function Field({
     hint,
     error,
     icon: Icon,
+    trailing,
     size = "md",
     className,
     inputClassName,
@@ -93,9 +96,13 @@ export function Field({
                         CONTROL,
                         size === "md" ? "h-field text-body" : "h-button text-support",
                         Icon ? "pr-4 pl-11" : "px-4",
+                        trailing != null && "pr-12",
                         inputClassName
                     )}
                 />
+                {trailing != null && (
+                    <span className="absolute top-1/2 right-1.5 -translate-y-1/2">{trailing}</span>
+                )}
             </div>
         </FieldFrame>
     );

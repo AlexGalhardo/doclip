@@ -44,6 +44,30 @@ const FONTS: [(&str, &[u8]); 4] = [
     ),
 ];
 
+/// Film stills of the sign-in screen (Blender Foundation, CC BY).
+const STILLS: [(&str, &[u8]); 5] = [
+    (
+        "agent.webp",
+        include_bytes!("../../../public/stills/agent.webp"),
+    ),
+    (
+        "bunny.webp",
+        include_bytes!("../../../public/stills/bunny.webp"),
+    ),
+    (
+        "llama.webp",
+        include_bytes!("../../../public/stills/llama.webp"),
+    ),
+    (
+        "sintel.webp",
+        include_bytes!("../../../public/stills/sintel.webp"),
+    ),
+    (
+        "spring.webp",
+        include_bytes!("../../../public/stills/spring.webp"),
+    ),
+];
+
 fn require_auth(request: &Request) -> Option<AuthSession> {
     request.session().ok().and_then(signed_in)
 }
@@ -98,6 +122,13 @@ pub async fn font(Params(name): Params<String>) -> Response {
         "text/plain; charset=utf-8"
     };
     static_bytes_response(bytes, content_type)
+}
+
+pub async fn still(Params(name): Params<String>) -> Response {
+    match STILLS.iter().find(|(file, _)| *file == name) {
+        Some((_, bytes)) => static_bytes_response(bytes, "image/webp"),
+        None => Response::new("Not found.").with_status(StatusCode::NOT_FOUND),
+    }
 }
 
 pub async fn root(request: Request) -> Response {

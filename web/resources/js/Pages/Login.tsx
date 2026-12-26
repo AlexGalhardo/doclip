@@ -1,18 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
-    Lock,
-    User,
-    LogIn,
-    Sun,
-    Moon,
-    UserPlus,
-    KeyRound,
+    ArrowLeft,
     CheckCircle2,
     Circle,
     Copy,
-    ArrowRight,
+    Eye,
+    EyeOff,
+    KeyRound,
+    Lock,
+    Moon,
     ShieldCheck,
+    Sun,
+    User,
 } from "lucide-react";
 import {
     SharedProps,
@@ -22,9 +22,16 @@ import {
     sanitizeUsernameInput,
     setSessionDeleteEnabled,
 } from "../types";
-import { normalizeLang, t } from "../i18n";
+import { Lang, normalizeLang, t } from "../i18n";
 import { useAccent } from "../accent";
-import { apiFetch } from "../api";
+import { useDisplayProfile } from "../display";
+import { apiJson, failureText, jsonBody } from "../api";
+import { copyText } from "../components/library/text";
+import { Button, IconButton } from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
+import { StatusBar } from "../components/ui/StatusBar";
+import { Checkbox } from "../components/ui/Toggle";
+import { cx } from "../components/ui/cx";
 
 interface LoginProps {
     error?: string;
@@ -34,6 +41,23 @@ interface LoginProps {
 }
 
 type AuthMode = "login" | "totp" | "register" | "backup_codes" | "recover";
+
+const TITLES: Record<AuthMode, string> = {
+    login: "auth.sign_in_title",
+    totp: "auth.2fa_title",
+    register: "auth.create_title",
+    backup_codes: "auth.backup_codes_title",
+    recover: "auth.recover_title",
+};
+
+/** Film stills beside the form (Blender Foundation, CC BY); the credit is in Settings. */
+const STILLS = [
+    { name: "bunny", className: "" },
+    { name: "agent", className: "row-span-2" },
+    { name: "llama", className: "" },
+    { name: "spring", className: "" },
+    { name: "sintel", className: "" },
+];
 
 /** Only the username: the password is the browser password manager's job. */
 const REMEMBERED_USERNAME_KEY = "doclip.remembered_username";
@@ -55,6 +79,96 @@ function rememberUsername(username: string | null): void {
     }
 }
 
+function PasswordField({
+    lang,
+    label,
+    value,
+    onChange,
+    autoComplete,
+    autoFocus,
+}: {
+    lang: Lang;
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    autoComplete: "current-password" | "new-password";
+    autoFocus?: boolean;
+}): React.JSX.Element {
+    const [shown, setShown] = useState(false);
+    return (
+        <Field
+            type={shown ? "text" : "password"}
+            name="password"
+            label={label}
+            icon={Lock}
+            autoComplete={autoComplete}
+            autoFocus={autoFocus}
+            spellCheck={false}
+            required
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            trailing={
+                <IconButton
+                    size="sm"
+                    icon={shown ? EyeOff : Eye}
+                    label={t(lang, shown ? "auth.hide_password" : "auth.show_password")}
+                    aria-pressed={shown}
+                    onClick={() => setShown(!shown)}
+                />
+            }
+        />
+    );
+}
+
+/** What a new password still needs, each item with its own mark. */
+function PasswordRules({ lang, password }: { lang: Lang; password: string }): React.JSX.Element {
+    const checks = evaluatePasswordStrength(password);
+    const rules = [
+        { ok: checks.minLen, label: "auth.rule_length" },
+        { ok: checks.hasUpper, label: "auth.rule_upper" },
+        { ok: checks.hasLower, label: "auth.rule_lower" },
+        { ok: checks.hasDigit, label: "auth.rule_digit" },
+        { ok: checks.hasSpecial, label: "auth.rule_special" },
+    ];
+    return (
+        <ul className="flex flex-col gap-1 text-label">
+            {rules.map(({ ok, label }) => {
+                const Icon = ok ? CheckCircle2 : Circle;
+                return (
+                    <li
+                        key={label}
+                        className={cx("flex items-center gap-2", ok ? "text-ok" : "text-muted")}
+                    >
+                        <Icon aria-hidden="true" className="size-4 shrink-0" />
+                        {t(lang, label)}
+                        <span className="sr-only">
+                            {t(lang, ok ? "auth.rule_met" : "auth.rule_missing")}
+                        </span>
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+function LinkButton({
+    onClick,
+    children,
+}: {
+    onClick: () => void;
+    children: React.ReactNode;
+}): React.JSX.Element {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="cursor-pointer rounded text-support font-semibold text-accent underline-offset-4 hover:underline"
+        >
+            {children}
+        </button>
+    );
+}
+
 export default function Login({
     error: serverError,
     first_setup,
@@ -67,6 +181,7 @@ export default function Login({
     const [themeChoice, setThemeChoice] = useState<"dark" | "light" | null>(null);
     const dark = (themeChoice ?? shared.prefs?.theme ?? "dark") !== "light";
     useAccent(shared);
+    const display = useDisplayProfile();
 
     const [mode, setMode] = useState<AuthMode>(
         two_factor_required ? "totp" : first_setup ? "register" : "login"
@@ -78,7 +193,6 @@ export default function Login({
     const [backupCode, setBackupCode] = useState("");
     const [generatedCodes, setGeneratedCodes] = useState<string[]>([]);
     const [createdUsername, setCreatedUsername] = useState("");
-    const [copiedCodes, setCopiedCodes] = useState(false);
     const [localError, setLocalError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
@@ -92,21 +206,15 @@ export default function Login({
         }
     }, [two_factor_required]);
 
-    const appVersion = shared.app_version ?? "0.16.0";
-    const error = localError ?? serverError ?? null;
-    const pwChecks = evaluatePasswordStrength(password);
-    const usernameValid =
-        username.length >= USERNAME_MIN_LEN && username.length <= USERNAME_MAX_LEN;
-
     useEffect(() => {
-        if (!dark) {
-            document.documentElement.classList.remove("dark");
-        } else {
-            document.documentElement.classList.add("dark");
-        }
-    }, [dark]);
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.style.fontSize = `${display.baseFontPx}px`;
+    }, [dark, display.baseFontPx]);
 
-    const toggleTheme = () => setThemeChoice(dark ? "light" : "dark");
+    const error = localError ?? serverError ?? null;
+    const passwordOk = evaluatePasswordStrength(password).allValid;
+    const usernameOk =
+        username.length >= USERNAME_MIN_LEN && username.length <= USERNAME_MAX_LEN;
 
     const switchMode = (next: AuthMode) => {
         setMode(next);
@@ -121,630 +229,268 @@ export default function Login({
         }
     };
 
-    const handleLoginSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
+    /** Sends a form that the server answers with a page, errors and all. */
+    const visit = (path: string, data: Record<string, string>) => {
         setLocalError(null);
         setSubmitting(true);
-        const cleanUser = sanitizeUsernameInput(username);
-        rememberUsername(remember ? cleanUser : null);
-        router.post(
-            "/login",
-            { username: cleanUser, password },
-            {
-                onFinish: () => setSubmitting(false),
-            }
-        );
+        router.post(path, data, { onFinish: () => setSubmitting(false) });
     };
 
-    const handleTotpSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
+    /** Sends a form that the server answers with data; its refusal shows above the form. */
+    const send = async (action: () => Promise<void>) => {
         setLocalError(null);
-        setSubmitting(true);
-        router.post(
-            "/login/2fa",
-            { code: totpCode.trim() },
-            {
-                onFinish: () => setSubmitting(false),
-            }
-        );
-    };
-
-    const handleRegisterSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setLocalError(null);
-        const cleanUser = sanitizeUsernameInput(username);
-        if (cleanUser.length < USERNAME_MIN_LEN || cleanUser.length > USERNAME_MAX_LEN) {
-            setLocalError(
-                lang === "pt"
-                    ? "O nome de usuário deve ter entre 4 e 16 caracteres minúsculos."
-                    : lang === "es"
-                      ? "El usuario debe tener entre 4 y 16 caracteres en minúsculas."
-                      : "Username must be 4 to 16 lowercase characters."
-            );
-            return;
-        }
-        if (!pwChecks.allValid) {
-            setLocalError(
-                lang === "pt"
-                    ? "Preencha todos os requisitos da senha forte abaixo."
-                    : lang === "es"
-                      ? "Completa todos los requisitos de contraseña fuerte abajo."
-                      : "Complete all strong password requirements below."
-            );
-            return;
-        }
-
         setSubmitting(true);
         try {
-            const resp = await apiFetch("/register", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ username: cleanUser, password }),
-            });
-            const data = await resp.json();
-            if (!resp.ok) {
-                setLocalError(data.error || "Failed to create account.");
-                return;
-            }
-            setCreatedUsername(data.session?.username ?? cleanUser);
-            setGeneratedCodes(Array.isArray(data.backup_codes) ? data.backup_codes : []);
-            setCopiedCodes(false);
-            setMode("backup_codes");
-        } catch {
-            setLocalError("Network error while creating account.");
+            await action();
+        } catch (failure) {
+            setLocalError(failureText(lang, failure));
         } finally {
             setSubmitting(false);
         }
     };
 
-    const handleRecoverSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setLocalError(null);
-        if (!pwChecks.allValid) {
-            setLocalError(
-                lang === "pt"
-                    ? "A nova senha precisa atender todos os requisitos abaixo."
-                    : lang === "es"
-                      ? "La nueva contraseña debe cumplir todos los requisitos."
-                      : "The new password must meet all requirements below."
-            );
-            return;
+    const submit = (event: React.FormEvent) => {
+        event.preventDefault();
+        const name = sanitizeUsernameInput(username);
+        switch (mode) {
+            case "login":
+                rememberUsername(remember ? name : null);
+                visit("/login", { username: name, password });
+                break;
+            case "totp":
+                visit("/login/2fa", { code: totpCode.trim() });
+                break;
+            case "register":
+                void send(async () => {
+                    const data = await apiJson<{
+                        session?: { username?: string };
+                        backup_codes?: string[];
+                    }>("/register", jsonBody("POST", { username: name, password }));
+                    setCreatedUsername(data.session?.username ?? name);
+                    setGeneratedCodes(data.backup_codes ?? []);
+                    setMode("backup_codes");
+                });
+                break;
+            case "recover":
+                void send(async () => {
+                    await apiJson(
+                        "/recover-password",
+                        jsonBody("POST", {
+                            username: name,
+                            backup_code: backupCode.trim().toUpperCase(),
+                            new_password: password,
+                        })
+                    );
+                    router.visit("/biblioteca");
+                });
+                break;
         }
-        setSubmitting(true);
-        try {
-            const resp = await apiFetch("/recover-password", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    username: sanitizeUsernameInput(username),
-                    backup_code: backupCode.trim().toUpperCase(),
-                    new_password: password,
-                }),
-            });
-            const data = await resp.json();
-            if (!resp.ok) {
-                setLocalError(data.error || "Invalid backup code.");
-                return;
+    };
+
+    const usernameField = (
+        <Field
+            name="username"
+            label={t(lang, "login.username")}
+            icon={User}
+            autoComplete="username"
+            autoFocus={!username}
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            minLength={mode === "register" ? USERNAME_MIN_LEN : undefined}
+            maxLength={USERNAME_MAX_LEN}
+            hint={
+                mode === "register"
+                    ? t(lang, "auth.username_hint")
+                          .replace("{min}", String(USERNAME_MIN_LEN))
+                          .replace("{max}", String(USERNAME_MAX_LEN))
+                    : undefined
             }
-            router.visit("/biblioteca");
-        } catch {
-            setLocalError("Network error while recovering password.");
-        } finally {
-            setSubmitting(false);
-        }
+            value={username}
+            onChange={(e) => setUsername(sanitizeUsernameInput(e.target.value))}
+        />
+    );
+
+    const submitButton = (label: string, ready = true) => (
+        <Button type="submit" variant="primary" disabled={submitting || !ready} className="h-field!">
+            {submitting ? "…" : t(lang, label)}
+        </Button>
+    );
+
+    const subtitle: Partial<Record<AuthMode, string>> = {
+        login: "auth.sign_in_note",
+        totp: "auth.2fa_prompt",
+        register: "auth.create_note",
+        backup_codes: "auth.backup_codes_hint",
+        recover: "auth.recover_note",
     };
-
-    const copyAllBackupCodes = async () => {
-        if (generatedCodes.length === 0) return;
-        const text = `DoClip Backup Codes (@${createdUsername}):\n${generatedCodes.join("\n")}`;
-        try {
-            await navigator.clipboard.writeText(text);
-            setCopiedCodes(true);
-        } catch {
-            setCopiedCodes(false);
-        }
-    };
-
-    const inputClass = dark
-        ? "w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pr-4 pl-10 text-sm text-slate-100 outline-none transition focus:border-indigo-500"
-        : "w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-4 pl-10 text-sm text-slate-900 outline-none transition focus:border-indigo-500";
-
-    const checklistRows = [
-        {
-            ok: pwChecks.minLen,
-            label:
-                lang === "pt"
-                    ? "Mínimo de 8 caracteres"
-                    : lang === "es"
-                      ? "Mínimo 8 caracteres"
-                      : "At least 8 characters",
-        },
-        {
-            ok: pwChecks.hasUpper,
-            label:
-                lang === "pt"
-                    ? "1 letra maiúscula (A-Z)"
-                    : lang === "es"
-                      ? "1 letra mayúscula (A-Z)"
-                      : "1 uppercase letter (A-Z)",
-        },
-        {
-            ok: pwChecks.hasLower,
-            label:
-                lang === "pt"
-                    ? "1 letra minúscula (a-z)"
-                    : lang === "es"
-                      ? "1 letra minúscula (a-z)"
-                      : "1 lowercase letter (a-z)",
-        },
-        {
-            ok: pwChecks.hasDigit,
-            label:
-                lang === "pt"
-                    ? "1 número (0-9)"
-                    : lang === "es"
-                      ? "1 número (0-9)"
-                      : "1 number (0-9)",
-        },
-        {
-            ok: pwChecks.hasSpecial,
-            label:
-                lang === "pt"
-                    ? "1 caractere especial (!@#$%...)"
-                    : lang === "es"
-                      ? "1 carácter especial (!@#$%...)"
-                      : "1 special character (!@#$%...)",
-        },
-    ];
+    const note = subtitle[mode];
 
     return (
-        <div
-            className={`flex min-h-screen flex-col items-center justify-between px-4 py-6 ${
-                dark ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
-            }`}
-        >
-            <div />
+        <div data-ui className="flex h-dvh bg-canvas text-fg">
+            <main
+                data-ui
+                className="flex w-full shrink-0 flex-col overflow-y-auto px-6 py-6 lg:w-[clamp(26rem,31vw,50rem)]"
+            >
+                <div className="mx-auto my-auto w-full max-w-[25rem] py-6">
+                    <img src="/logo.png" alt="DoClip" className="mb-5 size-13 object-contain" />
+                    <h1 className="text-title leading-tight font-bold">{t(lang, TITLES[mode])}</h1>
+                    {note && <p className="mt-1 text-support text-muted">{t(lang, note)}</p>}
 
-            <div className="w-full max-w-[300px]">
-                <div className="flex flex-col items-center text-center">
-                    <img
-                        src="/logo.png"
-                        alt="DoClip"
-                        className="mb-2.5 h-14 w-14 rounded-md object-contain"
-                    />
-                    <h1 className="text-xl font-bold tracking-tight">
-                        {mode === "login"
-                            ? "Login"
-                            : mode === "totp"
-                              ? t(lang, "auth.2fa_title")
-                              : mode === "register"
-                                ? "Create Account"
-                                : mode === "backup_codes"
-                                  ? "Backup Codes"
-                                  : "Recover Account"}
-                    </h1>
-                </div>
+                    {error && (
+                        <div role="alert" className="mt-4">
+                            <StatusBar tone="danger">{error}</StatusBar>
+                        </div>
+                    )}
 
-                {error && (
-                    <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-center text-xs font-medium text-rose-400">
-                        {error}
-                    </div>
-                )}
-
-                {mode === "totp" && (
-                    <form onSubmit={handleTotpSubmit} className="mt-6 space-y-4">
-                        <p className="text-center text-xs text-slate-400">
-                            {t(lang, "auth.2fa_prompt")}
-                        </p>
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold">
-                                {t(lang, "auth.2fa_code_label")}
-                            </label>
-                            <div className="relative">
-                                <ShieldCheck className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="text"
+                    {mode === "backup_codes" ? (
+                        <div className="mt-6 flex flex-col gap-4">
+                            <ol className="flex flex-col gap-2">
+                                {generatedCodes.map((code) => (
+                                    <li
+                                        key={code}
+                                        className="rounded-control border border-line bg-surface px-4 py-2 text-center font-mono text-body font-semibold tracking-wider"
+                                    >
+                                        {code}
+                                    </li>
+                                ))}
+                            </ol>
+                            <Button
+                                icon={Copy}
+                                onClick={() =>
+                                    void copyText(
+                                        lang,
+                                        `DoClip (${createdUsername}):\n${generatedCodes.join("\n")}`,
+                                        t(lang, "msg.codes_copied")
+                                    )
+                                }
+                            >
+                                {t(lang, "auth.copy_codes")}
+                            </Button>
+                            <Button
+                                variant="primary"
+                                className="h-field!"
+                                onClick={() => router.visit("/biblioteca")}
+                            >
+                                {t(lang, "auth.enter")}
+                            </Button>
+                        </div>
+                    ) : (
+                        <form key={mode} data-ui onSubmit={submit} className="mt-6 flex flex-col gap-4">
+                            {mode === "totp" && (
+                                <Field
+                                    label={t(lang, "auth.2fa_code_label")}
+                                    icon={ShieldCheck}
+                                    placeholder="123456"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    autoFocus
+                                    required
                                     value={totpCode}
                                     onChange={(e) => setTotpCode(e.target.value)}
-                                    placeholder="123456"
-                                    autoComplete="one-time-code"
-                                    inputMode="numeric"
-                                    required
-                                    className={inputClass}
                                 />
-                            </div>
-                        </div>
-
-                        <button
-                            type="submit"
-                            disabled={submitting}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-60"
-                        >
-                            <ShieldCheck className="h-4 w-4" />
-                            {submitting ? "..." : t(lang, "auth.2fa_verify")}
-                        </button>
-
-                        <div className="flex items-center justify-center pt-1 text-xs text-slate-400">
-                            <button
-                                type="button"
-                                onClick={() => switchMode("login")}
-                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
-                            >
-                                {t(lang, "auth.2fa_back")}
-                            </button>
-                        </div>
-                    </form>
-                )}
-
-                {mode === "login" && (
-                    <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold">
-                                {t(lang, "login.username")}
-                            </label>
-                            <div className="relative">
-                                <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="text"
-                                    name="username"
-                                    value={username}
-                                    onChange={(e) =>
-                                        setUsername(sanitizeUsernameInput(e.target.value))
-                                    }
-                                    placeholder="username (4-16 lowercase)"
-                                    autoComplete="username"
-                                    maxLength={USERNAME_MAX_LEN}
+                            )}
+                            {mode !== "totp" && usernameField}
+                            {mode === "recover" && (
+                                <Field
+                                    label={t(lang, "auth.backup_code")}
+                                    icon={KeyRound}
+                                    placeholder="ABCD-1234"
+                                    spellCheck={false}
                                     required
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold">
-                                {t(lang, "login.password")}
-                            </label>
-                            <div className="relative">
-                                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="password"
-                                    name="password"
-                                    value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    autoComplete="current-password"
-                                    required
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-
-                        <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400 select-none">
-                            <input
-                                type="checkbox"
-                                checked={remember}
-                                onChange={(e) => setRemember(e.target.checked)}
-                                className="h-4 w-4 rounded border-slate-600 accent-emerald-500"
-                            />
-                            <span>{t(lang, "login.remember")}</span>
-                        </label>
-
-                        <button
-                            type="submit"
-                            disabled={submitting}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-60"
-                        >
-                            <LogIn className="h-4 w-4" />
-                            {submitting ? "..." : "Login"}
-                        </button>
-
-                        <div className="flex items-center justify-center gap-3 pt-1 text-xs text-slate-400">
-                            <button
-                                type="button"
-                                onClick={() => switchMode("register")}
-                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
-                            >
-                                Create Account
-                            </button>
-                            <span>·</span>
-                            <button
-                                type="button"
-                                onClick={() => switchMode("recover")}
-                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
-                            >
-                                Recover Account
-                            </button>
-                        </div>
-                    </form>
-                )}
-
-                {mode === "register" && (
-                    <form onSubmit={handleRegisterSubmit} className="mt-6 space-y-4">
-                        <div>
-                            <div className="mb-1.5 flex items-center justify-between text-xs">
-                                <label className="font-semibold">
-                                    {t(lang, "login.username")}
-                                </label>
-                                <span
-                                    className={
-                                        usernameValid
-                                            ? "font-semibold text-emerald-400"
-                                            : "text-slate-400"
-                                    }
-                                >
-                                    {username.length}/{USERNAME_MAX_LEN} (min {USERNAME_MIN_LEN},
-                                    a-z)
-                                </span>
-                            </div>
-                            <div className="relative">
-                                <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="text"
-                                    value={username}
-                                    onChange={(e) =>
-                                        setUsername(sanitizeUsernameInput(e.target.value))
-                                    }
-                                    placeholder="lowercase (4-16)"
-                                    autoComplete="username"
-                                    minLength={USERNAME_MIN_LEN}
-                                    maxLength={USERNAME_MAX_LEN}
-                                    required
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold">
-                                {t(lang, "login.password")}
-                            </label>
-                            <div className="relative">
-                                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="password"
-                                    value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    autoComplete="new-password"
-                                    required
-                                    className={inputClass}
-                                />
-                            </div>
-
-                            <div
-                                className={`mt-2.5 space-y-1 rounded-xl border p-3 text-xs ${
-                                    dark
-                                        ? "border-slate-800 bg-slate-900/70"
-                                        : "border-slate-200 bg-white"
-                                }`}
-                            >
-                                {checklistRows.map((row) => (
-                                    <div
-                                        key={row.label}
-                                        className={`flex items-center gap-2 ${
-                                            row.ok
-                                                ? "font-medium text-emerald-400"
-                                                : "text-slate-400"
-                                        }`}
-                                    >
-                                        {row.ok ? (
-                                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                        ) : (
-                                            <Circle className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                                        )}
-                                        <span>{row.label}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        <button
-                            type="submit"
-                            disabled={submitting || !usernameValid || !pwChecks.allValid}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                            <UserPlus className="h-4 w-4" />
-                            {submitting ? "..." : "Create Account"}
-                        </button>
-
-                        <div className="flex items-center justify-center gap-3 pt-1 text-xs text-slate-400">
-                            <button
-                                type="button"
-                                onClick={() => switchMode("login")}
-                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
-                            >
-                                Login
-                            </button>
-                            <span>·</span>
-                            <button
-                                type="button"
-                                onClick={() => switchMode("recover")}
-                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
-                            >
-                                Recover Account
-                            </button>
-                        </div>
-                    </form>
-                )}
-
-                {mode === "backup_codes" && (
-                    <div
-                        className={`mt-6 space-y-4 rounded-2xl border p-5 ${
-                            dark
-                                ? "border-emerald-500/40 bg-slate-900/80"
-                                : "border-emerald-500/40 bg-white"
-                        }`}
-                    >
-                        <div className="flex items-center gap-2 text-emerald-400">
-                            <ShieldCheck className="h-5 w-5 shrink-0" />
-                            <h2 className="text-sm font-bold">
-                                {t(lang, "auth.backup_codes_title")}
-                            </h2>
-                        </div>
-                        <p className="text-xs leading-relaxed text-slate-400">
-                            {t(lang, "auth.backup_codes_hint")}
-                        </p>
-                        <div className="grid grid-cols-1 gap-2">
-                            {generatedCodes.map((code, idx) => (
-                                <div
-                                    key={code}
-                                    className={`flex items-center justify-between rounded-xl border px-3 py-2 font-mono text-sm font-bold tracking-wider ${
-                                        dark
-                                            ? "border-slate-700 bg-slate-950 text-emerald-300"
-                                            : "border-slate-200 bg-slate-50 text-emerald-700"
-                                    }`}
-                                >
-                                    <span className="text-[11px] font-normal text-slate-500">
-                                        #{idx + 1}
-                                    </span>
-                                    <span>{code}</span>
-                                </div>
-                            ))}
-                        </div>
-                        <div className="flex flex-col gap-2 pt-1">
-                            <button
-                                type="button"
-                                onClick={copyAllBackupCodes}
-                                className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-                                    dark
-                                        ? "border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800"
-                                        : "border-slate-300 bg-slate-100 text-slate-800 hover:bg-slate-200"
-                                }`}
-                            >
-                                <Copy className="h-3.5 w-3.5" />
-                                {copiedCodes ? "Copied!" : "Copy All 5 Backup Codes"}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => router.visit("/biblioteca")}
-                                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500"
-                            >
-                                <span>Enter DoClip (@{createdUsername})</span>
-                                <ArrowRight className="h-4 w-4" />
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                {mode === "recover" && (
-                    <form onSubmit={handleRecoverSubmit} className="mt-6 space-y-4">
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold">
-                                {t(lang, "login.username")}
-                            </label>
-                            <div className="relative">
-                                <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="text"
-                                    value={username}
-                                    onChange={(e) =>
-                                        setUsername(sanitizeUsernameInput(e.target.value))
-                                    }
-                                    placeholder="username"
-                                    maxLength={USERNAME_MAX_LEN}
-                                    required
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold">
-                                Backup Code (XXXX-XXXX)
-                            </label>
-                            <div className="relative">
-                                <KeyRound className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="text"
                                     value={backupCode}
                                     onChange={(e) => setBackupCode(e.target.value.toUpperCase())}
-                                    placeholder="ABCD-1234"
-                                    required
-                                    className={`${inputClass} font-mono tracking-wider uppercase`}
+                                    inputClassName="font-mono uppercase"
                                 />
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold">
-                                New Strong Password
-                            </label>
-                            <div className="relative">
-                                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-60" />
-                                <input
-                                    type="password"
+                            )}
+                            {mode === "login" && (
+                                <PasswordField
+                                    lang={lang}
+                                    label={t(lang, "login.password")}
                                     value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    autoComplete="new-password"
-                                    required
-                                    className={inputClass}
+                                    onChange={setPassword}
+                                    autoComplete="current-password"
+                                    autoFocus={Boolean(username)}
                                 />
-                            </div>
-                            <div
-                                className={`mt-2.5 space-y-1 rounded-xl border p-3 text-xs ${
-                                    dark
-                                        ? "border-slate-800 bg-slate-900/70"
-                                        : "border-slate-200 bg-white"
-                                }`}
-                            >
-                                {checklistRows.map((row) => (
-                                    <div
-                                        key={row.label}
-                                        className={`flex items-center gap-2 ${
-                                            row.ok
-                                                ? "font-medium text-emerald-400"
-                                                : "text-slate-400"
-                                        }`}
-                                    >
-                                        {row.ok ? (
-                                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                        ) : (
-                                            <Circle className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                            )}
+                            {(mode === "register" || mode === "recover") && (
+                                <>
+                                    <PasswordField
+                                        lang={lang}
+                                        label={t(
+                                            lang,
+                                            mode === "recover" ? "auth.new_password" : "login.password"
                                         )}
-                                        <span>{row.label}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
+                                        value={password}
+                                        onChange={setPassword}
+                                        autoComplete="new-password"
+                                    />
+                                    <PasswordRules lang={lang} password={password} />
+                                </>
+                            )}
+                            {mode === "login" && (
+                                <Checkbox
+                                    label={t(lang, "login.remember")}
+                                    checked={remember}
+                                    onChange={(e) => setRemember(e.target.checked)}
+                                />
+                            )}
 
-                        <button
-                            type="submit"
-                            disabled={submitting || !pwChecks.allValid}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
-                        >
-                            <KeyRound className="h-4 w-4" />
-                            {submitting ? "..." : "Recover Account"}
-                        </button>
+                            {mode === "login" && submitButton("login.submit")}
+                            {mode === "totp" && submitButton("auth.2fa_verify")}
+                            {mode === "register" &&
+                                submitButton("auth.create_account", usernameOk && passwordOk)}
+                            {mode === "recover" && submitButton("auth.recover_submit", passwordOk)}
 
-                        <div className="flex items-center justify-center gap-3 pt-1 text-xs text-slate-400">
-                            <button
-                                type="button"
-                                onClick={() => switchMode("login")}
-                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
-                            >
-                                Login
-                            </button>
-                            <span>·</span>
-                            <button
-                                type="button"
-                                onClick={() => switchMode("register")}
-                                className="font-medium underline-offset-4 transition hover:text-indigo-400 hover:underline"
-                            >
-                                Create Account
-                            </button>
-                        </div>
-                    </form>
-                )}
-            </div>
+                            {mode === "login" ? (
+                                <div className="flex flex-wrap justify-between gap-3">
+                                    <LinkButton onClick={() => switchMode("register")}>
+                                        {t(lang, "auth.create_account")}
+                                    </LinkButton>
+                                    <LinkButton onClick={() => switchMode("recover")}>
+                                        {t(lang, "auth.forgot")}
+                                    </LinkButton>
+                                </div>
+                            ) : (
+                                <div>
+                                    <LinkButton onClick={() => switchMode("login")}>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <ArrowLeft aria-hidden="true" className="size-4" />
+                                            {t(lang, "auth.2fa_back")}
+                                        </span>
+                                    </LinkButton>
+                                </div>
+                            )}
+                        </form>
+                    )}
+                </div>
 
-            <div className="flex flex-col items-center gap-1 pt-4">
-                <button
-                    type="button"
-                    onClick={toggleTheme}
-                    className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-400 transition hover:bg-slate-800/40 hover:text-slate-100"
-                >
-                    {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                    <span>{dark ? t(lang, "theme.light") : t(lang, "theme.dark")}</span>
-                </button>
-                <span className="text-xs text-slate-400">Build {appVersion}</span>
+                <div className="mx-auto flex w-full max-w-[25rem] items-center justify-between gap-3">
+                    <Button
+                        variant="quiet"
+                        size="sm"
+                        icon={dark ? Sun : Moon}
+                        onClick={() => setThemeChoice(dark ? "light" : "dark")}
+                    >
+                        {t(lang, dark ? "theme.light" : "theme.dark")}
+                    </Button>
+                    <span className="text-label text-dim">DoClip {shared.app_version}</span>
+                </div>
+            </main>
+
+            <div
+                aria-hidden="true"
+                className="hidden min-w-0 flex-1 grid-cols-2 grid-rows-3 gap-3.5 p-3.5 lg:grid"
+            >
+                {STILLS.map((still) => (
+                    <img
+                        key={still.name}
+                        src={`/stills/${still.name}.webp`}
+                        alt=""
+                        loading="lazy"
+                        className={cx("size-full min-h-0 rounded-panel object-cover", still.className)}
+                    />
+                ))}
             </div>
         </div>
     );
