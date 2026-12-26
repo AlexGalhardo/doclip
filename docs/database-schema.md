@@ -25,11 +25,16 @@ Desktop and Web use the first of these that applies (`choose_db_path` in `shared
 it is in a folder with that name). DoClip never moves an existing library. When the one beside the executable is in a
 read-only folder, Desktop stops with a message that names it instead of starting an empty one.
 
-Rows hold full paths to folders and clips, so a library copied to another place does not find its media.
+### Moving a library
+
+Close DoClip and move the whole folder: `doclip.sqlite` (with `-wal` and `-shm` when they exist), `exports/`, `uploads/` and
+`thumbnails/` together. Rows hold full paths, and at startup `relink_moved_library` rewrites the ones whose file is missing
+in the old place and present beside the database. It works each time the library changes folder or drive letter, never moves
+or deletes a file, and leaves a clip that is in neither place as it is. A copy keeps using the original files while they
+exist.
 
 On macOS, versions up to 0.16.0 kept the library inside `DoClip.app`. It is still used, but replacing the app deletes it.
-Before updating, copy `doclip.sqlite`, `exports/`, `uploads/` and `thumbnails/` out of `DoClip.app/Contents/MacOS`, and
-afterwards copy them back to the same folder.
+Before updating, move those files out of `DoClip.app/Contents/MacOS` to the user folder above.
 
 ## Migration Synchronization
 
