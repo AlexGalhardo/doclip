@@ -57,10 +57,11 @@ const calls = [
 
         <div class="desk" data-tilt aria-hidden="true">
             <div class="desk-top">
-                <img class="deal film" style="--at:0" src={`${scenes}agent-clip.webp`} alt="" width="640" height="360" loading="lazy" />
+                <img class="deal film" style="--at:0" src={`${scenes}agent-clip.webp`} alt="" width="1600" height="900" loading="lazy" />
                 <span class="deal disc" style="--at:1"><b>MP3</b></span>
                 {[1, 2, 3].map((n) => (
-                    <span class="deal reel" style={`--at:2;--n:${n - 2};background-image:url(${scenes}agent-${n}.webp)`}>
+                    <span class="deal reel" style={`--at:2;--n:${n - 2}`}>
+                        <img src={`${scenes}agent-${n}.webp`} alt="" width="540" height="960" loading="lazy" />
                         <b>{n}</b>
                     </span>
                 ))}
@@ -247,8 +248,13 @@ const calls = [
         width: calc(126 * var(--u));
         height: calc(224 * var(--u));
         border-radius: calc(12 * var(--u));
-        background-size: cover;
         --rest: translate3d(calc(var(--n) * 134 * var(--u)), calc(var(--n) * var(--n) * 10 * var(--u)), calc(60px + var(--n) * 10px)) rotateZ(calc(var(--n) * 6deg));
+    }
+    .reel img {
+        width: 100%;
+        height: 100%;
+        border-radius: inherit;
+        object-fit: cover;
     }
     .reel b {
         position: absolute;

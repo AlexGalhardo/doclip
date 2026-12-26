@@ -9,19 +9,27 @@ const IMAGES = 14;
 const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
 ---
 
-<div class="wall" data-tilt-page aria-hidden="true">
-    <div class="lean">
+<div class="wall" data-tilt-page>
+    <div class="lean" aria-hidden="true">
         <div class="scroll-turn">
             <div class="carousel">
-                {cards.map((i) => (
-                    <span
-                        class="card"
-                        style={`--i:${i};background-image:url(${base}images/scenes/wall-${(i % IMAGES) + 1}.webp)`}
-                    />
-                ))}
+                <div class="drift">
+                    {cards.map((i) => (
+                        <span
+                            class="card"
+                            style={`--i:${i};background-image:url(${base}images/scenes/wall-${(i % IMAGES) + 1}.webp)`}
+                        />
+                    ))}
+                </div>
             </div>
         </div>
     </div>
+    <button type="button" class="pause" data-wall-pause aria-label="Pause the moving clips" title="Pause">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path class="icon-pause" d="M6 4h4v16H6zM14 4h4v16h-4z" />
+            <path class="icon-play" d="M7 4l13 8-13 8z" />
+        </svg>
+    </button>
 </div>
 
 <style>
@@ -33,14 +41,15 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
         margin-top: 1.25rem;
         overflow-x: clip;
         perspective: calc(var(--card) * 5.2);
-        pointer-events: none;
     }
     .lean,
     .scroll-turn,
-    .carousel {
+    .carousel,
+    .drift {
         position: absolute;
         inset: 0;
         transform-style: preserve-3d;
+        pointer-events: none;
     }
     .wall {
         position: relative;
@@ -62,12 +71,51 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
         transform: rotateY(calc(var(--i) * 12.857deg)) translateZ(calc(var(--radius) * -1));
     }
 
+    .pause {
+        position: absolute;
+        right: 1rem;
+        bottom: 0;
+        display: none;
+        place-items: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: #000;
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
+        color: #fff;
+        cursor: pointer;
+        opacity: 0.55;
+        transition: opacity 200ms;
+    }
+    .pause:is(:hover, :focus-visible) {
+        opacity: 1;
+    }
+    .pause:focus-visible {
+        outline: 3px solid #00d4ff;
+        outline-offset: 2px;
+    }
+    .wall[data-paused] .icon-pause,
+    .wall:not([data-paused]) .icon-play {
+        display: none;
+    }
+
     @media (prefers-reduced-motion: no-preference) {
+        .pause {
+            display: grid;
+        }
         .wall {
             animation: appear 700ms ease-out both;
         }
         .carousel {
             animation: spool 2.6s cubic-bezier(0.12, 0.85, 0.2, 1) both;
+        }
+        .drift {
+            animation: drift 150s linear infinite;
+        }
+        .wall:is([data-paused], [data-away]) .drift {
+            animation-play-state: paused;
         }
         @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
             .scroll-turn {
@@ -88,6 +136,11 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
             opacity: 0;
         }
     }
+    @keyframes drift {
+        to {
+            transform: rotateY(360deg);
+        }
+    }
     @keyframes turn {
         to {
             transform: rotateY(38deg);
@@ -97,6 +150,16 @@ const cards = Array.from({ length: IMAGES * 2 }, (_, i) => i);
 
 <script>
     const wall = document.querySelector<HTMLElement>('[data-tilt-page]');
+    const pause = wall?.querySelector<HTMLButtonElement>('[data-wall-pause]');
+    if (wall && pause) {
+        pause.addEventListener('click', () => {
+            const paused = wall.toggleAttribute('data-paused');
+            pause.title = paused ? 'Play' : 'Pause';
+            pause.setAttribute('aria-label', paused ? 'Play the moving clips' : 'Pause the moving clips');
+        });
+        // Nobody sees it further down the page, so it stops using the GPU there.
+        new IntersectionObserver(([entry]) => wall.toggleAttribute('data-away', !entry.isIntersecting)).observe(wall);
+    }
     if (wall && window.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches) {
         let queued = false;
         window.addEventListener(
