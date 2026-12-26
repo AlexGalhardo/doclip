@@ -695,7 +695,7 @@ impl MediaPlatform {
                     || host == "vm.tiktok.com"
                     || host == "vt.tiktok.com"
             }
-            Self::Local | Self::Edited | Self::Split60 => true,
+            Self::Local | Self::Edited | Self::Split60 => false,
         };
 
         if !valid {
@@ -1944,6 +1944,17 @@ mod tests {
                 .validate_url("https://vm.tiktok.com/ZM8/")
                 .is_ok()
         );
+        for not_a_site in [
+            MediaPlatform::Local,
+            MediaPlatform::Edited,
+            MediaPlatform::Split60,
+        ] {
+            assert!(
+                not_a_site
+                    .validate_url("https://www.youtube.com/watch?v=abc123")
+                    .is_err()
+            );
+        }
     }
 
     #[test]
