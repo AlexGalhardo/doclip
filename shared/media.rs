@@ -8,8 +8,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    CropRect, DownloadFormat, MediaPlatform, SplitSegment, TrimRange, detect_upload_format,
-    plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name, validate_duration,
+    CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, SplitSegment, TrimRange,
+    detect_upload_format, plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name,
+    validate_duration,
 };
 
 #[cfg(windows)]
@@ -744,6 +745,19 @@ fn read_ytdlp_progress(mut output: impl BufRead, mut on_pct: impl FnMut(f32)) {
     }
 }
 
+/// Muxing can make a file slightly longer than the duration the site announced, so a video of
+/// exactly 2 hours must not be thrown away after it was downloaded.
+const DURATION_ROUNDING_SECS: f64 = 2.0;
+
+fn validate_downloaded_duration(duration_secs: f64) -> Result<(), String> {
+    if duration_secs > MAX_DURATION_SECS
+        && duration_secs <= MAX_DURATION_SECS + DURATION_ROUNDING_SECS
+    {
+        return Ok(());
+    }
+    validate_duration(duration_secs)
+}
+
 /// Generates a unique destination file path inside `dir` without overwriting existing clips.
 #[must_use]
 pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
@@ -963,7 +977,7 @@ where
         remote.duration_secs
     };
     if duration_secs > 0.0
-        && let Err(err) = validate_duration(duration_secs)
+        && let Err(err) = validate_downloaded_duration(duration_secs)
     {
         let _ = std::fs::remove_file(&final_path);
         return Err(err);
@@ -1840,6 +1854,14 @@ mod tests {
         assert!(check(r#"{"title":"clip"}"#).is_ok());
         assert!(check(r#"{"title":"clip","is_live":null,"live_status":null}"#).is_ok());
         assert!(check(r#"{"title":"vod","is_live":false,"live_status":"was_live"}"#).is_ok());
+    }
+
+    #[test]
+    fn a_two_hour_video_survives_container_rounding() {
+        assert!(validate_downloaded_duration(7200.0).is_ok());
+        assert!(validate_downloaded_duration(7202.0).is_ok());
+        assert!(validate_downloaded_duration(7202.1).is_err());
+        assert!(validate_downloaded_duration(0.0).is_err());
     }
 
     #[test]
