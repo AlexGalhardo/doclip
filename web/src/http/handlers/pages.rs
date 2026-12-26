@@ -76,14 +76,20 @@ pub async fn root(request: Request) -> Response {
     }
 }
 
-pub async fn login_page(request: Request) -> Response {
+/// A failed read is an error page. Going on with nothing would show an empty library, or the screen
+/// of a first run.
+fn or_error_page<T>(read: laravel::Result<T>) -> laravel::Result<T> {
+    read.inspect_err(|err| telemetry::capture("database", &err.to_string(), |report| report))
+}
+
+pub async fn login_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_some() {
-        return Redirect::to("/vault").into_response();
+        return Ok(Redirect::to("/vault").into_response());
     }
-    let prefs = store::load_prefs().await.unwrap_or_default();
-    let users = store::list_users().await.unwrap_or_default();
+    let prefs = or_error_page(store::load_prefs().await)?;
+    let users = or_error_page(store::list_users().await)?;
     let first_setup = !prefs.setup_completed && users.len() <= 1;
-    render_login(None, first_setup, false, String::new())
+    Ok(render_login(None, first_setup, false, String::new()))
 }
 
 fn render_login(
@@ -120,42 +126,40 @@ pub async fn login_submit(
     session: Session,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     AxumJson(payload): AxumJson<LoginPayload>,
-) -> Response {
-    let users = store::list_users().await.unwrap_or_default();
+) -> laravel::Result<Response> {
+    let users = or_error_page(store::list_users().await)?;
     let Some(session_user) =
         auth::authenticate_with_users(&payload.username, &payload.password, &users)
     else {
-        return render_login(
+        return Ok(render_login(
             Some("Invalid username or password."),
             false,
             false,
             String::new(),
-        );
+        ));
     };
 
     // The seeded password is public, so it must not open the server to the network.
     if payload.password == auth::DEFAULT_PASSWORD && !peer.ip().to_canonical().is_loopback() {
-        return render_login(
+        return Ok(render_login(
             Some("The default password only works on the computer running DoClip."),
             false,
             false,
             String::new(),
-        );
+        ));
     }
 
     let _ = store::mark_setup_completed().await;
-    if store::is_totp_enabled(&session_user.username)
-        .await
-        .unwrap_or(false)
-    {
+    // Not knowing whether the account has a second factor must not skip it.
+    if or_error_page(store::is_totp_enabled(&session_user.username).await)? {
         session.put("pending_2fa_user", &session_user);
-        return render_login(None, false, true, session_user.username);
+        return Ok(render_login(None, false, true, session_user.username));
     }
 
     if let Err(err) = sign_in(&session, &session_user) {
-        return session_failure(&err);
+        return Ok(session_failure(&err));
     }
-    Redirect::to("/vault").into_response()
+    Ok(Redirect::to("/vault").into_response())
 }
 
 #[derive(Deserialize)]
@@ -259,11 +263,6 @@ pub async fn logout(request: Request) -> Response {
         session.flush();
     }
     Redirect::to("/login").into_response()
-}
-
-/// A library that cannot be read is an error page: an empty one would look like lost data.
-fn or_error_page<T>(read: laravel::Result<T>) -> laravel::Result<T> {
-    read.inspect_err(|err| telemetry::capture("database", &err.to_string(), |report| report))
 }
 
 async fn library() -> laravel::Result<VaultSnapshot> {
