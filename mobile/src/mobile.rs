@@ -306,6 +306,14 @@ impl MobileBackend {
         )
     }
 
+    /// Changes some preferences, keeping the others as they are saved.
+    pub fn update_prefs(&self, change: impl FnOnce(&mut AppPrefs)) -> Result<AppPrefs, String> {
+        watch_db(
+            self.rt
+                .block_on(self.app.scope(async || store::update_prefs(change).await)),
+        )
+    }
+
     /// Persists the volume chosen in the native player.
     pub fn save_volume(&self, volume_pct: i32) -> Result<(), String> {
         let mut prefs = self.load_prefs()?;
@@ -1081,6 +1089,21 @@ impl UiController {
     }
 }
 
+/// Saves a change of the preferences, or shows on screen why it was not saved.
+fn save_prefs_or_show(
+    ui: &DoClipWindow,
+    backend: &MobileBackend,
+    change: impl FnOnce(&mut AppPrefs),
+) -> Option<AppPrefs> {
+    backend
+        .update_prefs(change)
+        .inspect_err(|err| {
+            ui.set_status_is_error(true);
+            ui.set_status_message(err.into());
+        })
+        .ok()
+}
+
 /// A database write or read that must work: its failure is reported.
 fn watch_db<T>(result: laravel::Result<T>) -> Result<T, String> {
     telemetry::watch("database", result.map_err(|err| err.to_string()))
@@ -1668,9 +1691,12 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let lang = Lang::from_code(code.as_str());
             apply_lang_to_window(&ui, lang);
-            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
-            prefs.lang = lang.code().to_string();
-            let _ = st.borrow().backend.save_prefs(&prefs);
+            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
+                prefs.lang = lang.code().to_string();
+            });
+            if saved.is_none() {
+                return;
+            }
             st.borrow().sync_window(&ui);
             ui.set_status_is_error(false);
             ui.set_status_is_warning(false);
@@ -1684,9 +1710,10 @@ pub fn wire(
         window.on_set_accent(move |code| {
             let Some(ui) = weak.upgrade() else { return };
             let accent = AccentColor::parse(&code).unwrap_or_default();
-            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
-            prefs.accent = accent;
-            let _ = st.borrow().backend.save_prefs(&prefs);
+            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
+                prefs.accent = accent;
+            });
+            let Some(prefs) = saved else { return };
             ui.set_accent(accent_option(accent, Lang::from_code(&prefs.lang)));
         });
     }
@@ -1697,9 +1724,12 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let next = !ui.get_dark_mode();
             ui.set_dark_mode(next);
-            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
-            prefs.theme = if next { "dark".into() } else { "light".into() };
-            let _ = st.borrow().backend.save_prefs(&prefs);
+            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
+                prefs.theme = if next { "dark" } else { "light" }.into();
+            });
+            if saved.is_none() {
+                return;
+            }
         });
     }
     {
@@ -1727,9 +1757,12 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let next = !ui.get_auto_upgrade();
             ui.set_auto_upgrade(next);
-            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
-            prefs.auto_upgrade = next;
-            let _ = st.borrow().backend.save_prefs(&prefs);
+            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
+                prefs.auto_upgrade = next;
+            });
+            if saved.is_none() {
+                return;
+            }
             if next {
                 br.check_github_release();
             } else {
@@ -1753,9 +1786,12 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let normalized = normalize_zoom_pct(u16::try_from(pct.max(80)).unwrap_or(100));
             ui.set_zoom_pct(i32::from(normalized));
-            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
-            prefs.zoom_pct = normalized;
-            let _ = st.borrow().backend.save_prefs(&prefs);
+            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
+                prefs.zoom_pct = normalized;
+            });
+            if saved.is_none() {
+                return;
+            }
             ui.set_status_is_error(false);
             ui.set_status_message(format!("Zoom salvo: {normalized}%.").into());
         });
@@ -1864,9 +1900,10 @@ pub fn wire(
             let normalized = normalize_auto_logout_mins(u32::try_from(mins).unwrap_or(30));
             ui.set_auto_logout_mins(i32::try_from(normalized).unwrap_or(30));
             ui.set_auto_logout_dropdown_open(false);
-            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
-            prefs.auto_logout_mins = normalized;
-            let _ = st.borrow().backend.save_prefs(&prefs);
+            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
+                prefs.auto_logout_mins = normalized;
+            });
+            let Some(prefs) = saved else { return };
             let lang = Lang::from_code(&prefs.lang);
             let label = match normalized {
                 0 => tr(lang, "cfg.auto_logout_never"),

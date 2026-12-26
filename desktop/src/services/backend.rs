@@ -396,6 +396,14 @@ impl DesktopBackend {
         )
     }
 
+    /// Changes some preferences, keeping the others as they are saved.
+    pub fn update_prefs(&self, change: impl FnOnce(&mut AppPrefs)) -> Result<AppPrefs, String> {
+        watch_db(
+            self.rt
+                .block_on(self.app.scope(async || store::update_prefs(change).await)),
+        )
+    }
+
     #[must_use]
     pub fn discover_tools(&self) -> MediaTools {
         let prefs = self.load_prefs().unwrap_or_default();

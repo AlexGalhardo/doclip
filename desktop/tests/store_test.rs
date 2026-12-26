@@ -533,3 +533,30 @@ fn png_512() -> Vec<u8> {
     png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
     png
 }
+
+#[test]
+fn a_preference_change_keeps_the_others_or_fails_without_erasing_them() {
+    let lib = Library::new();
+    let pt = |prefs: &mut app::domain::AppPrefs| prefs.lang = "pt".into();
+    lib.backend.update_prefs(pt).expect("save language");
+    lib.rt
+        .block_on(lib.app.scope(async || {
+            laravel::db::query!("INSERT INTO app_prefs (key, value) VALUES ('broken', x'ff')")
+                .insert()
+                .await
+        }))
+        .expect("break the preferences");
+
+    let refused = lib.backend.update_prefs(|prefs| prefs.zoom_pct = 120);
+    assert!(refused.is_err(), "{refused:?}");
+
+    lib.rt
+        .block_on(lib.app.scope(async || {
+            laravel::db::query!("DELETE FROM app_prefs WHERE key = 'broken'")
+                .delete()
+                .await
+        }))
+        .expect("repair the preferences");
+    let prefs = lib.backend.load_prefs().expect("prefs");
+    assert_eq!((prefs.lang.as_str(), prefs.zoom_pct), ("pt", 100));
+}

@@ -120,9 +120,10 @@ impl DesktopRoot {
             RootState::Auth(form) => {
                 let next = !window.is_fullscreen();
                 window.toggle_fullscreen();
-                let mut prefs = form.backend.load_prefs().unwrap_or_default();
-                prefs.fullscreen = next;
-                let _ = form.backend.save_prefs(&prefs);
+                form.error_msg = form
+                    .backend
+                    .update_prefs(|prefs| prefs.fullscreen = next)
+                    .err();
                 cx.notify();
             }
         }
@@ -320,16 +321,19 @@ impl DesktopRoot {
         let RootState::Auth(form) = &mut self.state else {
             return;
         };
-        form.dark = !form.dark;
-        let mut prefs = form.backend.load_prefs().unwrap_or_default();
-        let display = crate::services::display::detect_primary_monitor().to_display_profile();
-        apply_theme_and_zoom(form.dark, prefs.zoom_pct, display, window, cx);
-        prefs.theme = if form.dark {
-            "dark".into()
-        } else {
-            "light".into()
-        };
-        let _ = form.backend.save_prefs(&prefs);
+        let dark = !form.dark;
+        match form
+            .backend
+            .update_prefs(|prefs| prefs.theme = if dark { "dark" } else { "light" }.into())
+        {
+            Ok(prefs) => {
+                form.dark = dark;
+                let display =
+                    crate::services::display::detect_primary_monitor().to_display_profile();
+                apply_theme_and_zoom(dark, prefs.zoom_pct, display, window, cx);
+            }
+            Err(err) => form.error_msg = Some(err),
+        }
         cx.notify();
     }
 
