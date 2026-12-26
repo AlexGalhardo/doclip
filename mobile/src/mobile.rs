@@ -23,6 +23,7 @@ use crate::domain::{
 use crate::i18n::{Lang, tr};
 #[cfg(target_os = "android")]
 use crate::media::unique_output_path;
+use crate::media::{CompressionBatchSummary, MediaTools};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::telemetry;
 use crate::{
@@ -534,15 +535,30 @@ impl MobileBackend {
     pub fn compress_uncompressed_assets(
         &self,
         vault_id: Option<i64>,
-    ) -> Result<crate::media::CompressionBatchSummary, String> {
-        let snap = self.load_snapshot()?;
+    ) -> Result<CompressionBatchSummary, String> {
         let prefs = self.load_prefs().unwrap_or_default();
         let tools = crate::media::discover_tools(
             &prefs.yt_dlp_path,
             &prefs.ffmpeg_path,
             &prefs.ffprobe_path,
         );
-        let mut summary = crate::media::CompressionBatchSummary::default();
+        self.compress_uncompressed_assets_with(vault_id, &tools)
+    }
+
+    /// Fails without changing anything when `tools` has no FFmpeg.
+    pub fn compress_uncompressed_assets_with(
+        &self,
+        vault_id: Option<i64>,
+        tools: &MediaTools,
+    ) -> Result<CompressionBatchSummary, String> {
+        if tools.ffmpeg.is_none() {
+            return Err(
+                "Compression needs FFmpeg, which was not found on this device. Nothing was changed."
+                    .into(),
+            );
+        }
+        let snap = self.load_snapshot()?;
+        let mut summary = CompressionBatchSummary::default();
         for asset in snap
             .assets
             .into_iter()
@@ -557,35 +573,27 @@ impl MobileBackend {
             } else {
                 DownloadFormat::Mp4
             };
-            if tools.ffmpeg.is_some() {
-                match telemetry::watch_media(
-                    "compress",
-                    &tools,
-                    &[&asset.title],
-                    &[("format", fmt.extension())],
-                    crate::media::compress_media_in_place(&tools, Path::new(&asset.file_path), fmt),
-                ) {
-                    Ok(res) => {
-                        let _ = self.mark_asset_compressed(
-                            asset.id,
-                            res.final_bytes,
-                            res.width,
-                            res.height,
-                            res.saved_bytes,
-                        );
-                        summary.compressed_count += 1;
-                        summary.saved_bytes = summary.saved_bytes.saturating_add(res.saved_bytes);
-                    }
-                    Err(_) => {
-                        summary.failed_count += 1;
-                    }
+            match telemetry::watch_media(
+                "compress",
+                tools,
+                &[&asset.title],
+                &[("format", fmt.extension())],
+                crate::media::compress_media_in_place(tools, Path::new(&asset.file_path), fmt),
+            ) {
+                Ok(res) => {
+                    let _ = self.mark_asset_compressed(
+                        asset.id,
+                        res.final_bytes,
+                        res.width,
+                        res.height,
+                        res.saved_bytes,
+                    );
+                    summary.compressed_count += 1;
+                    summary.saved_bytes = summary.saved_bytes.saturating_add(res.saved_bytes);
                 }
-            } else {
-                let sz = std::fs::metadata(&asset.file_path)
-                    .map(|m| m.len())
-                    .unwrap_or(asset.size_bytes);
-                let _ = self.mark_asset_compressed(asset.id, sz, asset.width, asset.height, 0);
-                summary.compressed_count += 1;
+                Err(_) => {
+                    summary.failed_count += 1;
+                }
             }
         }
         Ok(summary)

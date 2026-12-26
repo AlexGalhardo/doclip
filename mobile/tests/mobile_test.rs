@@ -306,6 +306,14 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
     assert_eq!(free_asset_name(&snap.assets, "short cat"), "short_cat_edit");
     assert_eq!(free_split_base(&snap.assets, "long_match"), "long_match_2");
     assert_eq!(free_split_base(&snap.assets, "short_cat"), "short_cat");
+
+    let error = backend
+        .compress_uncompressed_assets_with(None, &app::media::MediaTools::default())
+        .expect_err("nothing can be compressed without FFmpeg");
+    assert!(error.contains("FFmpeg"));
+    let untouched = backend.load_snapshot().expect("snapshot").assets;
+    assert!(!untouched.is_empty() && untouched.iter().all(|a| !a.compressed));
+
     add("short_cat_edit", "mp4", 10.0);
     let snap_after = backend.load_snapshot().expect("snapshot");
     assert_eq!(
