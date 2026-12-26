@@ -822,6 +822,21 @@ pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     dir.join(format!("{base}_{}.{}", std::process::id(), ext))
 }
 
+/// Removes the media file and the poster of an operation whose result was not saved in the library.
+pub fn discard_output(output: &ProcessedMedia) {
+    let _ = std::fs::remove_file(&output.file_path);
+    if !output.thumbnail_path.as_os_str().is_empty() {
+        let _ = std::fs::remove_file(&output.thumbnail_path);
+    }
+}
+
+/// Probes a file that was just generated, removing it when it cannot be read.
+fn probe_output(tools: &MediaTools, path: &Path) -> Result<MediaProbe, String> {
+    probe_local_media(tools, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
+}
+
 /// Path for the poster of a new clip. It does not contain the title: a clip keeps its poster when it
 /// is renamed, so the next clip with that title would overwrite it.
 #[must_use]
@@ -1028,7 +1043,7 @@ where
         })?
     };
 
-    let probe = probe_local_media(tools, &final_path)?;
+    let probe = probe_output(tools, &final_path)?;
     let duration_secs = if probe.duration_secs > 0.0 {
         probe.duration_secs
     } else {
@@ -1232,7 +1247,7 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         return Err(format!("Falha ao editar vídeo: {snippet}"));
     }
 
-    let out_probe = probe_local_media(tools, &dest_path)?;
+    let out_probe = probe_output(tools, &dest_path)?;
     let stem = dest_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -1464,7 +1479,7 @@ pub fn split_video_60s(
                 return Err(format!("Erro ao gerar parte {}: {snippet}", seg.index));
             }
 
-            let probe = probe_local_media(tools, &dest_path)?;
+            let probe = probe_output(tools, &dest_path)?;
             let stem = dest_path
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -1503,10 +1518,7 @@ pub fn split_video_60s(
     };
     if let Err(err) = generate() {
         // Nothing is recorded in the library on failure, so the finished parts would be orphans.
-        for done in outputs {
-            let _ = std::fs::remove_file(&done.file_path);
-            let _ = std::fs::remove_file(&done.thumbnail_path);
-        }
+        outputs.iter().for_each(discard_output);
         return Err(err);
     }
 
@@ -1569,7 +1581,7 @@ pub fn extract_audio_mp3(
         return Err(format!("Falha ao extrair MP3: {snippet}"));
     }
 
-    let probe = probe_local_media(tools, &dest_path)?;
+    let probe = probe_output(tools, &dest_path)?;
     let file_name = dest_path
         .file_name()
         .and_then(|s| s.to_str())

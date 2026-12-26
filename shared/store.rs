@@ -1971,6 +1971,14 @@ pub async fn find_asset(asset_id: i64) -> laravel::Result<Option<MediaAsset>> {
     rows.first().map(asset_from_row).transpose()
 }
 
+/// Whether an asset points at this file.
+pub async fn is_file_registered(file_path: &str) -> laravel::Result<bool> {
+    let rows = db::query!("SELECT id FROM assets WHERE file_path = {file_path} LIMIT 1")
+        .select()
+        .await?;
+    Ok(!rows.is_empty())
+}
+
 /// Loads a single vault by ID, equal to its entry in [`load_snapshot`].
 pub async fn find_vault(vault_id: i64) -> laravel::Result<Option<VaultFolder>> {
     let rows = db::query!(
