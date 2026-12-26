@@ -1040,10 +1040,94 @@ pub const fn is_ultrawide(width: u32, height: u32) -> bool {
 /// Narrowest window that still fits the ultrawide sidebar, type scale and three columns.
 pub const ULTRAWIDE_MIN_WIDTH: u32 = 1600;
 
-/// Ultrawide desks sit farther from the eye, so 100% zoom there equals 120% elsewhere.
-const ULTRAWIDE_TYPE_SCALE: f32 = 1.2;
-/// Expanded sidebar on ultrawide monitors, at 100% zoom.
-const ULTRAWIDE_SIDEBAR_W: f32 = 290.0;
+/// The panels of the screens that still have fixed widths grow by this on ultrawide monitors.
+const ULTRAWIDE_PANEL_SCALE: f32 = 1.2;
+
+/// The monitors `design/v2` was drawn for, with the logical pixels one design unit takes on each.
+const DESIGN_SCREENS: [(u32, u32, f32); 13] = [
+    (1920, 1080, 0.92),
+    (1536, 864, 0.85),
+    (1366, 768, 0.82),
+    (1280, 720, 0.8),
+    (1280, 1200, 0.82),
+    (2560, 1600, 1.1),
+    (2560, 1440, 1.08),
+    (2560, 1080, 1.0),
+    (1440, 900, 0.85),
+    (1280, 800, 0.8),
+    (1600, 900, 0.87),
+    (3440, 1440, 1.12),
+    (3840, 2160, 1.6),
+];
+/// `(width, scale)` of the 16:9 monitors above, for the widths between them.
+const SCALE_BY_WIDTH: [(u32, f32); 6] = [
+    (1280, 0.8),
+    (1366, 0.82),
+    (1536, 0.85),
+    (1600, 0.87),
+    (1920, 0.92),
+    (2560, 1.08),
+];
+/// Body text of the design, in design units.
+const DESIGN_BODY: f32 = 17.0;
+/// Narrowest clip list, in design units, before the panels around it give up width.
+const MIN_LIST: f32 = 460.0;
+const MIN_ASIDE: f32 = 300.0;
+const MIN_PLAYLISTS: f32 = 200.0;
+const COLLAPSED_SIDE: f32 = 72.0;
+/// Windows narrower than this, in design units, get the collapsed sidebar.
+const AUTO_COLLAPSE_BELOW: f32 = 1000.0;
+/// A window narrower than this, in design units, gets smaller sizes than its monitor asks for.
+const MIN_VIEW_WIDTH: f32 = 1100.0;
+/// The smallest scale of the design, used on a 1280 px screen.
+const MIN_SCALE: f32 = 0.8;
+
+/// Logical pixels per design unit on a monitor, given its size in logical pixels.
+#[must_use]
+pub fn design_scale(screen_width: u32, screen_height: u32) -> f32 {
+    if let Some(&(_, _, scale)) = DESIGN_SCREENS
+        .iter()
+        .find(|(w, h, _)| (*w, *h) == (screen_width, screen_height))
+    {
+        return scale;
+    }
+    if screen_width > 2560 {
+        return if screen_height > 1600 { 1.6 } else { 1.12 };
+    }
+    let (first_width, first_scale) = SCALE_BY_WIDTH[0];
+    if screen_width <= first_width {
+        return first_scale;
+    }
+    for pair in SCALE_BY_WIDTH.windows(2) {
+        let [(from, low), (to, high)] = [pair[0], pair[1]];
+        if screen_width <= to {
+            let part = (screen_width - from) as f32 / (to - from) as f32;
+            return low + (high - low) * part;
+        }
+    }
+    1.08
+}
+
+/// The widths of a window in design units, as `View` of `design/v2/desktop.py` computes them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewLayout {
+    /// Logical pixels per design unit, the interface zoom included.
+    pub unit: f32,
+    pub width: f32,
+    pub height: f32,
+    /// Sidebar.
+    pub side: f32,
+    /// Chosen by the user, or forced by a window too narrow for the labels.
+    pub side_collapsed: bool,
+    /// Space around and between the panels.
+    pub pad: f32,
+    /// Column of playlists and categories.
+    pub playlists: f32,
+    /// Panel on the right.
+    pub aside: f32,
+    /// What is left for the clip list between those two.
+    pub list: f32,
+}
 
 /// Computed responsive layout dimensions and typography scale for a detected monitor / viewport.
 /// Sidebar width is ~20% narrower than earlier releases across every tier.
@@ -1053,6 +1137,9 @@ pub struct DisplayProfile {
     pub height: u32,
     pub tier: DisplayTier,
     pub ultrawide: bool,
+    /// Logical pixels per unit of `design/v2` on this monitor, at 100% zoom.
+    pub scale: f32,
+    /// Body text of the design, the root size of the interface.
     pub base_font_px: f32,
     pub mono_font_px: f32,
     pub sidebar_w: f32,
@@ -1075,26 +1162,75 @@ impl DisplayProfile {
         Self::for_window(width, height, width, height)
     }
 
-    /// Layout for a window on a given monitor. The ultrawide decision follows the monitor, so a
-    /// window that does not span it still gets the three columns and the larger type.
+    /// Layout for a window on a given monitor. Sizes follow the monitor, not the window, so a
+    /// window that does not span an ultrawide screen keeps its text and three columns.
     #[must_use]
     pub fn for_window(width: u32, height: u32, screen_width: u32, screen_height: u32) -> Self {
-        let profile = Self::tiered(width, height);
+        let mut profile = Self::tiered(width, height);
         if is_ultrawide(screen_width, screen_height) && profile.width >= ULTRAWIDE_MIN_WIDTH {
-            profile.widened()
+            profile = profile.widened();
+        }
+        let fitting = (profile.width as f32 / MIN_VIEW_WIDTH).max(MIN_SCALE);
+        profile.sized(design_scale(screen_width, screen_height).min(fitting))
+    }
+
+    fn sized(self, scale: f32) -> Self {
+        let mut profile = Self {
+            scale,
+            base_font_px: DESIGN_BODY * scale,
+            mono_font_px: 15.0 * scale,
+            ..self
+        };
+        let view = profile.view(100, false);
+        profile.sidebar_w = view.side * scale;
+        profile.sidebar_min_w = COLLAPSED_SIDE * scale;
+        profile.page_pad_px = view.pad * scale;
+        profile
+    }
+
+    /// The widths of this window at the chosen zoom.
+    #[must_use]
+    pub fn view(self, zoom_pct: u16, side_collapsed: bool) -> ViewLayout {
+        let unit = self.scale * f32::from(normalize_zoom_pct(zoom_pct)) / 100.0;
+        let width = self.width as f32 / unit;
+        let height = self.height as f32 / unit;
+        let narrow = width < 1700.0;
+        let side_collapsed = side_collapsed || width < AUTO_COLLAPSE_BELOW;
+        let side = match (side_collapsed, narrow) {
+            (true, _) => COLLAPSED_SIDE,
+            (false, true) => 212.0,
+            (false, false) => 236.0,
+        };
+        let pad = if narrow { 16.0 } else { 20.0 };
+        let mut playlists: f32 = if narrow {
+            244.0
+        } else if width < 2400.0 {
+            290.0
         } else {
-            profile
+            320.0
+        };
+        let mut aside = ((width - side) * 0.29).clamp(400.0, 780.0).round();
+        let room = width - side - pad * 4.0;
+        // A small window with a large zoom: the panels shrink before the clip names do.
+        aside -= (MIN_LIST - (room - playlists - aside)).clamp(0.0, aside - MIN_ASIDE);
+        playlists -= (MIN_LIST - (room - playlists - aside)).clamp(0.0, playlists - MIN_PLAYLISTS);
+        ViewLayout {
+            unit,
+            width,
+            height,
+            side,
+            side_collapsed,
+            pad,
+            playlists,
+            aside,
+            list: (room - playlists - aside).max(0.0),
         }
     }
 
     fn widened(self) -> Self {
-        let scaled = |value: f32| value * ULTRAWIDE_TYPE_SCALE;
+        let scaled = |value: f32| value * ULTRAWIDE_PANEL_SCALE;
         Self {
             ultrawide: true,
-            base_font_px: scaled(self.base_font_px),
-            mono_font_px: scaled(self.mono_font_px),
-            sidebar_w: ULTRAWIDE_SIDEBAR_W,
-            sidebar_min_w: scaled(self.sidebar_min_w),
             library_rail_w: scaled(self.library_rail_w),
             library_preview_w: scaled(self.library_preview_w),
             home_preview_w: scaled(self.home_preview_w),
@@ -1120,6 +1256,7 @@ impl DisplayProfile {
                     height: h,
                     tier,
                     ultrawide: false,
+                    scale: 1.0,
                     base_font_px: if extra_compact { 13.0 } else { 13.5 },
                     mono_font_px: if extra_compact { 11.0 } else { 11.5 },
                     sidebar_w: if extra_compact { 162.0 } else { 168.0 },
@@ -1139,6 +1276,7 @@ impl DisplayProfile {
                 height: h,
                 tier,
                 ultrawide: false,
+                scale: 1.0,
                 base_font_px: 14.5,
                 mono_font_px: 12.0,
                 sidebar_w: 182.0,
@@ -1157,6 +1295,7 @@ impl DisplayProfile {
                 height: h,
                 tier,
                 ultrawide: false,
+                scale: 1.0,
                 base_font_px: 15.5,
                 mono_font_px: 12.5,
                 sidebar_w: 190.0,
@@ -1175,6 +1314,7 @@ impl DisplayProfile {
                 height: h,
                 tier,
                 ultrawide: false,
+                scale: 1.0,
                 base_font_px: 16.5,
                 mono_font_px: 13.5,
                 sidebar_w: 204.0,
@@ -1193,6 +1333,7 @@ impl DisplayProfile {
                 height: h,
                 tier,
                 ultrawide: false,
+                scale: 1.0,
                 base_font_px: 17.5,
                 mono_font_px: 14.5,
                 sidebar_w: 216.0,
@@ -1225,12 +1366,8 @@ impl DisplayProfile {
     /// Sidebar width follows the UI zoom, as its labels and icons do.
     #[must_use]
     pub fn sidebar_width(self, collapsed: bool, zoom_pct: u16) -> f32 {
-        let base = if collapsed {
-            self.sidebar_min_w
-        } else {
-            self.sidebar_w
-        };
-        base * f32::from(normalize_zoom_pct(zoom_pct)) / 100.0
+        let view = self.view(zoom_pct, collapsed);
+        view.side * view.unit
     }
 
     #[must_use]
@@ -2255,49 +2392,92 @@ mod tests {
     }
 
     #[test]
-    fn ultrawide_profile_widens_sidebar_and_type_scale() {
-        let wide = DisplayProfile::for_resolution(2560, 1080);
-        let flat = DisplayProfile::for_resolution(2560, 1440);
-        assert!(wide.ultrawide && !flat.ultrawide);
-        assert_eq!(wide.tier, flat.tier);
-        assert!((wide.base_font_px - flat.base_font_px * 1.2).abs() < 0.001);
-        assert!((wide.mono_font_px - flat.mono_font_px * 1.2).abs() < 0.001);
-        assert!((285.0..=300.0).contains(&wide.sidebar_w));
-        assert!(wide.sidebar_w > flat.sidebar_w);
-        for (w, h) in [(1920, 991), (2560, 1032), (3440, 1400)] {
-            let window = DisplayProfile::for_window(w, h, 2560, 1080);
-            assert!((285.0..=300.0).contains(&window.sidebar_w), "{w}x{h}");
+    fn every_monitor_of_the_design_gets_its_scale() {
+        for (width, height, scale) in DESIGN_SCREENS {
+            assert_eq!(design_scale(width, height), scale, "{width}x{height}");
+            let profile = DisplayProfile::for_resolution(width, height);
+            assert_eq!(profile.base_font_px, 17.0 * scale);
         }
+        // Between and beyond the listed screens.
+        assert!((0.8..=0.82).contains(&design_scale(1300, 700)));
+        assert!((0.92..=1.08).contains(&design_scale(2048, 1152)));
+        assert_eq!(design_scale(1024, 600), 0.8);
+        assert_eq!(design_scale(5120, 1440), 1.12);
+        assert_eq!(design_scale(5120, 2880), 1.6);
+    }
 
+    #[test]
+    fn widths_match_the_views_of_the_design() {
+        let wide = DisplayProfile::for_resolution(2560, 1080).view(100, false);
+        assert_eq!((wide.side, wide.pad, wide.playlists), (236.0, 20.0, 320.0));
+        assert_eq!((wide.aside, wide.list), (674.0, 1250.0));
+
+        let full_hd = DisplayProfile::for_resolution(1920, 1080).view(100, false);
+        assert_eq!((full_hd.side, full_hd.playlists), (236.0, 290.0));
+        assert_eq!(full_hd.aside, 537.0);
+
+        let small = DisplayProfile::for_resolution(1366, 768).view(100, false);
+        assert_eq!(
+            (small.side, small.pad, small.playlists),
+            (212.0, 16.0, 244.0)
+        );
+        assert_eq!(small.aside, 422.0);
+
+        let collapsed = DisplayProfile::for_resolution(1366, 768).view(100, true);
+        assert_eq!(collapsed.side, 72.0);
+        assert!(collapsed.list > small.list);
+    }
+
+    #[test]
+    fn the_columns_fit_any_window_and_zoom() {
+        let screens = [(1366, 768), (1920, 1080), (2560, 1080), (3840, 2160)];
+        let windows = [(1024, 600), (1366, 728), (1920, 1032)];
+        for (screen_w, screen_h) in screens {
+            for (width, height) in windows {
+                let profile = DisplayProfile::for_window(width, height, screen_w, screen_h);
+                for (zoom, collapsed) in [(80, false), (100, false), (120, false), (120, true)] {
+                    let v = profile.view(zoom, collapsed);
+                    let case = format!("{width}x{height} on {screen_w}x{screen_h} @{zoom}%: {v:?}");
+                    let used = v.side + v.pad * 4.0 + v.playlists + v.list + v.aside;
+                    assert!((used - v.width).abs() < 0.01, "{case}");
+                    assert!(v.playlists >= 200.0 && v.aside >= 300.0, "{case}");
+                    assert!(v.list >= 200.0, "{case}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_too_narrow_for_its_monitor_gets_smaller_sizes() {
+        let narrow = DisplayProfile::for_window(1024, 600, 3840, 2160);
+        assert!((narrow.scale - 1024.0 / 1100.0).abs() < 0.001);
+        assert!(!narrow.view(100, false).side_collapsed);
+        // With the largest zoom the labels of the sidebar no longer fit.
+        assert!(narrow.view(120, false).side_collapsed);
+        assert_eq!(DisplayProfile::for_window(800, 600, 1280, 720).scale, 0.8);
+    }
+
+    #[test]
+    fn sizes_follow_the_monitor_even_in_a_smaller_window() {
         // A window that does not span the monitor still counts, unless three columns cannot fit.
         assert!(DisplayProfile::for_window(1920, 991, 2560, 1080).ultrawide);
         assert!(!DisplayProfile::for_window(1280, 720, 2560, 1080).ultrawide);
         assert!(!DisplayProfile::for_window(1920, 800, 1920, 1080).ultrawide);
+
+        for (w, h) in [(1280, 720), (1920, 991), (2560, 1032)] {
+            let window = DisplayProfile::for_window(w, h, 2560, 1080);
+            assert_eq!(window.base_font_px, 17.0, "{w}x{h}");
+        }
     }
 
     #[test]
     fn sidebar_width_grows_with_the_interface_zoom() {
         let wide = DisplayProfile::for_resolution(2560, 1080);
+        assert_eq!(wide.sidebar_w, 236.0);
         assert!((wide.sidebar_width(false, 100) - wide.sidebar_w).abs() < 0.001);
         assert!((wide.sidebar_width(false, 120) - wide.sidebar_w * 1.2).abs() < 0.001);
         assert!((wide.sidebar_width(false, 80) - wide.sidebar_w * 0.8).abs() < 0.001);
         assert!((wide.sidebar_width(true, 120) - wide.sidebar_min_w * 1.2).abs() < 0.001);
-    }
-
-    #[test]
-    fn preview_panels_leave_room_for_the_track_list_on_small_windows() {
-        for (w, h) in [(1024, 600), (1366, 768)] {
-            let p = DisplayProfile::for_resolution(w, h);
-            let library_list = w as f32
-                - p.sidebar_w
-                - p.page_pad_px * 2.0
-                - p.library_rail_w
-                - p.library_preview_w
-                - 20.0;
-            let home_list = w as f32 - p.sidebar_w - p.page_pad_px * 2.0 - p.home_preview_w - 16.0;
-            assert!(library_list >= 270.0, "library {w}x{h}: {library_list}");
-            assert!(home_list >= 390.0, "home {w}x{h}: {home_list}");
-        }
     }
 
     #[test]
@@ -2311,7 +2491,7 @@ mod tests {
 
         let p_1920 = DisplayProfile::for_resolution(1920, 1080);
         assert_eq!(p_1920.tier, DisplayTier::FullHd);
-        assert!(p_1920.sidebar_w < 200.0);
+        assert!(p_1920.sidebar_w < 220.0);
         assert!(p_1920.base_font_px > p_1366.base_font_px);
 
         let p_4k = DisplayProfile::for_resolution(3840, 2160);
