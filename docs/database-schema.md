@@ -11,7 +11,8 @@ Desktop and Web use the first of these that applies (`choose_db_path` in `shared
 3. In a source checkout, `<workspace>/shared/doclip.sqlite` (shared across Desktop, Web, and local Mobile previews).
 4. An existing database beside the executable: `shared/doclip.sqlite`, then `doclip.sqlite`.
 5. An existing database in the user folder.
-6. For a new library, on Windows: beside the executable when that folder is writable (portable copy).
+6. For a new library, on Windows: beside the executable when that folder is writable (portable copy) and not under
+   Program Files.
 7. For a new library otherwise: the user folder.
 
 | System | User folder |

@@ -97,8 +97,8 @@ struct DbCandidates {
     exe_dir: Option<PathBuf>,
     user_data_dir: Option<PathBuf>,
     /// Whether a new library may be created beside the executable when that folder is writable.
-    /// Only on Windows: elsewhere that folder belongs to the system or is inside the `.app`, which
-    /// an update replaces as a whole.
+    /// Only on Windows, outside Program Files: elsewhere that folder belongs to the system or is
+    /// inside the `.app`, which an update replaces as a whole.
     portable_allowed: bool,
 }
 
@@ -178,6 +178,22 @@ fn user_data_dir() -> Option<PathBuf> {
     }
 }
 
+/// Program Files, for 64-bit and 32-bit programs.
+fn program_files_dirs() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .collect()
+}
+
+/// An administrator can write there, but the library would be read-only for everyone else.
+fn is_in_program_files(exe_dir: &Path, program_files: &[PathBuf]) -> bool {
+    let exe_dir = exe_dir.to_string_lossy();
+    program_files.iter().any(|dir| is_inside(&exe_dir, dir))
+}
+
 /// Permissions alone do not tell, so a file is created and deleted.
 fn is_writable_dir(dir: &Path) -> bool {
     let probe = dir.join(format!(".doclip-write-test-{}", std::process::id()));
@@ -222,7 +238,8 @@ pub fn resolve_default_db_path() -> PathBuf {
                 .filter(|root| std::fs::create_dir_all(root.join("shared")).is_ok()),
             exe_dir: exe_dir(),
             user_data_dir: user_data_dir(),
-            portable_allowed: cfg!(windows),
+            portable_allowed: cfg!(windows)
+                && !exe_dir().is_some_and(|dir| is_in_program_files(&dir, &program_files_dirs())),
         },
         Path::exists,
         is_writable_dir,
@@ -243,8 +260,6 @@ pub fn resolve_usable_db_path() -> Result<PathBuf, String> {
     Ok(db_path)
 }
 
-/// The message does not suggest moving the library: its rows hold full paths, so the clips would not
-/// be found in the new place.
 fn ensure_library_is_writable(
     db_path: &Path,
     is_writable: impl Fn(&Path) -> bool,
@@ -2866,6 +2881,27 @@ mod location_tests {
         assert_eq!(choose(true, READ_ONLY, &[]), in_user_dir);
         assert_eq!(choose(false, WRITABLE, &[]), in_user_dir);
         assert_eq!(choose(false, READ_ONLY, &[]), in_user_dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_files_folder_is_recognised_in_any_case() {
+        let program_files = [
+            PathBuf::from(r"C:\Program Files"),
+            PathBuf::from(r"C:\Program Files (x86)"),
+        ];
+        for (exe_dir, expected) in [
+            (r"C:\Program Files\DoClip", true),
+            (r"c:\program files (x86)\DoClip", true),
+            (r"C:\Program Files Portable\DoClip", false),
+            (r"C:\Users\ana\AppData\Local\Programs\DoClip", false),
+        ] {
+            assert_eq!(
+                is_in_program_files(Path::new(exe_dir), &program_files),
+                expected,
+                "{exe_dir}"
+            );
+        }
     }
 
     #[test]
