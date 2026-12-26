@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
     FolderPlus,
@@ -36,6 +36,7 @@ import {
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
     subscribeSessionDelete,
+    vaultLinkOf,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { apiFetch } from "../api";
@@ -85,27 +86,21 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
 
     useEffect(() => subscribeSessionDelete(setSessionDeleteEnabledState), []);
 
-    // Deep-link support from History ("View in Folder"): /vault?vault_id=<id>&asset_id=<id>
+    // A reload brings new props under the same URL: applying the link again would undo what the
+    // user filtered or selected since then.
+    const appliedLink = useRef<string | null>(null);
     useEffect(() => {
-        const params = new URLSearchParams(window.location.search);
-        const vidParam = params.get("vault_id");
-        const aidParam = params.get("asset_id");
-        if (vidParam) {
-            const vid = Number(vidParam);
-            if (Number.isFinite(vid) && vaults.some((v) => v.id === vid)) {
-                setSelectedVaultId(vid);
-                setSelectedCategoryId("all");
-                setFormatFilter("all");
-                setSearch("");
-            }
+        if (appliedLink.current === url) return;
+        appliedLink.current = url;
+        const { vaultId, assetId } = vaultLinkOf(url);
+        if (vaultId !== null && vaults.some((v) => v.id === vaultId)) {
+            setSelectedVaultId(vaultId);
+            setSelectedCategoryId("all");
+            setFormatFilter("all");
+            setSearch("");
         }
-        if (aidParam) {
-            const aid = Number(aidParam);
-            if (Number.isFinite(aid)) {
-                if (assets.some((a) => a.id === aid)) setPreviewId(aid);
-            }
-        }
-    }, [vaults, assets]);
+        if (assetId !== null && assets.some((a) => a.id === assetId)) setPreviewId(assetId);
+    }, [url, vaults, assets]);
 
     const filteredAssets = useMemo(() => {
         const q = search.trim().toLowerCase();
