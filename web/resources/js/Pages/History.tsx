@@ -32,7 +32,7 @@ import { Handle, Panel, rowClass } from "../components/ui/Panel";
 import { Chips } from "../components/ui/Segmented";
 import { cx } from "../components/ui/cx";
 import { Lang, normalizeLang, t } from "../i18n";
-import { DownloadPlatform, PLATFORM_NAMES, isAudioClip } from "../library";
+import { DownloadPlatform, PLATFORM_NAMES, isAudioClip, categoryTitle } from "../library";
 import { pathOf, trackFromAsset } from "../playerQueue";
 import { closeIfSource, playTrack, sessionAssetOn, usePlayerSession } from "../playerSession";
 import {
@@ -92,15 +92,21 @@ function dayLabel(lang: Lang, date: string): string {
     return key ? t(lang, key) : date;
 }
 
+/** What the entry is about, written as the rest of the app writes it. */
+function entryName(entry: HistoryEntry): string {
+    if (entry.entity_type === "asset") return stem(entry.title);
+    return entry.entity_type === "category" ? categoryTitle(entry.title) : entry.title;
+}
+
 function eventText(lang: Lang, row: readonly HistoryEntry[]): string {
     const [first] = row;
     if (row.length > 1) {
-        const names = row.map((entry) => entry.title).join(", ");
+        const names = row.map(entryName).join(", ");
         return t(lang, `history.e_${first.action}_many`)
             .replace("{n}", String(row.length))
             .replace("{names}", () => names);
     }
-    const name = first.entity_type === "asset" ? stem(first.title) : first.title;
+    const name = entryName(first);
     if (!(first.action in EVENTS)) return `${t(lang, "history.k_other")}: ${name}`;
     return t(lang, `history.e_${first.action}`)
         .replace("{name}", () => name)

@@ -7,6 +7,7 @@ import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Select } from "../ui/Field";
 import { Checkbox } from "../ui/Toggle";
+import { categoryTitle } from "../../library";
 
 /** A destructive confirmation: the safe button has the focus. */
 export function ConfirmDelete({
@@ -107,7 +108,6 @@ function ClipsChoice({
                     <input
                         type="radio"
                         name={name}
-                        data-ui
                         className="size-5 accent-(--accent)"
                         checked={targetId !== null}
                         onChange={() => onTarget(targets[0].id)}
@@ -134,7 +134,6 @@ function ClipsChoice({
                 <input
                     type="radio"
                     name={name}
-                    data-ui
                     className="size-5 accent-(--accent)"
                     checked={targetId === null}
                     onChange={() => onTarget(null)}
@@ -216,15 +215,18 @@ export function DeleteCategoryDialog({
     onDelete: (pending: PendingDelete) => Promise<void>;
     onClose: () => void;
 }): React.JSX.Element {
-    const others = categories.filter((c) => c.id !== category.id);
+    const others = categories
+        .filter((c) => c.id !== category.id)
+        .map((c) => ({ id: c.id, name: categoryTitle(c.name) }));
     const [targetId, setTargetId] = useState<number | null>(null);
     const target = others.find((c) => c.id === targetId) ?? null;
-    const pending = categoryDeletion(category, clipCount, target);
+    const shown = categoryTitle(category.name);
+    const pending = categoryDeletion({ id: category.id, name: shown }, clipCount, target);
 
     return (
         <ConfirmDelete
             lang={lang}
-            title={t(lang, "delete.category_title").replace("{name}", () => category.name)}
+            title={t(lang, "delete.category_title").replace("{name}", () => shown)}
             summary={deleteSummary(lang, pending)}
             confirmLabel={t(lang, "edit_category.delete")}
             onConfirm={() => onDelete(pending)}

@@ -12,6 +12,7 @@ import {
 } from "../../types";
 import { Field, Select } from "../ui/Field";
 import { FormDialog } from "../ui/FormDialog";
+import { categoryTitle } from "../../library";
 
 export function NewPlaylistDialog({
     lang,
@@ -114,7 +115,7 @@ export function NewCategoryDialog({
                 );
                 pushToast(
                     "success",
-                    t(lang, "msg.category_created").replace("{name}", () => data.category.name)
+                    t(lang, "msg.category_created").replace("{name}", () => categoryTitle(data.category.name))
                 );
                 router.reload();
             }}

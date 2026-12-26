@@ -1,7 +1,7 @@
 import React from "react";
 import { AudioLines, CircleCheck, Ellipsis, Film, Scissors, Timer } from "lucide-react";
 import { Lang, t } from "../../i18n";
-import { isAudioClip, qualityOf } from "../../library";
+import { isAudioClip, qualityOf, categoryTitle } from "../../library";
 import { MediaAsset, formatBytes, formatDuration } from "../../types";
 import { IconButton } from "../ui/Button";
 import { Menu } from "../ui/Menu";
@@ -141,7 +141,7 @@ export function ClipTable({
                                             className="size-2.5 shrink-0 rounded-full"
                                             style={{ backgroundColor: asset.category_color }}
                                         />
-                                        <span className="truncate">{asset.category_name}</span>
+                                        <span className="truncate">{categoryTitle(asset.category_name)}</span>
                                     </span>
                                 )}
                             </td>

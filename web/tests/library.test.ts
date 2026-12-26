@@ -9,6 +9,8 @@ import {
     originOf,
     qualityOf,
     shortLink,
+    isWebLink,
+    categoryTitle,
 } from "../resources/js/library";
 import { formatBytes, type MediaAsset } from "../resources/js/types";
 
@@ -116,4 +118,16 @@ test("says where a clip came from", () => {
     expect(originOf("local")).toEqual({ key: "origin.upload" });
     expect(originOf("edited")).toEqual({ key: "origin.edit" });
     expect(shortLink("https://www.youtube.com/watch?v=1")).toBe("youtube.com/watch?v=1");
+});
+
+test("an internal mark is not shown as the source of a clip", () => {
+    expect(isWebLink("https://youtu.be/abc")).toBe(true);
+    expect(isWebLink("extracted:12")).toBe(false);
+    expect(isWebLink("")).toBe(false);
+});
+
+test("categories stored in capitals read as on the desktop", () => {
+    expect(categoryTitle("SCI FI")).toBe("Sci fi");
+    expect(categoryTitle("ANIMATION")).toBe("Animation");
+    expect(categoryTitle("")).toBe("");
 });

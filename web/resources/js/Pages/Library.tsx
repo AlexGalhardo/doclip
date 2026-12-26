@@ -40,6 +40,7 @@ import {
     formatTotalDuration,
     isAudioClip,
     matchingClips,
+    categoryTitle,
 } from "../library";
 import { pathOf, trackFromAsset } from "../playerQueue";
 import {
@@ -94,7 +95,7 @@ function LinkBar({ lang }: { lang: Lang }): React.JSX.Element {
     };
 
     return (
-        <form data-ui onSubmit={submit} className="flex min-w-64 flex-[1_1_20rem] items-start gap-2">
+        <form onSubmit={submit} className="flex min-w-64 flex-[1_1_20rem] items-start gap-2">
             <Field
                 label={t(lang, "lib.link_label")}
                 hideLabel
@@ -481,7 +482,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                     >
                                         {t(lang, "lib.filtered_category").replace(
                                             "{name}",
-                                            () => selectedCategory.name
+                                            () => categoryTitle(selectedCategory.name)
                                         )}
                                         <X aria-hidden="true" className="size-4" />
                                     </button>

@@ -9,7 +9,6 @@ export function Panel({
     return (
         <section
             {...rest}
-            data-ui
             className={cx("rounded-panel border border-line bg-surface text-fg", className)}
         >
             {children}

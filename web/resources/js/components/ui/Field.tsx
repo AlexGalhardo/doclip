@@ -89,7 +89,6 @@ export function Field({
                 <input
                     {...rest}
                     id={id}
-                    data-ui
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error || hint ? `${id}-note` : undefined}
                     className={cx(
@@ -135,7 +134,6 @@ export function Select({
                 <select
                     {...rest}
                     id={id}
-                    data-ui
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error || hint ? `${id}-note` : undefined}
                     className={cx(

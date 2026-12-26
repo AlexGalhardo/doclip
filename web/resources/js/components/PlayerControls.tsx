@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Maximize, Minimize, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Maximize, Minimize, Volume2, VolumeX } from "lucide-react";
 import { formatDuration, pushToast } from "../types";
 import { Lang, t } from "../i18n";
 import { PlayerVolume, setVolumePct, toggleMute } from "../playerVolume";
@@ -122,59 +122,5 @@ export function FullscreenButton({
         >
             {active ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
         </button>
-    );
-}
-
-interface PlayerBarProps {
-    lang: Lang;
-    volume: PlayerVolume;
-    playing: boolean;
-    currentTime: number;
-    duration: number;
-    onTogglePlay: () => void;
-    onSeek: (time: number) => void;
-    fullscreen?: Omit<FullscreenButtonProps, "lang">;
-}
-
-/** Complete transport row for players without their own overlay. */
-export function PlayerBar({
-    lang,
-    volume,
-    playing,
-    currentTime,
-    duration,
-    onTogglePlay,
-    onSeek,
-    fullscreen,
-}: PlayerBarProps): React.JSX.Element {
-    const playLabel = t(lang, playing ? "btn.pause" : "btn.play");
-    return (
-        <div className="space-y-1.5 px-3 py-2">
-            <SeekBar lang={lang} currentTime={currentTime} duration={duration} onSeek={onSeek} />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                    <button
-                        type="button"
-                        onClick={onTogglePlay}
-                        aria-label={playLabel}
-                        title={playLabel}
-                        className="rounded-md p-1.5 transition hover:bg-current/20"
-                    >
-                        {playing ? (
-                            <Pause className="h-4 w-4 fill-current" />
-                        ) : (
-                            <Play className="h-4 w-4 fill-current" />
-                        )}
-                    </button>
-                    <span className="font-mono text-xs">
-                        {formatDuration(currentTime)} / {formatDuration(duration)}
-                    </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                    <VolumeControl lang={lang} volume={volume} />
-                    {fullscreen && <FullscreenButton lang={lang} {...fullscreen} />}
-                </div>
-            </div>
-        </div>
     );
 }

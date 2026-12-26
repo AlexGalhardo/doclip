@@ -67,7 +67,6 @@ export function CookiesPanel({
                 })}
             </div>
             <form
-                data-ui
                 className="flex items-end gap-3"
                 onSubmit={(event) => {
                     event.preventDefault();

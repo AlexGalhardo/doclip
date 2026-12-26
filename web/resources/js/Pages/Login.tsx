@@ -327,9 +327,8 @@ export default function Login({
     const note = subtitle[mode];
 
     return (
-        <div data-ui className="flex h-dvh bg-canvas text-fg">
+        <div className="flex h-dvh bg-canvas text-fg">
             <main
-                data-ui
                 className="flex w-full shrink-0 flex-col overflow-y-auto px-6 py-6 lg:w-[clamp(26rem,31vw,50rem)]"
             >
                 <div className="mx-auto my-auto w-full max-w-[25rem] py-6">
@@ -376,7 +375,7 @@ export default function Login({
                             </Button>
                         </div>
                     ) : (
-                        <form key={mode} data-ui onSubmit={submit} className="mt-6 flex flex-col gap-4">
+                        <form key={mode} onSubmit={submit} className="mt-6 flex flex-col gap-4">
                             {mode === "totp" && (
                                 <Field
                                     label={t(lang, "auth.2fa_code_label")}

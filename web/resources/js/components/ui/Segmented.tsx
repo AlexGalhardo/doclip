@@ -43,7 +43,6 @@ function Radios<T extends string>({
                         checked={option.value === value}
                         onChange={() => onChange(option.value)}
                         className="sr-only"
-                        data-ui
                     />
                     {option.label}
                 </label>

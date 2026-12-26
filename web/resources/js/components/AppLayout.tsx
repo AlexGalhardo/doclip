@@ -68,7 +68,7 @@ function NavItem({
             aria-label={collapsed ? label : undefined}
             className={cx(
                 "relative flex h-[2.875rem] shrink-0 items-center gap-3 rounded-control text-body",
-                collapsed ? "justify-center" : "px-4",
+                collapsed ? "justify-center" : "pr-1.5 pl-4",
                 active ? "bg-accent-soft font-semibold text-fg" : "text-muted hover:bg-raised hover:text-fg"
             )}
         >
@@ -280,7 +280,6 @@ export function AppLayout({
             <Toasts lang={lang} />
 
             <aside
-                data-ui
                 className={cx(
                     "shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-side px-3 py-5",
                     drawerOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden lg:sticky lg:top-0 lg:flex lg:h-dvh"
@@ -389,7 +388,6 @@ export function AppLayout({
 
             <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", miniPadding)}>
                 <header
-                    data-ui
                     className={cx(
                         "flex shrink-0 flex-wrap items-center gap-3 px-4 pt-5 pb-4 xl:px-5",
                         !fill && "sticky top-0 z-30 bg-canvas"
@@ -415,7 +413,6 @@ export function AppLayout({
                 </header>
 
                 <main
-                    data-ui
                     className={cx("w-full min-h-0 flex-1", fill ? "px-4 pb-4 xl:px-5 xl:pb-5" : "mx-auto")}
                     style={
                         fill

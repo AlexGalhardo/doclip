@@ -109,7 +109,6 @@ export function TrimTimeline({
             aria-label={t(lang, kind === "start" ? "edit.trim_start" : "edit.trim_end")}
             aria-valuetext={formatDuration(value)}
             className="sr-only"
-            data-ui
         />
     );
 

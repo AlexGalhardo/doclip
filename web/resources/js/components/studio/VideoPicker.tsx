@@ -81,7 +81,6 @@ export function VideoPicker({
                     <input
                         type="file"
                         accept="video/*"
-                        data-ui
                         className="sr-only"
                         onChange={(e) => {
                             const file = e.target.files?.[0];

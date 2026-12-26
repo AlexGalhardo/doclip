@@ -61,7 +61,7 @@ export function FormDialog({
                 </>
             }
         >
-            <form id={formId} data-ui onSubmit={submit} className="flex flex-col gap-4">
+            <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
                 {error && (
                     <div role="alert">
                         <StatusBar tone="danger">{error}</StatusBar>

@@ -248,7 +248,6 @@ export default function Settings({
                                                     <input
                                                         type="radio"
                                                         name="accent"
-                                                        data-ui
                                                         className="sr-only"
                                                         checked={active}
                                                         aria-label={t(lang, `accent.${code}`)}

@@ -25,6 +25,7 @@ import { Dialog } from "../ui/Dialog";
 import { Field, Select } from "../ui/Field";
 import { StatusBar } from "../ui/StatusBar";
 import { PlaylistCover } from "./PlaylistRail";
+import { categoryTitle } from "../../library";
 
 /** One action at a time, with its failure shown inside the dialog. */
 function useDialogAction(lang: Lang) {
@@ -110,7 +111,7 @@ function MoveClips({
     const [targetId, setTargetId] = useState<number | null>(null);
     const chosen = targets.some((target) => target.id === targetId) ? targetId : null;
     return (
-        <section data-ui className="border-t border-line pt-4">
+        <section className="border-t border-line pt-4">
             <h2 className="mb-3 text-body font-semibold">{title}</h2>
             <div className="flex gap-3">
                 <Select
@@ -156,7 +157,7 @@ function DeleteSection({
     onDelete: () => void;
 }): React.JSX.Element {
     return (
-        <section data-ui className="flex items-center justify-between gap-4 border-t border-line pt-4">
+        <section className="flex items-center justify-between gap-4 border-t border-line pt-4">
             <div className="min-w-0">
                 <h2 className="text-body font-semibold">{title}</h2>
                 <p className="text-support text-muted">
@@ -262,7 +263,6 @@ export function EditPlaylistDialog({
                         accept="image/png,image/jpeg,image/webp"
                         onChange={changeCover}
                         className="hidden"
-                        data-ui
                     />
                     <Button
                         size="sm"
@@ -279,7 +279,7 @@ export function EditPlaylistDialog({
                         </Button>
                     )}
                 </div>
-                <form id={formId} data-ui onSubmit={save} className="flex flex-1 flex-col gap-4">
+                <form id={formId} onSubmit={save} className="flex flex-1 flex-col gap-4">
                     <Field
                         label={t(lang, "form.name")}
                         hint={t(lang, "edit_playlist.name_hint")}
@@ -359,7 +359,7 @@ export function EditCategoryDialog({
             );
             pushToast(
                 "success",
-                t(lang, "msg.category_saved").replace("{name}", () => data.category.name)
+                t(lang, "msg.category_saved").replace("{name}", () => categoryTitle(data.category.name))
             );
             router.reload();
             onClose();
@@ -385,7 +385,7 @@ export function EditCategoryDialog({
             formId={formId}
             onClose={onClose}
         >
-            <form id={formId} data-ui onSubmit={save}>
+            <form id={formId} onSubmit={save}>
                 <Field
                     label={t(lang, "form.name")}
                     hint={t(lang, "cat.hint")}
@@ -407,7 +407,9 @@ export function EditCategoryDialog({
                             : t(lang, "edit_category.move_many").replace("{n}", String(clipCount))
                     }
                     targetLabel={t(lang, "edit_category.target")}
-                    targets={categories.filter((c) => c.id !== category.id)}
+                    targets={categories
+                        .filter((c) => c.id !== category.id)
+                        .map((c) => ({ id: c.id, name: categoryTitle(c.name) }))}
                     busy={busy}
                     onMove={move}
                 />

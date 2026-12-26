@@ -1,7 +1,7 @@
 import React from "react";
 import { ChevronDown, Copy, Film, Library, Music, Pencil, Scissors, Timer, Trash2, X } from "lucide-react";
 import { Lang, t } from "../../i18n";
-import { isAudioClip, qualityOf, shortLink } from "../../library";
+import { isAudioClip, isWebLink, qualityOf, shortLink, categoryTitle } from "../../library";
 import { dayKey } from "../../studio";
 import { Category, MediaAsset, VaultFolder, formatBytes } from "../../types";
 import { MediaPreview } from "../MediaPreview";
@@ -111,13 +111,13 @@ export function ClipPanel({
         formatBytes(asset.size_bytes, lang),
         addedText(lang, asset.created_at),
     ].filter(Boolean);
-    const category = asset.category_name || t(lang, "lib.no_category");
+    const category = categoryTitle(asset.category_name) || t(lang, "lib.no_category");
     const fileLabel = `${asset.vault_name}/${audio ? "audio" : "video"}/${asset.file_name}`;
 
     return (
         <Panel aria-label={t(lang, "lib.clip_details")} className="min-h-0 overflow-y-auto">
             <div className="overflow-hidden rounded-t-panel">
-                <MediaPreview asset={asset} queue={queue} bare autoAdvance onStep={onStep} />
+                <MediaPreview asset={asset} queue={queue} autoAdvance onStep={onStep} />
             </div>
             <div className="p-5">
                 <div className="flex items-start gap-2">
@@ -189,7 +189,10 @@ export function ClipPanel({
                         <Choice
                             label={t(lang, "lib.change_category")}
                             value={category}
-                            items={[{ id: null, name: t(lang, "lib.no_category") }, ...categories].map(
+                            items={[
+                                { id: null, name: t(lang, "lib.no_category") },
+                                ...categories.map((c) => ({ id: c.id, name: categoryTitle(c.name) })),
+                            ].map(
                                 (item) => ({
                                     label: item.name,
                                     checked: item.id === asset.category_id,
@@ -202,7 +205,7 @@ export function ClipPanel({
                             )}
                         />
                     </DetailRow>
-                    {asset.source_url && (
+                    {isWebLink(asset.source_url) && (
                         <DetailRow
                             label={t(lang, "lib.source")}
                             action={

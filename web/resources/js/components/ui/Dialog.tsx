@@ -44,7 +44,6 @@ export function Dialog({
     return (
         <dialog
             ref={ref}
-            data-ui
             aria-labelledby={titleId}
             aria-describedby={describedBy}
             onCancel={(event) => {

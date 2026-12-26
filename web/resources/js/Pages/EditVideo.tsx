@@ -38,7 +38,7 @@ import {
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { apiJson, jsonBody, showError } from "../api";
-import { isAudioClip } from "../library";
+import { isAudioClip, categoryTitle } from "../library";
 
 interface EditVideoProps {
     vaults: VaultFolder[];
@@ -262,6 +262,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
             active="edit"
             title={t(lang, "nav.edit_video")}
             subtitle={t(lang, working ? "edit.intro" : "edit.pick_intro")}
+            fill={working}
         >
             {!working ? (
                 <VideoPicker
@@ -273,9 +274,10 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                     onUpload={pickFile}
                 />
             ) : (
-                <div className="@container">
-                    <div className="grid items-start gap-4 @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(21rem,22cqw,32.5rem)] @min-[91rem]:gap-5">
-                        <div className="flex min-w-0 flex-col gap-4">
+                <div className="@container h-full min-h-0 overflow-y-auto">
+                    <div className="grid gap-4 @min-[60rem]:h-full @min-[60rem]:min-h-[34rem] @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(21rem,22cqw,32.5rem)] @min-[60rem]:grid-rows-[minmax(0,1fr)] @min-[91rem]:gap-5">
+                        <div className="flex min-h-0 min-w-0 flex-col gap-4">
+                            <div className="shrink-0">
                             <SourceStrip
                                 lang={lang}
                                 image={
@@ -287,16 +289,14 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                 facts={facts}
                                 onChange={changeVideo}
                             />
+                            </div>
 
-                            <div className="overflow-hidden rounded-panel bg-[#000]">
+                            <div className="h-[60dvh] shrink-0 overflow-hidden rounded-panel bg-[#000] @min-[60rem]:h-auto @min-[60rem]:min-h-[14rem] @min-[60rem]:flex-1">
                                 <MediaPreview
-                                    bare
-                                    tall
                                     asset={file ? null : selectedAsset}
                                     queue={videoAssets}
                                     localUrl={file?.url ?? null}
                                     localName={file?.file.name}
-                                    localSizeBytes={file?.file.size}
                                     localDuration={file ? localMeta.duration : undefined}
                                     localWidth={activeWidth}
                                     localHeight={activeHeight}
@@ -322,6 +322,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                 />
                             </div>
 
+                            <div className="shrink-0">
                             <TrimTimeline
                                 lang={lang}
                                 duration={activeDuration}
@@ -351,49 +352,26 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                     </>
                                 }
                             />
+                            </div>
 
-                            {resultAsset && (
-                                <Panel className="flex flex-col gap-3 p-4">
-                                    <StatusBar
-                                        tone="ok"
-                                        action={
-                                            <Link
-                                                href={`/biblioteca?vault_id=${resultAsset.vault_id}&asset_id=${resultAsset.id}`}
-                                                className={buttonClass("quiet", "sm")}
-                                            >
-                                                <Library aria-hidden="true" className="size-4" />
-                                                {t(lang, "dl.show_in_library")}
-                                            </Link>
-                                        }
-                                    >
-                                        {t(lang, "edit.saved").replace(
-                                            "{name}",
-                                            () => resultAsset.file_name
-                                        )}{" "}
-                                        ({formatBytes(resultAsset.size_bytes, lang)})
-                                    </StatusBar>
-                                    <div className="mx-auto w-full max-w-[40rem]">
-                                        <MediaPreview asset={resultAsset} bare />
-                                    </div>
-                                </Panel>
-                            )}
                         </div>
 
-                        <Panel className="p-5" aria-label={t(lang, "edit.new_clip")}>
+                        <Panel className="flex min-h-0 flex-col p-5" aria-label={t(lang, "edit.new_clip")}>
                             <form
-                                data-ui
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     void runEdit();
                                 }}
-                                className="flex flex-col gap-4"
+                                className="flex min-h-0 flex-1 flex-col gap-3"
                             >
                                 <h2 className="text-section font-bold">{t(lang, "edit.new_clip")}</h2>
+                                {/* The fields scroll on a short window; the buttons stay at the bottom. */}
+                                <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 py-0.5">
                                 <fieldset>
                                     <legend className="mb-2 text-label font-semibold text-muted">
                                         {t(lang, "edit.framing")}
                                     </legend>
-                                    <div className="grid grid-cols-5 gap-2">
+                                    <div className="grid grid-cols-[repeat(5,minmax(max-content,1fr))] gap-1.5">
                                         {CROP_FORMATS.map((item) => {
                                             const pressed = format === item.id;
                                             const shape = SHAPES[item.id];
@@ -404,7 +382,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                                     aria-pressed={pressed}
                                                     onClick={() => chooseFormat(item.id)}
                                                     className={cx(
-                                                        "flex cursor-pointer flex-col items-center gap-2 rounded-control border py-2 text-label",
+                                                        "flex cursor-pointer flex-col items-center gap-2 rounded-control border px-1 py-2 text-label",
                                                         pressed
                                                             ? "border-accent bg-accent-soft font-semibold text-fg"
                                                             : "border-line bg-canvas text-muted hover:text-fg"
@@ -475,10 +453,11 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                 >
                                     {categories.map((category) => (
                                         <option key={category.id} value={category.id}>
-                                            {category.name}
+                                            {categoryTitle(category.name)}
                                         </option>
                                     ))}
                                 </Select>
+                                </div>
                                 <Button
                                     icon={playing ? Pause : Play}
                                     disabled={activeDuration <= 0.1}
@@ -489,7 +468,6 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                                 : { time: startSecs, autoPlay: true }
                                         )
                                     }
-                                    className="mt-2"
                                 >
                                     {t(lang, playing ? "edit.pause_preview" : "edit.preview_cut")}
                                 </Button>
@@ -511,6 +489,31 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                             </form>
                         </Panel>
                     </div>
+                            {resultAsset && (
+                                <Panel className="mt-4 flex flex-col gap-3 p-4">
+                                    <StatusBar
+                                        tone="ok"
+                                        action={
+                                            <Link
+                                                href={`/biblioteca?vault_id=${resultAsset.vault_id}&asset_id=${resultAsset.id}`}
+                                                className={buttonClass("quiet", "sm")}
+                                            >
+                                                <Library aria-hidden="true" className="size-4" />
+                                                {t(lang, "dl.show_in_library")}
+                                            </Link>
+                                        }
+                                    >
+                                        {t(lang, "edit.saved").replace(
+                                            "{name}",
+                                            () => resultAsset.file_name
+                                        )}{" "}
+                                        ({formatBytes(resultAsset.size_bytes, lang)})
+                                    </StatusBar>
+                                    <div className="mx-auto w-full max-w-[40rem]">
+                                        <MediaPreview asset={resultAsset} />
+                                    </div>
+                                </Panel>
+                            )}
                 </div>
             )}
         </AppLayout>

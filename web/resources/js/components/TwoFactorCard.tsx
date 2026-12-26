@@ -108,7 +108,7 @@ export function TwoFactorCard({ lang }: { lang: Lang }): React.JSX.Element {
                         // Offline SVG generated directly by our Rust `shared/auth.rs` QR encoder
                         dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
                     />
-                    <form data-ui onSubmit={confirmEnable} className="flex min-w-60 flex-1 flex-col gap-3">
+                    <form onSubmit={confirmEnable} className="flex min-w-60 flex-1 flex-col gap-3">
                         <div>
                             <p className="text-label font-semibold text-muted">
                                 {t(lang, "cfg.2fa_manual_key")}
@@ -159,7 +159,7 @@ export function TwoFactorCard({ lang }: { lang: Lang }): React.JSX.Element {
             )}
 
             {turningOff && (
-                <form data-ui onSubmit={confirmDisable} className="flex flex-wrap items-end gap-2 pb-4">
+                <form onSubmit={confirmDisable} className="flex flex-wrap items-end gap-2 pb-4">
                     <Field
                         type="password"
                         label={t(lang, "cfg.2fa_disable_hint")}

@@ -96,7 +96,6 @@ export function ErrorReportsCard({
             </SwitchRow>
 
             <form
-                data-ui
                 className="flex flex-col gap-3 border-t border-line py-4"
                 onSubmit={(event) => {
                     event.preventDefault();

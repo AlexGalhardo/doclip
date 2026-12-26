@@ -7,6 +7,7 @@ import { Menu, MenuItem } from "../ui/Menu";
 import { Handle, Panel, rowClass } from "../ui/Panel";
 import { cx } from "../ui/cx";
 import { clipCountText } from "./text";
+import { categoryTitle } from "../../library";
 
 export function PlaylistCover({
     vault,
@@ -215,14 +216,14 @@ export function PlaylistRail(props: PlaylistRailProps): React.JSX.Element {
                                             style={{ backgroundColor: category.color }}
                                         />
                                         <span className="min-w-0 flex-1 truncate">
-                                            {category.name}
+                                            {categoryTitle(category.name)}
                                         </span>
                                         <span className="text-muted tabular-nums">{count}</span>
                                     </button>
                                     <RowMenu
                                         label={t(lang, "lib.category_actions").replace(
                                             "{name}",
-                                            () => category.name
+                                            () => categoryTitle(category.name)
                                         )}
                                         items={[
                                             {

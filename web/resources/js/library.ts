@@ -116,3 +116,13 @@ export function originOf(platform: string): { key: string } | { name: string } {
 export function shortLink(url: string): string {
     return url.replace(/^https?:\/\/(www\.)?/i, "");
 }
+
+/** Where a clip came from is shown only when it is a web address, not an internal mark. */
+export function isWebLink(source: string): boolean {
+    return /^https?:\/\//i.test(source);
+}
+
+/** Categories are stored in capitals; people read `Sci fi`, as on the desktop. */
+export function categoryTitle(name: string): string {
+    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+}

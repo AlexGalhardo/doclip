@@ -12,6 +12,7 @@ import {
 } from "../../types";
 import { Field, Select } from "../ui/Field";
 import { FormDialog } from "../ui/FormDialog";
+import { categoryTitle } from "../../library";
 
 /** Saves the name, the playlist and the category of a clip; its file on disk follows. */
 export async function saveClip(
@@ -49,7 +50,7 @@ function CategorySelect({
             <option value="">{t(lang, "lib.no_category")}</option>
             {categories.map((category) => (
                 <option key={category.id} value={category.id}>
-                    {category.name}
+                    {categoryTitle(category.name)}
                 </option>
             ))}
         </Select>

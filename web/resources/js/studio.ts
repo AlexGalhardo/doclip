@@ -218,7 +218,7 @@ export function matchesHistory(entry: HistoryEntry, filter: HistoryFilter, query
 }
 
 /** Actions told in one line when several happen in a row. */
-const GROUPED_ACTIONS = new Set(["vault_created", "category_created"]);
+const GROUPED_ACTIONS = new Set(["vault_created", "vault_cover_updated", "category_created"]);
 
 export interface HistoryDay {
     /** `dd/mm/yyyy`. */

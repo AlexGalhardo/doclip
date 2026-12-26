@@ -13,7 +13,6 @@ export function Checkbox({ label, id: givenId, ...rest }: ToggleProps): React.JS
                 {...rest}
                 id={id}
                 type="checkbox"
-                data-ui
                 className="mt-0.5 size-5 shrink-0 cursor-pointer accent-(--accent)"
             />
             <label htmlFor={id} className="cursor-pointer text-support text-fg">
@@ -37,7 +36,6 @@ export function Switch({ label, id: givenId, ...rest }: ToggleProps): React.JSX.
                 id={id}
                 type="checkbox"
                 role="switch"
-                data-ui
                 className="relative h-7 w-13 shrink-0 cursor-pointer appearance-none rounded-full border border-field bg-canvas after:absolute after:top-[3px] after:left-[3px] after:size-5 after:rounded-full after:bg-muted checked:border-accent checked:bg-accent checked:after:translate-x-6 checked:after:bg-on-accent motion-safe:after:transition-transform"
             />
         </div>

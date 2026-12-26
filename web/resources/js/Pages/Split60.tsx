@@ -36,7 +36,7 @@ import {
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { apiJson, jsonBody, showError } from "../api";
-import { isAudioClip } from "../library";
+import { isAudioClip, categoryTitle } from "../library";
 
 interface Split60Props {
     vaults: VaultFolder[];
@@ -230,6 +230,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
             active="split60"
             title={t(lang, "nav.split60")}
             subtitle={t(lang, working ? "split.intro" : "split.pick_hint")}
+            fill={working}
         >
             {!working ? (
                 <VideoPicker
@@ -242,20 +243,20 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                     onUpload={pickFile}
                 />
             ) : (
-                <div className="@container">
+                <div className="@container h-full min-h-0 overflow-y-auto">
                     {/* A file says its own length only once the browser has opened it. */}
                     {file && localMeta.duration === 0 && (
                         <div className="hidden">
                             <MediaPreview
-                                bare
                                 localUrl={file.url}
                                 localName={file.file.name}
                                 onMetadataLoaded={setLocalMeta}
                             />
                         </div>
                     )}
-                    <div className="grid items-start gap-4 @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(21rem,21cqw,30rem)] @min-[91rem]:gap-5">
-                        <div className="flex min-w-0 flex-col gap-4">
+                    <div className="grid gap-4 @min-[60rem]:h-full @min-[60rem]:min-h-[34rem] @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(21rem,21cqw,30rem)] @min-[60rem]:grid-rows-[minmax(0,1fr)] @min-[91rem]:gap-5">
+                        <div className="flex min-h-0 min-w-0 flex-col gap-4">
+                            <div className="shrink-0">
                             <SourceStrip
                                 lang={lang}
                                 image={
@@ -275,8 +276,9 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                     {t(lang, "split.full_video")}
                                 </Button>
                             </SourceStrip>
+                            </div>
 
-                            <Panel className="@container/parts p-5">
+                            <Panel className="@container/parts flex min-h-[18rem] flex-1 flex-col p-5">
                                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                                     <h2 className="text-body font-semibold">
                                         {t(lang, "split.parts_title")}
@@ -319,7 +321,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                         )}
                                     </p>
                                 ) : (
-                                    <ol className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-3.5 gap-y-4">
+                                    <ol className="-mx-1 mt-3 grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] content-start gap-x-3.5 gap-y-4 overflow-y-auto p-1">
                                         {parts.map((part) => {
                                             const included = !excluded.has(part.index);
                                             const frame =
@@ -366,7 +368,6 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                                         </button>
                                                         <input
                                                             type="checkbox"
-                                                            data-ui
                                                             checked={included}
                                                             onChange={(e) =>
                                                                 setIncluded(part.index, e.target.checked)
@@ -405,7 +406,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                             </Panel>
 
                             {generatedClips.length > 0 && (
-                                <Panel className="p-4">
+                                <Panel className="max-h-[30%] shrink-0 overflow-y-auto p-4">
                                     <h2 className="px-1 pb-2 text-body font-semibold">
                                         {t(lang, "split.new_list")}
                                     </h2>
@@ -433,16 +434,16 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                             )}
                         </div>
 
-                        <Panel className="p-5" aria-label={t(lang, "split.new_clips")}>
+                        <Panel className="flex min-h-0 flex-col p-5" aria-label={t(lang, "split.new_clips")}>
                             <form
-                                data-ui
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     void runSplit();
                                 }}
-                                className="flex flex-col gap-4"
+                                className="flex min-h-0 flex-1 flex-col gap-3"
                             >
                                 <h2 className="text-section font-bold">{t(lang, "split.new_clips")}</h2>
+                                <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 py-0.5">
                                 <Field
                                     label={t(lang, "split.base_name")}
                                     hint={
@@ -471,7 +472,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                 >
                                     {categories.map((category) => (
                                         <option key={category.id} value={category.id}>
-                                            {category.name}
+                                            {categoryTitle(category.name)}
                                         </option>
                                     ))}
                                 </Select>
@@ -483,12 +484,13 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                         )}
                                     </StatusBar>
                                 )}
+                                </div>
                                 <Button
                                     type="submit"
                                     variant="primary"
                                     icon={splitting ? undefined : Timer}
                                     disabled={splitting || chosen.length === 0 || vaults.length === 0}
-                                    className="mt-2 h-14"
+                                    className="h-14"
                                 >
                                     {splitting && (
                                         <Loader2
@@ -518,10 +520,9 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                     onClose={stopWatching}
                 >
                     {watching.kind === "clip" ? (
-                        <MediaPreview key={watching.clip.id} bare asset={watching.clip} queue={generatedClips} />
+                        <MediaPreview key={watching.clip.id} asset={watching.clip} queue={generatedClips} />
                     ) : (
                         <MediaPreview
-                            bare
                             asset={file ? null : selectedAsset}
                             localUrl={file?.url ?? null}
                             localName={file?.file.name}

@@ -13,7 +13,7 @@ import { Segmented } from "../components/ui/Segmented";
 import { StatusBar, Tag } from "../components/ui/StatusBar";
 import { ApiError, AssetReply, apiJson, failureText, jsonBody } from "../api";
 import { Lang, normalizeLang, t } from "../i18n";
-import { DownloadPlatform, PLATFORM_NAMES, detectPlatform, qualityOf } from "../library";
+import { DownloadPlatform, PLATFORM_NAMES, detectPlatform, qualityOf, categoryTitle } from "../library";
 import { sessionAssetOn } from "../playerSession";
 import {
     Category,
@@ -337,7 +337,7 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                         probe={probe}
                                         onRetry={() => void readLink(url)}
                                     />
-                                    <form data-ui onSubmit={download} className="flex min-w-0 flex-col gap-4">
+                                    <form onSubmit={download} className="flex min-w-0 flex-col gap-4">
                                         <div>
                                             <p aria-hidden="true" className="mb-2 text-label font-semibold text-muted">
                                                 {t(lang, "lib.format")}
@@ -383,7 +383,7 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                         >
                                             {categories.map((category) => (
                                                 <option key={category.id} value={category.id}>
-                                                    {category.name}
+                                                    {categoryTitle(category.name)}
                                                 </option>
                                             ))}
                                         </Select>
@@ -447,7 +447,7 @@ export default function Download({ vaults, categories, recent_assets }: Download
                         {shownClip && (
                             <Panel className="overflow-hidden" aria-label={t(lang, "lib.clip_details")}>
                                 <div className="mx-auto max-w-[56rem]">
-                                    <MediaPreview asset={shownClip} queue={recent_assets} bare />
+                                    <MediaPreview asset={shownClip} queue={recent_assets} />
                                 </div>
                                 <div className="flex flex-wrap items-center justify-between gap-3 p-4">
                                     <h2 className="min-w-0 text-section font-bold break-words">{shownClip.title}</h2>
