@@ -4,9 +4,31 @@ DoClip uses **SQLite** in WAL mode (`PRAGMA journal_mode = WAL; PRAGMA foreign_k
 
 ## Default Location
 
-- `<workspace>/shared/doclip.sqlite` (shared across Desktop, Web, and local Mobile previews).
-- Standalone executables placed outside the repository resolve `doclip.sqlite` beside the executable.
-- Can be overridden via `DATABASE_URL` or `DOCLIP_DB_PATH`.
+Desktop and Web use the first of these that applies (`choose_db_path` in `shared/store.rs`):
+
+1. The path given with `--db`.
+2. `DATABASE_URL`.
+3. In a source checkout, `<workspace>/shared/doclip.sqlite` (shared across Desktop, Web, and local Mobile previews).
+4. An existing database beside the executable: `shared/doclip.sqlite`, then `doclip.sqlite`.
+5. An existing database in the user folder.
+6. For a new library, on Windows: beside the executable when that folder is writable (portable copy).
+7. For a new library otherwise: the user folder.
+
+| System | User folder |
+| :--- | :--- |
+| Windows | `%LOCALAPPDATA%\DoClip` |
+| macOS | `~/Library/Application Support/DoClip` |
+| Linux | `$XDG_DATA_HOME/doclip`, or `~/.local/share/doclip` |
+
+`exports/`, `uploads/` and `thumbnails/` are created beside the database (`exports/` and `uploads/` beside `shared/` when
+it is in a folder with that name). DoClip never moves an existing library. When the one beside the executable is in a
+read-only folder, Desktop stops with a message that names it instead of starting an empty one.
+
+Rows hold full paths to folders and clips, so a library copied to another place does not find its media.
+
+On macOS, versions up to 0.16.0 kept the library inside `DoClip.app`. It is still used, but replacing the app deletes it.
+Before updating, copy `doclip.sqlite`, `exports/`, `uploads/` and `thumbnails/` out of `DoClip.app/Contents/MacOS`, and
+afterwards copy them back to the same folder.
 
 ## Migration Synchronization
 

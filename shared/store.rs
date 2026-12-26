@@ -87,43 +87,175 @@ fn find_project_root() -> Option<PathBuf> {
     None
 }
 
-/// Resolves the default SQLite path inside `<project>/shared/doclip.sqlite` so desktop, web,
-/// and local mobile previews share a single easy-to-find database file.
-#[must_use]
-pub fn resolve_default_db_path() -> PathBuf {
-    if let Ok(env_url) = std::env::var("DATABASE_URL") {
-        let trimmed = env_url.trim();
-        if !trimmed.is_empty() {
-            let cleaned = trimmed
-                .strip_prefix("sqlite://")
-                .or_else(|| trimmed.strip_prefix("sqlite:"))
-                .or_else(|| trimmed.strip_prefix("file:"))
-                .unwrap_or(trimmed);
-            let path_only = cleaned.split('?').next().unwrap_or(cleaned);
-            if !path_only.is_empty() {
-                return PathBuf::from(path_only);
+const DB_FILE_NAME: &str = "doclip.sqlite";
+
+/// Places where the database may live. The first two are explicit choices and always win.
+#[derive(Default)]
+struct DbCandidates {
+    database_url: Option<PathBuf>,
+    project_root: Option<PathBuf>,
+    exe_dir: Option<PathBuf>,
+    user_data_dir: Option<PathBuf>,
+    /// Whether a new library may be created beside the executable when that folder is writable.
+    /// Only on Windows: elsewhere that folder belongs to the system or is inside the `.app`, which
+    /// an update replaces as a whole.
+    portable_allowed: bool,
+}
+
+/// Picks the database to open. A library that already exists is preferred over any place where a
+/// new one could be created, so that changing the rules for new libraries never hides an old one.
+fn choose_db_path(
+    candidates: DbCandidates,
+    exists: impl Fn(&Path) -> bool,
+    is_writable: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    if let Some(path) = candidates.database_url {
+        return path;
+    }
+    if let Some(root) = candidates.project_root {
+        return root.join("shared").join(DB_FILE_NAME);
+    }
+    let beside_exe = candidates.exe_dir.as_deref().map(databases_beside_exe);
+    let in_user_dir = candidates.user_data_dir.map(|dir| dir.join(DB_FILE_NAME));
+
+    if let Some(existing) = beside_exe
+        .iter()
+        .flatten()
+        .chain(&in_user_dir)
+        .find(|path| exists(path))
+    {
+        return existing.clone();
+    }
+    let portable = candidates
+        .exe_dir
+        .map(|dir| new_portable_database(&dir, &exists));
+    match (portable, in_user_dir) {
+        (Some(portable), Some(in_user_dir)) => {
+            let folder_is_usable = portable.parent().is_some_and(&is_writable);
+            if candidates.portable_allowed && folder_is_usable {
+                portable
+            } else {
+                in_user_dir
             }
         }
+        (Some(only), None) | (None, Some(only)) => only,
+        (None, None) => PathBuf::from(DB_FILE_NAME),
     }
+}
 
-    if let Some(root) = find_project_root() {
-        let shared_dir = root.join("shared");
-        if std::fs::create_dir_all(&shared_dir).is_ok() {
-            return shared_dir.join("doclip.sqlite");
-        }
+/// Where versions of DoClip have kept a database beside the executable, preferred first.
+fn databases_beside_exe(exe_dir: &Path) -> [PathBuf; 2] {
+    [
+        exe_dir.join("shared").join(DB_FILE_NAME),
+        exe_dir.join(DB_FILE_NAME),
+    ]
+}
+
+fn new_portable_database(exe_dir: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    let shared_dir = exe_dir.join("shared");
+    if exists(&shared_dir) {
+        shared_dir.join(DB_FILE_NAME)
+    } else {
+        exe_dir.join(DB_FILE_NAME)
     }
+}
 
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(exe_dir) = exe.parent()
-    {
-        let shared_sibling = exe_dir.join("shared");
-        if shared_sibling.is_dir() {
-            return shared_sibling.join("doclip.sqlite");
-        }
-        return exe_dir.join("doclip.sqlite");
+/// The folder for the data of the current user, without creating it.
+fn user_data_dir() -> Option<PathBuf> {
+    let folder = |key: &str| {
+        std::env::var_os(key)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    if cfg!(windows) {
+        folder("LOCALAPPDATA").map(|dir| dir.join("DoClip"))
+    } else if cfg!(target_os = "macos") {
+        folder("HOME").map(|home| home.join("Library/Application Support/DoClip"))
+    } else {
+        folder("XDG_DATA_HOME")
+            .or_else(|| folder("HOME").map(|home| home.join(".local/share")))
+            .map(|dir| dir.join("doclip"))
     }
+}
 
-    PathBuf::from("doclip.sqlite")
+/// Permissions alone do not tell, so a file is created and deleted.
+fn is_writable_dir(dir: &Path) -> bool {
+    let probe = dir.join(format!(".doclip-write-test-{}", std::process::id()));
+    let created = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok();
+    if created {
+        let _ = std::fs::remove_file(&probe);
+    }
+    created
+}
+
+fn database_url_path() -> Option<PathBuf> {
+    let env_url = std::env::var("DATABASE_URL").ok()?;
+    let trimmed = env_url.trim();
+    let cleaned = trimmed
+        .strip_prefix("sqlite://")
+        .or_else(|| trimmed.strip_prefix("sqlite:"))
+        .or_else(|| trimmed.strip_prefix("file:"))
+        .unwrap_or(trimmed);
+    let path_only = cleaned.split('?').next().unwrap_or(cleaned);
+    (!path_only.is_empty()).then(|| PathBuf::from(path_only))
+}
+
+fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+}
+
+/// Resolves the default SQLite path. In a source checkout it is `<project>/shared/doclip.sqlite`, so
+/// that desktop, web, and local mobile previews share a single easy-to-find database file; the
+/// other cases are listed in `docs/database-schema.md`.
+#[must_use]
+pub fn resolve_default_db_path() -> PathBuf {
+    choose_db_path(
+        DbCandidates {
+            database_url: database_url_path(),
+            project_root: find_project_root()
+                .filter(|root| std::fs::create_dir_all(root.join("shared")).is_ok()),
+            exe_dir: exe_dir(),
+            user_data_dir: user_data_dir(),
+            portable_allowed: cfg!(windows),
+        },
+        Path::exists,
+        is_writable_dir,
+    )
+}
+
+/// [`resolve_default_db_path`] for an app that must be able to write to its library.
+///
+/// # Errors
+/// Returns an error naming the library when there is one beside the executable and that folder is
+/// read-only. Opening another place instead would look like every clip had been lost.
+pub fn resolve_usable_db_path() -> Result<PathBuf, String> {
+    let db_path = resolve_default_db_path();
+    let beside_exe = exe_dir().is_some_and(|dir| databases_beside_exe(&dir).contains(&db_path));
+    if beside_exe {
+        ensure_library_is_writable(&db_path, is_writable_dir)?;
+    }
+    Ok(db_path)
+}
+
+/// The message does not suggest moving the library: its rows hold full paths, so the clips would not
+/// be found in the new place.
+fn ensure_library_is_writable(
+    db_path: &Path,
+    is_writable: impl Fn(&Path) -> bool,
+) -> Result<(), String> {
+    if !db_path.exists() || db_path.parent().is_none_or(is_writable) {
+        return Ok(());
+    }
+    Err(format!(
+        "Your DoClip library is in a folder this user cannot write to: {}\n\nNothing was changed, and no other library was opened in its place. Give your user permission to write in that folder and open DoClip again.",
+        db_path.display()
+    ))
 }
 
 /// Locates the project root (or executable parent) that holds default `uploads/` and `exports/` dirs.
@@ -2670,6 +2802,147 @@ pub async fn verify_user_totp_or_backup(username: &str, raw_code: &str) -> larav
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::*;
+
+    const WRITABLE: bool = true;
+    const READ_ONLY: bool = false;
+
+    /// An executable in `app`, a user folder in `user`, and the given existing paths.
+    fn choose(portable_allowed: bool, exe_dir_writable: bool, existing: &[&str]) -> PathBuf {
+        choose_db_path(
+            DbCandidates {
+                exe_dir: Some("app".into()),
+                user_data_dir: Some("user".into()),
+                portable_allowed,
+                ..DbCandidates::default()
+            },
+            |path| existing.iter().any(|known| path == Path::new(known)),
+            |_| exe_dir_writable,
+        )
+    }
+
+    #[test]
+    fn an_existing_library_is_always_found() {
+        let (beside, shared, user) = (
+            "app/doclip.sqlite",
+            "app/shared/doclip.sqlite",
+            "user/doclip.sqlite",
+        );
+        for portable_allowed in [true, false] {
+            for writable in [WRITABLE, READ_ONLY] {
+                for (existing, expected) in [
+                    (vec![beside], beside),
+                    (vec![shared, "app/shared"], shared),
+                    // An empty `shared` folder must not hide the library next to it.
+                    (vec![beside, "app/shared"], beside),
+                    (vec![beside, shared, "app/shared"], shared),
+                    (vec![user], user),
+                    (vec![user, "app/shared"], user),
+                    (vec![beside, user], beside),
+                ] {
+                    assert_eq!(
+                        choose(portable_allowed, writable, &existing),
+                        Path::new(expected),
+                        "portable {portable_allowed}, writable {writable}, existing {existing:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_library_is_portable_only_on_windows_in_a_writable_folder() {
+        let in_user_dir = Path::new("user/doclip.sqlite");
+
+        assert_eq!(choose(true, WRITABLE, &[]), Path::new("app/doclip.sqlite"));
+        assert_eq!(
+            choose(true, WRITABLE, &["app/shared"]),
+            Path::new("app/shared/doclip.sqlite")
+        );
+        assert_eq!(choose(true, READ_ONLY, &[]), in_user_dir);
+        assert_eq!(choose(false, WRITABLE, &[]), in_user_dir);
+        assert_eq!(choose(false, READ_ONLY, &[]), in_user_dir);
+    }
+
+    #[test]
+    fn explicit_choices_win_over_existing_libraries() {
+        let candidates = |database_url: Option<&str>| DbCandidates {
+            database_url: database_url.map(PathBuf::from),
+            project_root: Some("checkout".into()),
+            exe_dir: Some("app".into()),
+            user_data_dir: Some("user".into()),
+            portable_allowed: true,
+        };
+
+        assert_eq!(
+            choose_db_path(candidates(Some("mine/other.sqlite")), |_| true, |_| true),
+            Path::new("mine/other.sqlite")
+        );
+        assert_eq!(
+            choose_db_path(candidates(None), |_| true, |_| true),
+            Path::new("checkout/shared/doclip.sqlite")
+        );
+    }
+
+    #[test]
+    fn without_a_user_folder_the_library_stays_beside_the_executable() {
+        let candidates = DbCandidates {
+            exe_dir: Some("app".into()),
+            ..DbCandidates::default()
+        };
+
+        assert_eq!(
+            choose_db_path(candidates, |_| false, |_| false),
+            Path::new("app/doclip.sqlite")
+        );
+        assert_eq!(
+            choose_db_path(DbCandidates::default(), |_| false, |_| false),
+            Path::new("doclip.sqlite")
+        );
+    }
+
+    #[test]
+    fn a_library_in_a_read_only_folder_is_named_and_not_replaced() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join(DB_FILE_NAME);
+        assert_eq!(ensure_library_is_writable(&db_path, |_| false), Ok(()));
+        std::fs::write(&db_path, b"library").expect("write library");
+
+        let err = ensure_library_is_writable(&db_path, |_| false).expect_err("read-only");
+
+        assert!(err.contains(&db_path.display().to_string()), "{err}");
+        assert_eq!(
+            ensure_library_is_writable(&db_path, is_writable_dir),
+            Ok(())
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).expect("read dir").count(), 1);
+    }
+
+    #[test]
+    fn a_folder_that_does_not_exist_is_not_writable() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert!(is_writable_dir(dir.path()));
+        assert!(!is_writable_dir(&dir.path().join("missing")));
+    }
+
+    #[test]
+    fn a_checkout_keeps_its_library_in_shared() {
+        if std::env::var_os("DATABASE_URL").is_some() {
+            return;
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the crate is inside the checkout");
+
+        assert_eq!(
+            resolve_default_db_path(),
+            root.join("shared").join(DB_FILE_NAME)
+        );
+    }
 }
 
 #[cfg(all(test, windows))]
