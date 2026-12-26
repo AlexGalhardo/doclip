@@ -461,11 +461,12 @@ public final class DoClipActivity extends NativeActivity {
     }
 
     private void copyAndProbeVideo(Uri uri, String purpose) {
+        // `discard_picked_copies` in src/mobile.rs sweeps these names when the app starts.
+        File uploadsDir = new File(getFilesDir(), "uploads");
+        File dest = new File(uploadsDir, "pick_" + System.currentTimeMillis() + ".mp4");
         try {
             String displayName = queryDisplayName(uri);
-            File uploadsDir = new File(getFilesDir(), "uploads");
             uploadsDir.mkdirs();
-            File dest = new File(uploadsDir, "pick_" + System.currentTimeMillis() + ".mp4");
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new FileOutputStream(dest)) {
                 if (in == null) throw new IOException("Arquivo indisponível");
@@ -516,6 +517,7 @@ public final class DoClipActivity extends NativeActivity {
 
             onVideoPicked(purpose, dest.getAbsolutePath(), displayName, durationSecs, width, height, dest.length());
         } catch (Exception ex) {
+            dest.delete();
             fail("upload", "Erro ao importar vídeo do celular: " + ex.getMessage(), ex);
         }
     }

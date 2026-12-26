@@ -167,6 +167,33 @@ impl MobileBackend {
         })
     }
 
+    /// Deletes the private copies of picked videos (`uploads/pick_*`) left by earlier runs.
+    ///
+    /// Library files stay, because an import whose move failed is kept where it was copied. So do
+    /// recent ones: Android may have restarted the app just to deliver a pick.
+    pub fn discard_picked_copies(&self) {
+        const RECENT: Duration = Duration::from_secs(10 * 60);
+        let uploads = self.db_path.with_file_name("uploads");
+        let (Ok(snapshot), Ok(entries)) = (self.load_snapshot(), std::fs::read_dir(uploads)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let is_old = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > RECENT));
+            // By name: the same folder reaches Java and Rust under different paths.
+            let in_library = snapshot
+                .assets
+                .iter()
+                .any(|a| Path::new(&a.file_path).file_name() == Some(name.as_os_str()));
+            if is_old && !in_library && name.to_string_lossy().starts_with("pick_") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
     pub fn load_snapshot(&self) -> Result<VaultSnapshot, String> {
         watch_db(self.rt.block_on(self.app.scope(store::load_snapshot)))
     }
@@ -1200,11 +1227,10 @@ pub fn run(
     db_path: PathBuf,
     bridge: Rc<dyn PlatformBridge>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let _wired = wire(
-        &window,
-        MobileBackend::boot(db_path).map_err(std::io::Error::other)?,
-        &bridge,
-    );
+    let backend = MobileBackend::boot(db_path).map_err(std::io::Error::other)?;
+    #[cfg(target_os = "android")]
+    backend.discard_picked_copies();
+    let _wired = wire(&window, backend, &bridge);
     bridge.query_safe_insets();
     bridge.check_pending_share();
     window.run()?;
@@ -2968,6 +2994,15 @@ pub fn wire(
     }
 }
 
+/// Private copy to delete once another source replaces `previous`. Library files are never copies,
+/// and a running job still reads its input.
+#[cfg(any(test, target_os = "android"))]
+fn replaced_copy(previous: Option<&PickedVideo>, busy: bool) -> Option<PathBuf> {
+    previous
+        .filter(|source| source.vault_id.is_none() && !busy)
+        .map(|source| PathBuf::from(&source.path))
+}
+
 /// Called by Android JNI when user selects a local video from the phone's gallery.
 #[cfg(target_os = "android")]
 pub(crate) fn handle_video_picked(
@@ -2984,6 +3019,7 @@ pub(crate) fn handle_video_picked(
     if duration_secs > 0.0
         && let Err(err) = validate_duration(duration_secs)
     {
+        let _ = std::fs::remove_file(&path);
         ui.set_status_is_error(true);
         ui.set_status_message(err.into());
         return;
@@ -2996,6 +3032,7 @@ pub(crate) fn handle_video_picked(
                 .and_then(|s| s.to_str())
                 .unwrap_or("video")
                 .to_string();
+            let copy = PathBuf::from(&path);
             let source = PickedVideo {
                 path,
                 title,
@@ -3005,9 +3042,21 @@ pub(crate) fn handle_video_picked(
             };
             let tab = if purpose == "edit" { 6 } else { 7 };
             let mut ctrl = ctrl_rc.borrow_mut();
-            if let Err(err) = ctrl.load_source(ui, tab, source) {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+            let replaced = if purpose == "edit" {
+                replaced_copy(ctrl.edit_source.as_ref(), ui.get_edit_busy())
+            } else {
+                replaced_copy(ctrl.split_source.as_ref(), ui.get_split_busy())
+            };
+            let unused = match ctrl.load_source(ui, tab, source) {
+                Ok(()) => replaced,
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                    Some(copy)
+                }
+            };
+            if let Some(file) = unused {
+                let _ = std::fs::remove_file(file);
             }
             ctrl.sync_window(ui);
         }
@@ -3016,6 +3065,7 @@ pub(crate) fn handle_video_picked(
             let (vault_id, folder_path, category_id) = {
                 let ctrl = ctrl_rc.borrow();
                 let Some((vid, dir)) = ctrl.active_target_vault() else {
+                    let _ = std::fs::remove_file(&path);
                     return;
                 };
                 (vid, dir, ctrl.active_target_category())
@@ -3336,4 +3386,25 @@ fn build_slint_qr_image(width: usize, modules: &[bool]) -> Option<slint::Image> 
         }
     }
     Some(slint::Image::from_rgb8(pixel_buf))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_idle_private_copy_is_deleted_when_replaced() {
+        let source = |vault_id| PickedVideo {
+            path: "uploads/pick_1.mp4".into(),
+            title: "clip".into(),
+            duration_secs: 90.0,
+            size_bytes: 1,
+            vault_id,
+        };
+        let copy = Some(PathBuf::from("uploads/pick_1.mp4"));
+        assert_eq!(replaced_copy(Some(&source(None)), false), copy);
+        assert_eq!(replaced_copy(Some(&source(None)), true), None);
+        assert_eq!(replaced_copy(Some(&source(Some(3))), false), None);
+        assert_eq!(replaced_copy(None, false), None);
+    }
 }
