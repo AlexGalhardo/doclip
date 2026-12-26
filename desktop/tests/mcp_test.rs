@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use app::domain::{MediaAsset, VaultFolder};
 use app::services::backend::DesktopBackend;
-use app::services::mcp::{McpHttpServer, handle_jsonrpc_request};
+use app::services::mcp::{McpHttpServer, handle_jsonrpc_request, tool_specs};
 use app::store::{self, NewAssetRecord};
 use serde_json::{Value, json};
 
@@ -230,6 +230,52 @@ fn an_optional_id_of_the_wrong_type_refuses_the_call_and_changes_nothing() {
     assert_eq!(clip.title, "mcp_clip");
     assert_eq!(clip.vault_id, lib.source.id);
     assert_eq!(clip.category_id, Some(lib.category_id));
+}
+
+#[test]
+fn a_misspelled_argument_refuses_the_call_and_changes_nothing() {
+    let lib = library();
+    let backend = &lib.backend;
+
+    let compress = call(
+        backend,
+        "compress_media",
+        json!({ "vaultId": lib.source.id }),
+    );
+    let message = compress.expect_err("the call must be refused");
+    assert!(message.contains("'vaultId'"), "{message}");
+    assert!(message.contains("'vault_id'"), "{message}");
+
+    assert_refused(
+        call(
+            backend,
+            "delete_vault",
+            json!({ "vault_id": lib.source.id, "transfer_to": lib.other.id }),
+        ),
+        "transfer_to",
+    );
+    assert_refused(call(backend, "list_vaults", json!({ "limit": 1 })), "limit");
+    assert_eq!(clip(backend, lib.clip_id).vault_id, lib.source.id);
+}
+
+#[test]
+fn every_tool_accepts_all_the_arguments_of_its_own_schema() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let backend = boot(tmp.path());
+    for tool in tool_specs() {
+        let properties = tool.schema["properties"].as_object().expect("properties");
+        // A list is the wrong type for all of them, so nothing runs: the refusal must be about the
+        // type and never about the name.
+        let arguments: Value = properties
+            .keys()
+            .map(|name| (name.clone(), json!([])))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+        match call(&backend, tool.name, arguments) {
+            Ok(_) => assert!(properties.is_empty(), "{} ignored a wrong type", tool.name),
+            Err(message) => assert!(message.contains("must be"), "{}: {message}", tool.name),
+        }
+    }
 }
 
 #[test]

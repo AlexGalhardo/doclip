@@ -637,6 +637,34 @@ fn opt_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     opt_arg(args, key, "a string", Value::as_str)
 }
 
+/// An ignored argument is as bad as one of the wrong type: `vaultId` instead of `vault_id` would run
+/// the tool on the whole library.
+fn refuse_unknown_arguments(tool: &McpToolSpec, args: &Value) -> Result<(), String> {
+    let (Some(given), Some(accepted)) = (args.as_object(), tool.schema["properties"].as_object())
+    else {
+        return Ok(());
+    };
+    let Some(unknown) = given.keys().find(|key| !accepted.contains_key(*key)) else {
+        return Ok(());
+    };
+    let names = accepted
+        .keys()
+        .map(|key| format!("'{key}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(if names.is_empty() {
+        format!(
+            "Unknown argument '{unknown}': '{}' takes no arguments.",
+            tool.name
+        )
+    } else {
+        format!(
+            "Unknown argument '{unknown}'. '{}' accepts: {names}.",
+            tool.name
+        )
+    })
+}
+
 fn missing(key: &str) -> String {
     format!("Missing required argument '{key}'.")
 }
@@ -691,6 +719,9 @@ fn crop_from_args(
 fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Value, String> {
     if !args.is_object() && !args.is_null() {
         return Err("Tool arguments must be a JSON object.".into());
+    }
+    if let Some(tool) = tool_specs().iter().find(|tool| tool.name == name) {
+        refuse_unknown_arguments(tool, args)?;
     }
     match name {
         "list_vaults" => {

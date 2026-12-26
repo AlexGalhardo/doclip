@@ -51,7 +51,7 @@ There are no CORS headers. Other programs on the same computer can still call th
 
 ## Available Tools (25)
 
-An optional argument that is absent or `null` counts as not given. An argument of the wrong type (an id sent as `"5"`, for example) makes the call fail with an error that names it, and nothing is changed. Whole numbers may be sent as `5` or `5.0`.
+An optional argument that is absent or `null` counts as not given. An argument of the wrong type (an id sent as `"5"`, for example) makes the call fail with an error that names it, and nothing is changed. The same happens with a name the tool does not have (`vaultId` instead of `vault_id`); the error lists the accepted ones. Whole numbers may be sent as `5` or `5.0`.
 
 ### Playlists & Vault Folders
 
