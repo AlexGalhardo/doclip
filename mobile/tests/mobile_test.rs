@@ -509,6 +509,10 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     window.invoke_start_download();
     expect_success("start download");
     assert_eq!(window.get_download_stage(), 1);
+    window.invoke_start_download();
+    assert!(window.get_status_is_error(), "a second download must wait");
+    assert_eq!(downloads.folders.borrow().len(), 1);
+    window.set_status_is_error(false);
     let folder = downloads.folders.borrow()[0].clone();
     window.invoke_select_vault(0);
     window.invoke_select_category(0);

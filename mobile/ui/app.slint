@@ -2702,6 +2702,7 @@ export component DoClipWindow inherits Window {
                                     text: root.download-stage == 1 ? "Stage 1/2: Fetching preview..." :
                                           root.download-stage == 2 ? "Stage 2/2: Downloading (" + root.download-progress + "%)..." :
                                           "Download to Vault";
+                                    disabled: root.download-stage != 0;
                                     activated => { root.start-download(); }
                                 }
 

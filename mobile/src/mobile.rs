@@ -2297,6 +2297,13 @@ pub fn wire(
         let weak = window.as_weak();
         window.on_start_download(move || {
             let Some(ui) = weak.upgrade() else { return };
+            if ui.get_download_stage() != 0 {
+                ui.set_status_is_error(true);
+                ui.set_status_message(
+                    "A download is already running. Wait for it to finish.".into(),
+                );
+                return;
+            }
             let platform = tab_to_platform(ui.get_active_tab());
             let url = ui.get_download_url().to_string();
             if let Err(err) = platform.validate_url(&url) {
