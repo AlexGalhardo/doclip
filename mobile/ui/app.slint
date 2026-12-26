@@ -1813,11 +1813,11 @@ export component DoClipWindow inherits Window {
                                         }
                                         Text {
                                             text: root.active-tab == 0 ? root.total-size-label + " · " + root.assets.length + " clips · Max 2h" :
-                                                  root.active-tab == 10 ? "Spotify Playlists (exports/) · " + root.total-size-label :
-                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? (root.server-url == "" ? "Built-in yt-dlp · Zero config · Max 2 h" : "PC LAN bridge · Max 2 h") :
+                                                  root.active-tab == 10 ? "Playlists · " + root.total-size-label :
+                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? (root.server-url == "" ? "On this device · Max 2 h" : "PC LAN bridge · Max 2 h") :
                                                   root.active-tab == 6 ? (root.edit-ready ? root.edit-source-label : root.media-text.edit-subtitle) :
                                                   root.active-tab == 7 ? (root.split-ready ? root.split-source-label : root.media-text.split-subtitle) :
-                                                  root.active-tab == 9 ? "Local SQLite activity audit log" :
+                                                  root.active-tab == 9 ? "Activity in this library" :
                                                   root.current-user + " · " + root.build-display;
                                             font-size: 11px;
                                             color: root.fg-muted;
@@ -4726,7 +4726,6 @@ export component DoClipWindow inherits Window {
                                     DrawerRow {
                                         glyph: AppGlyphs.note();
                                         label: root.lbl-library;
-                                        tag: "Spotify";
                                         active: root.active-tab == 10;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(10); root.menu-open = false; }
@@ -4734,7 +4733,6 @@ export component DoClipWindow inherits Window {
                                     DrawerRow {
                                         glyph: AppGlyphs.play();
                                         label: "YouTube";
-                                        tag: "yt-dlp";
                                         active: root.active-tab == 1;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(1); root.menu-open = false; }
@@ -4749,7 +4747,6 @@ export component DoClipWindow inherits Window {
                                     DrawerRow {
                                         icon-text: "r/";
                                         label: "Reddit";
-                                        tag: "cookies";
                                         active: root.active-tab == 3;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(3); root.menu-open = false; }
@@ -4787,7 +4784,6 @@ export component DoClipWindow inherits Window {
                                     DrawerRow {
                                         glyph: KitGlyphs.clock();
                                         label: root.lbl-history;
-                                        tag: "Audit";
                                         active: root.active-tab == 9;
                                         dark-mode: root.dark-mode;
                                         clicked => { root.select-tab(9); root.menu-open = false; }
