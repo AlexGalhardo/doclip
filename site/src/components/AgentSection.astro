@@ -1,0 +1,463 @@
+---
+interface Props {
+    base: string;
+    repoUrl: string;
+}
+
+const { base, repoUrl } = Astro.props;
+const scenes = `${base}images/scenes/`;
+
+const clients = [
+    { id: 'claude', name: 'Claude Code', code: 'claude mcp add doclip -- doclip-desktop --mcp' },
+    { id: 'codex', name: 'Codex', code: 'codex mcp add doclip -- doclip-desktop --mcp' },
+    { id: 'gemini', name: 'Gemini CLI', code: 'gemini mcp add doclip doclip-desktop -- --mcp' },
+    {
+        id: 'cursor',
+        name: 'Cursor',
+        code: '{ "mcpServers": { "doclip": { "command": "doclip-desktop", "args": ["--mcp"] } } }',
+    },
+];
+
+const calls = [
+    { tool: 'download_media', result: 'caminandes_llamigos.mp4, 2:30' },
+    { tool: 'extract_audio_mp3', result: 'caminandes_llamigos_audio.mp3' },
+    { tool: 'split_video_60s', result: '3 numbered parts' },
+];
+---
+
+<section id="mcp" class="agent" data-agent>
+    <header class="agent-head">
+        <h2>Say it. Your assistant does the filing.</h2>
+        <p>
+            DoClip speaks MCP, so Claude Code, Cursor, Gemini CLI, and Codex can work on your library
+            with 25 tools. It all runs on your computer.
+        </p>
+    </header>
+
+    <div class="agent-stage">
+        <div class="chat">
+            <p class="ask">
+                Save this video to nature, keep the sound too, and cut it into Reels.
+                <span>youtube.com/watch?v=SkVqJ1SGeL0</span>
+            </p>
+            <ol class="calls">
+                {calls.map((call, i) => (
+                    <li style={`--at:${i}`}>
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="12" />
+                            <path d="M7 12.500l3.500 3.500L17 9" pathLength="1" />
+                        </svg>
+                        <code>{call.tool}</code>
+                        <span>{call.result}</span>
+                    </li>
+                ))}
+            </ol>
+            <button type="button" class="again" data-agent-again>Run it again</button>
+        </div>
+
+        <div class="desk" data-tilt aria-hidden="true">
+            <div class="desk-top">
+                <img class="deal film" style="--at:0" src={`${scenes}agent-clip.webp`} alt="" width="640" height="360" loading="lazy" />
+                <span class="deal disc" style="--at:1"><b>MP3</b></span>
+                {[1, 2, 3].map((n) => (
+                    <span class="deal reel" style={`--at:2;--n:${n - 2};background-image:url(${scenes}agent-${n}.webp)`}>
+                        <b>{n}</b>
+                    </span>
+                ))}
+            </div>
+        </div>
+    </div>
+
+    <div class="connect">
+        <div class="tabs" role="tablist" aria-label="Choose your assistant">
+            {clients.map((client, i) => (
+                <button
+                    type="button"
+                    role="tab"
+                    id={`client-${client.id}`}
+                    aria-controls="client-panel"
+                    aria-selected={i === 0 ? 'true' : 'false'}
+                    tabindex={i === 0 ? 0 : -1}
+                    data-client
+                    data-code={client.code}
+                >
+                    {client.name}
+                </button>
+            ))}
+        </div>
+        <div id="client-panel" class="panel" role="tabpanel" aria-labelledby="client-claude">
+            <code data-client-code>{clients[0].code}</code>
+            <button type="button" id="copy-mcp-btn" class="copy">Copy</button>
+        </div>
+        <p class="hint">
+            The MCP screen inside DoClip copies this for you with the right path to the app.{' '}
+            <a href={`${repoUrl}/blob/main/docs/mcp-server.md`} target="_blank" rel="noopener noreferrer">Read the MCP guide</a>
+        </p>
+    </div>
+</section>
+
+<style>
+    .agent {
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        overflow: clip;
+        padding: 6rem 1.25rem;
+        background: #000;
+        color: #fff;
+    }
+    .agent-head,
+    .agent-stage,
+    .connect {
+        max-width: 80rem;
+        margin-inline: auto;
+    }
+    h2 {
+        margin: 0;
+        max-width: 13ch;
+        font-size: clamp(2.5rem, 6.4vw, 5.25rem);
+        line-height: 0.98;
+        letter-spacing: -0.045em;
+        font-weight: 700;
+        text-wrap: balance;
+    }
+    .agent-head p {
+        margin: 1.25rem 0 0;
+        max-width: 54ch;
+        font-size: 1.25rem;
+        line-height: 1.5;
+        color: #b3b3b3;
+    }
+
+    .agent-stage {
+        display: grid;
+        gap: 2rem;
+        margin-top: 3.5rem;
+    }
+    .chat {
+        align-self: center;
+    }
+    .ask {
+        margin: 0;
+        padding: 1.25rem 1.5rem;
+        border-radius: 1.75rem 1.75rem 1.75rem 0.4rem;
+        background: #fff;
+        color: #000;
+        font-size: 1.25rem;
+        line-height: 1.4;
+        font-weight: 500;
+    }
+    .ask span {
+        display: block;
+        margin-top: 0.35rem;
+        color: #0067b8;
+        font-size: 1rem;
+        overflow-wrap: anywhere;
+    }
+    .calls {
+        display: grid;
+        gap: 1rem;
+        margin: 1.75rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
+    .calls li {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        column-gap: 0.75rem;
+        align-items: center;
+    }
+    .calls span {
+        grid-column: 2;
+        color: #b3b3b3;
+        font-size: 0.9375rem;
+    }
+    .calls circle {
+        fill: #22ff66;
+    }
+    .calls path {
+        stroke: #000;
+        stroke-dasharray: 1;
+    }
+    code {
+        font-family: var(--font-mono);
+        font-size: 1rem;
+    }
+    .again {
+        margin-top: 1.75rem;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-decoration-color: #22ff66;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 0.35em;
+        cursor: pointer;
+    }
+
+    /* A table seen from above: each finished step is dealt onto it */
+    .desk {
+        --u: min(1px, 0.27cqw);
+        container-type: inline-size;
+        perspective: 1200px;
+        min-height: 21rem;
+    }
+    .desk-top {
+        --u: min(1.12px, 0.245cqw);
+        position: relative;
+        width: calc(400 * var(--u));
+        height: calc(390 * var(--u));
+        margin: 1rem auto 0;
+        transform-style: preserve-3d;
+        transform: rotateX(calc(38deg + var(--my, 0) * -14deg)) rotateY(calc(var(--mx, 0) * 12deg)) rotateZ(-14deg);
+        transition: transform 700ms var(--ease);
+    }
+    .deal {
+        position: absolute;
+        box-shadow: 0 calc(18 * var(--u)) calc(30 * var(--u)) rgb(0 0 0 / 0.7);
+    }
+    .film {
+        top: 0;
+        left: calc(-26 * var(--u));
+        width: calc(330 * var(--u));
+        height: auto;
+        aspect-ratio: 16 / 9;
+        border-radius: calc(14 * var(--u));
+        --rest: translateZ(6px) rotateZ(-3deg);
+    }
+    .disc {
+        top: calc(48 * var(--u));
+        left: calc(290 * var(--u));
+        display: grid;
+        place-items: center;
+        width: calc(150 * var(--u));
+        height: calc(150 * var(--u));
+        border-radius: 50%;
+        background:
+            radial-gradient(circle, #ff4da6 0 30%, transparent 30.5%),
+            conic-gradient(#191919, #5a5a5a 12%, #191919 25%, #191919 50%, #5a5a5a 62%, #191919 75%);
+        color: #000;
+        font-size: calc(16 * var(--u));
+        --rest: translateZ(30px) rotateZ(14deg);
+    }
+    .reel {
+        top: calc(150 * var(--u));
+        left: calc(142 * var(--u));
+        width: calc(126 * var(--u));
+        height: calc(224 * var(--u));
+        border-radius: calc(12 * var(--u));
+        background-size: cover;
+        --rest: translate3d(calc(var(--n) * 134 * var(--u)), calc(var(--n) * var(--n) * 10 * var(--u)), calc(60px + var(--n) * 10px)) rotateZ(calc(var(--n) * 6deg));
+    }
+    .reel b {
+        position: absolute;
+        bottom: calc(10 * var(--u));
+        left: calc(10 * var(--u));
+        display: grid;
+        place-items: center;
+        width: calc(34 * var(--u));
+        height: calc(34 * var(--u));
+        border-radius: 50%;
+        background: #22ff66;
+        color: #000;
+        font-size: calc(17 * var(--u));
+    }
+    .deal {
+        transform: var(--rest);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .agent:not([data-run]) .deal,
+        .agent:not([data-run]) .calls li {
+            opacity: 0;
+        }
+        .agent[data-run] .ask {
+            animation: say 700ms var(--ease) both;
+        }
+        .agent[data-run] .calls li {
+            animation: say 500ms var(--ease) calc(700ms + var(--at) * 900ms) both;
+        }
+        .agent[data-run] .calls path {
+            animation: tick 350ms ease-out calc(950ms + var(--at) * 900ms) both;
+        }
+        .agent[data-run] .deal {
+            animation: deal 900ms var(--ease) calc(950ms + var(--at) * 900ms) both;
+        }
+        .agent[data-run] .reel {
+            animation-delay: calc(950ms + var(--at) * 900ms + (var(--n) + 1) * 130ms);
+        }
+    }
+    @keyframes say {
+        from {
+            opacity: 0;
+            transform: translateY(1.5rem);
+        }
+    }
+    @keyframes tick {
+        from {
+            stroke-dashoffset: 1;
+        }
+        to {
+            stroke-dashoffset: 0;
+        }
+    }
+    @keyframes deal {
+        from {
+            opacity: 0;
+            transform: translate3d(-60%, 40%, 520px) rotateZ(-70deg);
+        }
+        35% {
+            opacity: 1;
+        }
+    }
+
+    .connect {
+        margin-top: 4rem;
+    }
+    .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1.75rem;
+    }
+    .tabs button {
+        padding: 0.5rem 0;
+        border: 0;
+        border-bottom: 3px solid transparent;
+        background: none;
+        color: #a6a6a6;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        transition: color 200ms;
+    }
+    .tabs button:hover {
+        color: #fff;
+    }
+    .tabs button[aria-selected='true'] {
+        border-color: #22ff66;
+        color: #fff;
+    }
+    .panel {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-top: 0.75rem;
+        padding: 1.1rem 1.1rem 1.1rem 1.5rem;
+        border-radius: 1rem;
+        background: #1c1c1c;
+    }
+    .panel code {
+        min-width: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        line-height: 1.6;
+    }
+    .copy {
+        flex: none;
+        min-width: 5.5rem;
+        padding: 0.7rem 1.1rem;
+        border: 0;
+        border-radius: 0.6rem;
+        background: #fff;
+        color: #000;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background-color 200ms;
+    }
+    .copy:hover {
+        background: #22ff66;
+    }
+    .hint {
+        margin: 1rem 0 0;
+        color: #b3b3b3;
+    }
+    .hint a {
+        color: #fff;
+        font-weight: 600;
+        text-underline-offset: 0.3em;
+    }
+    :is(button, a):focus-visible {
+        outline: 3px solid #00d4ff;
+        outline-offset: 3px;
+    }
+
+    @media (min-width: 60rem) {
+        .agent {
+            padding-block: 8rem;
+        }
+        .agent-stage {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+            gap: 4rem;
+        }
+        .desk {
+            min-height: 31rem;
+        }
+        .desk-top {
+            --u: min(1.3px, 0.21cqw);
+        }
+    }
+</style>
+
+<script>
+    const agent = document.querySelector<HTMLElement>('[data-agent]');
+    if (agent) {
+        const stage = agent.querySelector<HTMLElement>('.agent-stage');
+        const run = () => {
+            agent.removeAttribute('data-run');
+            // Restart the CSS animations.
+            void agent.offsetWidth;
+            agent.setAttribute('data-run', '');
+        };
+        agent.querySelector('[data-agent-again]')?.addEventListener('click', run);
+        if (stage) {
+            const observer = new IntersectionObserver(
+                ([entry]) => {
+                    if (!entry.isIntersecting) return;
+                    run();
+                    observer.disconnect();
+                },
+                { threshold: 0.35 }
+            );
+            observer.observe(stage);
+        }
+
+        const tabs = Array.from(agent.querySelectorAll<HTMLButtonElement>('[data-client]'));
+        const code = agent.querySelector<HTMLElement>('[data-client-code]');
+        const panel = agent.querySelector<HTMLElement>('#client-panel');
+        const copy = agent.querySelector<HTMLButtonElement>('#copy-mcp-btn');
+        const select = (tab: HTMLButtonElement) => {
+            for (const item of tabs) {
+                const selected = item === tab;
+                item.setAttribute('aria-selected', String(selected));
+                item.tabIndex = selected ? 0 : -1;
+            }
+            if (code) code.textContent = tab.dataset.code ?? '';
+            panel?.setAttribute('aria-labelledby', tab.id);
+            if (copy) copy.textContent = 'Copy';
+        };
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => select(tab));
+            tab.addEventListener('keydown', (event) => {
+                const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+                if (!step) return;
+                event.preventDefault();
+                const next = tabs[(index + step + tabs.length) % tabs.length];
+                next.focus();
+                select(next);
+            });
+        });
+
+        copy?.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(code?.textContent ?? '');
+                copy.textContent = 'Copied';
+            } catch {
+                copy.textContent = 'Select the text to copy it';
+            }
+            window.setTimeout(() => (copy.textContent = 'Copy'), 1800);
+        });
+    }
+</script>
