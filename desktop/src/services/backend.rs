@@ -1149,6 +1149,27 @@ fn file_stem(path: &Path) -> &str {
         .unwrap_or_default()
 }
 
+/// Builds the call that makes Explorer open `target`, a path or a URL, with its default program.
+///
+/// The quotes are written here because Explorer splits its command line at commas, and
+/// [`Command::arg`] only adds them when there is a space. A path cannot contain a quote itself.
+#[cfg(windows)]
+pub(crate) fn explorer_command(option: &str, target: &std::ffi::OsStr) -> Command {
+    let mut argument = std::ffi::OsString::from(option);
+    argument.push("\"");
+    argument.push(target);
+    argument.push("\"");
+    let mut cmd = Command::new(media::windows_dir().join("explorer.exe"));
+    cmd.raw_arg(argument);
+    cmd
+}
+
+/// Explorer does not understand `/` in a path, which a `--db C:/...` argument brings in.
+#[cfg(windows)]
+fn native_separators(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
 /// Opens a media file in the OS native player for full-video playback with synchronized audio.
 pub fn open_in_native_player(path: &Path) -> Result<(), String> {
     if !path.is_file() {
@@ -1156,10 +1177,8 @@ pub fn open_in_native_player(path: &Path) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        let mut cmd = Command::new("cmd");
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.args(["/C", "start", "", &path.to_string_lossy()]);
-        cmd.spawn()
+        explorer_command("", native_separators(path).as_os_str())
+            .spawn()
             .map_err(|err| format!("Falha ao abrir player de vídeo: {err}"))?;
         Ok(())
     }
@@ -1185,13 +1204,9 @@ pub fn open_in_native_player(path: &Path) -> Result<(), String> {
 pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let mut cmd = Command::new("explorer.exe");
-        if path.is_file() {
-            cmd.arg(format!("/select,{}", path.display()));
-        } else {
-            cmd.arg(path);
-        }
-        cmd.spawn()
+        let option = if path.is_file() { "/select," } else { "" };
+        explorer_command(option, native_separators(path).as_os_str())
+            .spawn()
             .map_err(|err| format!("Falha ao abrir Explorer: {err}"))?;
         Ok(())
     }
@@ -1219,5 +1234,32 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
             .spawn()
             .map_err(|err| format!("Falha ao abrir gerenciador de arquivos: {err}"))?;
         Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explorer_gets_hostile_names_as_one_quoted_argument() {
+        for name in [
+            r"C:\clips\a & calc.mp4",
+            r"C:\clips\%TEMP%^|x.mp4",
+            r"C:\clips\one,two.mp4",
+        ] {
+            let cmd = explorer_command("", name.as_ref());
+            let args: Vec<_> = cmd.get_args().collect();
+            assert_eq!(args, [format!("\"{name}\"").as_str()]);
+            assert!(Path::new(cmd.get_program()).is_absolute());
+
+            let select = explorer_command("/select,", name.as_ref());
+            let args: Vec<_> = select.get_args().collect();
+            assert_eq!(args, [format!("/select,\"{name}\"").as_str()]);
+        }
+        assert_eq!(
+            native_separators(Path::new("C:/clips/a.mp4")).as_os_str(),
+            r"C:\clips\a.mp4"
+        );
     }
 }
