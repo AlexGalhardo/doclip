@@ -226,7 +226,7 @@ export default function Login({
                 setLocalError(data.error || "Invalid backup code.");
                 return;
             }
-            router.visit("/vault");
+            router.visit("/biblioteca");
         } catch {
             setLocalError("Network error while recovering password.");
         } finally {
@@ -614,7 +614,7 @@ export default function Login({
                             </button>
                             <button
                                 type="button"
-                                onClick={() => router.visit("/vault")}
+                                onClick={() => router.visit("/biblioteca")}
                                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500"
                             >
                                 <span>Enter DoClip (@{createdUsername})</span>

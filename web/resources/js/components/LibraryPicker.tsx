@@ -16,9 +16,9 @@ interface LibraryPickerProps {
     onUpload: (file: File) => void;
 }
 
-function assetMeta(asset: MediaAsset): string {
+function assetMeta(lang: Lang, asset: MediaAsset): string {
     const shortSide = Math.min(asset.width, asset.height);
-    return [asset.vault_name, shortSide > 0 ? `${shortSide}p` : "", formatBytes(asset.size_bytes)]
+    return [asset.vault_name, shortSide > 0 ? `${shortSide}p` : "", formatBytes(asset.size_bytes, lang)]
         .filter(Boolean)
         .join(" · ");
 }
@@ -142,7 +142,7 @@ export function LibraryPicker({
                                         {asset.title}
                                     </span>
                                     <span className="block truncate text-xs text-slate-400">
-                                        {assetMeta(asset)}
+                                        {assetMeta(lang, asset)}
                                     </span>
                                     {active && (
                                         <span className="accent-text block text-xs font-semibold">

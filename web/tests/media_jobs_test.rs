@@ -315,7 +315,7 @@ async fn an_upload_named_after_its_file_gets_a_free_name() {
 #[tokio::test]
 async fn a_library_that_cannot_be_read_is_an_error_and_not_an_empty_library() {
     let studio = Studio::new().await;
-    studio.page("/vault").await.assert_ok();
+    studio.page("/biblioteca").await.assert_ok();
     studio
         .app
         .scope(async || {
@@ -326,7 +326,6 @@ async fn a_library_that_cannot_be_read_is_an_error_and_not_an_empty_library() {
         .await
         .expect("break the library");
     for page in [
-        "/vault",
         "/biblioteca",
         "/download/youtube",
         "/edit-video",

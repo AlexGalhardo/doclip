@@ -193,7 +193,7 @@ export default function Download({
                 setPreviewId(asset.id);
                 pushToast(
                     "success",
-                    `Download complete (100%): ${asset.file_name} (${formatBytes(asset.size_bytes)})`
+                    `Download complete (100%): ${asset.file_name} (${formatBytes(asset.size_bytes, lang)})`
                 );
             }
             setUrl("");
@@ -521,7 +521,7 @@ export default function Download({
                                         </span>
                                         <span className="inline-flex items-center gap-1">
                                             <HardDrive className="h-3 w-3" />
-                                            {formatBytes(item.size_bytes)}
+                                            {formatBytes(item.size_bytes, lang)}
                                         </span>
                                         <span className="inline-flex items-center gap-1">
                                             <Calendar className="h-3 w-3" />

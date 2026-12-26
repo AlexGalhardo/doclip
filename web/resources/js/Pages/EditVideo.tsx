@@ -228,7 +228,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
             setResultAsset(asset);
             pushToast(
                 "success",
-                `${t(lang, "edit.saved").replace("{name}", asset.file_name)} (${formatBytes(asset.size_bytes)})`
+                `${t(lang, "edit.saved").replace("{name}", asset.file_name)} (${formatBytes(asset.size_bytes, lang)})`
             );
             router.reload({ only: ["assets", "vaults"] });
         } catch (error) {
@@ -320,7 +320,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                         "{name}",
                                         resultAsset.file_name
                                     )}{" "}
-                                    ({formatBytes(resultAsset.size_bytes)})
+                                    ({formatBytes(resultAsset.size_bytes, lang)})
                                 </div>
                                 <MediaPreview asset={resultAsset} />
                             </div>

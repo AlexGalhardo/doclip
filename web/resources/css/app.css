@@ -44,6 +44,7 @@ html {
     --info: #7ab8ff;
     --info-soft: #14263a;
     --scrim: rgb(0 0 0 / 0.7);
+    color-scheme: dark;
 }
 
 html:not(.dark) {
@@ -65,6 +66,7 @@ html:not(.dark) {
     --info: #1d5fbf;
     --info-soft: #e5effc;
     --scrim: rgb(20 24 29 / 0.6);
+    color-scheme: light;
 }
 
 @theme inline {
@@ -110,6 +112,11 @@ html:not(.dark) {
     body,
     #app {
         height: 100%;
+    }
+
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--field) transparent;
     }
 
     :focus-visible {

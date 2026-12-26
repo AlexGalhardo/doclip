@@ -70,7 +70,7 @@ pub async fn logo_png() -> Response {
 
 pub async fn root(request: Request) -> Response {
     if require_auth(&request).is_some() {
-        Redirect::to("/vault").into_response()
+        Redirect::to("/biblioteca").into_response()
     } else {
         Redirect::to("/login").into_response()
     }
@@ -84,7 +84,7 @@ fn or_error_page<T>(read: laravel::Result<T>) -> laravel::Result<T> {
 
 pub async fn login_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_some() {
-        return Ok(Redirect::to("/vault").into_response());
+        return Ok(Redirect::to("/biblioteca").into_response());
     }
     let prefs = or_error_page(store::load_prefs().await)?;
     let users = or_error_page(store::list_users().await)?;
@@ -159,7 +159,7 @@ pub async fn login_submit(
     if let Err(err) = sign_in(&session, &session_user) {
         return Ok(session_failure(&err));
     }
-    Ok(Redirect::to("/vault").into_response())
+    Ok(Redirect::to("/biblioteca").into_response())
 }
 
 #[derive(Deserialize)]
@@ -188,7 +188,7 @@ pub async fn login_2fa_submit(
     if let Err(err) = sign_in(&session, &pending) {
         return session_failure(&err);
     }
-    Redirect::to("/vault").into_response()
+    Redirect::to("/biblioteca").into_response()
 }
 
 #[derive(Deserialize)]
@@ -269,20 +269,13 @@ async fn library() -> laravel::Result<VaultSnapshot> {
     or_error_page(store::load_snapshot().await)
 }
 
-pub async fn vault_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_none() {
-        return Ok(Redirect::to("/login").into_response());
-    }
-    let snap = library().await?;
-    Ok(inertia::render(
-        "Vault",
-        props! {
-            vaults => snap.vaults,
-            assets => snap.assets,
-            categories => snap.categories,
-        },
-    )
-    .into_response())
+/// The former Home screen, kept for saved links. The library opens what its query names.
+pub async fn vault_page(request: Request) -> Response {
+    let target = match request.uri().query() {
+        Some(query) => format!("/biblioteca?{query}"),
+        None => "/biblioteca".to_string(),
+    };
+    Redirect::to(&target).into_response()
 }
 
 pub async fn library_page(request: Request) -> laravel::Result<Response> {

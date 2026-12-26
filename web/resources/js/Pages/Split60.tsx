@@ -390,7 +390,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                             </span>
                                             <span className="flex shrink-0 items-center gap-2 text-slate-400">
                                                 {formatDuration(clip.duration_secs)} ·{" "}
-                                                {formatBytes(clip.size_bytes)} · {clip.created_at}
+                                                {formatBytes(clip.size_bytes, lang)} · {clip.created_at}
                                                 <Play className="h-3.5 w-3.5" />
                                             </span>
                                         </button>

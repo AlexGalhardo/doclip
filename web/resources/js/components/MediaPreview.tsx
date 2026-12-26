@@ -13,6 +13,8 @@ import {
     Gauge,
     Calendar,
     Download,
+    SkipBack,
+    SkipForward,
 } from "lucide-react";
 import {
     MAX_DURATION_SECS,
@@ -81,6 +83,12 @@ interface MediaPreviewProps {
     onUserSeek?: () => void;
     /** Lets the video grow with the window, for the editor screens. */
     tall?: boolean;
+    /** Only the player: no card or title line, and no MP3 button, for a panel that has its own. */
+    bare?: boolean;
+    /** Goes on to the next of `queue` when the media ends. */
+    autoAdvance?: boolean;
+    /** Shows previous and next buttons. */
+    onStep?: (delta: 1 | -1) => void;
 }
 
 export function MediaPreview({
@@ -103,6 +111,9 @@ export function MediaPreview({
     onMetadataLoaded,
     onUserSeek,
     tall = false,
+    bare = false,
+    autoAdvance = false,
+    onStep,
 }: MediaPreviewProps) {
     const { props, url } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
@@ -142,7 +153,7 @@ export function MediaPreview({
         () => (queue ?? []).map((item) => trackFromAsset(item, originUrl)),
         [queue, originUrl]
     );
-    const element = usePreviewMedia(track, queueTracks);
+    const element = usePreviewMedia(track, queueTracks, autoAdvance);
     const { playing, currentTime, duration: mediaDuration, speed } = useElementState(element);
 
     const sizeBytes = localSizeBytes ?? asset?.size_bytes ?? 0;
@@ -287,6 +298,23 @@ export function MediaPreview({
     };
 
     const stageHeight = tall ? "max-h-[min(62vh,48rem)]" : "max-h-[440px]";
+    const playLabel = t(lang, playing ? "btn.pause" : "btn.play");
+    const stepButton = (delta: 1 | -1, className: string) =>
+        onStep && (
+            <button
+                type="button"
+                onClick={() => onStep(delta)}
+                aria-label={t(lang, delta < 0 ? "player.previous" : "player.next")}
+                title={t(lang, delta < 0 ? "player.previous" : "player.next")}
+                className={className}
+            >
+                {delta < 0 ? (
+                    <SkipBack aria-hidden="true" className="h-4 w-4" />
+                ) : (
+                    <SkipForward aria-hidden="true" className="h-4 w-4" />
+                )}
+            </button>
+        );
 
     const applySpeed = (nextSpeed: number) => {
         if (element) setSpeed(element, nextSpeed);
@@ -432,8 +460,15 @@ export function MediaPreview({
         : undefined;
 
     return (
-        <div className="overflow-hidden rounded-2xl border border-neutral-300 bg-white text-black shadow-xl dark:border-neutral-800 dark:bg-black dark:text-white">
+        <div
+            className={
+                bare
+                    ? "on-video bg-[#000] text-[#fff]"
+                    : "overflow-hidden rounded-2xl border border-neutral-300 bg-white text-black shadow-xl dark:border-neutral-800 dark:bg-black dark:text-white"
+            }
+        >
             {/* Compact Header */}
+            {!bare && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-white px-4 py-2.5 dark:border-neutral-800 dark:bg-neutral-950">
                 <div className="flex min-w-0 items-center gap-2">
                     {isAudio ? (
@@ -462,7 +497,7 @@ export function MediaPreview({
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 px-2 py-0.5 dark:border-neutral-700">
                         <HardDrive className="h-3 w-3" />
-                        {formatBytes(sizeBytes)}
+                        {formatBytes(sizeBytes, lang)}
                     </span>
                     {width > 0 && height > 0 && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 px-2 py-0.5 dark:border-neutral-700">
@@ -472,14 +507,20 @@ export function MediaPreview({
                     )}
                 </div>
             </div>
+            )}
 
             {/* Stage */}
-            <div ref={stageRef} className="group relative flex items-center justify-center bg-black">
+            <div
+                ref={stageRef}
+                className={`group relative flex items-center justify-center bg-[#000] ${
+                    bare && !isAudio && !isFullscreen ? "aspect-video w-full" : ""
+                }`}
+            >
                 {isAudio ? (
-                    <div className="flex w-full flex-col items-center gap-4 bg-black px-5 py-7 text-white">
+                    <div className="flex w-full flex-col items-center gap-4 bg-[#000] px-5 py-7 text-[#fff]">
                         <div
                             onClick={togglePlayPause}
-                            title={playing ? "Pause audio" : "Play audio"}
+                            title={playLabel}
                             className={`flex h-24 w-24 cursor-pointer items-center justify-center rounded-2xl bg-white text-black shadow-2xl transition hover:scale-105 ${
                                 playing ? "ring-4 ring-white/30" : ""
                             }`}
@@ -487,9 +528,9 @@ export function MediaPreview({
                             <Music className={`h-11 w-11 ${playing ? "animate-pulse" : ""}`} />
                         </div>
                         <div className="max-w-full text-center">
-                            <div className="truncate text-sm font-bold text-white">{title}</div>
+                            <div className="truncate text-sm font-bold text-[#fff]">{title}</div>
                             <div className="mt-0.5 text-xs text-neutral-300">
-                                {playing ? "Now Playing" : "Paused"} · MP3 Audio
+                                {t(lang, playing ? "player.playing" : "player.paused")} · MP3
                             </div>
                         </div>
                         <MediaSlot element={element} className="hidden" />
@@ -497,8 +538,8 @@ export function MediaPreview({
                 ) : (
                     /* YouTube-style Video Stage with ALL controls directly overlaid inside the video! */
                     <div
-                        className={`relative flex w-full items-center justify-center bg-black ${
-                            isFullscreen ? "h-full" : ""
+                        className={`relative flex w-full items-center justify-center bg-[#000] ${
+                            isFullscreen || bare ? "h-full" : ""
                         }`}
                     >
                         <div
@@ -510,7 +551,7 @@ export function MediaPreview({
                                 if (!interactiveCrop || isFullscreen) togglePlayPause();
                             }}
                             className={`relative select-none ${
-                                isFullscreen
+                                isFullscreen || bare
                                     ? "h-full w-full cursor-pointer"
                                     : `inline-block ${stageHeight} max-w-full ${
                                           interactiveCrop ? "cursor-crosshair" : "cursor-pointer"
@@ -519,8 +560,9 @@ export function MediaPreview({
                         >
                             <MediaSlot
                                 element={element}
-                                className={`bg-black ${
-                                    isFullscreen
+                                poster={bare && asset ? `/thumb/${asset.id}` : undefined}
+                                className={`bg-[#000] ${
+                                    isFullscreen || bare
                                         ? "h-full w-full object-contain"
                                         : `${stageHeight} max-w-full`
                                 }`}
@@ -536,7 +578,7 @@ export function MediaPreview({
                                     }`}
                                     style={overlayStyle}
                                 >
-                                    <span className="pointer-events-none rounded bg-black/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                                    <span className="pointer-events-none rounded bg-black/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#fff]">
                                         {cropOverlay.width}×{cropOverlay.height} · ({cropOverlay.x},
                                         {cropOverlay.y})
                                         {interactiveCrop ? " · Drag to move" : ""}
@@ -563,7 +605,7 @@ export function MediaPreview({
                                 type="button"
                                 onClick={togglePlayPause}
                                 title={t(lang, "btn.play")}
-                                className="absolute flex h-14 w-14 items-center justify-center rounded-full border border-white/60 bg-black/75 text-white transition hover:scale-105 hover:bg-black"
+                                className="absolute flex h-14 w-14 items-center justify-center rounded-full border border-white/60 bg-black/75 text-[#fff] transition hover:scale-105 hover:bg-black"
                             >
                                 <Play className="ml-0.5 h-6 w-6 fill-white" />
                             </button>
@@ -573,7 +615,7 @@ export function MediaPreview({
                         <div
                             onClick={(e) => e.stopPropagation()}
                             onPointerDown={(e) => e.stopPropagation()}
-                            className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pt-6 pb-2.5 text-white ${
+                            className={`@container absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pt-6 pb-2.5 text-[#fff] ${
                                 isFullscreen && playing
                                     ? "opacity-0 transition-opacity hover:opacity-100 has-[:focus-visible]:opacity-100"
                                     : ""
@@ -590,20 +632,23 @@ export function MediaPreview({
                             {/* Direct Controls Row */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-1.5">
+                                    {stepButton(-1, "rounded-md p-1.5 transition hover:bg-white/20")}
                                     <button
                                         type="button"
                                         onClick={togglePlayPause}
-                                        title={playing ? t(lang, "btn.pause") : t(lang, "btn.play")}
-                                        className="rounded-md p-1.5 text-white transition hover:bg-white/20"
+                                        aria-label={playLabel}
+                                        title={playLabel}
+                                        className="rounded-md p-1.5 transition hover:bg-white/20"
                                     >
                                         {playing ? (
-                                            <Pause className="h-4 w-4 fill-white" />
+                                            <Pause className="h-4 w-4 fill-current" />
                                         ) : (
-                                            <Play className="h-4 w-4 fill-white" />
+                                            <Play className="h-4 w-4 fill-current" />
                                         )}
                                     </button>
-                                    <VolumeControl lang={lang} volume={volume} />
-                                    <span className="ml-1 font-mono text-xs text-white/90">
+                                    {stepButton(1, "rounded-md p-1.5 transition hover:bg-white/20")}
+                                    <VolumeControl lang={lang} volume={volume} compact={bare} />
+                                    <span className="ml-1 font-mono text-xs text-[#fff]/90">
                                         {formatDuration(currentTime)} / {formatDuration(duration)}
                                     </span>
                                 </div>
@@ -612,18 +657,18 @@ export function MediaPreview({
                                     <button
                                         type="button"
                                         onClick={cycleSpeed}
-                                        title="Cycle playback speed (0.5x – 2x)"
-                                        className="rounded-md px-2 py-1 text-xs font-bold text-white transition hover:bg-white/20"
+                                        title={t(lang, "player.speed_cycle")}
+                                        className="rounded-md px-2 py-1 text-xs font-bold transition hover:bg-white/20"
                                     >
                                         {speed}x
                                     </button>
-                                    {asset && (
+                                    {asset && !bare && (
                                         <button
                                             type="button"
                                             disabled={extractingMp3}
                                             onClick={handleExtractMp3}
                                             title={t(lang, "btn.extract_mp3")}
-                                            className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-xs font-semibold text-white transition hover:bg-white/30 disabled:opacity-50"
+                                            className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-xs font-semibold text-[#fff] transition hover:bg-white/30 disabled:opacity-50"
                                         >
                                             <Download className="h-3.5 w-3.5" />
                                             {extractingMp3 ? "..." : "MP3"}
@@ -643,7 +688,7 @@ export function MediaPreview({
 
             {/* Monochrome Spotify-style MP3 Audio Controls */}
             {isAudio && (
-                <div className="space-y-3 border-t border-neutral-800 bg-black px-4 py-3.5 text-white">
+                <div className="space-y-3 border-t border-neutral-800 bg-[#000] px-4 py-3.5 text-[#fff]">
                     <div className="space-y-1">
                         <SeekBar
                             lang={lang}
@@ -663,11 +708,13 @@ export function MediaPreview({
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
+                            {stepButton(-1, "rounded-full border border-neutral-700 p-1.5 hover:bg-neutral-900")}
                             <button
                                 type="button"
                                 onClick={() => seekTo(0)}
-                                title="Restart from 0:00"
-                                className="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-black px-2.5 py-1.5 text-xs text-white hover:bg-neutral-900"
+                                aria-label={t(lang, "player.restart")}
+                                title={t(lang, "player.restart")}
+                                className="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-[#000] px-2.5 py-1.5 text-xs text-[#fff] hover:bg-neutral-900"
                             >
                                 <RotateCcw className="h-3.5 w-3.5" />
                             </button>
@@ -687,6 +734,7 @@ export function MediaPreview({
                                     </>
                                 )}
                             </button>
+                            {stepButton(1, "rounded-full border border-neutral-700 p-1.5 hover:bg-neutral-900")}
                         </div>
 
                         <VolumeControl lang={lang} volume={volume} />
@@ -707,7 +755,7 @@ export function MediaPreview({
                                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                                         active
                                             ? "accent-chip"
-                                            : "border border-neutral-700 bg-black text-white hover:bg-neutral-900"
+                                            : "border border-neutral-700 bg-[#000] text-[#fff] hover:bg-neutral-900"
                                     }`}
                                 >
                                     {spd}x

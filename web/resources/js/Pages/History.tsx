@@ -123,7 +123,7 @@ export default function History({ entries, assets = [] }: HistoryPageProps) {
     };
 
     const openInFolder = (asset: MediaAsset) =>
-        router.visit(`/vault?vault_id=${asset.vault_id}&asset_id=${asset.id}`);
+        router.visit(`/biblioteca?vault_id=${asset.vault_id}&asset_id=${asset.id}`);
     const edit = (asset: MediaAsset) => router.visit(`/edit-video?asset_id=${asset.id}`);
     const split = (asset: MediaAsset) => router.visit(`/split-60s?asset_id=${asset.id}`);
 
@@ -136,7 +136,7 @@ export default function History({ entries, assets = [] }: HistoryPageProps) {
             kind,
             platform,
             asset.vault_name,
-            formatBytes(asset.size_bytes),
+            formatBytes(asset.size_bytes, lang),
             formatDuration(asset.duration_secs),
         ]
             .filter(Boolean)
@@ -168,7 +168,7 @@ export default function History({ entries, assets = [] }: HistoryPageProps) {
                             {[
                                 `${selectedAsset.vault_name} / ${audio ? "audio" : "video"}`,
                                 shortSide > 0 ? `${shortSide}p` : "",
-                                formatBytes(selectedAsset.size_bytes),
+                                formatBytes(selectedAsset.size_bytes, lang),
                                 formatDuration(selectedAsset.duration_secs),
                             ]
                                 .filter(Boolean)

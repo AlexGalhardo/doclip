@@ -14,6 +14,191 @@ export const LANG_OPTIONS: { code: Lang; label: string }[] = [
 ];
 
 const DICT: Record<string, Record<Lang, string>> = {
+    "lib.clips_shown": {
+        en: "{n} of {total} clips",
+        pt: "{n} de {total} clipes",
+        es: "{n} de {total} clips",
+    },
+    "delete.clip_title": {
+        en: "Delete the clip {name}?",
+        pt: "Apagar o clipe {name}?",
+        es: "¿Eliminar el clip {name}?",
+    },
+    "cover.type": {
+        en: "Use a PNG, JPG or WebP image.",
+        pt: "Use uma imagem PNG, JPG ou WebP.",
+        es: "Usa una imagen PNG, JPG o WebP.",
+    },
+    "cover.too_heavy": {
+        en: "The image has {size}. The limit is 5 MB.",
+        pt: "A imagem tem {size}. O limite é 5 MB.",
+        es: "La imagen ocupa {size}. El límite es 5 MB.",
+    },
+    "cover.too_small": {
+        en: "The image has {size} pixels. It needs at least 256×256.",
+        pt: "A imagem tem {size} pixels. O mínimo é 256×256.",
+        es: "La imagen tiene {size} píxeles. El mínimo es 256×256.",
+    },
+    "cover.too_large": {
+        en: "The image has {size} pixels. The limit is 4096×4096.",
+        pt: "A imagem tem {size} pixels. O limite é 4096×4096.",
+        es: "La imagen tiene {size} píxeles. El límite es 4096×4096.",
+    },
+    "cover.not_square": {
+        en: "The image has {size} pixels, too far from a square. Use 1:1, or at most 3:2.",
+        pt: "A imagem tem {size} pixels, longe de um quadrado. Use 1:1, ou no máximo 3:2.",
+        es: "La imagen tiene {size} píxeles, lejos de un cuadrado. Usa 1:1, o como máximo 3:2.",
+    },
+    "cover.unreadable": {
+        en: "This image could not be read.",
+        pt: "Não foi possível ler esta imagem.",
+        es: "No se pudo leer esta imagen.",
+    },
+    "edit_playlist.change_cover": {
+        en: "Change cover",
+        pt: "Trocar capa",
+        es: "Cambiar portada",
+    },
+    "edit_playlist.name_hint": {
+        en: "The folder on your computer changes with it.",
+        pt: "A pasta no computador muda junto.",
+        es: "La carpeta del ordenador cambia con él.",
+    },
+    "edit_playlist.move_one": {
+        en: "Move the clip to another playlist",
+        pt: "Mover o clipe para outra playlist",
+        es: "Mover el clip a otra playlist",
+    },
+    "edit_playlist.move_many": {
+        en: "Move the {n} clips to another playlist",
+        pt: "Mover os {n} clipes para outra playlist",
+        es: "Mover los {n} clips a otra playlist",
+    },
+    "edit_playlist.target": {
+        en: "Choose the playlist",
+        pt: "Escolha a playlist",
+        es: "Elige la playlist",
+    },
+    "edit_playlist.move": {
+        en: "Move",
+        pt: "Mover",
+        es: "Mover",
+    },
+    "edit_playlist.delete_hint": {
+        en: "You first choose whether the clips go with it.",
+        pt: "Você escolhe antes se os clipes vão junto ou não.",
+        es: "Antes eliges si los clips se van con ella.",
+    },
+    "edit_category.move_one": {
+        en: "Move the clip to another category",
+        pt: "Mover o clipe para outra categoria",
+        es: "Mover el clip a otra categoría",
+    },
+    "edit_category.move_many": {
+        en: "Move the {n} clips to another category",
+        pt: "Mover os {n} clipes para outra categoria",
+        es: "Mover los {n} clips a otra categoría",
+    },
+    "edit_category.target": {
+        en: "Choose the category",
+        pt: "Escolha a categoria",
+        es: "Elige la categoría",
+    },
+    "edit_category.delete": {
+        en: "Delete category",
+        pt: "Apagar categoria",
+        es: "Eliminar categoría",
+    },
+    "edit_category.delete_hint": {
+        en: "The clips stay in the library.",
+        pt: "Os clipes continuam na biblioteca.",
+        es: "Los clips siguen en la biblioteca.",
+    },
+    "delete.playlist_title": {
+        en: "Delete the playlist {name}?",
+        pt: "Apagar a playlist {name}?",
+        es: "¿Eliminar la playlist {name}?",
+    },
+    "delete.category_title": {
+        en: "Delete the category {name}?",
+        pt: "Apagar a categoria {name}?",
+        es: "¿Eliminar la categoría {name}?",
+    },
+    "delete.clips_legend": {
+        en: "What happens to the clips",
+        pt: "O que fazer com os clipes",
+        es: "Qué hacer con los clips",
+    },
+    "delete.move_first": {
+        en: "Move them to another playlist",
+        pt: "Mover para outra playlist",
+        es: "Moverlos a otra playlist",
+    },
+    "delete.with_playlist": {
+        en: "They leave the library with the playlist",
+        pt: "Saem da biblioteca junto com a playlist",
+        es: "Salen de la biblioteca con la playlist",
+    },
+    "delete.folder": {
+        en: "Also delete the folder from the computer",
+        pt: "Apagar também a pasta do computador",
+        es: "Borrar también la carpeta del ordenador",
+    },
+    "delete.move_category": {
+        en: "Move them to another category",
+        pt: "Mover para outra categoria",
+        es: "Moverlos a otra categoría",
+    },
+    "delete.uncategorized": {
+        en: "Leave them without a category",
+        pt: "Deixar sem categoria",
+        es: "Dejarlos sin categoría",
+    },
+    "msg.playlist_saved": {
+        en: "Playlist updated.",
+        pt: "Playlist atualizada.",
+        es: "Playlist actualizada.",
+    },
+    "msg.cover_updated": {
+        en: "New cover for {name}.",
+        pt: "Capa nova em {name}.",
+        es: "Portada nueva en {name}.",
+    },
+    "msg.cover_removed": {
+        en: "Cover removed.",
+        pt: "Capa removida.",
+        es: "Portada quitada.",
+    },
+    "msg.moved": {
+        en: "{n} clip(s) moved.",
+        pt: "{n} clipe(s) movido(s).",
+        es: "{n} clip(s) movido(s).",
+    },
+    "msg.playlist_deleted": {
+        en: "Playlist deleted.",
+        pt: "Playlist apagada.",
+        es: "Playlist eliminada.",
+    },
+    "msg.playlist_moved_deleted": {
+        en: "{n} clip(s) moved and the playlist deleted.",
+        pt: "{n} clipe(s) movido(s) e playlist apagada.",
+        es: "{n} clip(s) movido(s) y playlist eliminada.",
+    },
+    "msg.category_saved": {
+        en: "Category renamed to {name}.",
+        pt: "Categoria renomeada para {name}.",
+        es: "Categoría renombrada a {name}.",
+    },
+    "msg.category_deleted": {
+        en: "Category deleted.",
+        pt: "Categoria apagada.",
+        es: "Categoría eliminada.",
+    },
+    "msg.category_moved_deleted": {
+        en: "{n} clip(s) moved and the category deleted.",
+        pt: "{n} clipe(s) movido(s) e categoria apagada.",
+        es: "{n} clip(s) movido(s) y categoría eliminada.",
+    },
     "btn.download": {
         en: "Download",
         pt: "Baixar",
@@ -129,10 +314,15 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Copiar o caminho da pasta",
         es: "Copiar la ruta de la carpeta",
     },
-    "lib.free_space": {
-        en: "{n} clip(s) can take less space",
-        pt: "Libere espaço em {n} clipe(s)",
-        es: "Libera espacio en {n} clip(s)",
+    "lib.free_space_one": {
+        en: "1 clip can take less space",
+        pt: "Libere espaço em 1 clipe",
+        es: "Libera espacio en 1 clip",
+    },
+    "lib.free_space_many": {
+        en: "{n} clips can take less space",
+        pt: "Libere espaço em {n} clipes",
+        es: "Libera espacio en {n} clips",
     },
     "lib.compress": {
         en: "Compress",
@@ -537,8 +727,8 @@ const DICT: Record<string, Record<Lang, string>> = {
     "dl.platforms": { en: "Site of the link", pt: "Site do link", es: "Sitio del enlace" },
     "nav.home": { en: "Home", pt: "Início", es: "Inicio" },
     "nav.library": { en: "Library", pt: "Biblioteca", es: "Biblioteca" },
-    "nav.edit_video": { en: "Edit Video", pt: "Editar Vídeo", es: "Editar Video" },
-    "nav.split60": { en: "60 Seconds", pt: "60 Segundos", es: "60 Segundos" },
+    "nav.edit_video": { en: "Edit video", pt: "Editar vídeo", es: "Editar video" },
+    "nav.split60": { en: "60 seconds", pt: "60 segundos", es: "60 segundos" },
     "nav.history": { en: "History", pt: "Histórico", es: "Historial" },
     "nav.settings": { en: "Settings", pt: "Configurações", es: "Configuración" },
     "sub.home": {
@@ -689,7 +879,11 @@ const DICT: Record<string, Record<Lang, string>> = {
     "btn.edit": { en: "Edit", pt: "Editar", es: "Editar" },
     "btn.rename_edit": { en: "Rename / Move", pt: "Editar / Mover", es: "Editar / Mover" },
     "btn.watch": { en: "Watch", pt: "Assistir", es: "Ver" },
-    "btn.delete": { en: "Delete", pt: "Excluir", es: "Eliminar" },
+    "btn.delete": {
+        en: "Delete",
+        pt: "Apagar",
+        es: "Eliminar",
+    },
     "btn.copy_path": { en: "Copy Path", pt: "Copiar Caminho", es: "Copiar Ruta" },
     "btn.open_folder": { en: "Open Folder", pt: "Abrir Pasta", es: "Abrir Carpeta" },
     "btn.copy_link": { en: "Copy Link", pt: "Copiar Link", es: "Copiar Enlace" },
@@ -884,35 +1078,15 @@ const DICT: Record<string, Record<Lang, string>> = {
     "lib.all_playlists": { en: "All Playlists", pt: "Todas as Playlists", es: "Todas las Listas" },
     "lib.videos_only": { en: "Videos (.mp4)", pt: "Vídeos (.mp4)", es: "Videos (.mp4)" },
     "lib.audios_only": { en: "Audios (.mp3)", pt: "Áudios (.mp3)", es: "Audios (.mp3)" },
-    "lib.manage_btn": {
-        en: "Manage Playlists & Categories",
-        pt: "Gerenciar Pastas & Categorias",
-        es: "Gestionar Listas y Categorías",
-    },
-    "lib.manage_title": {
-        en: "Manage Playlists (Folders) & Categories",
-        pt: "Gerenciar Playlists (Pastas) & Categorias",
-        es: "Gestionar Playlists (Carpetas) y Categorías",
-    },
-    "lib.move_items_btn": {
-        en: "Move Items Now",
-        pt: "Mover Itens Agora",
-        es: "Mover Elementos Ahora",
-    },
-    "lib.move_and_delete": {
-        en: "Move Items & Delete",
-        pt: "Mover Itens & Excluir",
-        es: "Mover Elementos y Eliminar",
-    },
     "lib.delete_locked_hint": {
-        en: "Deletion is locked for this session. Enable 'Allow deleting items in this session' in Settings to unlock delete controls.",
-        pt: "Exclusão bloqueada nesta sessão. Ative 'Deletar itens nessa sessão?' em Configurações para liberar os botões de exclusão.",
-        es: "Eliminación bloqueada en esta sesión. Activa '¿Permitir eliminar elementos en esta sesión?' en Configuración.",
+        en: "Deleting is locked for this session. Unlock it in Settings.",
+        pt: "Apagar está bloqueado nesta sessão. Libere em Configurações.",
+        es: "Borrar está bloqueado en esta sesión. Desbloquéalo en Configuración.",
     },
     "lib.del_playlist_move": {
-        en: "{n} clip(s) move to exports/{target}/ first, then the playlist is deleted.",
-        pt: "{n} clipe(s) vão antes para exports/{target}/ e só então a playlist é excluída.",
-        es: "{n} clip(s) pasan antes a exports/{target}/ y después se elimina la playlist.",
+        en: "{n} clip(s) move to the playlist {target} first, then this one is deleted.",
+        pt: "{n} clipe(s) vão antes para a playlist {target} e só então esta é apagada.",
+        es: "{n} clip(s) pasan antes a la playlist {target} y después se elimina esta.",
     },
     "lib.del_playlist_clips": {
         en: "{n} clip(s) leave the library together with the playlist.",
@@ -930,9 +1104,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "La carpeta y sus archivos siguen en el disco.",
     },
     "lib.del_has_subfolders": {
-        en: "This playlist still has subfolders: {names}. Delete them first.",
-        pt: "Esta playlist ainda tem subpastas: {names}. Exclua-as primeiro.",
-        es: "Esta playlist todavía tiene subcarpetas: {names}. Elimínalas primero.",
+        en: "This playlist still has playlists inside: {names}. Delete them first.",
+        pt: "Esta playlist ainda tem playlists dentro: {names}. Apague-as primeiro.",
+        es: "Esta playlist todavía tiene playlists dentro: {names}. Elimínalas primero.",
     },
     "lib.del_category_move": {
         en: "{n} clip(s) change to the category {target}.",
@@ -949,15 +1123,10 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Nenhum arquivo é apagado do disco.",
         es: "No se borra ningún archivo del disco.",
     },
-    "lib.cover_import": {
-        en: "Import Cover",
-        pt: "Importar Capa",
-        es: "Importar Portada",
-    },
     "lib.cover_remove": {
-        en: "Remove Cover",
-        pt: "Remover Capa",
-        es: "Quitar Portada",
+        en: "Remove cover",
+        pt: "Remover capa",
+        es: "Quitar portada",
     },
     "lib.cover_hint": {
         en: "Recommended: square 1:1 (512×512 or 1024×1024 px), PNG/JPG/WebP, 256–4096 px, max 5 MB, ratio ≤ 1.5:1.",

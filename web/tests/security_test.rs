@@ -194,8 +194,15 @@ async fn the_session_cookie_opens_the_api_and_changes_need_the_same_origin_or_th
     let application = seeded_app(&tmp).await;
     let session = signed_in_cookie(&application).await;
 
+    // The former Home address still opens the clip it names.
+    application
+        .get("/vault?vault_id=3&asset_id=7")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_redirect_to("/biblioteca?vault_id=3&asset_id=7");
+
     let page = application
-        .get("/vault")
+        .get("/biblioteca")
         .cookie(SESSION_COOKIE, &session)
         .await;
     page.assert_ok();

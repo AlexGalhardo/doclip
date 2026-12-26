@@ -50,9 +50,15 @@ export function SeekBar({
 interface VolumeControlProps {
     lang: Lang;
     volume: PlayerVolume;
+    /** A shorter slider without the number, for a narrow player. */
+    compact?: boolean;
 }
 
-export function VolumeControl({ lang, volume }: VolumeControlProps): React.JSX.Element {
+export function VolumeControl({
+    lang,
+    volume,
+    compact = false,
+}: VolumeControlProps): React.JSX.Element {
     const shown = volume.muted ? 0 : volume.pct;
     const muteLabel = t(lang, shown === 0 ? "player.unmute" : "player.mute");
     return (
@@ -74,9 +80,12 @@ export function VolumeControl({ lang, volume }: VolumeControlProps): React.JSX.E
                 onChange={(e) => setVolumePct(Number(e.target.value))}
                 aria-label={t(lang, "player.volume")}
                 title={t(lang, "player.volume")}
-                className="player-range h-1 w-20 cursor-pointer"
+                // In a narrow player the slider leaves and the mute button stays.
+                className={`player-range h-1 cursor-pointer ${compact ? "w-14 @max-[26rem]:hidden" : "w-20"}`}
             />
-            <span className="w-7 text-right font-mono text-xs tabular-nums">{shown}</span>
+            {!compact && (
+                <span className="w-7 text-right font-mono text-xs tabular-nums">{shown}</span>
+            )}
         </div>
     );
 }
