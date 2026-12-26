@@ -9,6 +9,10 @@ if defined DOCLIP_BUILD_STAMP (
 )
 set "APK_NAME=doclip-mobile_%STAMP%.apk"
 set "DOCLIP_BUILD_STAMP=%STAMP%"
+set "SIGN_SCRIPT=%PROJECT_DIR%scripts\sign-apk.ps1"
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SIGN_SCRIPT%" -CheckOnly
+if errorlevel 1 exit /b 1
 
 set "DESKTOP_DIR=%PROJECT_DIR%..\desktop\"
 if exist "%DESKTOP_DIR%Cargo.toml" (
@@ -51,6 +55,9 @@ if exist "%LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat" (
     call "%LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat"
 )
 
+set "TARGET_DIR=%PROJECT_DIR%target"
+if defined CARGO_TARGET_DIR set "TARGET_DIR=%CARGO_TARGET_DIR%"
+
 pushd "%PROJECT_DIR%"
 cargo apk2 build --target aarch64-linux-android --lib
 if errorlevel 1 (
@@ -59,32 +66,42 @@ if errorlevel 1 (
 )
 
 set "SRC_APK="
-if exist "%PROJECT_DIR%target\debug\apk\doclip-android.apk" (
-    set "SRC_APK=%PROJECT_DIR%target\debug\apk\doclip-android.apk"
-) else if exist "%PROJECT_DIR%target\aarch64-linux-android\debug\apk\doclip-android.apk" (
-    set "SRC_APK=%PROJECT_DIR%target\aarch64-linux-android\debug\apk\doclip-android.apk"
+if exist "%TARGET_DIR%\debug\apk\doclip-android.apk" (
+    set "SRC_APK=%TARGET_DIR%\debug\apk\doclip-android.apk"
+) else if exist "%TARGET_DIR%\aarch64-linux-android\debug\apk\doclip-android.apk" (
+    set "SRC_APK=%TARGET_DIR%\aarch64-linux-android\debug\apk\doclip-android.apk"
 )
 
 if not defined SRC_APK (
-    echo APK gerado nao encontrado em target\debug\apk\doclip-android.apk
+    echo APK gerado nao encontrado em %TARGET_DIR%\debug\apk\doclip-android.apk
     popd
     exit /b 1
 )
 
-copy /Y "%SRC_APK%" "%PROJECT_DIR%%APK_NAME%" >nul
+set "WORK_APK=%PROJECT_DIR%doclip-mobile.unsigned.apk"
+copy /Y "%SRC_APK%" "%WORK_APK%" >nul
 if errorlevel 1 (
     popd
-    exit /b %errorlevel%
+    exit /b 1
 )
 
 if /I not "%DOCLIP_SKIP_EMBED_YTDLP%"=="1" (
     echo Embutindo runtime yt-dlp + Python ARM64 + QuickJS + FFmpeg no APK...
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%scripts\bundle-ytdlp-apk.ps1" -ApkPath "%PROJECT_DIR%%APK_NAME%" -AndroidHome "%ANDROID_HOME%"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%scripts\bundle-ytdlp-apk.ps1" -ApkPath "%WORK_APK%"
     if errorlevel 1 (
+        del /F /Q "%WORK_APK%" >nul 2>&1
         popd
-        exit /b %errorlevel%
+        exit /b 1
     )
 )
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SIGN_SCRIPT%" -ApkPath "%WORK_APK%" -OutPath "%PROJECT_DIR%%APK_NAME%" -AndroidHome "%ANDROID_HOME%"
+if errorlevel 1 (
+    del /F /Q "%WORK_APK%" >nul 2>&1
+    popd
+    exit /b 1
+)
+del /F /Q "%WORK_APK%" >nul 2>&1
 
 copy /Y "%PROJECT_DIR%%APK_NAME%" "%PROJECT_DIR%doclip-mobile.apk" >nul 2>&1
 for %%f in ("%PROJECT_DIR%doclip-mobile_*.apk") do (

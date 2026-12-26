@@ -1,8 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$ApkPath,
-    [string]$CacheDir = "",
-    [string]$AndroidHome = $env:ANDROID_HOME
+    [string]$CacheDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -72,13 +71,12 @@ Extract-FromZip $FfmpegAar @{
 }
 
 $WorkApk = "$ApkPath.ytdlp-work.apk"
-$AlignedApk = "$ApkPath.ytdlp-aligned.apk"
 Copy-Item -Force $ApkPath $WorkApk
 
 Write-Host "[yt-dlp APK] Injecting ARM64 Python, QuickJS, FFmpeg, FFprobe and yt-dlp into APK..."
 $apkZip = [IO.Compression.ZipFile]::Open($WorkApk, [IO.Compression.ZipArchiveMode]::Update)
 try {
-    # Remove old APK v1 signature entries so apksigner can re-sign cleanly
+    # Remove old APK v1 signature entries so sign-apk.ps1 can sign cleanly
     $oldMeta = @($apkZip.Entries | Where-Object { $_.FullName -like "META-INF/*" })
     foreach ($e in $oldMeta) { $e.Delete() }
 
@@ -101,34 +99,5 @@ try {
     $apkZip.Dispose()
 }
 
-if ([string]::IsNullOrWhiteSpace($AndroidHome)) {
-    $AndroidHome = Join-Path $env:LOCALAPPDATA "PatrimonioAndroid\sdk"
-}
-$BuildToolsRoot = Join-Path $AndroidHome "build-tools"
-$LatestBuildTools = Get-ChildItem $BuildToolsRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
-if ($null -eq $LatestBuildTools) {
-    throw "Android SDK build-tools not found under $BuildToolsRoot"
-}
-$ZipAlign = Join-Path $LatestBuildTools.FullName "zipalign.exe"
-$ApkSigner = Join-Path $LatestBuildTools.FullName "apksigner.bat"
-
-Write-Host "[yt-dlp APK] Running zipalign..."
-& $ZipAlign -f -p 4 $WorkApk $AlignedApk
-if ($LASTEXITCODE -ne 0) { throw "zipalign failed with exit code $LASTEXITCODE" }
-
-$Keystore = if ($env:DOCLIP_ANDROID_KEYSTORE) { $env:DOCLIP_ANDROID_KEYSTORE } else { Join-Path $env:USERPROFILE ".android\debug.keystore" }
-$KsPass = if ($env:DOCLIP_ANDROID_KS_PASS) { $env:DOCLIP_ANDROID_KS_PASS } else { "pass:android" }
-$KeyAlias = if ($env:DOCLIP_ANDROID_KEY_ALIAS) { $env:DOCLIP_ANDROID_KEY_ALIAS } else { "androiddebugkey" }
-$KeyPass = if ($env:DOCLIP_ANDROID_KEY_PASS) { $env:DOCLIP_ANDROID_KEY_PASS } else { "pass:android" }
-
-if (!(Test-Path $Keystore)) {
-    throw "Android keystore not found at $Keystore"
-}
-
-Write-Host "[yt-dlp APK] Re-signing APK with apksigner..."
-& $ApkSigner sign --ks $Keystore --ks-pass $KsPass --ks-key-alias $KeyAlias --key-pass $KeyPass --out $ApkPath $AlignedApk
-if ($LASTEXITCODE -ne 0) { throw "apksigner failed with exit code $LASTEXITCODE" }
-
-Remove-Item -Force -ErrorAction SilentlyContinue $WorkApk, $AlignedApk, "$ApkPath.idsig"
-$SizeMb = [Math]::Round((Get-Item $ApkPath).Length / 1MB, 1)
-Write-Host "[yt-dlp APK] Standalone APK ready ($SizeMb MB): $ApkPath"
+Move-Item -Force $WorkApk $ApkPath
+Write-Host "[yt-dlp APK] Runtime embedded in $ApkPath"
