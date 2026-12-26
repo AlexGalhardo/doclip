@@ -594,7 +594,7 @@ impl DesktopBackend {
                     .unwrap_or("asset")
                     .to_string();
                 let thumb_path = if ext == "mp4" {
-                    let candidate = self.thumb_dir.join(format!("{stem}.jpg"));
+                    let candidate = media::new_poster_path(&self.thumb_dir);
                     if media::generate_thumbnail(&tools, &path, &candidate) {
                         candidate.to_string_lossy().to_string()
                     } else {
@@ -625,6 +625,9 @@ impl DesktopBackend {
                     .is_ok()
                 {
                     imported += 1;
+                } else if !rec.thumbnail_path.is_empty() {
+                    // The scanned file stays, but this poster was made for a row that does not exist.
+                    let _ = std::fs::remove_file(&rec.thumbnail_path);
                 }
             }
         }

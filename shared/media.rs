@@ -806,6 +806,19 @@ pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     dir.join(format!("{base}_{}.{}", std::process::id(), ext))
 }
 
+/// Path for the poster of a new clip. It does not contain the title: a clip keeps its poster when it
+/// is renamed, so the next clip with that title would overwrite it.
+#[must_use]
+pub fn new_poster_path(thumb_dir: &Path) -> PathBuf {
+    static NEXT_POSTER: AtomicU64 = AtomicU64::new(0);
+
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let count = NEXT_POSTER.fetch_add(1, Ordering::Relaxed);
+    thumb_dir.join(format!("poster_{nanos}_{count}.jpg"))
+}
+
 /// Generates a JPEG poster thumbnail for a video file using `ffmpeg`.
 pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Path) -> bool {
     let Some(ffmpeg) = tools.ffmpeg.as_deref() else {
@@ -1023,7 +1036,7 @@ where
         .to_string();
 
     let thumb_path = if req.format == DownloadFormat::Mp4 {
-        let candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+        let candidate = new_poster_path(&req.thumb_dir);
         if generate_thumbnail(tools, &final_path, &candidate) {
             candidate
         } else {
@@ -1209,7 +1222,7 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         .and_then(|s| s.to_str())
         .unwrap_or("editado")
         .to_string();
-    let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+    let thumb_candidate = new_poster_path(&req.thumb_dir);
     let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
         thumb_candidate
     } else {
@@ -1429,7 +1442,7 @@ pub fn split_video_60s(
                 .and_then(|s| s.to_str())
                 .unwrap_or("parte")
                 .to_string();
-            let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+            let thumb_candidate = new_poster_path(&req.thumb_dir);
             let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
                 thumb_candidate
             } else {
@@ -1733,7 +1746,7 @@ pub fn import_local_media_to_vault(
     let out_probe = probe_local_media(tools, &dest_path).unwrap_or(src_probe);
     let thumbnail_path = if format == DownloadFormat::Mp4 {
         let _ = std::fs::create_dir_all(thumb_dir);
-        let candidate = thumb_dir.join(format!("{final_stem}.jpg"));
+        let candidate = new_poster_path(thumb_dir);
         if generate_thumbnail(tools, &dest_path, &candidate) {
             candidate
         } else {
