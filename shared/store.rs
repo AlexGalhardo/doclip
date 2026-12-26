@@ -1864,6 +1864,9 @@ pub async fn edit_asset_full(
 }
 
 /// Deletes an asset from SQLite and removes its media + thumbnail files from disk.
+///
+/// # Errors
+/// Returns an error, keeping the row, when the media file exists and cannot be removed.
 pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     let rows = db::query!(
         "SELECT title, file_name, file_path, thumbnail_path FROM assets WHERE id = {asset_id}"
@@ -1878,13 +1881,18 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     let file_path: String = row.try_get("file_path")?;
     let thumb_path: String = row.try_get("thumbnail_path")?;
 
+    // The file goes first: without its row, a file that could not be removed would be lost to the user.
+    if !file_path.is_empty()
+        && let Err(err) = retry_while_locked(|| std::fs::remove_file(&file_path))
+        && Path::new(&file_path).exists()
+    {
+        return Err(laravel::Error::msg(format!(
+            "Could not delete '{fname}': {err}. Close any program using it and try again."
+        )));
+    }
     db::query!("DELETE FROM assets WHERE id = {asset_id}")
         .delete()
         .await?;
-
-    if !file_path.is_empty() {
-        let _ = retry_while_locked(|| std::fs::remove_file(&file_path));
-    }
     if !thumb_path.is_empty() {
         let _ = std::fs::remove_file(&thumb_path);
     }
