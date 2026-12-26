@@ -680,10 +680,92 @@ pub async fn list_categories() -> laravel::Result<Vec<Category>> {
     Ok(out)
 }
 
+/// Size of the file on disk now, or the size saved in SQLite when it cannot be read.
+fn live_file_size(file_path: &str, saved_size: i64) -> u64 {
+    std::fs::metadata(file_path)
+        .map(|m| m.len())
+        .unwrap_or_else(|_| u64::try_from(saved_size).unwrap_or(0))
+}
+
+/// Maps an `assets` row joined with its `vault_name`, `category_name` and `category_color`.
+fn asset_from_row(row: &db::Row) -> laravel::Result<MediaAsset> {
+    let file_path: String = row.try_get("file_path")?;
+    let vault_name: Option<String> = row.try_get("vault_name")?;
+    let category_name: Option<String> = row.try_get("category_name")?;
+    let category_color: Option<String> = row.try_get("category_color")?;
+    let width: i64 = row.try_get("width")?;
+    let height: i64 = row.try_get("height")?;
+    let compressed: i64 = row.try_get("compressed").unwrap_or(0);
+
+    Ok(MediaAsset {
+        id: row.try_get("id")?,
+        vault_id: row.try_get("vault_id")?,
+        vault_name: vault_name.unwrap_or_else(|| "Vault".into()),
+        category_id: row.try_get("category_id")?,
+        category_name: category_name.unwrap_or_else(|| "Sem categoria".into()),
+        category_color: category_color.unwrap_or_else(|| "#64748b".into()),
+        title: row.try_get("title")?,
+        file_name: row.try_get("file_name")?,
+        size_bytes: live_file_size(&file_path, row.try_get("size_bytes")?),
+        file_path,
+        format: row.try_get("format")?,
+        platform: row.try_get("platform")?,
+        source_url: row.try_get("source_url")?,
+        duration_secs: row.try_get("duration_secs")?,
+        width: u32::try_from(width).unwrap_or(0),
+        height: u32::try_from(height).unwrap_or(0),
+        thumbnail_path: row.try_get("thumbnail_path")?,
+        compressed: compressed != 0,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
+/// Maps a `vaults` row. `asset_sizes` holds the live size of each asset registered in that vault.
+fn vault_from_row(row: &db::Row, asset_sizes: &[u64]) -> laravel::Result<VaultFolder> {
+    let folder_path: String = row.try_get("folder_path")?;
+    let disk_size = compute_directory_size(Path::new(&folder_path));
+
+    Ok(VaultFolder {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        description: row.try_get("description")?,
+        cover_image_path: row.try_get("cover_image_path").unwrap_or_default(),
+        asset_count: asset_sizes.len(),
+        size_bytes: disk_size.max(asset_sizes.iter().sum()),
+        folder_path,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
 /// Loads all vaults, assets, categories, and live disk usage totals.
 pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     let categories = list_categories().await?;
-    let cat_map: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
+
+    let asset_rows = db::query!(
+        "SELECT a.id, a.vault_id, a.category_id, a.title, a.file_name, a.file_path, a.format,
+                a.platform, a.source_url, a.duration_secs, a.width, a.height, a.size_bytes,
+                a.thumbnail_path, a.compressed, a.created_at, a.updated_at,
+                v.name AS vault_name, c.name AS category_name, c.color AS category_color
+           FROM assets a
+           LEFT JOIN vaults v ON v.id = a.vault_id
+           LEFT JOIN categories c ON c.id = a.category_id
+          ORDER BY a.id DESC"
+    )
+    .select()
+    .await?;
+    let assets = asset_rows
+        .iter()
+        .map(asset_from_row)
+        .collect::<laravel::Result<Vec<_>>>()?;
+    let mut sizes_by_vault: HashMap<i64, Vec<u64>> = HashMap::new();
+    for asset in &assets {
+        sizes_by_vault
+            .entry(asset.vault_id)
+            .or_default()
+            .push(asset.size_bytes);
+    }
 
     let vault_rows = db::query!(
         "SELECT id, name, folder_path, description, cover_image_path, created_at, updated_at
@@ -692,103 +774,19 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     )
     .select()
     .await?;
-
     let mut vaults = Vec::with_capacity(vault_rows.len());
-    let mut vault_names: HashMap<i64, String> = HashMap::with_capacity(vault_rows.len());
-
-    for row in vault_rows {
-        let id: i64 = row.try_get("id")?;
-        let name: String = row.try_get("name")?;
-        let folder_path: String = row.try_get("folder_path")?;
-        let cover_image_path: String = row.try_get("cover_image_path").unwrap_or_default();
-        vault_names.insert(id, name.clone());
-        vaults.push(VaultFolder {
-            id,
-            name,
-            folder_path,
-            description: row.try_get("description")?,
-            cover_image_path,
-            asset_count: 0,
-            size_bytes: 0,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        });
+    for row in &vault_rows {
+        let vault_id: i64 = row.try_get("id")?;
+        let sizes = sizes_by_vault.remove(&vault_id).unwrap_or_default();
+        vaults.push(vault_from_row(row, &sizes)?);
     }
 
-    let asset_rows = db::query!(
-        "SELECT id, vault_id, category_id, title, file_name, file_path, format, platform,
-                source_url, duration_secs, width, height, size_bytes, thumbnail_path,
-                compressed, created_at, updated_at
-           FROM assets
-          ORDER BY id DESC"
-    )
-    .select()
-    .await?;
-
-    let mut assets = Vec::with_capacity(asset_rows.len());
-    let mut vault_asset_counts: HashMap<i64, usize> = HashMap::new();
-    let mut vault_db_sizes: HashMap<i64, u64> = HashMap::new();
-
-    for row in asset_rows {
-        let vault_id: i64 = row.try_get("vault_id")?;
-        let category_id: Option<i64> = row.try_get("category_id")?;
-        let file_path: String = row.try_get("file_path")?;
-        let db_size: i64 = row.try_get("size_bytes")?;
-        let live_size = std::fs::metadata(&file_path)
-            .map(|m| m.len())
-            .unwrap_or_else(|_| u64::try_from(db_size).unwrap_or(0));
-
-        *vault_asset_counts.entry(vault_id).or_insert(0) += 1;
-        *vault_db_sizes.entry(vault_id).or_insert(0) += live_size;
-
-        let (category_name, category_color) =
-            category_id.and_then(|cid| cat_map.get(&cid)).map_or_else(
-                || ("Sem categoria".to_string(), "#64748b".to_string()),
-                |cat| (cat.name.clone(), cat.color.clone()),
-            );
-
-        let width_i: i64 = row.try_get("width")?;
-        let height_i: i64 = row.try_get("height")?;
-        let compressed_i: i64 = row.try_get("compressed").unwrap_or(0);
-
-        assets.push(MediaAsset {
-            id: row.try_get("id")?,
-            vault_id,
-            vault_name: vault_names
-                .get(&vault_id)
-                .cloned()
-                .unwrap_or_else(|| "Vault".into()),
-            category_id,
-            category_name,
-            category_color,
-            title: row.try_get("title")?,
-            file_name: row.try_get("file_name")?,
-            file_path,
-            format: row.try_get("format")?,
-            platform: row.try_get("platform")?,
-            source_url: row.try_get("source_url")?,
-            duration_secs: row.try_get("duration_secs")?,
-            width: u32::try_from(width_i).unwrap_or(0),
-            height: u32::try_from(height_i).unwrap_or(0),
-            size_bytes: live_size,
-            thumbnail_path: row.try_get("thumbnail_path")?,
-            compressed: compressed_i != 0,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        });
-    }
-
-    let mut total_size_bytes = 0u64;
-    for vault in &mut vaults {
-        vault.asset_count = vault_asset_counts.get(&vault.id).copied().unwrap_or(0);
-        let disk_size = compute_directory_size(Path::new(&vault.folder_path));
-        let db_sum = vault_db_sizes.get(&vault.id).copied().unwrap_or(0);
-        vault.size_bytes = disk_size.max(db_sum);
-        // A subfolder's files are already in the size of the folder that contains it.
-        if vault_depth(&vault.name) == 1 {
-            total_size_bytes = total_size_bytes.saturating_add(vault.size_bytes);
-        }
-    }
+    // A subfolder's files are already in the size of the folder that contains it.
+    let total_size_bytes = vaults
+        .iter()
+        .filter(|vault| vault_depth(&vault.name) == 1)
+        .map(|vault| vault.size_bytes)
+        .sum();
 
     Ok(VaultSnapshot {
         categories,
@@ -1912,16 +1910,45 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Loads a single asset by ID.
+/// Loads a single asset by ID, equal to its entry in [`load_snapshot`].
 pub async fn find_asset(asset_id: i64) -> laravel::Result<Option<MediaAsset>> {
-    let snap = load_snapshot().await?;
-    Ok(snap.assets.into_iter().find(|a| a.id == asset_id))
+    let rows = db::query!(
+        "SELECT a.id, a.vault_id, a.category_id, a.title, a.file_name, a.file_path, a.format,
+                a.platform, a.source_url, a.duration_secs, a.width, a.height, a.size_bytes,
+                a.thumbnail_path, a.compressed, a.created_at, a.updated_at,
+                v.name AS vault_name, c.name AS category_name, c.color AS category_color
+           FROM assets a
+           LEFT JOIN vaults v ON v.id = a.vault_id
+           LEFT JOIN categories c ON c.id = a.category_id
+          WHERE a.id = {asset_id}"
+    )
+    .select()
+    .await?;
+    rows.first().map(asset_from_row).transpose()
 }
 
-/// Loads a single vault by ID.
+/// Loads a single vault by ID, equal to its entry in [`load_snapshot`].
 pub async fn find_vault(vault_id: i64) -> laravel::Result<Option<VaultFolder>> {
-    let snap = load_snapshot().await?;
-    Ok(snap.vaults.into_iter().find(|v| v.id == vault_id))
+    let rows = db::query!(
+        "SELECT id, name, folder_path, description, cover_image_path, created_at, updated_at
+           FROM vaults
+          WHERE id = {vault_id}"
+    )
+    .select()
+    .await?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    let asset_rows =
+        db::query!("SELECT file_path, size_bytes FROM assets WHERE vault_id = {vault_id}")
+            .select()
+            .await?;
+    let mut sizes = Vec::with_capacity(asset_rows.len());
+    for asset_row in asset_rows {
+        let file_path: String = asset_row.try_get("file_path")?;
+        sizes.push(live_file_size(&file_path, asset_row.try_get("size_bytes")?));
+    }
+    vault_from_row(row, &sizes).map(Some)
 }
 
 /// Resolves the destination playlist for uploads: uses `requested_vault_id` when provided and valid,

@@ -70,6 +70,12 @@ impl Library {
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .expect("find asset")
     }
+
+    fn find_vault(&self, id: i64) -> Option<VaultFolder> {
+        self.rt
+            .block_on(self.app.scope(async || store::find_vault(id).await))
+            .expect("find vault")
+    }
 }
 
 fn vault_of(snap: &VaultSnapshot, id: i64) -> VaultFolder {
@@ -329,6 +335,36 @@ fn total_disk_usage_counts_a_subfolder_once() {
         "{}",
         format_bytes(snap.total_size_bytes)
     );
+}
+
+#[test]
+fn single_lookups_match_the_snapshot() {
+    let lib = Library::new();
+    let parent = lib.vault("clips", None);
+    let child = lib.vault("gta6", Some(parent.id));
+    lib.clip(&parent, "parent_clip", 100);
+    let in_child = lib.clip(&child, "child_clip", 200);
+    let missing_file = lib.clip(&child, "missing_clip", 50);
+    std::fs::remove_file(lib.find_asset(missing_file).expect("asset").file_path).expect("remove");
+    let category = lib
+        .backend
+        .create_category("lookup")
+        .expect("create category");
+    lib.backend
+        .update_asset(in_child, "child_clip", Some(category.id))
+        .expect("set category");
+
+    let snap = lib.snapshot();
+
+    assert_eq!(asset_of(&snap, in_child).category_name, "LOOKUP");
+    for asset in &snap.assets {
+        assert_eq!(lib.find_asset(asset.id).as_ref(), Some(asset));
+    }
+    for vault in &snap.vaults {
+        assert_eq!(lib.find_vault(vault.id).as_ref(), Some(vault));
+    }
+    assert_eq!(lib.find_asset(i64::MAX), None);
+    assert_eq!(lib.find_vault(i64::MAX), None);
 }
 
 /// Just the header the cover check reads: a 512x512 PNG.
