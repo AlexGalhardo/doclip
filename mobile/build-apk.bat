@@ -58,22 +58,31 @@ if exist "%LOCALAPPDATA%\rust-setup\msvc\setup_x64.bat" (
 set "TARGET_DIR=%PROJECT_DIR%target"
 if defined CARGO_TARGET_DIR set "TARGET_DIR=%CARGO_TARGET_DIR%"
 
+rem cargo-apk2 refuses a release build without a key. This signature is thrown away: sign-apk.ps1
+rem puts the real one, so the public password of the debug key is enough here.
+set "CARGO_APK_RELEASE_KEYSTORE=%USERPROFILE%\.android\debug.keystore"
+set "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android"
+if not exist "%CARGO_APK_RELEASE_KEYSTORE%" (
+    echo Falta %CARGO_APK_RELEASE_KEYSTORE%: rode "cargo apk2 build --lib" uma vez para cria-lo.
+    exit /b 1
+)
+
 pushd "%PROJECT_DIR%"
-cargo apk2 build --target aarch64-linux-android --lib
+cargo apk2 build --release --target aarch64-linux-android --lib
 if errorlevel 1 (
     popd
-    exit /b %errorlevel%
+    exit /b 1
 )
 
 set "SRC_APK="
-if exist "%TARGET_DIR%\debug\apk\doclip-android.apk" (
-    set "SRC_APK=%TARGET_DIR%\debug\apk\doclip-android.apk"
-) else if exist "%TARGET_DIR%\aarch64-linux-android\debug\apk\doclip-android.apk" (
-    set "SRC_APK=%TARGET_DIR%\aarch64-linux-android\debug\apk\doclip-android.apk"
+if exist "%TARGET_DIR%\release\apk\doclip-android.apk" (
+    set "SRC_APK=%TARGET_DIR%\release\apk\doclip-android.apk"
+) else if exist "%TARGET_DIR%\aarch64-linux-android\release\apk\doclip-android.apk" (
+    set "SRC_APK=%TARGET_DIR%\aarch64-linux-android\release\apk\doclip-android.apk"
 )
 
 if not defined SRC_APK (
-    echo APK gerado nao encontrado em %TARGET_DIR%\debug\apk\doclip-android.apk
+    echo APK gerado nao encontrado em %TARGET_DIR%\release\apk\doclip-android.apk
     popd
     exit /b 1
 )
