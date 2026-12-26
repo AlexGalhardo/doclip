@@ -17,10 +17,13 @@ gpui_kit::assets::icon_assets!(
         Film,
         Image,
         LayoutGrid,
+        Library,
         Link,
+        LogOut,
         Music,
         Pencil,
         RotateCcw,
+        RotateCcwClock,
         Scissors,
         SkipBack,
         SkipForward,
@@ -30,7 +33,7 @@ gpui_kit::assets::icon_assets!(
         Upload,
         Volume2,
         VolumeX,
-        X
+        X,
     ]
 );
 

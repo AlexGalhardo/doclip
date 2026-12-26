@@ -50,7 +50,9 @@ use crate::telemetry;
 use crate::ui::common::{PageId, Ui, apply_theme_and_zoom};
 use crate::ui::components::Look;
 use crate::ui::configuracoes::render_configuracoes_page;
-use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
+use crate::ui::download::{
+    DownloadStage, DownloadUiState, render_download_page, render_site_chooser,
+};
 use crate::ui::edit_video::{
     CropFormat, EditVideoUiState, TrimDragMode, VisualCropBox, preset_crop, render_edit_video_page,
 };
@@ -2496,7 +2498,7 @@ impl Render for DoClipApp {
                     .size_full()
                     .bg(background)
                     .text_color(foreground)
-                    .child(render_sidebar(self, window, cx))
+                    .child(render_sidebar(self, cx))
                     // Main workspace area (NO fixed status/error banners — floating top-right Toasts only!)
                     .child(
                         v_flex()
@@ -2567,36 +2569,16 @@ impl Render for DoClipApp {
                                                 .child(match active_page {
                                                     // Drawn outside the scrolling page.
                                                     PageId::Library => div().into_any_element(),
-                                                    PageId::YouTube => render_download_page(
-                                                        self,
-                                                        MediaPlatform::YouTube,
-                                                        cx,
-                                                    )
-                                                    .into_any_element(),
-                                                    PageId::X => render_download_page(
-                                                        self,
-                                                        MediaPlatform::X,
-                                                        cx,
-                                                    )
-                                                    .into_any_element(),
-                                                    PageId::Reddit => render_download_page(
-                                                        self,
-                                                        MediaPlatform::Reddit,
-                                                        cx,
-                                                    )
-                                                    .into_any_element(),
-                                                    PageId::Instagram => render_download_page(
-                                                        self,
-                                                        MediaPlatform::Instagram,
-                                                        cx,
-                                                    )
-                                                    .into_any_element(),
-                                                    PageId::TikTok => render_download_page(
-                                                        self,
-                                                        MediaPlatform::TikTok,
-                                                        cx,
-                                                    )
-                                                    .into_any_element(),
+                                                    PageId::Download => v_flex()
+                                                        .w_full()
+                                                        .gap_3()
+                                                        .child(render_site_chooser(self, cx))
+                                                        .child(render_download_page(
+                                                            self,
+                                                            self.download_ui.platform,
+                                                            cx,
+                                                        ))
+                                                        .into_any_element(),
                                                     PageId::EditVideo => {
                                                         render_edit_video_page(self, cx)
                                                             .into_any_element()

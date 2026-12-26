@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
@@ -41,6 +41,8 @@ pub enum DownloadStage {
 }
 
 pub struct DownloadUiState {
+    /// The site of the link, followed as it is typed.
+    pub platform: MediaPlatform,
     pub url_input: Entity<InputState>,
     pub name_input: Entity<InputState>,
     pub format: DownloadFormat,
@@ -48,13 +50,24 @@ pub struct DownloadUiState {
     pub target_category_id: Option<i64>,
     pub open_dropdown: Option<DownloadDropdown>,
     pub stage: DownloadStage,
+    _url_sub: Subscription,
 }
 
 impl DownloadUiState {
     pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://..."));
         let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. gta6_clip"));
+        let _url_sub = cx.subscribe(&url_input, |app, input, event, cx| {
+            if matches!(event, InputEvent::Change)
+                && let Some(platform) = MediaPlatform::detect_from_url(&input.read(cx).value())
+                && app.download_ui.platform != platform
+            {
+                app.download_ui.platform = platform;
+                cx.notify();
+            }
+        });
         Self {
+            platform: MediaPlatform::YouTube,
             url_input,
             name_input,
             format: DownloadFormat::Mp4,
@@ -62,6 +75,7 @@ impl DownloadUiState {
             target_category_id: None,
             open_dropdown: None,
             stage: DownloadStage::Idle,
+            _url_sub,
         }
     }
 
@@ -75,6 +89,28 @@ fn full_width_trigger_style() -> StyleRefinement {
     let mut style = StyleRefinement::default();
     style.size.width = Some(relative(1.0).into());
     style
+}
+
+/// Picks the site by hand; a pasted link picks it too.
+pub fn render_site_chooser(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let sites = MediaPlatform::download_platforms();
+    let names: Vec<SharedString> = sites.iter().map(|p| p.display_name().into()).collect();
+    let active = sites
+        .iter()
+        .position(|p| *p == app.download_ui.platform)
+        .unwrap_or(0);
+    let view = cx.entity();
+    h_flex().w_full().child(app.look().segmented(
+        "download-site",
+        &names,
+        active,
+        move |index, _, cx| {
+            view.update(cx, |this, cx| {
+                this.download_ui.platform = MediaPlatform::download_platforms()[index];
+                cx.notify();
+            });
+        },
+    ))
 }
 
 pub fn render_download_page(

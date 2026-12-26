@@ -11,6 +11,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::domain::{
     DEFAULT_VOLUME_PCT, MediaAsset, PLAYBACK_SPEEDS, format_bytes, format_duration,
 };
@@ -911,7 +912,12 @@ pub(crate) fn render_player(
             app.player_sliders
                 .volume_control(preview, lang, white, on_video, cx),
         )
-        .child(div().text_xs().text_color(white).child(time));
+        .child(
+            div()
+                .text_size(app.look().font(text::LABEL))
+                .text_color(white)
+                .child(time),
+        );
 
     let right = h_flex()
         .items_center()

@@ -118,7 +118,7 @@ impl PlayerSliders {
             .child(
                 div()
                     .min_w(px(24.))
-                    .text_xs()
+                    .text_sm()
                     .font_semibold()
                     .text_color(fg)
                     .child(pct.to_string()),
@@ -138,7 +138,7 @@ pub fn control_chip(id: &'static str, fg: Hsla) -> Stateful<Div> {
         .hover(move |s| s.bg(fg.opacity(0.3)))
         .tab_index(0)
         .focus_visible(move |s| s.border_color(fg))
-        .text_xs()
+        .text_sm()
         .font_semibold()
         .text_color(fg)
         .cursor_pointer()

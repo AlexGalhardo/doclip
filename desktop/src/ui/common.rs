@@ -5,18 +5,14 @@ use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, px, rgb};
 
 use crate::design::{DARK, LIGHT, Palette, radius};
-use crate::domain::{AccentColor, DisplayProfile, MediaPlatform, normalize_zoom_pct};
+use crate::domain::{AccentColor, DisplayProfile, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
 
 /// All sidebar destinations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageId {
     Library,
-    YouTube,
-    X,
-    Reddit,
-    Instagram,
-    TikTok,
+    Download,
     EditVideo,
     Split60,
     History,
@@ -29,15 +25,11 @@ impl PageId {
     pub fn label_for(self, lang: Lang) -> &'static str {
         match self {
             Self::Library => tr(lang, "nav.library"),
-            Self::YouTube => "YouTube",
-            Self::X => "X.com",
-            Self::Reddit => "Reddit",
-            Self::Instagram => "Instagram",
-            Self::TikTok => "TikTok",
+            Self::Download => tr(lang, "ui.nav.download"),
             Self::EditVideo => tr(lang, "nav.edit_video"),
             Self::Split60 => tr(lang, "nav.split60"),
             Self::History => tr(lang, "nav.history"),
-            Self::Mcp => tr(lang, "nav.mcp"),
+            Self::Mcp => tr(lang, "ui.nav.assistants"),
             Self::Configuracoes => tr(lang, "nav.settings"),
         }
     }
@@ -46,44 +38,12 @@ impl PageId {
     pub fn subtitle_for(self, lang: Lang) -> &'static str {
         match self {
             Self::Library => tr(lang, "sub.library"),
-            Self::YouTube | Self::X | Self::Reddit | Self::Instagram | Self::TikTok => {
-                tr(lang, "sub.download")
-            }
+            Self::Download => tr(lang, "ui.sub.download"),
             Self::EditVideo => tr(lang, "edit.steps"),
             Self::Split60 => tr(lang, "split.intro"),
             Self::History => tr(lang, "history.intro"),
             Self::Mcp => tr(lang, "sub.mcp"),
             Self::Configuracoes => tr(lang, "sub.settings"),
-        }
-    }
-
-    /// The download screen of a site.
-    #[must_use]
-    pub const fn for_platform(platform: MediaPlatform) -> Option<Self> {
-        match platform {
-            MediaPlatform::YouTube => Some(Self::YouTube),
-            MediaPlatform::X => Some(Self::X),
-            MediaPlatform::Reddit => Some(Self::Reddit),
-            MediaPlatform::Instagram => Some(Self::Instagram),
-            MediaPlatform::TikTok => Some(Self::TikTok),
-            MediaPlatform::Local | MediaPlatform::Edited | MediaPlatform::Split60 => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn download_platform(self) -> Option<MediaPlatform> {
-        match self {
-            Self::YouTube => Some(MediaPlatform::YouTube),
-            Self::X => Some(MediaPlatform::X),
-            Self::Reddit => Some(MediaPlatform::Reddit),
-            Self::Instagram => Some(MediaPlatform::Instagram),
-            Self::TikTok => Some(MediaPlatform::TikTok),
-            Self::Library
-            | Self::EditVideo
-            | Self::Split60
-            | Self::History
-            | Self::Mcp
-            | Self::Configuracoes => None,
         }
     }
 }

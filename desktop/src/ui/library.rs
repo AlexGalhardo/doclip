@@ -319,18 +319,14 @@ impl DoClipApp {
             .value()
             .trim()
             .to_string();
-        let page = if link.is_empty() {
-            PageId::YouTube
-        } else {
-            match MediaPlatform::detect_from_url(&link).and_then(PageId::for_platform) {
-                Some(page) => page,
-                None => {
-                    self.toast_error(tr(self.lang, "ui.link.unknown"), window, cx);
-                    return;
-                }
-            }
-        };
-        self.navigate_to(page, window, cx);
+        if !link.is_empty() {
+            let Some(platform) = MediaPlatform::detect_from_url(&link) else {
+                self.toast_error(tr(self.lang, "ui.link.unknown"), window, cx);
+                return;
+            };
+            self.download_ui.platform = platform;
+        }
+        self.navigate_to(PageId::Download, window, cx);
         if !link.is_empty() {
             self.download_ui
                 .url_input

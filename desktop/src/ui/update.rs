@@ -321,7 +321,7 @@ pub(crate) fn render_update_control(
         .rounded_sm()
         .border_2()
         .bg(ui.warn_soft)
-        .text_xs()
+        .text_sm()
         .font_bold();
 
     let label = match app.update_ui.phase {
