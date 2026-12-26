@@ -16,7 +16,10 @@
 
 Free, private, and offline for **Windows, macOS, Linux, and Android**.
 
-**[Website](https://alexgalhardo.github.io/doclip)** · **[Download Latest Release](https://github.com/AlexGalhardo/doclip/releases/latest)** · **[Changelog](CHANGELOG.md)** · **[Documentation](docs/)**
+**[Website](https://alexgalhardo.github.io/doclip)**<br/>
+**[Download Latest Release](https://github.com/AlexGalhardo/doclip/releases/latest)**<br/>
+**[Changelog](CHANGELOG.md)**<br/>
+**[Documentation](docs/)**
 
 <br/>
 
@@ -82,8 +85,20 @@ claude mcp add doclip -- doclip-desktop --mcp
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) · [Database](docs/database-schema.md) · [Domain Rules](docs/domain-doclip.md) · [Media Tools](docs/media-tools.md) · [MCP Server](docs/mcp-server.md) · [Design System](design/) · [Release Workflow](docs/release-workflow.md) · [Testing](docs/testing-and-debugging.md)
+- [Architecture](docs/architecture.md)
+- [Database](docs/database-schema.md)
+- [Domain Rules](docs/domain-doclip.md)
+- [Media Tools](docs/media-tools.md)
+- [MCP Server](docs/mcp-server.md)
+- [Design System](design/)
+- [Release Workflow](docs/release-workflow.md)
+- [Testing](docs/testing-and-debugging.md)
 
 ## Contributing & License
 
-Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). Licensed under the [MIT License](LICENSE.md).
+Contributions are welcome. Start here:
+
+- [Contributing guide](CONTRIBUTING.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md)
+- [MIT License](LICENSE.md)
