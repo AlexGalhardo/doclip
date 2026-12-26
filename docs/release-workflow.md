@@ -4,12 +4,14 @@ DoClip distributes compiled binaries (`.exe` and `.apk`) exclusively through **G
 
 ## Build & Publish Command
 
+From the root of the repository:
+
 ```powershell
 # Build all 3 targets locally (Web + Desktop + Mobile APK)
-cmd /c "C:\dev\vault\build-all-release.bat"
+cmd /c build-all-release.bat
 
 # Build all 3 targets and publish directly to GitHub Releases
-cmd /c "C:\dev\vault\build-all-release.bat --publish"
+cmd /c "build-all-release.bat --publish"
 ```
 
 Environment variables supported by `build-all-release.bat`:

@@ -13,7 +13,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 | `shared/` | Shared domain logic, PBKDF2 authentication (`alex`/`alex123`), i18n (`en`/`pt`/`es`), SQLite store, media validation, 60s split planning, and `yt-dlp`/FFmpeg pipeline | Rust (`ring`, `serde`, `chrono`) |
 | `desktop/` | Native Windows 10 desktop app (3-column Home, `yt-dlp` downloads with cookie support, visual mouse-drag crop, 60s split, inline live video player, in-app release update with progress bar + local auto-upgrade) | Rust, GPUI Kit, Laravel Rust, SQLite |
 | `web/` | Full-stack web app with Inertia.js, React, and Tailwind CSS v4 (HTTP Range streaming, uploads, visual crop, downloads, 60s split, REST API) | Rust (`laravel-rust` + Inertia), React, TypeScript, Tailwind CSS v4, Vite, Bun |
-| `mobile/` | Native Android app (local SQLite Vault + native Android `VideoView` + native `MediaMuxer` trim/60s split + optional LAN bridge) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
+| `mobile/` | Native Android app (local SQLite Vault + native Android `VideoView` + native `MediaMuxer` trim/60s split + on-device `yt-dlp`) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
 | `design/` | Screen mockups and history (`.figcraft` + PNG + generator scripts); see `design/README.md` | FigCraft MCP, Python |
 | `docs/` | Detailed technical documentation (architecture, database, domain, media tools, release, testing) | Markdown |
 | `.agents/` | Rules (`rules/`), skills (`skills/`), and workflows (`workflows/`) | Markdown with YAML frontmatter |

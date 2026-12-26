@@ -183,7 +183,7 @@ pub fn output_destination(snapshot: &VaultSnapshot, file_path: &str) -> Option<(
 }
 
 /// Path written by a finished native job: a trim reports `file_path`, a split a list of clips and
-/// a download `local_file_path`, next to the PC's own `file_path` when it came from the LAN server.
+/// a download `local_file_path`.
 #[must_use]
 pub fn job_output(payload: &serde_json::Value) -> Option<&str> {
     payload["local_file_path"]

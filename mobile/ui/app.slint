@@ -904,7 +904,6 @@ export component DoClipWindow inherits Window {
     in-out property <int> auto-logout-mins: 30;
     in-out property <bool> auto-logout-dropdown-open: false;
     in-out property <int> zoom-pct: 100;
-    in-out property <string> server-url: "";
 
     // Modals: "", "create-vault", "create-category", "edit-asset", "confirm-delete-asset", "confirm-delete-vault", "manage-library"
     in-out property <string> modal-kind: "";
@@ -1085,7 +1084,6 @@ export component DoClipWindow inherits Window {
     callback toggle-split-part(int);
     callback player-command(string, string);
     callback start-split60();
-    callback save-server-url(string);
     callback update-ytdlp();
     callback back();
     callback open-manage-modal(string);
@@ -1814,7 +1812,7 @@ export component DoClipWindow inherits Window {
                                         Text {
                                             text: root.active-tab == 0 ? root.total-size-label + " · " + root.assets.length + " clips · Max 2h" :
                                                   root.active-tab == 10 ? "Playlists · " + root.total-size-label :
-                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? (root.server-url == "" ? "On this device · Max 2 h" : "PC LAN bridge · Max 2 h") :
+                                                  (root.active-tab >= 1 && root.active-tab <= 5) ? "On this device · Max 2 h" :
                                                   root.active-tab == 6 ? (root.edit-ready ? root.edit-source-label : root.media-text.edit-subtitle) :
                                                   root.active-tab == 7 ? (root.split-ready ? root.split-source-label : root.media-text.split-subtitle) :
                                                   root.active-tab == 9 ? "Activity in this library" :
@@ -4016,7 +4014,7 @@ export component DoClipWindow inherits Window {
                                             color: root.fg-text;
                                         }
                                         Text {
-                                            text: "Embedded CPython 3.12 + QuickJS + FFmpeg + yt-dlp ARM64. Downloads work standalone on Wi-Fi or 4G/5G without any PC server.";
+                                            text: "Embedded CPython 3.12 + QuickJS + FFmpeg + yt-dlp ARM64. Downloads work standalone on Wi-Fi or 4G/5G.";
                                             font-size: 11px;
                                             color: root.fg-muted;
                                             wrap: word-wrap;
