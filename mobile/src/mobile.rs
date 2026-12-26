@@ -63,12 +63,6 @@ pub trait PlatformBridge {
     fn request_thumbnail(&self, _kind: &str, _video_path: &str) {}
     fn local_download(&self, request_json: &str, output_dir: &str) -> Result<(), String>;
     fn update_ytdlp(&self) -> Result<(), String>;
-    fn remote_download(
-        &self,
-        server_url: &str,
-        request_json: &str,
-        output_dir: &str,
-    ) -> Result<(), String>;
     fn check_pending_share(&self) {}
     fn query_safe_insets(&self) {}
     fn copy_to_clipboard(&self, _text: &str) -> Result<(), String> {
@@ -103,9 +97,6 @@ impl PlatformBridge for PreviewBridge {
     }
     fn update_ytdlp(&self) -> Result<(), String> {
         Err("Atualização do yt-dlp embutido disponível no APK Android.".into())
-    }
-    fn remote_download(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
-        Err("Bridge HTTP Android disponível no dispositivo Android.".into())
     }
 }
 
@@ -1317,8 +1308,6 @@ pub fn wire(
     let initial_auto_logout = normalize_auto_logout_mins(prefs.auto_logout_mins);
     window.set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
     window.set_session_delete_enabled(false);
-    // An address saved by an earlier version is ignored: the app no longer allows plain HTTP, which
-    // is all the PC bridge speaks, and Settings has no field left to clear it.
 
     let initial_users = backend.list_users().unwrap_or_default();
     let is_first_setup = !prefs.setup_completed && initial_users.len() <= 1;
@@ -2373,7 +2362,7 @@ pub fn wire(
         });
     }
 
-    // Start Download (standalone on-device yt-dlp by default; optional PC LAN override when server_url is set)
+    // Start download with the on-device yt-dlp
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
@@ -2431,37 +2420,19 @@ pub fn wire(
             })
             .to_string();
 
-            let server_url = ui.get_server_url().to_string();
-            let use_lan = !server_url.trim().is_empty();
-
             ui.set_download_stage(1);
             ui.set_download_progress(15);
             ui.set_download_progress_label(
-                if use_lan {
-                    "Stage 1/2: Inspecting URL via PC LAN server..."
-                } else {
-                    "Stage 1/2: Inspecting URL on device (built-in yt-dlp)..."
-                }
-                .into(),
+                "Stage 1/2: Inspecting URL on device (built-in yt-dlp)...".into(),
             );
             ui.set_status_is_error(false);
             ui.set_status_message(
-                if use_lan {
-                    "Starting 2-stage download via PC LAN server..."
-                } else {
-                    "Starting standalone on-device download (yt-dlp + Python + FFmpeg)..."
-                }
-                .into(),
+                "Starting standalone on-device download (yt-dlp + Python + FFmpeg)...".into(),
             );
             let target_dir = vault_media_subdir(Path::new(&folder_path), format.extension());
             let _ = std::fs::create_dir_all(&target_dir);
             let target_dir_str = target_dir.to_string_lossy().to_string();
-            let res = if use_lan {
-                br.remote_download(&server_url, &payload, &target_dir_str)
-            } else {
-                br.local_download(&payload, &target_dir_str)
-            };
-            if let Err(err) = res {
+            if let Err(err) = br.local_download(&payload, &target_dir_str) {
                 ui.set_download_stage(0);
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
@@ -2485,20 +2456,6 @@ pub fn wire(
     }
 
     screens::wire(window, &user, &state, bridge);
-
-    // Save PC LAN server URL
-    {
-        let st = Rc::clone(&state);
-        let weak = user.clone();
-        window.on_save_server_url(move |url| {
-            let Some(ui) = weak.upgrade() else { return };
-            let mut prefs = st.borrow().backend.load_prefs().unwrap_or_default();
-            prefs.server_url = url.trim().to_string();
-            let _ = st.borrow().backend.save_prefs(&prefs);
-            ui.set_status_is_error(false);
-            ui.set_status_message("Endereço do servidor PC salvo!".into());
-        });
-    }
 
     // Back key
     {

@@ -176,15 +176,6 @@ impl PlatformBridge for AndroidBridge {
         self.call("updateLocalYtDlp", &[])
     }
 
-    fn remote_download(
-        &self,
-        server_url: &str,
-        request_json: &str,
-        output_dir: &str,
-    ) -> Result<(), String> {
-        self.call("remoteDownload", &[server_url, request_json, output_dir])
-    }
-
     fn check_pending_share(&self) {
         let _ = self.call("checkPendingSharedLink", &[]);
     }
