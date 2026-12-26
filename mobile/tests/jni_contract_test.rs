@@ -5,6 +5,8 @@ const BRIDGE: &str = include_str!("../src/android.rs");
 const MANIFEST: &str = include_str!("../android/AndroidManifest.xml");
 const MINI_WINDOW: &str =
     include_str!("../android/java/com/alexgalhardo/doclip/MiniVideoWindow.java");
+const SIGN_SCRIPT: &str = include_str!("../scripts/sign-apk.ps1");
+const BUILD_SCRIPT: &str = include_str!("../build-apk.bat");
 const THUMBNAILS: &str = include_str!("../android/java/com/alexgalhardo/doclip/Thumbnails.java");
 const ENGINE: &str = include_str!("../android/java/com/alexgalhardo/doclip/LocalYtDlpEngine.java");
 const UI: &str = include_str!("../ui/app.slint");
@@ -220,4 +222,28 @@ fn a_yt_dlp_update_must_run_before_it_replaces_the_working_copy() {
     let check = update.find("ver.exitCode != 0").expect("exit code check");
     let install = update.find("installYtDlp(").expect("installation");
     assert!(check < install);
+}
+
+#[test]
+fn the_published_app_is_not_debuggable_and_never_uses_plain_http() {
+    assert!(MANIFEST.contains("android:debuggable=\"false\""));
+    assert!(MANIFEST.contains("android:usesCleartextTraffic=\"false\""));
+    assert!(BUILD_SCRIPT.contains("cargo apk2 build --release "));
+}
+
+#[test]
+fn an_apk_is_signed_with_the_debug_key_only_when_asked() {
+    let (before_opt_in, rest) = SIGN_SCRIPT
+        .split_once("DOCLIP_ALLOW_DEBUG_SIGNING -ne")
+        .expect("explicit opt-in");
+    let (test_branch, release_branch) =
+        rest.split_once("} else {").expect("release signing branch");
+    assert!(test_branch.contains("debug.keystore"));
+    assert!(!before_opt_in.contains("debug.keystore"));
+    assert!(!release_branch.contains("debug.keystore"));
+    assert!(!SIGN_SCRIPT.contains("pass:"), "passwords go by env:NAME");
+    assert!(
+        SIGN_SCRIPT.contains("e41990129c32f7b4ef49abb12ff9175703bfdca0e28c81d4ffedaf3d62efac5b")
+    );
+    assert!(BUILD_SCRIPT.contains("-CheckOnly"));
 }

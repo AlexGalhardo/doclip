@@ -4031,43 +4031,6 @@ export component DoClipWindow inherits Window {
                                     }
                                 }
 
-                                // 6. Optional PC LAN Server URL (Override)
-                                Rectangle {
-                                    border-radius: 6px;
-                                    border-width: 1px;
-                                    border-color: root.border-line;
-                                    background: root.bg-surface;
-                                    VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: "Optional PC LAN Bridge (Override)";
-                                            font-size: 14px;
-                                            font-weight: 700;
-                                            color: root.fg-text;
-                                        }
-                                        Text {
-                                            text: "Leave empty to use the built-in on-device yt-dlp engine automatically.";
-                                            font-size: 11px;
-                                            color: root.fg-muted;
-                                            wrap: word-wrap;
-                                        }
-                                        KitTextField {
-                                            theme: root.theme;
-                                            label: "PC Server URL (optional)";
-                                            placeholder: "Leave blank for standalone mode";
-                                            text <=> root.server-url;
-                                        }
-                                        KitButton {
-                                            theme: root.theme;
-                                            intent: ButtonIntent.secondary;
-                                            control-width: ControlWidth.fill;
-                                            text: "Save Server URL";
-                                            activated => { root.save-server-url(root.server-url); }
-                                        }
-                                    }
-                                }
-
                                 Text {
                                     text: "Safe-Area Mode Active · Respects Camera Cutout & Native Nav Bar";
                                     font-size: 10px;
