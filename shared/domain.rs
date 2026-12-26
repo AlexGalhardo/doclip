@@ -1077,8 +1077,9 @@ const MIN_PLAYLISTS: f32 = 200.0;
 const COLLAPSED_SIDE: f32 = 72.0;
 /// Windows narrower than this, in design units, get the collapsed sidebar.
 const AUTO_COLLAPSE_BELOW: f32 = 1000.0;
-/// A window narrower than this, in design units, gets smaller sizes than its monitor asks for.
+/// A window smaller than this, in design units, gets smaller sizes than its monitor asks for.
 const MIN_VIEW_WIDTH: f32 = 1100.0;
+const MIN_VIEW_HEIGHT: f32 = 700.0;
 /// The smallest scale of the design, used on a 1280 px screen.
 const MIN_SCALE: f32 = 0.8;
 
@@ -1170,7 +1171,9 @@ impl DisplayProfile {
         if is_ultrawide(screen_width, screen_height) && profile.width >= ULTRAWIDE_MIN_WIDTH {
             profile = profile.widened();
         }
-        let fitting = (profile.width as f32 / MIN_VIEW_WIDTH).max(MIN_SCALE);
+        let fitting = (profile.width as f32 / MIN_VIEW_WIDTH)
+            .min(profile.height as f32 / MIN_VIEW_HEIGHT)
+            .max(MIN_SCALE);
         profile.sized(design_scale(screen_width, screen_height).min(fitting))
     }
 
@@ -2448,8 +2451,11 @@ mod tests {
     }
 
     #[test]
-    fn a_window_too_narrow_for_its_monitor_gets_smaller_sizes() {
-        let narrow = DisplayProfile::for_window(1024, 600, 3840, 2160);
+    fn a_window_too_small_for_its_monitor_gets_smaller_sizes() {
+        let short = DisplayProfile::for_window(3840, 600, 3840, 2160);
+        assert!((short.scale - 0.857).abs() < 0.001);
+
+        let narrow = DisplayProfile::for_window(1024, 1000, 3840, 2160);
         assert!((narrow.scale - 1024.0 / 1100.0).abs() < 0.001);
         assert!(!narrow.view(100, false).side_collapsed);
         // With the largest zoom the labels of the sidebar no longer fit.
