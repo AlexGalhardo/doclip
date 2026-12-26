@@ -1,5 +1,6 @@
 pub mod assets;
 pub mod common;
+pub mod components;
 pub mod configuracoes;
 pub mod download;
 pub mod edit_video;
