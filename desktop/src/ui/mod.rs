@@ -111,6 +111,8 @@ pub struct DoClipApp {
     pub update_ui: UpdateUiState,
     pub active_page: PageId,
     pub installing_yt_dlp: bool,
+    checking_updates: bool,
+    scanning_vault: bool,
     pub uploading_media: bool,
     pub compressing_media: bool,
 
@@ -312,6 +314,8 @@ impl DoClipApp {
             update_ui: UpdateUiState::default(),
             active_page: PageId::Vault,
             installing_yt_dlp: false,
+            checking_updates: false,
+            scanning_vault: false,
             uploading_media: false,
             compressing_media: false,
             preview,
@@ -798,7 +802,43 @@ impl DoClipApp {
     }
 
     pub fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match telemetry::watch("update", updater::check_github_latest_release_for_current()) {
+        if self.checking_updates {
+            return;
+        }
+        self.checking_updates = true;
+
+        cx.spawn_in(window, async move |this, cx| {
+            let (release, local) = cx
+                .background_executor()
+                .spawn(async {
+                    let release = telemetry::watch(
+                        "update",
+                        updater::check_github_latest_release_for_current(),
+                    );
+                    let local =
+                        telemetry::watch("update", updater::check_for_update()).map(|result| {
+                            let cleanup = updater::cleanup_obsolete_builds_for_result(&result);
+                            (result, cleanup)
+                        });
+                    (release, local)
+                })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                app.checking_updates = false;
+                app.finish_update_check(release, local, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn finish_update_check(
+        &mut self,
+        release: Result<Option<RemoteReleaseInfo>, String>,
+        local: Result<(UpdateCheckResult, updater::CleanupReport), String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match release {
             Ok(Some(remote)) => {
                 let tag = remote.tag_name.clone();
                 self.remote_update = Some(remote);
@@ -817,9 +857,8 @@ impl DoClipApp {
             }
         }
 
-        match telemetry::watch("update", updater::check_for_update()) {
-            Ok(result) => {
-                let cleanup = updater::cleanup_obsolete_builds_for_result(&result);
+        match local {
+            Ok((result, cleanup)) => {
                 let cleanup_note = match cleanup.removed_files.len() {
                     0 => String::new(),
                     1 => " 1 old binary removed.".to_string(),
@@ -851,6 +890,38 @@ impl DoClipApp {
             }
         }
         cx.notify();
+    }
+
+    /// Imports the files somebody put in the folder of a playlist by hand.
+    pub fn scan_vault(&mut self, vault_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scanning_vault {
+            return;
+        }
+        self.scanning_vault = true;
+        let category_id = self.snapshot.categories.first().map(|c| c.id);
+        let backend = self.backend.clone();
+
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { backend.scan_vault_folder(vault_id, category_id) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                app.scanning_vault = false;
+                match result {
+                    Ok(count) => {
+                        app.reload_snapshot();
+                        app.toast_success(
+                            format!("Scanned folder: {count} new file(s) imported."),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(err) => app.toast_error(err, window, cx),
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn apply_local_update(
