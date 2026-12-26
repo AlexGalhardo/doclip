@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findById, keepSelectedId } from "../resources/js/types";
+import { findById, keepSelectedId, vaultLinkOf } from "../resources/js/types";
 
 const list = (...ids: number[]) => ids.map((id) => ({ id }));
 
@@ -31,4 +31,10 @@ describe("item shown in the detail panel", () => {
         expect(findById(list(1), 2)).toBeNull();
         expect(findById(list(1), null)).toBeNull();
     });
+});
+
+test("reads the folder and clip asked for by another screen", () => {
+    expect(vaultLinkOf("/vault?vault_id=3&asset_id=7")).toEqual({ vaultId: 3, assetId: 7 });
+    expect(vaultLinkOf("/vault?vault_id=x")).toEqual({ vaultId: null, assetId: null });
+    expect(vaultLinkOf("/vault")).toEqual({ vaultId: null, assetId: null });
 });

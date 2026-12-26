@@ -57,6 +57,16 @@ export function findById<T extends { id: number }>(
     return items.find((item) => item.id === id) ?? null;
 }
 
+/** Folder and clip of a `/vault?vault_id=<id>&asset_id=<id>` link opened from History. */
+export function vaultLinkOf(url: string): { vaultId: number | null; assetId: number | null } {
+    const params = new URLSearchParams(url.split("?")[1] ?? "");
+    const idOf = (name: string): number | null => {
+        const id = Number(params.get(name));
+        return Number.isInteger(id) && id > 0 ? id : null;
+    };
+    return { vaultId: idOf("vault_id"), assetId: idOf("asset_id") };
+}
+
 export interface HistoryEntry {
     id: number;
     action: string;
