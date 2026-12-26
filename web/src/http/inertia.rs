@@ -71,12 +71,8 @@ impl inertia::Middleware for HandleInertiaRequests {
         let saved_prefs = store::load_prefs().await.unwrap_or_default();
 
         // Anonymous visitors get only what styles the login page: the rest holds local paths.
-        let (tools, prefs, total_size_bytes) = if session_user.is_some() {
-            let total = store::load_snapshot()
-                .await
-                .map(|snap| snap.total_size_bytes)
-                .unwrap_or(0);
-            (current_tools_status().await, saved_prefs, total)
+        let (tools, prefs) = if session_user.is_some() {
+            (current_tools_status().await, saved_prefs)
         } else {
             let prefs = AppPrefs {
                 theme: saved_prefs.theme,
@@ -84,7 +80,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                 accent: saved_prefs.accent,
                 ..AppPrefs::default()
             };
-            (ToolsStatusDto::default(), prefs, 0)
+            (ToolsStatusDto::default(), prefs)
         };
 
         Ok(props! {
@@ -95,7 +91,6 @@ impl inertia::Middleware for HandleInertiaRequests {
             tools => tools,
             prefs => prefs,
             accent_swatches => AccentColor::ALL.map(AccentColor::swatch),
-            total_size_bytes => total_size_bytes,
         })
     }
 }
