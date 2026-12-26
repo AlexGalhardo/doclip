@@ -9,6 +9,7 @@ DoClip delegates remote video downloading to **`yt-dlp`** (or `youtube-dl`) and 
 2. System `PATH`
 3. Managed directory `%LOCALAPPDATA%\DoClip\bin` (populated by the one-click *"Install yt-dlp"* button in Settings)
 4. Standard Windows locations (`Stuarty-FFmpeg`, WinGet Links, Python `Scripts`)
+5. On macOS, the Homebrew folders (`/opt/homebrew/bin`, `/usr/local/bin`)
 
 ## Two-Stage Downloads
 

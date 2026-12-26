@@ -396,6 +396,10 @@ fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
         );
         dirs.push(local_path.join("Microsoft").join("WinGet").join("Links"));
     }
+    if cfg!(target_os = "macos") {
+        // Apps opened from Finder do not get the shell's PATH, which is where Homebrew adds itself.
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
     dirs
 }
 
