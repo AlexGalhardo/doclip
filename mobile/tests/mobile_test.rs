@@ -346,3 +346,108 @@ fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
     assert_eq!(media_meta(1080, 1920, 0), "1080p · 0 B");
     assert_eq!(media_meta(0, 0, 0), "0 B");
 }
+
+/// Drives the real callbacks on a window that is never shown. Only on Windows: the Linux CI runner
+/// has no display server, and winit allows one event loop per process, so this stays one test.
+#[cfg(windows)]
+#[test]
+fn library_callbacks_apply_the_change_and_keep_the_app_open() {
+    use std::rc::Rc;
+
+    use app::DoClipWindow;
+    use app::mobile::{PlatformBridge, PreviewBridge, wire};
+
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let backend = MobileBackend::boot(tmp.path().join("callbacks.sqlite")).expect("boot");
+    backend.create_vault("first_list").expect("first playlist");
+    backend
+        .create_vault("second_list")
+        .expect("second playlist");
+    let vault = |name: &str| {
+        let snap = backend.load_snapshot().expect("snapshot");
+        snap.vaults.into_iter().find(|v| v.name == name)
+    };
+    let category = |name: &str| {
+        let snap = backend.load_snapshot().expect("snapshot");
+        snap.categories.into_iter().find(|c| c.name == name)
+    };
+    let first = vault("first_list").expect("first playlist");
+    let video = std::path::Path::new(&first.folder_path)
+        .join("video")
+        .join("callback_clip.mp4");
+    std::fs::create_dir_all(video.parent().expect("video folder")).expect("video folder");
+    std::fs::write(&video, [0_u8; 64]).expect("video file");
+    let asset_id = backend
+        .create_asset(&app::store::NewAssetRecord {
+            vault_id: first.id,
+            category_id: None,
+            title: "callback_clip".into(),
+            file_name: "callback_clip.mp4".into(),
+            file_path: video.to_string_lossy().to_string(),
+            format: "mp4".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 30.0,
+            width: 0,
+            height: 0,
+            size_bytes: 64,
+            thumbnail_path: String::new(),
+        })
+        .expect("create asset");
+    let asset = || {
+        let snap = backend.load_snapshot().expect("snapshot");
+        snap.assets.into_iter().find(|a| a.id == asset_id)
+    };
+    let ui_id = |id: i64| i32::try_from(id).expect("small id");
+
+    let window = DoClipWindow::new().expect("hidden window");
+    let bridge: Rc<dyn PlatformBridge> = Rc::new(PreviewBridge);
+    let _timers = wire(&window, backend.clone(), &bridge);
+    let expect_success = |action: &str| {
+        let message = window.get_status_message();
+        assert!(!window.get_status_is_error(), "{action}: {message}");
+        assert!(!message.is_empty(), "{action} reports nothing");
+        window.set_status_message("".into());
+    };
+
+    window.invoke_create_category("ui category".into());
+    expect_success("create category");
+    let created = category("UI CATEGORY").expect("created category");
+
+    window.invoke_save_edit_asset(
+        ui_id(asset_id),
+        "renamed_clip".into(),
+        "renamed_clip".into(),
+    );
+    expect_success("rename asset");
+    assert_eq!(asset().expect("asset").title, "renamed_clip");
+
+    window.invoke_move_asset_next(ui_id(asset_id));
+    expect_success("move asset");
+    assert_ne!(asset().expect("asset").vault_id, first.id);
+
+    window.invoke_select_category(ui_id(created.id));
+    window.invoke_select_vault(ui_id(first.id));
+    window.invoke_open_manage_modal("folders".into());
+    window.invoke_manage_rename_vault("renamed_list".into());
+    expect_success("rename playlist");
+    assert_eq!(vault("renamed_list").expect("renamed").id, first.id);
+    window.invoke_manage_move_vault_items();
+    expect_success("move playlist items");
+    window.invoke_clear_playlist_cover(ui_id(first.id));
+    expect_success("clear cover");
+
+    window.invoke_manage_rename_cat("ui renamed".into());
+    expect_success("rename category");
+    assert_eq!(category("UI RENAMED").expect("renamed").id, created.id);
+    window.invoke_manage_move_cat_items();
+    expect_success("move category items");
+
+    window.invoke_toggle_session_delete();
+    window.invoke_manage_delete_cat(true);
+    expect_success("delete category");
+    assert!(category("UI RENAMED").is_none());
+    window.invoke_manage_delete_vault(true);
+    expect_success("delete playlist");
+    assert!(vault("renamed_list").is_none());
+}

@@ -1169,7 +1169,30 @@ pub fn run(
     db_path: PathBuf,
     bridge: Rc<dyn PlatformBridge>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let backend = MobileBackend::boot(db_path).map_err(std::io::Error::other)?;
+    let _timers = wire(
+        &window,
+        MobileBackend::boot(db_path).map_err(std::io::Error::other)?,
+        &bridge,
+    );
+    bridge.query_safe_insets();
+    bridge.check_pending_share();
+    window.run()?;
+    Ok(())
+}
+
+/// Periodic jobs of a wired window; they stop when this is dropped.
+#[must_use]
+pub struct WindowTimers {
+    _idle_logout: slint::Timer,
+    _reports: slint::Timer,
+}
+
+/// Fills the window from the library and connects its callbacks, without showing it.
+pub fn wire(
+    window: &DoClipWindow,
+    backend: MobileBackend,
+    bridge: &Rc<dyn PlatformBridge>,
+) -> WindowTimers {
     let snapshot = backend.load_snapshot().unwrap_or_default();
     let history = backend.list_history(150).unwrap_or_default();
     let prefs = backend.load_prefs().unwrap_or_default();
@@ -1178,7 +1201,7 @@ pub fn run(
     window.set_build_display(crate::BUILD_DISPLAY.into());
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_dark_mode(prefs.theme != "light");
-    apply_lang_to_window(&window, Lang::from_code(&prefs.lang));
+    apply_lang_to_window(window, Lang::from_code(&prefs.lang));
     window.set_accent(accent_option(prefs.accent, Lang::from_code(&prefs.lang)));
     window.set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
     window.set_auto_upgrade(prefs.auto_upgrade);
@@ -1238,9 +1261,9 @@ pub fn run(
         edit_source: None,
         split_source: None,
         media: screens::MediaState::default(),
-        bridge: Rc::clone(&bridge),
+        bridge: Rc::clone(bridge),
     }));
-    state.borrow().sync_window(&window);
+    state.borrow().sync_window(window);
 
     // Register global JNI event hooks via Slint callbacks or shared Rc
     #[cfg(target_os = "android")]
@@ -1251,7 +1274,7 @@ pub fn run(
         bridge.check_github_release();
     }
     {
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_open_update_url(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -1445,7 +1468,7 @@ pub fn run(
         });
     }
     {
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let secret_rc = Rc::clone(&pending_totp_secret);
         let weak = window.as_weak();
         window.on_totp_copy_key(move || {
@@ -1467,7 +1490,8 @@ pub fn run(
             let uname = ui.get_current_user().to_string();
             let secret = secret_rc.borrow().clone();
             let code = ui.get_totp_verify_code().to_string();
-            match st.borrow().backend.enable_user_totp(&uname, &secret, &code) {
+            let result = st.borrow().backend.enable_user_totp(&uname, &secret, &code);
+            match result {
                 Ok(()) => {
                     secret_rc.borrow_mut().clear();
                     ui.set_totp_enabled(true);
@@ -1490,7 +1514,8 @@ pub fn run(
             let Some(ui) = weak.upgrade() else { return };
             let uname = ui.get_current_user().to_string();
             let cred = ui.get_totp_disable_input().to_string();
-            match st.borrow().backend.disable_user_totp(&uname, &cred) {
+            let result = st.borrow().backend.disable_user_totp(&uname, &cred);
+            match result {
                 Ok(()) => {
                     ui.set_totp_enabled(false);
                     ui.set_totp_disable_input("".into());
@@ -1508,7 +1533,7 @@ pub fn run(
     // Logout
     {
         let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_logout(move || {
             if let Some(ui) = weak.upgrade() {
@@ -1595,7 +1620,7 @@ pub fn run(
     }
     {
         let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_toggle_auto_upgrade(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -1646,7 +1671,8 @@ pub fn run(
             let user = auth::sanitize_username_input(&ui.get_login_username());
             ui.set_login_username(user.clone().into());
             let pass = ui.get_login_password().to_string();
-            match st.borrow().backend.register_user_account(&user, &pass) {
+            let result = st.borrow().backend.register_user_account(&user, &pass);
+            match result {
                 Ok(created) => {
                     *codes_rc.borrow_mut() = created.backup_codes.clone();
                     *user_rc.borrow_mut() = created.session.username;
@@ -1665,7 +1691,7 @@ pub fn run(
         });
     }
     {
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let codes_rc = Rc::clone(&pending_backup_codes);
         let user_rc = Rc::clone(&pending_created_user);
         let weak = window.as_weak();
@@ -1709,11 +1735,11 @@ pub fn run(
             let user = auth::sanitize_username_input(&ui.get_login_username());
             let code = ui.get_recover_backup_code().to_string();
             let new_pw = ui.get_login_password().to_string();
-            match st
+            let result = st
                 .borrow()
                 .backend
-                .reset_password_with_backup_code(&user, &code, &new_pw)
-            {
+                .reset_password_with_backup_code(&user, &code, &new_pw);
+            match result {
                 Ok(session) => {
                     *la.borrow_mut() = Instant::now();
                     ui.set_current_user(session.username.into());
@@ -1790,7 +1816,7 @@ pub fn run(
         });
     }
     {
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_copy_history_link(move |url| {
             let Some(ui) = weak.upgrade() else { return };
@@ -1934,7 +1960,8 @@ pub fn run(
         let weak = window.as_weak();
         window.on_create_category(move |name| {
             let Some(ui) = weak.upgrade() else { return };
-            match st.borrow().backend.create_category(name.as_str()) {
+            let result = st.borrow().backend.create_category(name.as_str());
+            match result {
                 Ok(upper) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2001,7 +2028,7 @@ pub fn run(
 
     // Import video from gallery
     {
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_import_local_video(move |purpose| {
             if let Err(err) = br.pick_video(purpose.as_str())
@@ -2016,7 +2043,7 @@ pub fn run(
     // Play asset in the native Android player dialog
     {
         let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_play_asset(move |aid| {
             let asset = {
@@ -2067,7 +2094,8 @@ pub fn run(
                 (Some(next.id), next.name.clone())
             };
             if let Some(tid) = target_opt {
-                match st.borrow().backend.move_asset(i64::from(aid), tid) {
+                let result = st.borrow().backend.move_asset(i64::from(aid), tid);
+                match result {
                     Ok(()) => {
                         st.borrow_mut().reload();
                         st.borrow().sync_window(&ui);
@@ -2156,13 +2184,14 @@ pub fn run(
                 .find(|a| a.id == i64::from(aid))
                 .map(|a| (a.category_id, Some(a.vault_id)))
                 .unwrap_or((None, None));
-            match st.borrow().backend.edit_asset_full(
+            let result = st.borrow().backend.edit_asset_full(
                 i64::from(aid),
                 title.as_str(),
                 Some(stem.as_str()),
                 cat_id,
                 vault_id,
-            ) {
+            );
+            match result {
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2232,7 +2261,7 @@ pub fn run(
     // Start Download (standalone on-device yt-dlp by default; optional PC LAN override when server_url is set)
     {
         let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_start_download(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -2318,7 +2347,7 @@ pub fn run(
 
     // Update built-in on-device yt-dlp zipapp from GitHub Releases
     {
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_update_ytdlp(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -2331,7 +2360,7 @@ pub fn run(
         });
     }
 
-    screens::wire(&window, &state, &bridge);
+    screens::wire(window, &state, bridge);
 
     // Save PC LAN server URL
     {
@@ -2492,11 +2521,11 @@ pub fn run(
                     .unwrap_or_default();
                 (ctrl.manage_src_vault_id, d)
             };
-            match st
+            let result = st
                 .borrow()
                 .backend
-                .update_vault(vid, new_name.as_str(), &desc)
-            {
+                .update_vault(vid, new_name.as_str(), &desc);
+            match result {
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2519,7 +2548,8 @@ pub fn run(
                 let ctrl = st.borrow();
                 (ctrl.manage_src_vault_id, ctrl.manage_dst_vault_id)
             };
-            match st.borrow().backend.move_all_assets_between_vaults(src, dst) {
+            let result = st.borrow().backend.move_all_assets_between_vaults(src, dst);
+            match result {
                 Ok(n) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2554,7 +2584,8 @@ pub fn run(
                     },
                 )
             };
-            match st.borrow().backend.delete_vault_with_transfer(src, dst) {
+            let result = st.borrow().backend.delete_vault_with_transfer(src, dst);
+            match result {
                 Ok(moved) => {
                     let mut ctrl = st.borrow_mut();
                     if ctrl.selected_vault_id == src {
@@ -2581,7 +2612,7 @@ pub fn run(
     }
     {
         let st = Rc::clone(&state);
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
         window.on_pick_playlist_cover(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
@@ -2608,7 +2639,8 @@ pub fn run(
                 let id = st.borrow().selected_vault_id;
                 (id > 0).then_some(id)
             };
-            match st.borrow().backend.compress_uncompressed_assets(target_vid) {
+            let result = st.borrow().backend.compress_uncompressed_assets(target_vid);
+            match result {
                 Ok(s) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2649,7 +2681,8 @@ pub fn run(
             if target_id <= 0 {
                 return;
             }
-            match st.borrow().backend.clear_vault_cover(target_id) {
+            let result = st.borrow().backend.clear_vault_cover(target_id);
+            match result {
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2724,7 +2757,8 @@ pub fn run(
         window.on_manage_rename_cat(move |new_name| {
             let Some(ui) = weak.upgrade() else { return };
             let cid = st.borrow().manage_src_cat_id;
-            match st.borrow().backend.update_category(cid, new_name.as_str()) {
+            let result = st.borrow().backend.update_category(cid, new_name.as_str());
+            match result {
                 Ok(saved) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2754,11 +2788,11 @@ pub fn run(
                     },
                 )
             };
-            match st
+            let result = st
                 .borrow()
                 .backend
-                .move_all_assets_between_categories(src, dst)
-            {
+                .move_all_assets_between_categories(src, dst);
+            match result {
                 Ok(n) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
@@ -2793,7 +2827,8 @@ pub fn run(
                     },
                 )
             };
-            match st.borrow().backend.delete_category(src, dst) {
+            let result = st.borrow().backend.delete_category(src, dst);
+            match result {
                 Ok(moved) => {
                     let mut ctrl = st.borrow_mut();
                     if ctrl.selected_category_id == src {
@@ -2820,12 +2855,12 @@ pub fn run(
     }
 
     // Inactivity auto-logout watchdog timer (checks every 15s)
-    let _idle_logout_timer = slint::Timer::default();
+    let idle_logout = slint::Timer::default();
     {
         let la = Rc::clone(&last_activity);
-        let br = Rc::clone(&bridge);
+        let br = Rc::clone(bridge);
         let weak = window.as_weak();
-        _idle_logout_timer.start(
+        idle_logout.start(
             slint::TimerMode::Repeated,
             Duration::from_secs(15),
             move || {
@@ -2857,12 +2892,11 @@ pub fn run(
         );
     }
 
-    let _report_timer = reports::wire(&window, &state.borrow().backend, &bridge);
-
-    bridge.query_safe_insets();
-    bridge.check_pending_share();
-    window.run()?;
-    Ok(())
+    let reports = reports::wire(window, &state.borrow().backend, bridge);
+    WindowTimers {
+        _idle_logout: idle_logout,
+        _reports: reports,
+    }
 }
 
 /// Called by Android JNI when user selects a local video from the phone's gallery.
@@ -3064,7 +3098,8 @@ pub(crate) fn handle_media_job_finished(
                     size_bytes: clip["size_bytes"].as_u64().unwrap_or(0),
                     thumbnail_path: String::new(),
                 };
-                match ctrl_rc.borrow().backend.create_asset(&rec) {
+                let result = ctrl_rc.borrow().backend.create_asset(&rec);
+                match result {
                     Ok(_) => count += 1,
                     Err(err) => failure = Some(err),
                 }
