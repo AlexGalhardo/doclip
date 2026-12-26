@@ -668,7 +668,7 @@ pub fn probe_remote_url_with_thumb(
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
         cmd.args(YTDLP_UTF8_OUTPUT)
-            .args(["--dump-json", "--no-playlist", "--no-warnings", url])
+            .args(["--dump-json", "--no-playlist", "--no-warnings", "--", url])
             .output()
             .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))
     };
@@ -766,9 +766,11 @@ fn download_preview_thumbnail(
     let jpg_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.jpg"));
 
     let ok = new_hidden_command(&system_tool("curl.exe", "curl"))
-        .args(["-fSL", "--max-time", "12", "-o"])
+        .args(["-fSL", "--max-time", "12"])
+        .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
+        .arg("-o")
         .arg(&raw_file)
-        .arg(url)
+        .args(["--", url])
         .status()
         .is_ok_and(|s| s.success());
     if !ok || !raw_file.is_file() {
@@ -1025,7 +1027,7 @@ where
         }
         cmd.arg("-o")
             .arg(&template)
-            .arg(&url)
+            .args(["--", &url])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
