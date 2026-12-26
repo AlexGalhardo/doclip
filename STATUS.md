@@ -12,16 +12,16 @@
 | :--- | :--- |
 | New site, README and screenshots | Done |
 | Fixes for the library, downloads, security, MCP, web, desktop and Android, and CI | In the PR, reviewed |
-| New interface, designs approved in `design/v2/` | In progress: one agent for each app |
+| New interface, designs approved in `design/v2/` | Web done; desktop and Android in progress |
 | Change of password, recovery codes and remembered user name | Not started |
 | Docs, version, changelog, signed APK and final screenshots | Not started |
 
 ## Next steps
 
-1. Review the new interface of each app against `design/v2/` and bring it into the PR.
+1. Finish and review the new interface of the desktop and Android apps and bring it into the PR.
 2. Change of password and recovery codes, then the docs.
 3. Try the signed APK on a real phone: update over an earlier version, download a video on the device, and cut a clip with sound.
-4. Version `0.17.0`, `CHANGELOG.md`, final screenshots, and take the PR out of draft. The PR stays at 90 to 95 commits.
+4. New screenshots of the three apps in `README.md` and on the site, version `0.17.0`, `CHANGELOG.md`, and take the PR out of draft. The PR stays at 90 to 95 commits.
 
 Work is organised as in `.agents/workflows/orchestrated-session.md`: the main session plans and reviews, Sonnet 5.6 high agents implement.
 
@@ -33,7 +33,7 @@ Work is organised as in `.agents/workflows/orchestrated-session.md`: the main se
 | `desktop/` | format, lint, `cargo test` | OK (177 tests) |
 | `mobile/` | format, lint, `cargo test` | OK (99 tests) |
 
-CI passed on Windows, Linux, web and Android. The macOS job was cancelled because GitHub had no machine free, so macOS is not verified yet.
+CI passed on Windows, macOS, Linux, web and Android.
 
 ## Completed in `v0.16.0`
 
