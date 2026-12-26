@@ -1504,6 +1504,30 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         }
 
         // Desktop interface of design/v2.
+        (Lang::En, "ui.nav.download") => "Download",
+        (Lang::Pt, "ui.nav.download") => "Baixar",
+        (Lang::Es, "ui.nav.download") => "Descargar",
+
+        (Lang::En, "ui.nav.assistants") => "Assistants",
+        (Lang::Pt, "ui.nav.assistants") => "Assistentes",
+        (Lang::Es, "ui.nav.assistants") => "Asistentes",
+
+        (Lang::En, "ui.sub.download") => "Paste the link. DoClip recognises the site.",
+        (Lang::Pt, "ui.sub.download") => "Cole o link. O DoClip reconhece o site.",
+        (Lang::Es, "ui.sub.download") => "Pega el enlace. DoClip reconoce el sitio.",
+
+        (Lang::En, "ui.user_menu") => "Account menu",
+        (Lang::Pt, "ui.user_menu") => "Menu da conta",
+        (Lang::Es, "ui.user_menu") => "Menú de la cuenta",
+
+        (Lang::En, "ui.sidebar.collapse") => "Collapse the side bar",
+        (Lang::Pt, "ui.sidebar.collapse") => "Recolher a barra lateral",
+        (Lang::Es, "ui.sidebar.collapse") => "Contraer la barra lateral",
+
+        (Lang::En, "ui.sidebar.expand") => "Expand the side bar",
+        (Lang::Pt, "ui.sidebar.expand") => "Abrir a barra lateral",
+        (Lang::Es, "ui.sidebar.expand") => "Expandir la barra lateral",
+
         (Lang::En, "ui.download") => "Download",
         (Lang::Pt, "ui.download") => "Baixar",
         (Lang::Es, "ui.download") => "Descargar",
@@ -1877,6 +1901,12 @@ mod tests {
     #[test]
     fn the_desktop_interface_is_translated_into_every_language() {
         for key in [
+            "ui.nav.download",
+            "ui.nav.assistants",
+            "ui.sub.download",
+            "ui.user_menu",
+            "ui.sidebar.collapse",
+            "ui.sidebar.expand",
             "ui.download",
             "ui.send_file",
             "ui.more",
