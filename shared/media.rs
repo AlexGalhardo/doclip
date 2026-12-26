@@ -927,6 +927,16 @@ pub fn new_poster_path(thumb_dir: &Path) -> PathBuf {
     thumb_dir.join(format!("poster_{nanos}_{count}.jpg"))
 }
 
+/// Where to look for a poster: past the intro, which is often black, but inside short clips too.
+fn poster_seek_secs(duration_secs: f64) -> f64 {
+    if duration_secs <= 0.0 {
+        return 1.0;
+    }
+    (duration_secs * 0.1)
+        .clamp(1.0, 30.0)
+        .min(duration_secs / 2.0)
+}
+
 /// Generates a JPEG poster thumbnail for a video file using `ffmpeg`.
 pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Path) -> bool {
     let Some(ffmpeg) = tools.ffmpeg.as_deref() else {
@@ -935,42 +945,27 @@ pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Pa
     if let Some(parent) = thumb_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let status = new_hidden_command(ffmpeg)
-        .args(["-y", "-ss", "00:00:01", "-i"])
-        .arg(video_path)
-        .args([
-            "-frames:v",
-            "1",
-            "-update",
-            "1",
-            "-vf",
-            "scale=480:-2",
-            "-q:v",
-            "4",
-        ])
-        .arg(thumb_path)
-        .status();
-
-    if status.is_ok_and(|s| s.success()) && thumb_path.is_file() {
-        return true;
-    }
-    // Retry at frame 0 for ultra-short clips (< 1 second).
-    let retry = new_hidden_command(ffmpeg)
-        .args(["-y", "-ss", "0", "-i"])
-        .arg(video_path)
-        .args([
-            "-frames:v",
-            "1",
-            "-update",
-            "1",
-            "-vf",
-            "scale=480:-2",
-            "-q:v",
-            "4",
-        ])
-        .arg(thumb_path)
-        .status();
-    retry.is_ok_and(|s| s.success()) && thumb_path.is_file()
+    let duration_secs = probe_local_media(tools, video_path).map_or(0.0, |p| p.duration_secs);
+    // `thumbnail` picks the most typical of the next 100 frames, so a fade or a flash is not chosen.
+    // It keeps them all in memory, which is why they are made small first.
+    let typical_frame = (
+        poster_seek_secs(duration_secs),
+        "scale=480:-2,thumbnail=100",
+    );
+    let first_frame = (0.0, "scale=480:-2");
+    [typical_frame, first_frame]
+        .into_iter()
+        .any(|(seek_secs, filter)| {
+            new_hidden_command(ffmpeg)
+                .args(["-y", "-ss", &format!("{seek_secs:.2}"), "-i"])
+                .arg(video_path)
+                .args(["-vf", filter])
+                .args(["-frames:v", "1", "-update", "1", "-q:v", "4"])
+                .arg(thumb_path)
+                .status()
+                .is_ok_and(|status| status.success())
+                && thumb_path.is_file()
+        })
 }
 
 /// Downloads a video or audio clip from YouTube, X.com, Reddit, Instagram, or TikTok.
@@ -2134,6 +2129,22 @@ mod tests {
         assert!(durations_match(7200.0, 7130.0));
         assert!(!durations_match(7200.0, 7100.0));
         assert!(!durations_match(60.0, 0.0));
+    }
+
+    #[test]
+    fn posters_come_from_a_tenth_of_the_video() {
+        for (duration, seek) in [
+            (0.0, 1.0),
+            (0.5, 0.25),
+            (10.0, 1.0),
+            (60.0, 6.0),
+            (7200.0, 30.0),
+        ] {
+            assert!(
+                (poster_seek_secs(duration) - seek).abs() < 1e-9,
+                "{duration}"
+            );
+        }
     }
 
     #[test]
