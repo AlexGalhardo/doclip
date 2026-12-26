@@ -48,3 +48,44 @@ jobs:
             exit 1
           fi
           echo "No hardcoded secrets found."
+
+  bun-audit:
+    name: JavaScript Advisories (web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Check the packages that ship with the web app
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun audit --production
+
+  rust-advisories-weekly:
+    name: Rust Advisories (weekly, ${{ matrix.crate }})
+    # New advisories appear without any change here. mobile/ is checked only on this schedule, and is
+    # expected to fail: RUSTSEC-2026-0592 (stack overflow in url 2.5.8) is fixed in 2.5.9, but every
+    # slint-kit release up to 0.10.1 requires exactly 2.5.8.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [web, desktop, mobile]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Install cargo-deny
+        env:
+          VERSION: 0.22.3
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          name="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
+          curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  $name.tar.gz" | sha256sum --check
+          tar -xzf "$name.tar.gz" --strip-components=1 -C "$HOME/.cargo/bin" "$name/cargo-deny"
+      - name: Check ${{ matrix.crate }}
+        working-directory: ${{ matrix.crate }}
+        run: cargo deny --locked check advisories

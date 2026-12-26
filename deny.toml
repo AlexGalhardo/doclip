@@ -1,0 +1,18 @@
+# Advisories of the Rust dependencies. In a crate folder: cargo deny check advisories
+# Only unmaintained crates without a safe upgrade may be ignored here, never a vulnerability.
+# RUSTSEC-2026-0592 (url 2.5.8, Android app only) is a vulnerability and stays visible: see
+# .github/workflows/security.yml.
+
+[advisories]
+# One list for the three crates: not every entry applies to each of them.
+unused-ignored-advisory = "allow"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono: our own dependency, removed by plans/019-replace-chrono.md" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz: comes with slint-kit-core" },
+    { id = "RUSTSEC-2024-0436", reason = "paste: build-time macro of gpui-component and slint-kit-slint" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils: comes with the Slint renderer through spin_on" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: comes with the text rendering of GPUI and winit" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant: Linux accessibility bus of GPUI and Slint, through accesskit" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names: same source as zvariant" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: same source as zvariant" },
+]
