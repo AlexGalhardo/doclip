@@ -41,26 +41,9 @@ for f in $staged_files; do
 done
 
 # 3. Garante que arquivos compartilhados entre desktop/, mobile/ e web/ estao sincronizados
-shared_migrations="
-database/migrations/2026_12_15_000001_create_doclip_tables.rs
-database/migrations/2026_12_15_000002_create_activity_history.rs
-database/migrations/2026_12_18_000003_add_history_source_and_asset.rs
-database/migrations/2026_12_21_000004_add_vault_cover_image.rs
-database/migrations/2026_12_21_000005_add_asset_compressed.rs
-database/migrations/2026_12_21_000006_create_user_backup_codes.rs
-database/migrations/2026_12_22_000007_add_user_totp.rs
-"
-
-for rel in $shared_migrations; do
-    d="desktop/$rel"
-    m="mobile/$rel"
-    w="web/$rel"
-    if [ -f "$d" ] && [ -f "$m" ] && ! cmp -s "$d" "$m"; then
-        echo "[pre-commit] ERRO: Migracao divergente entre $d e $m."
-        exit 1
-    fi
-    if [ -f "$d" ] && [ -f "$w" ] && ! cmp -s "$d" "$w"; then
-        echo "[pre-commit] ERRO: Migracao divergente entre $d e $w."
+for target in web mobile; do
+    if ! diff -r desktop/database/migrations "$target/database/migrations"; then
+        echo "[pre-commit] ERRO: Migracoes divergentes entre desktop/ e $target/."
         exit 1
     fi
 done
