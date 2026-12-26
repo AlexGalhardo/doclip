@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::domain::GITHUB_REPO;
-use crate::media::MediaTools;
+use crate::media::{MediaTools, find_on_path, system_tool};
 
 pub const ISSUE_LABEL: &str = "auto-report";
 const MAX_SENDS_PER_DAY: usize = 5;
@@ -940,7 +940,7 @@ impl GitHubTransport for ProcessTransport {
     ) -> Result<String, String> {
         let (mut cmd, stdin) = match credential {
             Credential::Token(token) => {
-                let mut cmd = hidden_command("curl");
+                let mut cmd = hidden_command(system_tool("curl.exe", "curl"));
                 cmd.args(["-sS", "--fail-with-body", "--max-time", "30", "-X", method])
                     .args(["-H", "@-"])
                     .args(["-H", "Accept: application/vnd.github+json"])
@@ -954,7 +954,7 @@ impl GitHubTransport for ProcessTransport {
                 (cmd, format!("Authorization: Bearer {token}\n"))
             }
             Credential::OwnerCli => {
-                let mut cmd = hidden_command("gh");
+                let mut cmd = hidden_command(find_on_path("gh").ok_or("gh is not installed")?);
                 cmd.args(["api", "--method", method, path]);
                 if body.is_some() {
                     cmd.args(["--input", "-"]);
