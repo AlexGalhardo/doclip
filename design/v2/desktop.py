@@ -1,0 +1,645 @@
+"""Desktop and web screens of the UI v2 round. Every screen lays itself out for the size it is given."""
+
+from ds import ON_VIDEO, B, C, I, M, R, T, Node, audio, button, check, chips, field, fit, handle, hr, iconbtn, panel, player, segmented, switch, tag, thumb, tw
+
+CLIPS = [
+    ("sintel_open_movie", "animation", "ANIMATION", "#2dd4a7", "14:48", "179,9 MB", "sintel", "YouTube", "872p"),
+    ("bunny_butterfly", "animation", "ANIMATION", "#2dd4a7", "00:45", "12,2 MB", "bunny", "Corte", "1080p"),
+    ("llama_chase_reel", "shorts", "SHORTS", "#9b72f7", "00:25", "4,7 MB", "llama", "Corte", "608p"),
+    ("caminandes_audio", "nature", "NATURE", "#5b9df9", "02:30", "3,2 MB", None, "Áudio", "MP3"),
+    ("agent_327_barbershop", "comedy", "COMEDY", "#f5a524", "03:52", "40,2 MB", "agent", "YouTube", "858p"),
+    ("big_buck_bunny", "animation", "ANIMATION", "#2dd4a7", "10:35", "229,2 MB", "bunny_sad", "YouTube", "1080p"),
+    ("spring_open_movie", "fantasy", "FANTASY", "#f06bb2", "07:44", "77,4 MB", "spring", "YouTube", "858p"),
+    ("charge_open_movie", "sci_fi", "SCI FI", "#38c6d9", "04:23", "60,4 MB", "charge", "YouTube", "804p"),
+    ("wing_it", "comedy", "COMEDY", "#f5a524", "03:58", "62,7 MB", "wing_ship", "YouTube", "1080p"),
+    ("caminandes_llamigos", "nature", "NATURE", "#5b9df9", "02:30", "25,2 MB", "penguin", "YouTube", "1080p"),
+    ("coffee_run", "shorts", "SHORTS", "#9b72f7", "03:05", "29,1 MB", "coffee_run", "YouTube", "858p"),
+    ("squirrel_moment", "animation", "ANIMATION", "#2dd4a7", "00:18", "3,1 MB", "squirrel", "Corte", "1080p"),
+    ("coffee_bar_scene", "shorts", "SHORTS", "#9b72f7", "00:32", "5,0 MB", "coffee_bar", "Corte", "858p"),
+    ("wing_sky_loop", "comedy", "COMEDY", "#f5a524", "00:12", "2,2 MB", "wing_sky", "Corte", "1080p"),
+    ("spring_audio", "fantasy", "FANTASY", "#f06bb2", "07:44", "9,9 MB", None, "Áudio", "MP3"),
+    ("coffee_wedding", "shorts", "SHORTS", "#9b72f7", "00:21", "3,8 MB", "coffee_wedding", "Corte", "858p"),
+]
+LISTS = [("animation", 4, "424 MB"), ("comedy", 3, "105 MB"), ("fantasy", 2, "87 MB"), ("nature", 2, "28 MB"),
+         ("sci_fi", 1, "60 MB"), ("shorts", 4, "43 MB")]
+CATS = [("ANIMATION", 4, "#2dd4a7"), ("COMEDY", 3, "#f5a524"), ("FANTASY", 2, "#f06bb2"), ("NATURE", 2, "#5b9df9"),
+        ("SCI FI", 1, "#38c6d9"), ("SHORTS", 4, "#9b72f7")]
+NAV = [("Biblioteca", "library"), ("Baixar", "download"), ("Editar vídeo", "scissors"), ("60 segundos", "timer"),
+       ("Histórico", "history")]
+NAV2 = [("Assistentes", "bot"), ("Configurações", "settings")]
+
+
+class View:
+    """Size of the window in layout units, and the widths that depend on it."""
+
+    def __init__(self, w: float, h: float) -> None:
+        self.w, self.h = w, h
+        self.narrow = w < 1700
+        self.wide = w >= 2400
+        self.side = 212 if self.narrow else 236
+        self.pad = 16 if self.narrow else 20
+        self.x = self.side + self.pad
+        self.top = 92
+        self.bottom = h - self.pad
+        self.right = w - self.pad
+
+    def aside(self) -> float:
+        """Width of the panel on the right."""
+        return round(min(780, max(400, (self.w - self.side) * 0.29)))
+
+
+def chrome(v: View, active: str, title: str | None = None, sub: str | None = None) -> list[Node]:
+    out = [R(0, 0, v.w, v.h, "bg", 0), R(0, 0, v.side, v.h, "side", 0), R(v.side, 0, 1, v.h, "line", 0),
+           R(20, 20, 36, 36, None, 0, img="logo.png"), M(66, 38, "DoClip", 21, "text", 2)]
+
+    def item(y: float, label: str, icon: str) -> None:
+        on = label == active
+        if on:
+            out.extend([R(12, y, v.side - 24, 46, "soft", 6), handle(12, y + 8, 30)])
+        out.extend([I(28, y + 12, icon, 22, "acc" if on else "muted"),
+                    M(62, y + 23, label, 17, "text" if on else "muted", 1 if on else 0, v.side - 76)])
+
+    for i, (label, icon) in enumerate(NAV):
+        item(84 + i * 50, label, icon)
+    for i, (label, icon) in enumerate(NAV2):
+        item(v.h - 190 + i * 50, label, icon)
+    out += [hr(12, v.h - 78, v.side - 24), R(20, v.h - 60, 36, 36, "raised", 18), M(20, v.h - 42, "D", 16, "text", 1, 36, "center"),
+            M(66, v.h - 42, "demo", 16, "text", 1), I(v.side - 42, v.h - 53, "ellipsis", 22, "muted")]
+    if title:
+        out.append(T(v.x, 20, title, 27, "text", 2))
+        if sub:
+            out.append(T(v.x, 55, sub, 15, "muted", 0, v.right - v.x - 40))
+    return out
+
+
+def link_bar(v: View) -> list[Node]:
+    out = [M(v.x, 44, "Biblioteca", 27, "text", 2)]
+    more = v.right - 44
+    up, uw = button(0, 22, "Enviar arquivo", "upload")
+    ux = more - 8 - uw
+    out += B(ux, 22, "Enviar arquivo", "upload") + iconbtn(more, 22, "ellipsis")
+    down_w = button(0, 0, "Baixar", "download")[1]
+    fx = v.x + 176
+    fw = min(860, ux - 20 - down_w - 8 - fx)
+    hint = "Cole um link do YouTube, X, Reddit, Instagram ou TikTok"
+    if tw(hint, 17) > fw - 70:
+        hint = "Cole o link de um vídeo"
+    return out + field(fx, 22, fw, None, hint, "link", 44, placeholder=True) + B(fx + fw + 8, 22, "Baixar", "download", "primary")
+
+
+def lists_panel(v: View, x: float, w: float) -> list[Node]:
+    y, h = v.top, v.bottom - v.top
+    out = [panel(x, y, w, h), M(x + 18, y + 28, "Playlists", 17, "text", 1), *iconbtn(x + w - 48, y + 8, "plus", 40)]
+    y += 52
+    rows = [("Todas", 16, "747 MB")] + LISTS
+    for i, (name, count, size) in enumerate(rows):
+        if i == 0:
+            out += [R(x + 8, y, w - 16, 54, "soft", 6), handle(x + 8, y + 10, 34), R(x + 20, y + 7, 40, 40, "raised", 5),
+                    I(x + 30, y + 17, "layout-grid", 20, "acc")]
+        else:
+            out.append(R(x + 20, y + 7, 40, 40, "raised", 5, img=f"cover_{name}.jpg"))
+        out += [T(x + 74, y + 7, name, 16, "text", 1, w - 92), T(x + 74, y + 29, f"{count} clipes · {size}", 14, "muted", 0, w - 88)]
+        y += 56
+    foot = 104
+    y += 10
+    out += [hr(x + 18, y, w - 36), M(x + 18, y + 26, "Categorias", 17, "text", 1), *iconbtn(x + w - 48, y + 6, "plus", 40)]
+    y += 48
+    room = int((v.bottom - foot - y) // 36)
+    for name, count, color in CATS[: max(0, room)]:
+        out += [R(x + 20, y + 12, 11, 11, color, 6), M(x + 44, y + 18, name.capitalize(), 16, "text", 0, w - 100),
+                M(x + 18, y + 18, str(count), 15, "muted", 0, w - 36, "right")]
+        y += 36
+    fy = v.bottom - foot
+    out += [hr(x + 18, fy, w - 36), T(x + 18, fy + 14, "Libere espaço em 2 clipes", 14, "muted", 0, w - 36),
+            *B(x + 18, fy + 42, "Comprimir", "hard-drive", h=42, size=16, w=w - 36)]
+    return out
+
+
+def clip_rows(v: View, x: float, y: float, w: float, bottom: float, selected: int = 0, hover: int = 2) -> list[Node]:
+    """Name first: the other columns leave, one by one, when there is no room."""
+    pad = 14
+    cols = [("Tamanho", 104)]
+    if w > 700:
+        cols.insert(0, ("Duração", 88))
+    if w > 860:
+        cols.insert(0, ("Categoria", 150))
+    if w > 1080:
+        cols.insert(0, ("Origem", 128))
+    if w > 1280:
+        cols.append(("Qualidade", 104))
+    total = sum(c[1] for c in cols)
+    out = [M(x + pad + 6, y + 18, "Nome", 14, "muted", 1)]
+    cx = x + w - pad - total
+    for name, cw in cols:
+        out.append(M(cx, y + 18, name, 14, "muted", 1))
+        cx += cw
+    out.append(hr(x, y + 38, w))
+    y += 44
+    rh = 70
+    name_w = w - pad * 2 - total - 112 - 28
+    for i, (name, lst, cat, color, dur, size, img, src, q) in enumerate(CLIPS):
+        if y + rh > bottom:
+            break
+        if i == selected:
+            out += [R(x + 4, y, w - 8, rh - 4, "soft", 6), handle(x + 4, y + 14, rh - 32)]
+        elif i == hover:
+            out.append(R(x + 4, y, w - 8, rh - 4, "raised", 6))
+        out += thumb(x + pad + 6, y + 5, 100, 56, f"{img}.jpg", None if w > 700 else dur) if img else audio(x + pad + 6, y + 5, 100, 56)
+        tx = x + pad + 122
+        out += [T(tx, y + 11, name, 17, "text", 1, name_w), T(tx, y + 35, lst, 15, "muted", 0, name_w)]
+        cx = x + w - pad - total
+        if i == hover:
+            icons = ["scissors", "timer", "ellipsis"]
+            for k, ic in enumerate(icons):
+                out += iconbtn(x + w - pad - 4 - (len(icons) - k) * 46, y + 11, ic, 44, "text", "card")
+        else:
+            for col_name, cw in cols:
+                cy = y + rh / 2 - 2
+                if col_name == "Categoria":
+                    out += [R(cx, cy - 5, 10, 10, color, 5), M(cx + 18, cy, cat.capitalize(), 15, "text", 0, cw - 26)]
+                else:
+                    out.append(M(cx, cy, {"Duração": dur, "Tamanho": size, "Origem": src, "Qualidade": q}[col_name], 15, "muted", 0, cw - 8))
+                cx += cw
+        y += rh
+    return out
+
+
+def library(v: View) -> list[Node]:
+    out = chrome(v, "Biblioteca") + link_bar(v)
+    g = v.pad
+    aw = 244 if v.narrow else 290 if not v.wide else 320
+    cw = v.aside()
+    bx, bw = v.x + aw + g, v.right - cw - g - (v.x + aw + g)
+    out += lists_panel(v, v.x, aw)
+    out += [panel(bx, v.top, bw, v.bottom - v.top), T(bx + 20, v.top + 16, "Todas as playlists", 23, "text", 2, bw - 220),
+            T(bx + 20, v.top + 48, "16 clipes · 1 h 06 min", 15, "muted")]
+    pw = button(0, 0, "Tocar tudo", "play")[1]
+    out += B(bx + bw - 20 - pw, v.top + 20, "Tocar tudo", "play")
+    ty = v.top + 84
+    seg_w = segmented(0, 0, ["Tudo", "Vídeos", "Áudios"], 0)[1]
+    sort = "Mais recentes"
+    sort_w = tw(sort, 16) + 84
+    show_sort = bw - 40 - seg_w - sort_w - 24 > 240
+    sw = bw - 40 - seg_w - 12 - (sort_w + 12 if show_sort else 0)
+    out += field(bx + 20, ty, sw, None, "Buscar por nome", "search", 44, 16, placeholder=True)
+    out += segmented(bx + 20 + sw + 12, ty, ["Tudo", "Vídeos", "Áudios"], 0)[0]
+    if show_sort:
+        out += field(bx + bw - 20 - sort_w, ty, sort_w, None, sort, None, 44, 16, select=True)
+    out += clip_rows(v, bx, ty + 54, bw, v.bottom - 6)
+    return out + clip_panel(v, v.right - cw, v.top, cw)
+
+
+def clip_panel(v: View, x: float, y: float, w: float, extra: bool = True) -> list[Node]:
+    ph = round(w * 9 / 16)
+    out = [panel(x, y, w, v.bottom - y), *player(x, y, w, ph, "sintel_big.jpg", "04:12", "14:48", 0.284)]
+    ix, iw = x + 20, w - 40
+    y += ph + 18
+    out += [T(ix, y, "sintel_open_movie", 21, "text", 2, iw - 50), *iconbtn(x + w - 60, y - 6, "pencil", 40),
+            T(ix, y + 31, "872p · 179,9 MB · baixado hoje às 08:20", 15, "muted", 0, iw)]
+    y += 68
+    half = (iw - 10) / 2
+    out += B(ix, y, "Editar", "scissors", w=half) + B(ix + half + 10, y, "Cortar em 60 s", "timer", w=half)
+    out += B(ix, y + 54, "Salvar MP3", "music", w=half) + B(ix + half + 10, y + 54, "Abrir pasta", "folder", w=half)
+    y += 122
+    rows = [("Playlist", "animation", "chevron-down"), ("Categoria", "Animation", "chevron-down"), ("Origem", "youtube.com/watch?v=eRsG…", "copy"),
+            ("Arquivo", "animation\\video\\sintel_open_movie.mp4", "copy")]
+    if extra:
+        for label, value, icon in rows:
+            if y + 46 > v.bottom - 6:
+                break
+            out += [hr(ix, y, iw), M(ix, y + 23, label, 15, "muted"), M(ix + 104, y + 23, value, 15, "text", 0, iw - 146),
+                    *iconbtn(x + w - 58, y + 2, icon, 42)]
+            y += 46
+        if y + 52 < v.bottom:
+            out += [hr(ix, y, iw), I(ix, y + 16, "trash-2", 18, "danger"), M(ix + 28, y + 25, "Apagar clipe", 15, "danger", 1)]
+    return out
+
+
+def download(v: View) -> list[Node]:
+    out = chrome(v, "Baixar", "Baixar", "Cole o link. O DoClip reconhece o site e já preenche o resto.")
+    cw = v.aside()
+    x, w = v.x, v.right - cw - v.pad - v.x
+    y = v.top
+    out += field(x, y, w - 150, None, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "link", 58, 18, focus=True)
+    out += B(x + w - 142, y, "Limpar", "x", h=58, w=142)
+    y += 76
+    out += tag(x, y, "YouTube", "ok", "circle-check", 15, 32)
+    out.append(M(x + 122, y + 16, "Também funciona com X, Reddit, Instagram e TikTok, em vídeos de até 2 horas", 15, "muted", 0, w - 130))
+    y += 50
+    ix, iw = x + 24, w - 48
+    split = iw > 860
+    vw = min(round(iw * 0.56), round((v.bottom - y - 130) * 16 / 9)) if split else min(iw, 400)
+    vh = round(vw * 9 / 16)
+    ph = min(v.bottom - y, max(vh + 122, 548) if split else vh + 372)
+    out.append(panel(x, y, w, ph))
+    out += player(ix, y + 24, vw, vh, "bunny_big.jpg", "00:00", "10:35", 0.0, playing=False)
+    if split:
+        out += [T(ix, y + vh + 42, "Big Buck Bunny", 21, "text", 2, vw), T(ix, y + vh + 73, "Blender · 10:35 · 1080p", 15, "muted")]
+        fx, fy, fw = ix + vw + 32, y + 24, iw - vw - 32
+    else:
+        out += [T(ix + vw + 24, y + 30, "Big Buck Bunny", 21, "text", 2, iw - vw - 24),
+                T(ix + vw + 24, y + 62, "Blender · 10:35 · 1080p", 15, "muted", 0, iw - vw - 24)]
+        fx, fy, fw = ix, y + vh + 46, iw
+    if split:
+        out.append(T(fx, fy, "Formato", 15, "muted", 1))
+        out += segmented(fx, fy + 28, ["Vídeo MP4", "Áudio MP3"], 0, 48, 17, fw)[0]
+        out += field(fx, fy + 96, fw, "Nome", "big_buck_bunny", hint="Letras minúsculas, números e _")
+        out += field(fx, fy + 218, fw, "Playlist", "animation", select=True)
+        out += field(fx, fy + 308, fw, "Categoria", "Animation", select=True)
+        by = min(fy + 416, y + ph - 82)
+        out += B(fx, by, "Baixar vídeo", "download", "primary", 58, 19, fw)
+        if by + 96 < y + ph:
+            out.append(T(fx, by + 70, "Vai para animation\\video\\big_buck_bunny.mp4", 14, "muted", 0, fw))
+    else:
+        half = (fw - 16) / 2
+        out.append(T(ix + vw + 24, y + 108, "Formato", 15, "muted", 1))
+        out += segmented(ix + vw + 24, y + 136, ["Vídeo MP4", "Áudio MP3"], 0, 48, 16, iw - vw - 24)[0]
+        out += field(fx, fy, fw, "Nome", "big_buck_bunny", hint="Letras minúsculas, números e _")
+        out += field(fx, fy + 120, half, "Playlist", "animation", select=True)
+        out += field(fx + half + 16, fy + 120, half, "Categoria", "Animation", select=True)
+        out += B(fx, fy + 226, "Baixar vídeo", "download", "primary", 58, 19, fw)
+    rx = v.right - cw
+    out += [panel(rx, v.top, cw, v.bottom - v.top), M(rx + 20, v.top + 30, "Baixados recentemente", 18, "text", 1)]
+    ry = v.top + 60
+    for name, lst, _c, _k, dur, size, img, src, _q in [c for c in CLIPS if c[7] == "YouTube"]:
+        if ry + 78 > v.bottom - 6:
+            break
+        out += thumb(rx + 20, ry + 4, 116, 66, f"{img}.jpg", dur)
+        out += [T(rx + 152, ry + 14, name, 16, "text", 1, cw - 226), T(rx + 152, ry + 38, f"{lst} · {size}", 14, "muted", 0, cw - 226),
+                *iconbtn(rx + cw - 60, ry + 15, "play", 44, "text")]
+        ry += 80
+    return out
+
+
+def source_strip(v: View, x: float, w: float, name: str, img: str, note: str) -> list[Node]:
+    y = v.top
+    out = [panel(x, y, w, 72), *thumb(x + 10, y + 9, 96, 54, f"{img}.jpg"), T(x + 122, y + 14, name, 17, "text", 1, w - 330),
+           T(x + 122, y + 38, note, 15, "muted", 0, w - 330)]
+    bw = button(0, 0, "Trocar vídeo", "film")[1]
+    return out + B(x + w - bw - 14, y + 14, "Trocar vídeo", "film")
+
+
+def edit(v: View) -> list[Node]:
+    out = chrome(v, "Editar vídeo", "Editar vídeo", "Escolha o trecho, ajuste o enquadramento e salve um clipe novo. O original não muda.")
+    cw = round(min(520, max(360, v.w * 0.19)))
+    x, w = v.x, v.right - cw - v.pad - v.x
+    out += source_strip(v, x, w, "caminandes_llamigos", "llama", "nature · 02:30 · 1080p · 25,2 MB")
+    th = 196
+    y = v.top + 72 + v.pad
+    ph = v.bottom - th - v.pad - y
+    out.append(R(x, y, w, ph, "#000000", 8))
+    vh = ph - 62
+    vw = min(w, vh * 16 / 9)
+    vh = vw * 9 / 16
+    vx, vy = x + (w - vw) / 2, y + (ph - 56 - vh) / 2
+    out.append(R(vx, vy, vw, vh, "#000000", 0, img="llama_big.jpg"))
+    kw = vh * 9 / 16
+    kx = vx + vw * 0.42 - kw / 2
+    out += [R(vx, vy, kx - vx, vh, "#000000a6", 0), R(kx + kw, vy, vx + vw - kx - kw, vh, "#000000a6", 0), R(kx, vy, kw, vh, None, 0, ON_VIDEO, 3)]
+    for i in (1, 2):
+        out += [R(kx + kw * i / 3, vy, 1, vh, "#ffffff59", 0), R(kx, vy + vh * i / 3, kw, 1, "#ffffff59", 0)]
+    cy = y + ph - 29
+    out += [I(x + 20, cy - 12, "play", 24, "#ffffff", solid=True), I(x + 60, cy - 12, "volume-2", 24, "#ffffff"),
+            M(x + 102, cy, "00:41 / 02:30", 16, "#ffffff"), I(x + w - 44, cy - 12, "maximize", 24, "#ffffff")]
+    ty = v.bottom - th
+    out += [panel(x, ty, w, th), M(x + 20, ty + 26, "Arraste as alças para marcar o trecho", 16, "text", 1, w - 280)]
+    out.append(M(x + 20, ty + 26, "Trecho: 24 segundos", 16, "acc", 1, w - 40, "right"))
+    tx, tw_, sy, sh = x + 28, w - 56, ty + 54, 84
+    n = max(8, round(tw_ / 128))
+    imgs = ["llama", "penguin", "llama", "llama", "penguin"]
+    for i in range(n):
+        out.append(R(tx + i * tw_ / n, sy, tw_ / n - 2, sh, "raised", 3, img=f"{imgs[i % 5]}.jpg"))
+    a, b = tx + tw_ * 0.24, tx + tw_ * 0.42
+    out += [R(tx, sy, a - tx, sh, "#000000b3", 3), R(b, sy, tx + tw_ - b, sh, "#000000b3", 3), R(a, sy - 3, b - a, sh + 6, None, 6, "acc", 3),
+            R(a - 9, sy - 3, 16, sh + 6, "acc", 5), R(b - 7, sy - 3, 16, sh + 6, "acc", 5), R(a - 2, sy + 26, 2, 32, "onacc", 1),
+            R(b, sy + 26, 2, 32, "onacc", 1), R(tx + tw_ * 0.3, sy - 8, 3, sh + 16, "#ffffff", 1),
+            M(a - 24, sy + sh + 24, "00:36", 15, "acc", 1), M(b - 20, sy + sh + 24, "01:00", 15, "acc", 1),
+            M(tx, sy + sh + 24, "00:00", 14, "muted"), M(tx, sy + sh + 24, "02:30", 14, "muted", 0, tw_, "right")]
+    px, ix, iw = v.right - cw, v.right - cw + 20, cw - 40
+    y = v.top
+    out += [panel(px, y, cw, v.bottom - y), M(ix, y + 30, "Novo clipe", 20, "text", 2), T(ix, y + 64, "Enquadramento", 15, "muted", 1)]
+    ratios = [("Original", 34, 20), ("9:16", 17, 30), ("1:1", 25, 25), ("16:9", 36, 20), ("Livre", 28, 24)]
+    rw = (iw - 4 * 8) / 5
+    for i, (label, rx, ry) in enumerate(ratios):
+        bx = ix + i * (rw + 8)
+        out += [R(bx, y + 90, rw, 74, "soft" if i == 1 else "bg", 6, "acc" if i == 1 else "line", 2 if i == 1 else 1),
+                R(bx + (rw - rx) / 2, y + 100 + (30 - ry) / 2, rx, ry, None, 3, "acc" if i == 1 else "muted", 2),
+                M(bx, y + 149, label, 14, "text" if i == 1 else "muted", 1 if i == 1 else 0, rw, "center")]
+    half = (iw - 12) / 2
+    out += field(ix, y + 184, half, "Início", "00:36") + field(ix + half + 12, y + 184, half, "Fim", "01:00")
+    out += field(ix, y + 276, iw, "Nome", "llama_chase_reel")
+    out += field(ix, y + 368, iw, "Playlist", "shorts", select=True) + field(ix, y + 460, iw, "Categoria", "Shorts", select=True)
+    by = v.bottom - 78
+    out += B(ix, by, "Salvar clipe de 24 s", "check", "primary", 58, 18, iw)
+    if by - 58 > y + 542:
+        out += B(ix, by - 58, "Ver só o trecho", "play", w=iw, h=48)
+    return out
+
+
+def pick(v: View) -> list[Node]:
+    """First step of Editar and 60 segundos: the library, large, one click to choose."""
+    out = chrome(v, "Editar vídeo", "Editar vídeo", "Escolha um vídeo para começar.")
+    x, w, y = v.x, v.right - v.x, v.top
+    uw = button(0, 0, "Enviar arquivo", "upload")[1]
+    out += field(x, y, min(560, w - uw - 20), None, "Buscar por nome", "search", 44, 16, placeholder=True) + B(v.right - uw, y, "Enviar arquivo", "upload")
+    out += chips(x, y + 60, ["Recentes", "animation", "comedy", "fantasy", "nature", "sci_fi", "shorts"], 0, 38, 15)
+    cols = max(4, round(w / 380))
+    card = (w - (cols - 1) * 18) / cols
+    ih = card * 9 / 16
+    top = y + 118
+    videos = [c for c in CLIPS if c[6]]
+    for i, clip in enumerate(videos):
+        cx, cy = x + (i % cols) * (card + 18), top + (i // cols) * (ih + 74)
+        if cy + ih + 58 > v.bottom:
+            break
+        out += thumb(cx, cy, card, ih, f"{clip[6]}.jpg", clip[4], 6, 15)
+        if i == 1:
+            out.append(R(cx, cy, card, ih, None, 6, "acc", 3))
+        out += [T(cx + 2, cy + ih + 9, clip[0], 17, "text", 1, card - 4), T(cx + 2, cy + ih + 33, f"{clip[1]} · {clip[8]} · {clip[5]}", 15, "muted", 0, card - 4)]
+    return out
+
+
+def split60(v: View) -> list[Node]:
+    out = chrome(v, "60 segundos", "60 segundos", "Divida um vídeo longo em partes de 1 minuto para Reels, Shorts e TikTok.")
+    cw = round(min(480, max(340, v.w * 0.18)))
+    x, w = v.x, v.right - cw - v.pad - v.x
+    out += source_strip(v, x, w, "sintel_open_movie", "sintel", "animation · 14:48 · 872p · dá 15 partes")
+    y = v.top + 72 + v.pad
+    out += [panel(x, y, w, v.bottom - y), M(x + 20, y + 30, "Escolha as partes", 18, "text", 1)]
+    label = "Desmarcar todas"
+    out += B(x + w - 20 - tw(label, 16, True) - 36, y + 9, label, None, "quiet", 42, 16)
+    out.append(M(x + 200, y + 30, "14 de 15 marcadas", 16, "muted"))
+    gx, gy, gw, gh = x + 20, y + 62, w - 40, v.bottom - y - 82
+    cols = 3  # The largest cards that still show the 15 parts without scrolling.
+    while True:
+        card = (gw - (cols - 1) * 14) / cols
+        ih = card * 9 / 16
+        rows = -(-15 // cols)
+        if rows * (ih + 62) - 14 <= gh or cols >= 8:
+            break
+        cols += 1
+    imgs = ["sintel", "penguin", "bunny", "squirrel", "bunny_sad", "spring", "agent", "wing_ship", "coffee_run", "llama", "charge", "wing_sky",
+            "coffee_bar", "coffee_wedding", "llama"]
+    for i in range(15):
+        cx, cy = gx + (i % cols) * (card + 14), gy + (i // cols) * (ih + 62)
+        if cy + ih + 44 > v.bottom - 4:
+            break
+        on = i != 3
+        out += thumb(cx, cy, card, ih, f"{imgs[i]}.jpg", "48 s" if i == 14 else "60 s", 6)
+        if not on:
+            out.append(R(cx, cy, card, ih, "scrim", 6))
+        else:
+            out.append(R(cx, cy, card, ih, None, 6, "acc", 2))
+        out += check(cx + 10, cy + 10, on)
+        out += [T(cx + 2, cy + ih + 7, f"Parte {i + 1}", 15, "text" if on else "dim", 1),
+                M(cx, cy + ih + 17, f"{i:02d}:00", 14, "muted", 0, card - 2, "right")]
+    px, ix, iw = v.right - cw, v.right - cw + 20, cw - 40
+    y = v.top
+    out += [panel(px, y, cw, v.bottom - y), M(ix, y + 30, "Novos clipes", 20, "text", 2)]
+    out += field(ix, y + 62, iw, "Nome base", "sintel_parte", hint="sintel_parte_01, sintel_parte_02…")
+    out += field(ix, y + 190, iw, "Playlist", "shorts", select=True) + field(ix, y + 282, iw, "Categoria", "Shorts", select=True)
+    note = "A última parte tem 48 segundos"
+    out += [R(ix, y + 384, iw, 48, "infosoft", 6), I(ix + 14, y + 398, "info", 20, "info"), M(ix + 44, y + 408, note, 15, "text", 0, iw - 58)]
+    return out + B(ix, v.bottom - 78, "Criar 14 clipes", "timer", "primary", 58, 18, iw)
+
+
+def history(v: View) -> list[Node]:
+    out = chrome(v, "Histórico", "Histórico", "Tudo que você baixou, cortou e organizou.")
+    cw = v.aside()
+    x, w = v.x, v.right - cw - v.pad - v.x
+    out += chips(x, v.top + 4, ["Tudo", "Downloads", "Edições", "60 segundos", "Áudios", "Organização"][: 6 if w > 760 else 5], 0, 38, 15)
+    if w > 1040:
+        out += field(x + w - 280, v.top, 280, None, "Buscar", "search", 46, 16, placeholder=True)
+    y = v.top + 62
+    out.append(panel(x, y, w, v.bottom - y))
+    events = [("Hoje", None, None, None), ("sintel_open_movie", "Baixado do YouTube · animation · 179,9 MB", "sintel", "08:20"),
+              ("bunny_butterfly", "Corte de 45 s de big_buck_bunny · animation", "bunny", "08:17"),
+              ("llama_chase_reel", "Corte 9:16 de caminandes_llamigos · shorts", "llama", "08:16"),
+              ("caminandes_audio", "Áudio MP3 de caminandes_llamigos · nature", None, "08:16"),
+              ("*", "6 playlists criadas: animation, comedy, fantasy, nature, sci_fi, shorts", "folder", "08:16"),
+              ("Ontem", None, None, None), ("agent_327_barbershop", "Baixado do YouTube · comedy · 40,2 MB", "agent", "21:09"),
+              ("*", "coffee_run foi para a playlist shorts", "arrow-right", "20:58"),
+              ("wing_it", "Baixado do YouTube · comedy · 62,7 MB", "wing_ship", "20:41"),
+              ("spring_open_movie", "Baixado do YouTube · fantasy · 77,4 MB", "spring", "20:33"),
+              ("charge_open_movie", "Baixado do YouTube · sci_fi · 60,4 MB", "charge", "20:10"),
+              ("coffee_run", "Baixado do YouTube · shorts · 29,1 MB", "coffee_run", "20:02"),
+              ("squirrel_moment", "Corte de 18 s de big_buck_bunny · animation", "squirrel", "19:47"),
+              ("wing_sky_loop", "Corte de 12 s de wing_it · comedy", "wing_sky", "19:40")]
+    ry, first = y + 10, True
+    for name, meta, img, time in events:
+        need = 44 if meta is None else 46 if name == "*" else 82
+        if ry + need > v.bottom - 6:
+            break
+        if meta is None:
+            out.append(M(x + 20, ry + 22, name, 16, "muted", 1))
+        elif name == "*":
+            out += [I(x + 60, ry + 13, img, 18, "dim"), M(x + 142, ry + 22, meta, 15, "muted", 0, w - 260), M(x + 20, ry + 22, time, 14, "dim", 0, w - 40, "right")]
+        else:
+            if first:
+                out += [R(x + 6, ry, w - 12, 78, "soft", 6), handle(x + 6, ry + 18, 42)]
+            out += thumb(x + 22, ry + 8, 108, 61, f"{img}.jpg") if img else audio(x + 22, ry + 8, 108, 61)
+            act = first and w > 700
+            tail = 400 if act else 90
+            out += [T(x + 146, ry + 17, name, 17, "text", 1, w - 160 - tail), T(x + 146, ry + 42, meta, 15, "muted", 0, w - 160 - tail)]
+            if act:
+                bx = x + w - 90 - 268
+                out += B(bx, ry + 18, "Editar", "scissors", h=42, size=15, w=112) + B(bx + 120, ry + 18, "60 s", "timer", h=42, size=15, w=94)
+                out += iconbtn(bx + 222, ry + 17, "ellipsis", 44, "text")
+            out.append(M(x + 20, ry + 39, time, 14, "dim", 0, w - 40, "right"))
+            first = False
+        ry += need
+    return out + clip_panel(v, v.right - cw, v.top, cw)
+
+
+def assistants(v: View) -> list[Node]:
+    out = chrome(v, "Assistentes", "Assistentes", "Peça em uma frase e o seu assistente de IA baixa, corta e organiza os clipes.")
+    full = v.right - v.x
+    cw = min(600, round(full * 0.34))
+    w = min(1500, full - cw - v.pad)
+    x, y = v.x, v.top
+    avail = v.bottom - y
+    out += [panel(x, y, w, min(avail, 568)), M(x + 24, y + 32, "1. Escolha o seu assistente", 18, "text", 1)]
+    names = ["Claude Desktop", "Claude Code", "Cursor", "VS Code", "Outro"]
+    bw = (w - 48 - 4 * 10) / 5
+    for i, name in enumerate(names):
+        bx = x + 24 + i * (bw + 10)
+        out += [R(bx, y + 60, bw, 58, "soft" if i == 0 else "bg", 6, "acc" if i == 0 else "line", 2 if i == 0 else 1),
+                M(bx + 6, y + 89, name, 15, "text" if i == 0 else "muted", 1 if i == 0 else 0, bw - 12, "center")]
+    cy = y + 146
+    out += [M(x + 24, cy + 12, "2. Copie a configuração", 18, "text", 1),
+            M(x + 24, cy + 42, "Cole em Configurações, Desenvolvedor, Editar configuração.", 15, "muted", 0, w - 48)]
+    code = ["{", '  "mcpServers": {', '    "doclip": {', '      "command": "C:\\\\DoClip\\\\doclip-desktop.exe",', '      "args": ["--mcp"]', "    }", "  }", "}"]
+    lh = 25
+    ch = len(code) * lh + 32
+    out.append(R(x + 24, cy + 66, w - 48, ch, "bg", 6, "line"))
+    for i, line in enumerate(code):
+        out.append(T(x + 44 + (len(line) - len(line.lstrip())) * 9, cy + 82 + i * lh, line.strip(), 15, "text", 0, w - 110))
+    out += B(x + w - 24 - 12 - 116, cy + 78, "Copiar", "copy", "primary", 44, 16, 116)
+    y3 = cy + 66 + ch + 26
+    out += [M(x + 24, y3 + 12, "3. Reinicie o assistente e faça um pedido", 18, "text", 1)]
+    if y3 + 48 + 64 < v.bottom:
+        out += [*tag(x + 24, y3 + 40, "Funciona mesmo com o DoClip fechado", "ok", "circle-check", 15, 34)]
+    rx, rw = x + w + v.pad, min(cw, v.right - (x + w + v.pad))
+    sh = 156
+    ah = min(avail - sh - v.pad, 318)
+    out += [panel(rx, y, rw, ah), M(rx + 22, y + 32, "Experimente pedir", 18, "text", 1)]
+    asks = ["Baixe este link na playlist shorts", "Corte de 0:36 a 1:00 em 9:16", "Divida o último vídeo em 60 s", "Renomeie os clipes sem categoria"]
+    qy = y + 60
+    for ask in asks:
+        if qy + 56 > y + ah:
+            break
+        out += [R(rx + 22, qy, rw - 44, 52, "bg", 6, "line"), M(rx + 38, qy + 26, ask, 16, "text", 0, rw - 116), I(rx + rw - 58, qy + 16, "copy", 20, "muted")]
+        qy += 62
+    sy = y + ah + v.pad
+    out += [panel(rx, sy, rw, sh), M(rx + 22, sy + 34, "Acesso por HTTP", 18, "text", 1), *switch(rx + rw - 72, sy + 20, False),
+            T(rx + 22, sy + 62, "Só para assistentes que não abrem programas. Vale apenas neste computador e desliga quando o DoClip fecha.", 15, "muted", 0, rw - 44, lh=23)]
+    return out
+
+
+def setting_row(x: float, y: float, w: float, title: str, desc: str) -> list[Node]:
+    return [T(x, y + 14, title, 17, "text", 1, w), T(x, y + 39, desc, 15, "muted", 0, w)]
+
+
+def settings(v: View) -> list[Node]:
+    out = chrome(v, "Configurações", "Configurações")
+    iw = 216 if v.narrow else 250
+    x, y = v.x, v.top
+    index = [("Aparência", "palette"), ("Conta e segurança", "shield"), ("Pastas e ferramentas", "folder"), ("Atualizações", "download"), ("Relatórios de erro", "bug")]
+    for i, (label, icon) in enumerate(index):
+        if i == 0:
+            out += [R(x, y, iw, 46, "soft", 6), handle(x, y + 8, 30)]
+        out += [I(x + 16, y + 13, icon, 20, "acc" if i == 0 else "muted"), M(x + 48, y + 23, label, 16, "text" if i == 0 else "muted", 1 if i == 0 else 0, iw - 54)]
+        y += 50
+    cx = x + iw + v.pad + 4
+    room = v.right - cx
+    two = room > 1500
+    pw = (room - v.pad) / 2 if two else min(room, 1100)
+
+    def appearance(px: float, py: float) -> float:
+        h = 392
+        ix, w = px + 24, pw - 48
+        out.extend([panel(px, py, pw, h), M(ix, py + 32, "Aparência", 20, "text", 2)])
+        ry = py + 54
+        out.extend(setting_row(ix, ry, w - 250, "Tema", "Também dá para trocar pelo menu do usuário"))
+        seg, sw = segmented(0, 0, ["Escuro", "Claro"], 0)
+        out.extend(segmented(px + pw - 24 - sw, ry + 16, ["Escuro", "Claro"], 0)[0] + [hr(ix, ry + 82, w)])
+        ry += 84
+        out.extend(setting_row(ix, ry, w - 300, "Cor de destaque", "Botões, seleção e player"))
+        for i, color in enumerate(["#1db954", "#3b82f6", "#ef4444", "#f97316", "#ffffff", "#9b72f7"]):
+            bx = px + pw - 24 - (6 - i) * 46 + 8
+            out.append(R(bx, ry + 22, 34, 34, color, 17, "line"))
+            if i == 0:
+                out.extend([R(bx - 4, ry + 18, 42, 42, None, 21, "acc", 2), I(bx + 8, ry + 30, "check", 18, "#04130a", 2.6)])
+        out.append(hr(ix, ry + 82, w))
+        ry += 84
+        out.extend(setting_row(ix, ry, w - 200, "Tamanho do texto", "O DoClip já se ajusta ao monitor"))
+        out.extend(field(px + pw - 24 - 150, ry + 16, 150, None, "100%", None, 46, 16, select=True) + [hr(ix, ry + 82, w)])
+        ry += 84
+        out.extend(setting_row(ix, ry, w - 200, "Idioma", "Vale para o app inteiro"))
+        out.extend(field(px + pw - 24 - 170, ry + 16, 170, None, "Português", None, 46, 16, select=True))
+        return py + h + v.pad
+
+    def account(px: float, py: float) -> float:
+        rows = [("Senha", "Vale para entrar neste computador", "Trocar senha", None), ("Verificação em duas etapas", "Desligada. Peça um código do celular ao entrar", "Ativar", None),
+                ("Códigos de recuperação", "5 disponíveis para quando esquecer a senha", "Gerar novos", None), ("Sair sozinho", "Depois de um tempo sem uso", None, "Nunca"),
+                ("Permitir apagar clipes", "Volta a ficar bloqueado quando o DoClip fecha", None, "switch")]
+        shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 < v.bottom + 4]
+        h = 58 + len(shown) * 80
+        ix, w = px + 24, pw - 48
+        if len(shown) < 1:
+            return py
+        out.extend([panel(px, py, pw, h), M(ix, py + 32, "Conta e segurança", 20, "text", 2)])
+        for i, (title, desc, action, value) in enumerate(shown):
+            ry = py + 50 + i * 80
+            if i:
+                out.append(hr(ix, ry, w))
+            out.extend(setting_row(ix, ry, w - 200, title, desc))
+            if action:
+                bw = button(0, 0, action)[1]
+                out.extend(B(px + pw - 24 - bw, ry + 17, action))
+            elif value == "switch":
+                out.extend(switch(px + pw - 24 - 50, ry + 25, False))
+            else:
+                out.extend(field(px + pw - 24 - 150, ry + 16, 150, None, value or "", None, 46, 16, select=True))
+        return py + h + v.pad
+
+    def extras(px: float, py: float) -> float:
+        rows = [("Pasta dos clipes", "C:\\DoClip\\exports", "Abrir"), ("Ferramentas de vídeo", "yt-dlp e FFmpeg encontrados e atualizados", "Verificar"),
+                ("Atualizações automáticas", "Versão 0.16.0, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
+        shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 < v.bottom + 4]
+        if not shown:
+            return py
+        ix, w = px + 24, pw - 48
+        out.extend([panel(px, py, pw, 58 + len(shown) * 80), M(ix, py + 32, "Programa", 20, "text", 2)])
+        for i, (title, desc, action) in enumerate(shown):
+            ry = py + 50 + i * 80
+            if i:
+                out.append(hr(ix, ry, w))
+            out.extend(setting_row(ix, ry, w - 190, title, desc))
+            bw = button(0, 0, action)[1]
+            out.extend(B(px + pw - 24 - bw, ry + 17, action))
+        return py + 58 + len(shown) * 80 + v.pad
+
+    end = appearance(cx, v.top)
+    if two:
+        extras(cx, end)
+        account(cx + pw + v.pad, v.top)
+    else:
+        account(cx, end)
+    return out
+
+
+def login(v: View) -> list[Node]:
+    lw = min(760, max(560, v.w * 0.38))
+    out = [R(0, 0, v.w, v.h, "bg", 0)]
+    imgs = ["bunny_big", "llama_big", "spring_big", "sintel_big", "agent_big", "wing_ship", "coffee_bar", "penguin", "wing_sky", "coffee_run", "squirrel", "charge"]
+    cols = 3 if v.w > 2200 else 2
+    gw = v.w - lw
+    cw = (gw - 14 * (cols + 1)) / cols
+    ih = cw * 9 / 16
+    k = 0
+    for c in range(cols):
+        y = 14 - (ih * 0.45 if c % 2 else 0)
+        while y < v.h - 14:
+            top, bot = max(y, 14), min(y + ih, v.h - 14)
+            if bot - top > 20:
+                out.append(R(lw + 14 + c * (cw + 14), top, cw, bot - top, "raised", 8, img=f"{imgs[k % 12]}.jpg"))
+            k += 1
+            y += ih + 14
+    fw = 400
+    x, y = (lw - fw) / 2, max(60, v.h / 2 - 300)
+    out += [R(x, y, 52, 52, None, 0, img="logo.png"), T(x, y + 74, "Entre na sua biblioteca", 29, "text", 2),
+            T(x, y + 116, "Seus vídeos ficam só neste computador.", 16, "muted")]
+    out += field(x, y + 166, fw, "Usuário", "demo", "user", 52) + field(x, y + 266, fw, "Senha", "••••••••••••", "lock", 52)
+    out += iconbtn(x + fw - 48, y + 298, "eye", 44)
+    out += check(x, y + 370, True) + [M(x + 36, y + 382, "Lembrar meu usuário", 16, "text")]
+    out += B(x, y + 420, "Entrar", None, "primary", 56, 18, fw)
+    out += [M(x, y + 510, "Criar conta", 16, "acc", 1), M(x, y + 510, "Esqueci a senha", 16, "acc", 1, fw, "right")]
+    return out
+
+
+def dialog(v: View) -> list[Node]:
+    out = library(v)
+    w, h = 680, 656
+    x, y = (v.w - w) / 2, (v.h - h) / 2
+    ix, iw = x + 28, w - 56
+    out += [R(0, 0, v.w, v.h, "scrim", 0), R(x, y, w, h, "card", 10, "line"), M(ix, y + 40, "Editar playlist", 23, "text", 2), *iconbtn(x + w - 64, y + 18, "x", 44)]
+    out += [R(ix, y + 84, 148, 148, "raised", 8, img="cover_animation.jpg"), *B(ix, y + 242, "Trocar capa", "upload", h=42, size=15, w=148)]
+    out += field(ix + 172, y + 80, iw - 172, "Nome", "animation", hint="A pasta no computador muda junto")
+    out += field(ix + 172, y + 200, iw - 172, "Descrição", "Filmes abertos da Blender")
+    out += [hr(ix, y + 328, iw), T(ix, y + 346, "Mover os 4 clipes para outra playlist", 17, "text", 1)]
+    mw = button(0, 0, "Mover", "arrow-right", h=48)[1]
+    out += field(ix, y + 378, iw - mw - 12, None, "Escolha a playlist", placeholder=True, select=True) + B(ix + iw - mw, y + 378, "Mover", "arrow-right", h=48)
+    out += [hr(ix, y + 450, iw), T(ix, y + 468, "Apagar playlist", 17, "text", 1),
+            T(ix, y + 494, "Você escolhe antes se os clipes vão junto ou não.", 15, "muted", 0, iw - 150)]
+    dw = button(0, 0, "Apagar", "trash-2", "danger")[1]
+    out += B(ix + iw - dw, y + 468, "Apagar", "trash-2", "danger")
+    out.append(hr(x, y + h - 88, w))
+    sw = button(0, 0, "Salvar", None, "primary", 50)[1] + 30
+    out += B(ix + iw - sw, y + h - 69, "Salvar", None, "primary", 50, 17, sw) + B(ix + iw - sw - 130, y + h - 69, "Cancelar", None, "quiet", 50, 17, 118)
+    return out
+
+
+SCREENS = [("01-biblioteca", library), ("02-baixar", download), ("03-editar-escolher", pick), ("03-editar-video", edit), ("04-60-segundos", split60), ("05-historico", history),
+           ("06-assistentes", assistants), ("07-configuracoes", settings), ("08-entrar", login), ("09-editar-playlist", dialog)]
+__all__ = ["C", "SCREENS", "View", "fit"]
