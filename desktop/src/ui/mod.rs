@@ -1564,11 +1564,22 @@ impl DoClipApp {
                             return false;
                         }
                         if ended {
-                            if let Some((loop_start, _)) = app.loop_window(cx) {
-                                app.start_live_video_stream(loop_start, window, cx);
-                                return false;
+                            let frames = app.session_mut().live_seq;
+                            let loop_start = app.loop_window(cx).map(|(start, _)| start);
+                            match after_stream_end(frames, start_secs, loop_start) {
+                                StreamEnd::Repeat(start) => {
+                                    app.start_live_video_stream(start, window, cx);
+                                }
+                                StreamEnd::Stop => app.session_mut().stop_stream(),
+                                StreamEnd::Unplayable => {
+                                    app.session_mut().stop_stream();
+                                    app.toast_error(
+                                        "This video could not be played. The file may be damaged or in a format FFmpeg does not support.",
+                                        window,
+                                        cx,
+                                    );
+                                }
                             }
-                            app.session_mut().stop_stream();
                             cx.notify();
                             return false;
                         }
@@ -2367,6 +2378,25 @@ impl DoClipApp {
     }
 }
 
+/// What to do when the decoder has no more frames.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum StreamEnd {
+    Repeat(f64),
+    Stop,
+    Unplayable,
+}
+
+/// A stream that ends without a single frame is not repeated, or an undecodable video would start
+/// FFmpeg again many times per second. Starting at the very end of a good video shows none either.
+fn after_stream_end(frames: u64, start_secs: f64, loop_start: Option<f64>) -> StreamEnd {
+    match loop_start {
+        Some(start) if frames > 0 => StreamEnd::Repeat(start),
+        Some(_) => StreamEnd::Unplayable,
+        None if frames == 0 && start_secs < 0.5 => StreamEnd::Unplayable,
+        None => StreamEnd::Stop,
+    }
+}
+
 impl Render for DoClipApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Keep responsive layout synchronized with live viewport resize
@@ -2691,5 +2721,19 @@ impl Render for DoClipApp {
             .when_some(self.active_modal.clone(), |el, modal| {
                 el.child(render_active_modal(self, &modal, cx))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_stream_that_showed_something_is_repeated() {
+        assert_eq!(after_stream_end(30, 5.0, Some(5.0)), StreamEnd::Repeat(5.0));
+        assert_eq!(after_stream_end(0, 5.0, Some(5.0)), StreamEnd::Unplayable);
+        assert_eq!(after_stream_end(0, 0.0, None), StreamEnd::Unplayable);
+        assert_eq!(after_stream_end(0, 59.9, None), StreamEnd::Stop);
+        assert_eq!(after_stream_end(900, 0.0, None), StreamEnd::Stop);
     }
 }
