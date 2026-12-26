@@ -9,8 +9,8 @@ streaming are treated seriously.
 
 | Version | Supported |
 | :--- | :---: |
-| Latest `1.x` minor | ✅ |
-| Older `1.x` minors | ❌ |
+| Latest release | ✅ |
+| Older releases | ❌ |
 
 Please upgrade to the latest release before reporting an issue.
 
@@ -40,7 +40,15 @@ This is an open-source personal project maintained on a best-effort basis with n
 
 ## Security Practices in DoClip
 
-- All external subprocesses pass arguments directly via `std::process::Command::arg` (never via shell interpolation).
+- Media tools, links and files are opened with separate arguments, never through a shell. The only scripts are the
+  PowerShell helpers that replace the running executable during an update.
+- Programs that come with Windows (`curl`, `powershell`, `explorer`) are started by their full path, so a file with the
+  same name beside DoClip is never run. `gh` is searched in `PATH`, skipping the app folder and the current folder.
+- `yt-dlp`, `ffmpeg` and `ffprobe` come from the path chosen in Settings, then `PATH`, then the folder DoClip manages
+  and the usual install locations. The app folder is not searched.
+- Updates and the `yt-dlp` installed from Settings are checked against the SHA-256 published with their release before
+  they replace anything. Release binaries are not signed yet.
+- Builds found on disk are only offered from `DOCLIP_UPDATE_DIR` or a source checkout, never from the folder of the app.
 - Vault folder names are normalized strictly to lowercase ASCII `snake_case` inside `exports/`.
 - Asset names are sanitized, restricted to 4–128 characters, and checked for global uniqueness.
 - Passwords are stored using PBKDF2-HMAC-SHA256 (`ring`).
