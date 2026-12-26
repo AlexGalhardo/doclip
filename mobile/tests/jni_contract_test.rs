@@ -138,3 +138,87 @@ fn the_download_engine_uses_the_zip_reader_covered_by_the_jvm_test() {
     assert!(ENGINE.contains("ZipModes.read("));
     assert!(!ENGINE.contains("readZipCentralUnixModes"));
 }
+
+/// Body of the method that cuts without re-encoding.
+fn mux_segment() -> &'static str {
+    ACTIVITY
+        .split_once("double muxSegment(")
+        .and_then(|(_, rest)| rest.split_once("extractor.release();"))
+        .map(|(body, _)| body)
+        .expect("muxSegment in DoClipActivity")
+}
+
+#[test]
+fn cuts_are_rebased_to_the_keyframe_instead_of_the_requested_time() {
+    let body = mux_segment();
+    assert!(body.contains("seekToSegmentStart(extractor, videoTrack, startUs)"));
+    assert!(body.contains("pts >= baseUs"));
+    assert!(!body.contains("pts >= startUs"));
+}
+
+#[test]
+fn cuts_keep_the_rotation_of_the_source() {
+    let body = mux_segment();
+    let hint = body
+        .find("muxer.setOrientationHint(")
+        .expect("orientation hint");
+    let start = body.find("muxer.start()").expect("muxer start");
+    assert!(hint < start, "MediaMuxer rejects it once started");
+}
+
+#[test]
+fn imports_are_classified_by_content_and_only_mp3_audio_is_accepted() {
+    let (_, import) = ACTIVITY
+        .split_once("private void copyAndProbeVideo(")
+        .expect("import method");
+    let refusal = import
+        .find(r#"!hasVideo && !(toLibrary && "audio/mpeg".equals(mime))"#)
+        .expect("refusal of other audio");
+    let delivery = import.find("onVideoPicked(").expect("delivery to Rust");
+    assert!(refusal < delivery);
+}
+
+/// The Android font shows an empty box for many symbols, so icons are drawn, never written.
+#[test]
+fn no_icon_is_written_as_a_text_character() {
+    const PUNCTUATION: &str = "·×–—…";
+    for (number, line) in UI.lines().enumerate() {
+        if let Some(symbol) = line
+            .chars()
+            .find(|c| !c.is_ascii() && !c.is_alphabetic() && !PUNCTUATION.contains(*c))
+        {
+            panic!("ui/app.slint:{}: draw {symbol:?} as a glyph", number + 1);
+        }
+    }
+}
+
+#[test]
+fn posters_skip_the_opening_frame_and_fall_back_to_it() {
+    assert!(THUMBNAILS.contains("POSTER_MIN_US = 1_000_000L;"));
+    assert!(THUMBNAILS.contains("POSTER_MAX_US = 30_000_000L;"));
+    assert!(THUMBNAILS.contains(": posterTimeUs(durationUs);"));
+    assert!(THUMBNAILS.contains("save(retriever, 0, width, cached)"));
+}
+
+#[test]
+fn names_sent_by_a_pc_never_reach_the_file_system_unchecked() {
+    let (_, download) = ACTIVITY
+        .split_once("public void remoteDownload(")
+        .expect("LAN download");
+    assert!(download.contains("File localFile = freeFile(dir, fileName);"));
+    assert!(!ACTIVITY.contains("new File(dir, fileName);\n                HttpURLConnection"));
+    let (_, helper) = ACTIVITY
+        .split_once("private static File freeFile(")
+        .expect("name check");
+    assert!(helper.contains("LocalYtDlpEngine.sanitizeStem(base)"));
+}
+
+#[test]
+fn a_yt_dlp_update_must_run_before_it_replaces_the_working_copy() {
+    let (_, update) = ENGINE
+        .split_once("static void updateYtDlp(")
+        .expect("update method");
+    let check = update.find("ver.exitCode != 0").expect("exit code check");
+    let install = update.find("installYtDlp(").expect("installation");
+    assert!(check < install);
+}
