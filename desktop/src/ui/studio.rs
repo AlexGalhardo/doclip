@@ -592,7 +592,11 @@ pub(crate) fn render_transport(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> 
         .py_1p5()
         .child(
             control_chip("studio-play-pause", white)
-                .child(if preview.playing { "⏸" } else { "▶" })
+                .child(Icon::new(if preview.playing {
+                    IconName::Pause
+                } else {
+                    IconName::Play
+                }))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_video_play_pause(window, cx);
                 })),
@@ -630,7 +634,7 @@ pub(crate) fn render_transport(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> 
         })
         .child(
             control_chip("studio-folder", white)
-                .child("📁")
+                .child(Icon::new(IconName::FolderOpen))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Err(err) = reveal_in_explorer(&reveal_path) {
                         this.toast_error(err, window, cx);
@@ -639,7 +643,7 @@ pub(crate) fn render_transport(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> 
         )
         .child(
             control_chip("studio-external", white)
-                .child("↗")
+                .child(Icon::new(IconName::ExternalLink))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Err(err) = open_in_native_player(&path) {
                         this.toast_error(err, window, cx);

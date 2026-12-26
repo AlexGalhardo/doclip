@@ -415,7 +415,11 @@ pub(crate) fn render_video_window(
                 .pt_1p5()
                 .child(
                     control_chip("mini-play-pause", theme.foreground)
-                        .child(if mini.playing { "⏸" } else { "▶" })
+                        .child(Icon::new(if mini.playing {
+                            IconName::Pause
+                        } else {
+                            IconName::Play
+                        }))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_session_play_pause(window, cx);
                         })),
