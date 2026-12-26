@@ -166,10 +166,18 @@ export const PLAYLIST_COVER_MIN_DIM = 256;
 export const PLAYLIST_COVER_MAX_DIM = 4096;
 export const PLAYLIST_COVER_MAX_ASPECT_RATIO = 1.5;
 
+const _coverUploads = new Map<number, number>();
+
+/** Call after uploading a cover, so that `vaultCoverUrl` stops pointing at the previous image. */
+export function markCoverChanged(vaultId: number): void {
+    _coverUploads.set(vaultId, (_coverUploads.get(vaultId) ?? 0) + 1);
+}
+
 export function vaultCoverUrl(vault: VaultFolder): string | null {
     if (!vault.cover_image_path) return null;
     const v = encodeURIComponent(vault.updated_at || vault.cover_image_path);
-    return `/vault-cover/${vault.id}?v=${v}`;
+    // `updated_at` only has minute precision: two uploads in the same minute look the same.
+    return `/vault-cover/${vault.id}?v=${v}&n=${_coverUploads.get(vault.id) ?? 0}`;
 }
 
 export async function validateCoverImageFile(file: File): Promise<string | null> {

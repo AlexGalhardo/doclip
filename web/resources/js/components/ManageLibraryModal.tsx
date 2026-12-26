@@ -8,6 +8,7 @@ import {
     VaultFolder,
     formatBytes,
     keepSelectedId,
+    markCoverChanged,
     pushToast,
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
@@ -157,6 +158,7 @@ function ManageLibraryDialog({
                 pushToast("error", data.error || "Failed to upload cover image.");
                 return;
             }
+            markCoverChanged(currentVault.id);
             pushToast(
                 "success",
                 `Cover imported (${data.width}×${data.height} .${data.format}) for '${currentVault.name}'.`
