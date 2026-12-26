@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use app::domain::{MediaAsset, VaultFolder, VaultSnapshot};
 use app::services::backend::DesktopBackend;
-use app::store::{self, NewAssetRecord};
+use app::store::{self, NewAssetRecord, VaultDeleteMode};
 use laravel::Application;
 
 /// A booted backend, plus direct access to the store calls the desktop app does not wrap.
@@ -222,6 +222,52 @@ fn a_rename_blocked_by_an_open_file_changes_nothing() {
     assert_eq!(vault_of(&snap, parent.id).name, "clips");
     assert_eq!(vault_of(&snap, child.id).name, "clips/gta6");
     assert_clip_in(&asset_of(&snap, id), Path::new(&child.folder_path), 200);
+}
+
+#[test]
+fn a_parent_with_subfolders_cannot_be_deleted() {
+    let lib = Library::new();
+    let parent = lib.vault("clips", None);
+    let child = lib.vault("gta6", Some(parent.id));
+    let other = lib.vault("other", None);
+    let in_parent = lib.clip(&parent, "parent_clip", 100);
+    let in_child = lib.clip(&child, "child_clip", 200);
+
+    for mode in [
+        VaultDeleteMode::AlsoRemoveDiskFiles,
+        VaultDeleteMode::DatabaseOnly,
+    ] {
+        let err = lib
+            .backend
+            .delete_vault(parent.id, mode)
+            .expect_err("refused");
+        assert!(err.contains("1 subfolder"), "{err}");
+        assert!(
+            lib.backend
+                .delete_vault_with_transfer(parent.id, Some(other.id), mode)
+                .is_err()
+        );
+    }
+
+    let snap = lib.snapshot();
+    assert_eq!(asset_of(&snap, in_parent).vault_id, parent.id);
+    assert_clip_in(
+        &asset_of(&snap, in_parent),
+        Path::new(&parent.folder_path),
+        100,
+    );
+    assert_clip_in(
+        &asset_of(&snap, in_child),
+        Path::new(&child.folder_path),
+        200,
+    );
+
+    for id in [child.id, parent.id] {
+        lib.backend
+            .delete_vault(id, VaultDeleteMode::AlsoRemoveDiskFiles)
+            .expect("delete once empty of subfolders");
+    }
+    assert!(!Path::new(&parent.folder_path).exists());
 }
 
 /// Just the header the cover check reads: a 512x512 PNG.
