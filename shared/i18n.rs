@@ -1503,6 +1503,369 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Ingresa tu contraseña o código de 6 dígitos para desactivar"
         }
 
+        // Desktop interface of design/v2.
+        (Lang::En, "ui.download") => "Download",
+        (Lang::Pt, "ui.download") => "Baixar",
+        (Lang::Es, "ui.download") => "Descargar",
+
+        (Lang::En, "ui.send_file") => "Send file",
+        (Lang::Pt, "ui.send_file") => "Enviar arquivo",
+        (Lang::Es, "ui.send_file") => "Enviar archivo",
+
+        (Lang::En, "ui.more") => "More actions",
+        (Lang::Pt, "ui.more") => "Mais ações",
+        (Lang::Es, "ui.more") => "Más acciones",
+
+        (Lang::En, "ui.link.hint") => "Paste a link from YouTube, X, Reddit, Instagram or TikTok",
+        (Lang::Pt, "ui.link.hint") => "Cole um link do YouTube, X, Reddit, Instagram ou TikTok",
+        (Lang::Es, "ui.link.hint") => "Pega un enlace de YouTube, X, Reddit, Instagram o TikTok",
+
+        (Lang::En, "ui.link.unknown") => {
+            "This link is not from YouTube, X, Reddit, Instagram or TikTok."
+        }
+        (Lang::Pt, "ui.link.unknown") => {
+            "Este link não é do YouTube, X, Reddit, Instagram nem TikTok."
+        }
+        (Lang::Es, "ui.link.unknown") => {
+            "Este enlace no es de YouTube, X, Reddit, Instagram ni TikTok."
+        }
+
+        (Lang::En, "ui.lib.all") => "All",
+        (Lang::Pt, "ui.lib.all") => "Todas",
+        (Lang::Es, "ui.lib.all") => "Todas",
+
+        (Lang::En, "ui.lib.categories") => "Categories",
+        (Lang::Pt, "ui.lib.categories") => "Categorias",
+        (Lang::Es, "ui.lib.categories") => "Categorías",
+
+        (Lang::En, "ui.lib.new_playlist") => "New playlist",
+        (Lang::Pt, "ui.lib.new_playlist") => "Nova playlist",
+        (Lang::Es, "ui.lib.new_playlist") => "Nueva lista",
+
+        (Lang::En, "ui.lib.new_category") => "New category",
+        (Lang::Pt, "ui.lib.new_category") => "Nova categoria",
+        (Lang::Es, "ui.lib.new_category") => "Nueva categoría",
+
+        (Lang::En, "ui.lib.manage") => "Manage playlists and categories",
+        (Lang::Pt, "ui.lib.manage") => "Organizar playlists e categorias",
+        (Lang::Es, "ui.lib.manage") => "Organizar listas y categorías",
+
+        (Lang::En, "ui.lib.playlist_actions") => "Playlist actions",
+        (Lang::Pt, "ui.lib.playlist_actions") => "Ações da playlist",
+        (Lang::Es, "ui.lib.playlist_actions") => "Acciones de la lista",
+
+        (Lang::En, "ui.lib.edit_playlist") => "Edit playlist",
+        (Lang::Pt, "ui.lib.edit_playlist") => "Editar playlist",
+        (Lang::Es, "ui.lib.edit_playlist") => "Editar lista",
+
+        (Lang::En, "ui.lib.change_cover") => "Change cover",
+        (Lang::Pt, "ui.lib.change_cover") => "Trocar capa",
+        (Lang::Es, "ui.lib.change_cover") => "Cambiar portada",
+
+        (Lang::En, "ui.lib.remove_cover") => "Remove cover",
+        (Lang::Pt, "ui.lib.remove_cover") => "Remover capa",
+        (Lang::Es, "ui.lib.remove_cover") => "Quitar portada",
+
+        (Lang::En, "ui.lib.scan_folder") => "Import files added to the folder",
+        (Lang::Pt, "ui.lib.scan_folder") => "Importar arquivos colocados na pasta",
+        (Lang::Es, "ui.lib.scan_folder") => "Importar archivos añadidos a la carpeta",
+
+        (Lang::En, "ui.lib.copy_folder_path") => "Copy folder path",
+        (Lang::Pt, "ui.lib.copy_folder_path") => "Copiar caminho da pasta",
+        (Lang::Es, "ui.lib.copy_folder_path") => "Copiar ruta de la carpeta",
+
+        (Lang::En, "ui.lib.move_or_delete") => "Move clips or delete",
+        (Lang::Pt, "ui.lib.move_or_delete") => "Mover clipes ou apagar",
+        (Lang::Es, "ui.lib.move_or_delete") => "Mover clips o eliminar",
+
+        (Lang::En, "ui.lib.delete_playlist") => "Delete playlist",
+        (Lang::Pt, "ui.lib.delete_playlist") => "Apagar playlist",
+        (Lang::Es, "ui.lib.delete_playlist") => "Eliminar lista",
+
+        (Lang::En, "ui.lib.manage_category") => "Rename or delete category",
+        (Lang::Pt, "ui.lib.manage_category") => "Renomear ou apagar categoria",
+        (Lang::Es, "ui.lib.manage_category") => "Renombrar o eliminar categoría",
+
+        (Lang::En, "ui.lib.clips_one") => "{n} clip",
+        (Lang::Pt, "ui.lib.clips_one") => "{n} clipe",
+        (Lang::Es, "ui.lib.clips_one") => "{n} clip",
+
+        (Lang::En, "ui.lib.clips_many") => "{n} clips",
+        (Lang::Pt, "ui.lib.clips_many") => "{n} clipes",
+        (Lang::Es, "ui.lib.clips_many") => "{n} clips",
+
+        (Lang::En, "ui.lib.videos_one") => "{n} video",
+        (Lang::Pt, "ui.lib.videos_one") => "{n} vídeo",
+        (Lang::Es, "ui.lib.videos_one") => "{n} video",
+
+        (Lang::En, "ui.lib.videos_many") => "{n} videos",
+        (Lang::Pt, "ui.lib.videos_many") => "{n} vídeos",
+        (Lang::Es, "ui.lib.videos_many") => "{n} videos",
+
+        (Lang::En, "ui.lib.audios_one") => "{n} audio",
+        (Lang::Pt, "ui.lib.audios_one") => "{n} áudio",
+        (Lang::Es, "ui.lib.audios_one") => "{n} audio",
+
+        (Lang::En, "ui.lib.audios_many") => "{n} audios",
+        (Lang::Pt, "ui.lib.audios_many") => "{n} áudios",
+        (Lang::Es, "ui.lib.audios_many") => "{n} audios",
+
+        (Lang::En, "ui.lib.free_one") => "Free up space on {n} clip",
+        (Lang::Pt, "ui.lib.free_one") => "Libere espaço em {n} clipe",
+        (Lang::Es, "ui.lib.free_one") => "Libera espacio en {n} clip",
+
+        (Lang::En, "ui.lib.free_many") => "Free up space on {n} clips",
+        (Lang::Pt, "ui.lib.free_many") => "Libere espaço em {n} clipes",
+        (Lang::Es, "ui.lib.free_many") => "Libera espacio en {n} clips",
+
+        (Lang::En, "ui.lib.all_compressed") => "Every clip here is compressed",
+        (Lang::Pt, "ui.lib.all_compressed") => "Todos os clipes daqui estão comprimidos",
+        (Lang::Es, "ui.lib.all_compressed") => "Todos los clips de aquí están comprimidos",
+
+        (Lang::En, "ui.lib.compress") => "Compress",
+        (Lang::Pt, "ui.lib.compress") => "Comprimir",
+        (Lang::Es, "ui.lib.compress") => "Comprimir",
+
+        (Lang::En, "ui.lib.compressing") => "Compressing…",
+        (Lang::Pt, "ui.lib.compressing") => "Comprimindo…",
+        (Lang::Es, "ui.lib.compressing") => "Comprimiendo…",
+
+        (Lang::En, "ui.lib.play") => "Play",
+        (Lang::Pt, "ui.lib.play") => "Tocar",
+        (Lang::Es, "ui.lib.play") => "Reproducir",
+
+        (Lang::En, "ui.lib.pause") => "Pause",
+        (Lang::Pt, "ui.lib.pause") => "Pausar",
+        (Lang::Es, "ui.lib.pause") => "Pausar",
+
+        (Lang::En, "ui.lib.search") => "Search by name",
+        (Lang::Pt, "ui.lib.search") => "Buscar por nome",
+        (Lang::Es, "ui.lib.search") => "Buscar por nombre",
+
+        (Lang::En, "ui.lib.tab_all") => "All",
+        (Lang::Pt, "ui.lib.tab_all") => "Tudo",
+        (Lang::Es, "ui.lib.tab_all") => "Todo",
+
+        (Lang::En, "ui.lib.tab_videos") => "Videos",
+        (Lang::Pt, "ui.lib.tab_videos") => "Vídeos",
+        (Lang::Es, "ui.lib.tab_videos") => "Videos",
+
+        (Lang::En, "ui.lib.tab_audios") => "Audios",
+        (Lang::Pt, "ui.lib.tab_audios") => "Áudios",
+        (Lang::Es, "ui.lib.tab_audios") => "Audios",
+
+        (Lang::En, "ui.lib.category_filter") => "Category: {name}",
+        (Lang::Pt, "ui.lib.category_filter") => "Categoria: {name}",
+        (Lang::Es, "ui.lib.category_filter") => "Categoría: {name}",
+
+        (Lang::En, "ui.lib.clear_filter") => "Clear this filter",
+        (Lang::Pt, "ui.lib.clear_filter") => "Tirar este filtro",
+        (Lang::Es, "ui.lib.clear_filter") => "Quitar este filtro",
+
+        (Lang::En, "ui.lib.empty") => "No clips yet",
+        (Lang::Pt, "ui.lib.empty") => "Ainda não há clipes",
+        (Lang::Es, "ui.lib.empty") => "Todavía no hay clips",
+
+        (Lang::En, "ui.lib.empty_hint") => "Paste a link above or send a file.",
+        (Lang::Pt, "ui.lib.empty_hint") => "Cole um link acima ou envie um arquivo.",
+        (Lang::Es, "ui.lib.empty_hint") => "Pega un enlace arriba o envía un archivo.",
+
+        (Lang::En, "ui.lib.empty_playlist") => "This playlist is empty",
+        (Lang::Pt, "ui.lib.empty_playlist") => "Esta playlist está vazia",
+        (Lang::Es, "ui.lib.empty_playlist") => "Esta lista está vacía",
+
+        (Lang::En, "ui.lib.no_match") => "Nothing matches your search",
+        (Lang::Pt, "ui.lib.no_match") => "Nada corresponde à sua busca",
+        (Lang::Es, "ui.lib.no_match") => "Nada coincide con tu búsqueda",
+
+        (Lang::En, "ui.lib.no_clip") => "Choose a clip to see it here",
+        (Lang::Pt, "ui.lib.no_clip") => "Escolha um clipe para ver aqui",
+        (Lang::Es, "ui.lib.no_clip") => "Elige un clip para verlo aquí",
+
+        (Lang::En, "ui.col.name") => "Name",
+        (Lang::Pt, "ui.col.name") => "Nome",
+        (Lang::Es, "ui.col.name") => "Nombre",
+
+        (Lang::En, "ui.col.source") => "Source",
+        (Lang::Pt, "ui.col.source") => "Origem",
+        (Lang::Es, "ui.col.source") => "Origen",
+
+        (Lang::En, "ui.col.category") => "Category",
+        (Lang::Pt, "ui.col.category") => "Categoria",
+        (Lang::Es, "ui.col.category") => "Categoría",
+
+        (Lang::En, "ui.col.duration") => "Length",
+        (Lang::Pt, "ui.col.duration") => "Duração",
+        (Lang::Es, "ui.col.duration") => "Duración",
+
+        (Lang::En, "ui.col.size") => "Size",
+        (Lang::Pt, "ui.col.size") => "Tamanho",
+        (Lang::Es, "ui.col.size") => "Tamaño",
+
+        (Lang::En, "ui.col.quality") => "Quality",
+        (Lang::Pt, "ui.col.quality") => "Qualidade",
+        (Lang::Es, "ui.col.quality") => "Calidad",
+
+        (Lang::En, "ui.source.upload") => "File",
+        (Lang::Pt, "ui.source.upload") => "Arquivo",
+        (Lang::Es, "ui.source.upload") => "Archivo",
+
+        (Lang::En, "ui.source.cut") => "Cut",
+        (Lang::Pt, "ui.source.cut") => "Corte",
+        (Lang::Es, "ui.source.cut") => "Corte",
+
+        (Lang::En, "ui.source.split") => "60 s",
+        (Lang::Pt, "ui.source.split") => "60 s",
+        (Lang::Es, "ui.source.split") => "60 s",
+
+        (Lang::En, "ui.source.audio") => "Audio",
+        (Lang::Pt, "ui.source.audio") => "Áudio",
+        (Lang::Es, "ui.source.audio") => "Audio",
+
+        (Lang::En, "ui.clip.actions") => "Clip actions",
+        (Lang::Pt, "ui.clip.actions") => "Ações do clipe",
+        (Lang::Es, "ui.clip.actions") => "Acciones del clip",
+
+        (Lang::En, "ui.clip.rename") => "Rename or move",
+        (Lang::Pt, "ui.clip.rename") => "Renomear ou mover",
+        (Lang::Es, "ui.clip.rename") => "Renombrar o mover",
+
+        (Lang::En, "ui.clip.edit") => "Edit",
+        (Lang::Pt, "ui.clip.edit") => "Editar",
+        (Lang::Es, "ui.clip.edit") => "Editar",
+
+        (Lang::En, "ui.clip.edit_video") => "Edit video",
+        (Lang::Pt, "ui.clip.edit_video") => "Editar vídeo",
+        (Lang::Es, "ui.clip.edit_video") => "Editar video",
+
+        (Lang::En, "ui.clip.split") => "Cut into 60 s",
+        (Lang::Pt, "ui.clip.split") => "Cortar em 60 s",
+        (Lang::Es, "ui.clip.split") => "Cortar en 60 s",
+
+        (Lang::En, "ui.clip.save_mp3") => "Save MP3",
+        (Lang::Pt, "ui.clip.save_mp3") => "Salvar MP3",
+        (Lang::Es, "ui.clip.save_mp3") => "Guardar MP3",
+
+        (Lang::En, "ui.clip.saving_mp3") => "Saving MP3…",
+        (Lang::Pt, "ui.clip.saving_mp3") => "Salvando MP3…",
+        (Lang::Es, "ui.clip.saving_mp3") => "Guardando MP3…",
+
+        (Lang::En, "ui.clip.open_folder") => "Open folder",
+        (Lang::Pt, "ui.clip.open_folder") => "Abrir pasta",
+        (Lang::Es, "ui.clip.open_folder") => "Abrir carpeta",
+
+        (Lang::En, "ui.clip.copy_path") => "Copy file path",
+        (Lang::Pt, "ui.clip.copy_path") => "Copiar caminho do arquivo",
+        (Lang::Es, "ui.clip.copy_path") => "Copiar ruta del archivo",
+
+        (Lang::En, "ui.clip.copy_link") => "Copy link",
+        (Lang::Pt, "ui.clip.copy_link") => "Copiar link",
+        (Lang::Es, "ui.clip.copy_link") => "Copiar enlace",
+
+        (Lang::En, "ui.clip.path_copied") => "Path copied.",
+        (Lang::Pt, "ui.clip.path_copied") => "Caminho copiado.",
+        (Lang::Es, "ui.clip.path_copied") => "Ruta copiada.",
+
+        (Lang::En, "ui.clip.link_copied") => "Link copied.",
+        (Lang::Pt, "ui.clip.link_copied") => "Link copiado.",
+        (Lang::Es, "ui.clip.link_copied") => "Enlace copiado.",
+
+        (Lang::En, "ui.clip.delete") => "Delete clip",
+        (Lang::Pt, "ui.clip.delete") => "Apagar clipe",
+        (Lang::Es, "ui.clip.delete") => "Eliminar clip",
+
+        (Lang::En, "ui.clip.added") => "added {date}",
+        (Lang::Pt, "ui.clip.added") => "adicionado em {date}",
+        (Lang::Es, "ui.clip.added") => "añadido el {date}",
+
+        (Lang::En, "ui.clip.playlist") => "Playlist",
+        (Lang::Pt, "ui.clip.playlist") => "Playlist",
+        (Lang::Es, "ui.clip.playlist") => "Lista",
+
+        (Lang::En, "ui.clip.file") => "File",
+        (Lang::Pt, "ui.clip.file") => "Arquivo",
+        (Lang::Es, "ui.clip.file") => "Archivo",
+
+        (Lang::En, "ui.clip.move_playlist") => "Move to another playlist",
+        (Lang::Pt, "ui.clip.move_playlist") => "Mover para outra playlist",
+        (Lang::Es, "ui.clip.move_playlist") => "Mover a otra lista",
+
+        (Lang::En, "ui.clip.change_category") => "Change category",
+        (Lang::Pt, "ui.clip.change_category") => "Trocar categoria",
+        (Lang::Es, "ui.clip.change_category") => "Cambiar categoría",
+
+        (Lang::En, "ui.clip.moved") => "Clip moved.",
+        (Lang::Pt, "ui.clip.moved") => "Clipe movido.",
+        (Lang::Es, "ui.clip.moved") => "Clip movido.",
+
+        (Lang::En, "ui.clip.compressed") => "Compressed",
+        (Lang::Pt, "ui.clip.compressed") => "Comprimido",
+        (Lang::Es, "ui.clip.compressed") => "Comprimido",
+
+        (Lang::En, "ui.player.previous") => "Previous clip",
+        (Lang::Pt, "ui.player.previous") => "Clipe anterior",
+        (Lang::Es, "ui.player.previous") => "Clip anterior",
+
+        (Lang::En, "ui.player.next") => "Next clip",
+        (Lang::Pt, "ui.player.next") => "Próximo clipe",
+        (Lang::Es, "ui.player.next") => "Clip siguiente",
+
+        (Lang::En, "ui.player.restart") => "Start again",
+        (Lang::Pt, "ui.player.restart") => "Voltar ao início",
+        (Lang::Es, "ui.player.restart") => "Volver al inicio",
+
+        (Lang::En, "ui.player.speed") => "Playback speed",
+        (Lang::Pt, "ui.player.speed") => "Velocidade",
+        (Lang::Es, "ui.player.speed") => "Velocidad",
+
+        (Lang::En, "ui.player.external") => "Open in another player",
+        (Lang::Pt, "ui.player.external") => "Abrir em outro player",
+        (Lang::Es, "ui.player.external") => "Abrir en otro reproductor",
+
+        (Lang::En, "ui.pick.cover") => "Choose a cover (square, 512×512 is best)",
+        (Lang::Pt, "ui.pick.cover") => "Escolha a capa (quadrada, de preferência 512×512)",
+        (Lang::Es, "ui.pick.cover") => "Elige la portada (cuadrada, mejor 512×512)",
+
+        (Lang::En, "ui.pick.media") => "Choose a video or audio file (up to 2 hours)",
+        (Lang::Pt, "ui.pick.media") => "Escolha um vídeo ou áudio (até 2 horas)",
+        (Lang::Es, "ui.pick.media") => "Elige un video o audio (hasta 2 horas)",
+
+        (Lang::En, "ui.toast.cover_saved") => "Cover updated.",
+        (Lang::Pt, "ui.toast.cover_saved") => "Capa atualizada.",
+        (Lang::Es, "ui.toast.cover_saved") => "Portada actualizada.",
+
+        (Lang::En, "ui.toast.cover_removed") => "Cover removed.",
+        (Lang::Pt, "ui.toast.cover_removed") => "Capa removida.",
+        (Lang::Es, "ui.toast.cover_removed") => "Portada eliminada.",
+
+        (Lang::En, "ui.toast.upload_running") => "A file is already being sent.",
+        (Lang::Pt, "ui.toast.upload_running") => "Já há um arquivo sendo enviado.",
+        (Lang::Es, "ui.toast.upload_running") => "Ya se está enviando un archivo.",
+
+        (Lang::En, "ui.toast.uploading") => "Sending and compressing in the background…",
+        (Lang::Pt, "ui.toast.uploading") => "Enviando e comprimindo em segundo plano…",
+        (Lang::Es, "ui.toast.uploading") => "Enviando y comprimiendo en segundo plano…",
+
+        (Lang::En, "ui.toast.uploaded") => "{name} saved in {playlist} ({size}).",
+        (Lang::Pt, "ui.toast.uploaded") => "{name} salvo em {playlist} ({size}).",
+        (Lang::Es, "ui.toast.uploaded") => "{name} guardado en {playlist} ({size}).",
+
+        (Lang::En, "ui.toast.compress_running") => "Compression is already running.",
+        (Lang::Pt, "ui.toast.compress_running") => "A compressão já está em andamento.",
+        (Lang::Es, "ui.toast.compress_running") => "La compresión ya está en curso.",
+
+        (Lang::En, "ui.toast.compress_one") => "Compressing {n} clip…",
+        (Lang::Pt, "ui.toast.compress_one") => "Comprimindo {n} clipe…",
+        (Lang::Es, "ui.toast.compress_one") => "Comprimiendo {n} clip…",
+
+        (Lang::En, "ui.toast.compress_many") => "Compressing {n} clips…",
+        (Lang::Pt, "ui.toast.compress_many") => "Comprimindo {n} clipes…",
+        (Lang::Es, "ui.toast.compress_many") => "Comprimiendo {n} clips…",
+
+        (Lang::En, "ui.toast.compressed") => "Compressed: {n}. Space saved: {size}.",
+        (Lang::Pt, "ui.toast.compressed") => "Comprimidos: {n}. Espaço liberado: {size}.",
+        (Lang::Es, "ui.toast.compressed") => "Comprimidos: {n}. Espacio liberado: {size}.",
+
         _ => "",
     }
 }
@@ -1510,6 +1873,105 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_interface_is_translated_into_every_language() {
+        for key in [
+            "ui.download",
+            "ui.send_file",
+            "ui.more",
+            "ui.link.hint",
+            "ui.link.unknown",
+            "ui.lib.all",
+            "ui.lib.categories",
+            "ui.lib.new_playlist",
+            "ui.lib.new_category",
+            "ui.lib.manage",
+            "ui.lib.playlist_actions",
+            "ui.lib.edit_playlist",
+            "ui.lib.change_cover",
+            "ui.lib.remove_cover",
+            "ui.lib.scan_folder",
+            "ui.lib.copy_folder_path",
+            "ui.lib.move_or_delete",
+            "ui.lib.delete_playlist",
+            "ui.lib.manage_category",
+            "ui.lib.clips_one",
+            "ui.lib.clips_many",
+            "ui.lib.videos_one",
+            "ui.lib.videos_many",
+            "ui.lib.audios_one",
+            "ui.lib.audios_many",
+            "ui.lib.free_one",
+            "ui.lib.free_many",
+            "ui.lib.all_compressed",
+            "ui.lib.compress",
+            "ui.lib.compressing",
+            "ui.lib.play",
+            "ui.lib.pause",
+            "ui.lib.search",
+            "ui.lib.tab_all",
+            "ui.lib.tab_videos",
+            "ui.lib.tab_audios",
+            "ui.lib.category_filter",
+            "ui.lib.clear_filter",
+            "ui.lib.empty",
+            "ui.lib.empty_hint",
+            "ui.lib.empty_playlist",
+            "ui.lib.no_match",
+            "ui.lib.no_clip",
+            "ui.col.name",
+            "ui.col.source",
+            "ui.col.category",
+            "ui.col.duration",
+            "ui.col.size",
+            "ui.col.quality",
+            "ui.source.upload",
+            "ui.source.cut",
+            "ui.source.split",
+            "ui.source.audio",
+            "ui.clip.actions",
+            "ui.clip.rename",
+            "ui.clip.edit",
+            "ui.clip.edit_video",
+            "ui.clip.split",
+            "ui.clip.save_mp3",
+            "ui.clip.saving_mp3",
+            "ui.clip.open_folder",
+            "ui.clip.copy_path",
+            "ui.clip.copy_link",
+            "ui.clip.path_copied",
+            "ui.clip.link_copied",
+            "ui.clip.delete",
+            "ui.clip.added",
+            "ui.clip.playlist",
+            "ui.clip.file",
+            "ui.clip.move_playlist",
+            "ui.clip.change_category",
+            "ui.clip.moved",
+            "ui.clip.compressed",
+            "ui.player.previous",
+            "ui.player.next",
+            "ui.player.restart",
+            "ui.player.speed",
+            "ui.player.external",
+            "ui.pick.cover",
+            "ui.pick.media",
+            "ui.toast.cover_saved",
+            "ui.toast.cover_removed",
+            "ui.toast.upload_running",
+            "ui.toast.uploading",
+            "ui.toast.uploaded",
+            "ui.toast.compress_running",
+            "ui.toast.compress_one",
+            "ui.toast.compress_many",
+            "ui.toast.compressed",
+        ] {
+            for &lang in Lang::all() {
+                assert!(!tr(lang, key).is_empty(), "{lang:?} {key}");
+            }
+        }
+    }
 
     #[test]
     fn defaults_to_english_and_translates_all_three_languages() {
