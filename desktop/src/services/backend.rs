@@ -854,6 +854,25 @@ impl DesktopBackend {
             thumb_dir: self.thumb_dir.clone(),
             parts,
         };
+        let part_names = telemetry::watch_media(
+            "split",
+            &tools,
+            &[&req.base_name, file_stem(&req.input_path)],
+            &[],
+            media::probe_local_media(&tools, &req.input_path).and_then(|probe| {
+                media::planned_split_stems(
+                    req.base_name_or_source(),
+                    probe.duration_secs,
+                    req.parts.as_deref(),
+                )
+            }),
+        )?;
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::assert_unique_asset_names(&part_names).await),
+            )
+            .map_err(|err| err.to_string())?;
         let (_, outputs) = telemetry::watch_media(
             "split",
             &tools,

@@ -118,6 +118,22 @@ pub struct Split60Request {
     pub parts: Option<Vec<usize>>,
 }
 
+impl Split60Request {
+    /// The name given for the parts, or the source file's own name when it was left empty.
+    #[must_use]
+    pub fn base_name_or_source(&self) -> &str {
+        let typed = self.base_name.trim();
+        if typed.is_empty() {
+            self.input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("reels")
+        } else {
+            typed
+        }
+    }
+}
+
 fn new_hidden_command(program: &Path) -> Command {
     #[cfg(windows)]
     {
@@ -1280,6 +1296,25 @@ pub fn select_split_segments(
     Ok(selected)
 }
 
+/// Names of the parts [`split_video_60s`] generates for a video of `duration_secs`, so that they can
+/// be checked before anything is encoded.
+///
+/// # Errors
+/// Returns an error when the video cannot be split, the selection is invalid, or a part name would
+/// not be a valid asset name (too long, for example).
+pub fn planned_split_stems(
+    base: &str,
+    duration_secs: f64,
+    parts: Option<&[usize]>,
+) -> Result<Vec<String>, String> {
+    let planned = plan_60s_splits(duration_secs)?;
+    let base = validate_asset_name(base)?;
+    select_split_segments(&planned, parts)?
+        .iter()
+        .map(|seg| validate_asset_name(&split_part_stem(&base, seg.index, planned.len())))
+        .collect()
+}
+
 /// Number of thumbnails in a timeline filmstrip, fixed so that long videos stay cheap.
 pub const FILMSTRIP_FRAMES: usize = 16;
 
@@ -1388,6 +1423,11 @@ pub fn split_video_60s(
     let src_probe = probe_local_media(tools, &req.input_path)?;
     let planned = plan_60s_splits(src_probe.duration_secs)?;
     let segments = select_split_segments(&planned, req.parts.as_deref())?;
+    let part_stems = planned_split_stems(
+        req.base_name_or_source(),
+        src_probe.duration_secs,
+        req.parts.as_deref(),
+    )?;
 
     let target_dir = crate::domain::vault_media_subdir(&req.output_dir, "mp4");
     std::fs::create_dir_all(&target_dir)
@@ -1395,23 +1435,11 @@ pub fn split_video_60s(
     std::fs::create_dir_all(&req.thumb_dir)
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
 
-    let base_stem = if req.base_name.trim().is_empty() {
-        let orig = req
-            .input_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("reels");
-        validate_asset_name(orig)?
-    } else {
-        validate_asset_name(&req.base_name)?
-    };
-
     let video_args = select_video_encoder_args(ffmpeg);
     let mut outputs = Vec::with_capacity(segments.len());
     let mut generate = || -> Result<(), String> {
-        for seg in &segments {
-            let part_title = split_part_stem(&base_stem, seg.index, planned.len());
-            let dest_path = unique_output_path(&target_dir, &part_title, "mp4");
+        for (seg, part_stem) in segments.iter().zip(&part_stems) {
+            let dest_path = unique_output_path(&target_dir, part_stem, "mp4");
 
             let output = new_hidden_command(ffmpeg)
                 .args([
@@ -1839,6 +1867,22 @@ mod tests {
         assert!(select_split_segments(&plan, Some(&[])).is_err());
         assert!(select_split_segments(&plan, Some(&[4])).is_err());
         assert!(select_split_segments(&plan, Some(&[0, 1])).is_err());
+    }
+
+    #[test]
+    fn split_names_are_known_before_encoding() {
+        assert_eq!(
+            planned_split_stems("clip", 145.0, Some(&[1, 3])),
+            Ok(vec!["clip_parte01".into(), "clip_parte03".into()])
+        );
+        assert_eq!(
+            planned_split_stems("clip", 145.0, None).map(|names| names.len()),
+            Ok(3)
+        );
+        assert!(planned_split_stems("clip", 30.0, None).is_err());
+        // 120 characters are a valid name, but not once "_parte01" is added to 121.
+        assert!(planned_split_stems(&"a".repeat(120), 145.0, None).is_ok());
+        assert!(planned_split_stems(&"a".repeat(121), 145.0, None).is_err());
     }
 
     #[test]

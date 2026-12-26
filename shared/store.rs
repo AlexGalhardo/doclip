@@ -586,6 +586,17 @@ pub async fn assert_unique_asset_name(
     Ok(clean)
 }
 
+/// Checks every name with [`assert_unique_asset_name`], for operations that create several assets.
+///
+/// # Errors
+/// Returns an error on the first name that is invalid or already used in the library.
+pub async fn assert_unique_asset_names(names: &[String]) -> laravel::Result<()> {
+    for name in names {
+        assert_unique_asset_name(name, None).await?;
+    }
+    Ok(())
+}
+
 /// Blocks extracting `.mp3` audio twice from the same video asset and returns its unique audio stem.
 pub async fn assert_audio_not_extracted_yet(source_asset: &MediaAsset) -> laravel::Result<String> {
     let base_stem = Path::new(&source_asset.file_name)
