@@ -591,7 +591,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                                             })
                                             .child(
                                                 control_chip("yt-open-dir", white)
-                                                    .child("📁")
+                                                    .child(Icon::new(IconName::FolderOpen))
                                                     .on_click(cx.listener(
                                                         move |this, _, window, cx| {
                                                             cx.stop_propagation();
@@ -605,7 +605,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                                             )
                                             .child(
                                                 control_chip("yt-ext-open", white)
-                                                    .child("↗")
+                                                    .child(Icon::new(IconName::ExternalLink))
                                                     .on_click(cx.listener(
                                                         move |this, _, window, cx| {
                                                             cx.stop_propagation();
@@ -916,7 +916,11 @@ fn transport_controls(
         .gap_1p5()
         .child(
             control_chip("yt-play-pause", white)
-                .child(if preview.playing { "⏸" } else { "▶" })
+                .child(Icon::new(if preview.playing {
+                    IconName::Pause
+                } else {
+                    IconName::Play
+                }))
                 .on_click(cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
                     this.toggle_video_play_pause(window, cx);
