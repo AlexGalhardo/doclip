@@ -34,7 +34,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
         .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/mcp"));
     let exe_path = std::env::current_exe()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "C:\\dev\\vault\\desktop\\doclip-desktop.exe".to_string());
+        .unwrap_or_else(|_| "C:\\path\\to\\doclip\\desktop\\doclip-desktop.exe".to_string());
     let db_path = app.backend.db_path().display().to_string();
 
     let stdio_json = format!(

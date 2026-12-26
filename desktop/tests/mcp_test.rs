@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use app::domain::{MediaAsset, VaultFolder};
 use app::services::backend::DesktopBackend;
-use app::services::mcp::{McpHttpServer, handle_jsonrpc_request};
+use app::services::mcp::{McpHttpServer, handle_jsonrpc_request, tool_specs};
 use app::store::{self, NewAssetRecord};
 use serde_json::{Value, json};
 
@@ -70,9 +70,24 @@ fn http_transport_answers_local_programs() {
     let unknown = get("/nothing");
     assert!(unknown.starts_with("HTTP/1.1 404 "), "{unknown}");
 
+    let stream = get("/mcp");
+    assert!(stream.starts_with("HTTP/1.1 405 "), "{stream}");
+    assert!(stream.contains("\r\nAllow: POST\r\n"), "{stream}");
+
     let ping = post(&server, JSON, PING, Duration::ZERO);
     assert!(ping.starts_with("HTTP/1.1 200 "), "{ping}");
     assert!(ping.contains(r#""result":{}"#), "{ping}");
+}
+
+#[test]
+fn http_transport_accepts_notifications_without_a_reply() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let server = start_server(boot(tmp.path()));
+    let initialized = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    let response = post(&server, JSON, initialized, Duration::ZERO);
+    assert!(response.starts_with("HTTP/1.1 202 "), "{response}");
+    assert!(response.contains("Content-Length: 0\r\n"), "{response}");
+    assert!(response.ends_with("\r\n\r\n"), "{response}");
 }
 
 #[test]
@@ -233,6 +248,52 @@ fn an_optional_id_of_the_wrong_type_refuses_the_call_and_changes_nothing() {
 }
 
 #[test]
+fn a_misspelled_argument_refuses_the_call_and_changes_nothing() {
+    let lib = library();
+    let backend = &lib.backend;
+
+    let compress = call(
+        backend,
+        "compress_media",
+        json!({ "vaultId": lib.source.id }),
+    );
+    let message = compress.expect_err("the call must be refused");
+    assert!(message.contains("'vaultId'"), "{message}");
+    assert!(message.contains("'vault_id'"), "{message}");
+
+    assert_refused(
+        call(
+            backend,
+            "delete_vault",
+            json!({ "vault_id": lib.source.id, "transfer_to": lib.other.id }),
+        ),
+        "transfer_to",
+    );
+    assert_refused(call(backend, "list_vaults", json!({ "limit": 1 })), "limit");
+    assert_eq!(clip(backend, lib.clip_id).vault_id, lib.source.id);
+}
+
+#[test]
+fn every_tool_accepts_all_the_arguments_of_its_own_schema() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let backend = boot(tmp.path());
+    for tool in tool_specs() {
+        let properties = tool.schema["properties"].as_object().expect("properties");
+        // A list is the wrong type for all of them, so nothing runs: the refusal must be about the
+        // type and never about the name.
+        let arguments: Value = properties
+            .keys()
+            .map(|name| (name.clone(), json!([])))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+        match call(&backend, tool.name, arguments) {
+            Ok(_) => assert!(properties.is_empty(), "{} ignored a wrong type", tool.name),
+            Err(message) => assert!(message.contains("must be"), "{}: {message}", tool.name),
+        }
+    }
+}
+
+#[test]
 fn whole_numbers_sent_as_floats_are_integers_and_null_is_not_given() {
     let lib = library();
     let count = |vault_id: Value| {
@@ -338,7 +399,7 @@ fn http_transport_refuses_web_pages() {
         "OPTIONS /mcp",
         &format!("{local}Origin: https://example.com\r\n"),
     );
-    expect(404, "OPTIONS /mcp", &local);
+    expect(405, "OPTIONS /mcp", &local);
 
     for host in [
         format!("example.com:{port}"),
