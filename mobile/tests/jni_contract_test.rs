@@ -190,3 +190,11 @@ fn no_icon_is_written_as_a_text_character() {
         }
     }
 }
+
+#[test]
+fn posters_skip_the_opening_frame_and_fall_back_to_it() {
+    assert!(THUMBNAILS.contains("POSTER_MIN_US = 1_000_000L;"));
+    assert!(THUMBNAILS.contains("POSTER_MAX_US = 30_000_000L;"));
+    assert!(THUMBNAILS.contains(": posterTimeUs(durationUs);"));
+    assert!(THUMBNAILS.contains("save(retriever, 0, width, cached)"));
+}
