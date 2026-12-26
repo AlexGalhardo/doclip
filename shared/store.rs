@@ -38,6 +38,19 @@ pub enum VaultDeleteMode {
     AlsoRemoveDiskFiles,
 }
 
+/// Every folder keeps its own media in `video/` and `audio/`, so a subfolder with one of these names
+/// would be the same directory.
+const RESERVED_SUBFOLDER_NAMES: [&str; 2] = ["video", "audio"];
+
+fn ensure_subfolder_name_is_free_to_use(name: &str) -> laravel::Result<()> {
+    if RESERVED_SUBFOLDER_NAMES.contains(&name) {
+        return Err(laravel::Error::msg(format!(
+            "A subfolder cannot be called '{name}': the parent folder keeps its own files there. Choose another name."
+        )));
+    }
+    Ok(())
+}
+
 /// Converts a filesystem path into a SQLite connection URL.
 #[must_use]
 pub fn sqlite_url_for_path(path: &Path) -> String {
@@ -1062,6 +1075,7 @@ pub async fn create_vault_in_parent(
                 "Maximum folder hierarchy is 2 levels: exports/<folder>/<subfolder>/.",
             ));
         }
+        ensure_subfolder_name_is_free_to_use(&clean_segment)?;
         let full_name = format!("{parent_name}/{clean_segment}");
         let full_path = Path::new(&parent_path).join(&clean_segment);
         (full_name, full_path)
@@ -1134,6 +1148,32 @@ async fn load_subfolders(parent_name: &str) -> laravel::Result<Vec<VaultLocation
         }
     }
     Ok(subfolders)
+}
+
+/// Whether `path` is `dir` or inside it, ignoring case as Windows does.
+fn is_inside(path: &str, dir: &Path) -> bool {
+    let lower = |path: &str| PathBuf::from(path.to_lowercase());
+    lower(path).starts_with(lower(&dir.to_string_lossy()))
+}
+
+/// Whether vaults other than `own_vaults` have something registered in `dir`, which then cannot be
+/// moved or deleted as a whole. A subfolder called `video` shares its directory with its parent.
+async fn holds_files_of_other_vaults(dir: &Path, own_vaults: &[i64]) -> laravel::Result<bool> {
+    let rows = db::query!(
+        "SELECT vault_id, file_path AS path FROM assets
+         UNION ALL SELECT id, folder_path FROM vaults
+         UNION ALL SELECT id, cover_image_path FROM vaults"
+    )
+    .select()
+    .await?;
+    for row in rows {
+        let vault_id: i64 = row.try_get("vault_id")?;
+        let path: String = row.try_get("path")?;
+        if !own_vaults.contains(&vault_id) && is_inside(&path, dir) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Where `path` is once `old_root` has become `new_root`; `None` when it is not inside `old_root`.
@@ -1212,6 +1252,10 @@ pub async fn update_vault(
     } else {
         clean_leaf.clone()
     };
+    // Libraries created before the name was refused may have one, and its description can change.
+    if clean_name != old_name && clean_name.contains('/') {
+        ensure_subfolder_name_is_free_to_use(&clean_leaf)?;
+    }
 
     let dup = db::query!(
         "SELECT id FROM vaults WHERE id != {vault_id} AND LOWER(name) = LOWER({clean_name}) LIMIT 1"
@@ -1255,7 +1299,11 @@ pub async fn update_vault(
     let old_root = Path::new(&old_path);
     let new_root = Path::new(&final_path);
     let path_changed = final_path != old_path;
-    let whole_dir = path_changed && old_root.is_dir() && !new_root.exists();
+    let family_ids: Vec<i64> = family.iter().map(|vault| vault.id).collect();
+    let whole_dir = path_changed
+        && old_root.is_dir()
+        && !new_root.exists()
+        && !holds_files_of_other_vaults(old_root, &family_ids).await?;
     let mut renames = DiskRenames::default();
     if whole_dir {
         renames.rename(old_root, new_root).map_err(|err| {
@@ -1511,41 +1559,69 @@ async fn ensure_no_subfolders(vault_name: &str) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Removes a media file; one that is already gone is not an error.
+fn remove_media_file(file_path: &str) -> laravel::Result<()> {
+    let path = Path::new(file_path);
+    if !file_path.is_empty()
+        && let Err(err) = retry_while_locked(|| std::fs::remove_file(path))
+        && path.exists()
+    {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return Err(laravel::Error::msg(format!(
+            "Could not delete '{name}': {err}. Close any program using it and try again."
+        )));
+    }
+    Ok(())
+}
+
 /// Deletes a Vault folder from SQLite (and optionally removes its directory from disk).
+/// Files registered to another folder are never removed.
 ///
 /// # Errors
 /// Returns an error when the folder does not exist or still has subfolders.
 pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Result<()> {
-    let rows = db::query!("SELECT name, folder_path FROM vaults WHERE id = {vault_id}")
-        .select()
-        .await?;
+    let rows =
+        db::query!("SELECT name, folder_path, cover_image_path FROM vaults WHERE id = {vault_id}")
+            .select()
+            .await?;
     let Some(row) = rows.into_iter().next() else {
         return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
     };
     let vname: String = row.try_get("name")?;
     let folder_path: String = row.try_get("folder_path")?;
+    let cover_path: String = row.try_get("cover_image_path").unwrap_or_default();
     ensure_no_subfolders(&vname).await?;
 
-    let thumb_rows = db::query!("SELECT thumbnail_path FROM assets WHERE vault_id = {vault_id}")
-        .select()
-        .await?;
+    let mut files = vec![cover_path];
+    let mut posters = Vec::new();
+    for asset in
+        db::query!("SELECT file_path, thumbnail_path FROM assets WHERE vault_id = {vault_id}")
+            .select()
+            .await?
+    {
+        files.push(asset.try_get("file_path")?);
+        posters.push(asset.try_get::<String>("thumbnail_path")?);
+    }
+
+    let dir = Path::new(&folder_path);
+    let remove_dir = mode == VaultDeleteMode::AlsoRemoveDiskFiles && dir.is_dir();
+    let shared_dir = remove_dir && holds_files_of_other_vaults(dir, &[vault_id]).await?;
+    if shared_dir {
+        for file in files.iter().filter(|file| is_inside(file, dir)) {
+            remove_media_file(file)?;
+        }
+    }
 
     db::query!("DELETE FROM vaults WHERE id = {vault_id}")
         .delete()
         .await?;
 
-    for trow in thumb_rows {
-        let tpath: String = trow.try_get("thumbnail_path")?;
-        if !tpath.is_empty() {
-            let _ = std::fs::remove_file(&tpath);
-        }
+    for poster in posters.iter().filter(|poster| !poster.is_empty()) {
+        let _ = std::fs::remove_file(poster);
     }
 
-    if mode == VaultDeleteMode::AlsoRemoveDiskFiles {
-        let p = Path::new(&folder_path);
-        if p.is_dir() {
-            let _ = retry_while_locked(|| std::fs::remove_dir_all(p));
-        }
+    if remove_dir && !shared_dir {
+        let _ = retry_while_locked(|| std::fs::remove_dir_all(dir));
     }
 
     let _ = record_history("vault_deleted", "vault", &vname, &folder_path).await;
@@ -1927,14 +2003,7 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     let thumb_path: String = row.try_get("thumbnail_path")?;
 
     // The file goes first: without its row, a file that could not be removed would be lost to the user.
-    if !file_path.is_empty()
-        && let Err(err) = retry_while_locked(|| std::fs::remove_file(&file_path))
-        && Path::new(&file_path).exists()
-    {
-        return Err(laravel::Error::msg(format!(
-            "Could not delete '{fname}': {err}. Close any program using it and try again."
-        )));
-    }
+    remove_media_file(&file_path)?;
     db::query!("DELETE FROM assets WHERE id = {asset_id}")
         .delete()
         .await?;
