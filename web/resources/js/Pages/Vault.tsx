@@ -255,6 +255,10 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         }
     };
 
+    const vaultDeletion = confirmDeleteVault
+        ? playlistDeletion(confirmDeleteVault, vaults, null, deleteVaultDisk)
+        : null;
+
     const executeDeleteVault = async (vault: VaultFolder) => {
         const resp = await apiFetch(
             `/api/v1/vaults/${vault.id}?delete_disk=${deleteVaultDisk ? "1" : "0"}`,
@@ -836,25 +840,25 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 </div>
             )}
 
-            {confirmDeleteVault && (
+            {vaultDeletion && confirmDeleteVault && (
                 <ConfirmDeleteDialog
-                    name={confirmDeleteVault.name}
-                    summary={deleteSummary(
-                        lang,
-                        playlistDeletion(confirmDeleteVault, vaults, null, deleteVaultDisk)
-                    )}
+                    name={vaultDeletion.name}
+                    summary={deleteSummary(lang, vaultDeletion)}
+                    blocked={vaultDeletion.subfolders.length > 0}
                     lang={lang}
                     onConfirm={() => executeDeleteVault(confirmDeleteVault)}
                     onClose={() => setConfirmDeleteVault(null)}
                 >
-                    <label className="flex items-center gap-2 text-xs text-slate-300">
-                        <input
-                            type="checkbox"
-                            checked={deleteVaultDisk}
-                            onChange={(e) => setDeleteVaultDisk(e.target.checked)}
-                        />
-                        Also delete files on disk ({confirmDeleteVault.folder_path})
-                    </label>
+                    {vaultDeletion.subfolders.length === 0 && (
+                        <label className="flex items-center gap-2 text-xs text-slate-300">
+                            <input
+                                type="checkbox"
+                                checked={deleteVaultDisk}
+                                onChange={(e) => setDeleteVaultDisk(e.target.checked)}
+                            />
+                            Also delete files on disk ({confirmDeleteVault.folder_path})
+                        </label>
+                    )}
                 </ConfirmDeleteDialog>
             )}
 

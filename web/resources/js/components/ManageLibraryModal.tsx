@@ -43,7 +43,7 @@ export interface PendingDelete {
     clipCount: number;
     target: { id: number; name: string } | null;
     removeDiskFiles: boolean;
-    /** Removing the folder from disk takes these playlists' files with it. */
+    /** The server refuses to delete a playlist that still has any. */
     subfolders: string[];
 }
 
@@ -61,9 +61,7 @@ export function playlistDeletion(
         clipCount: vault.asset_count,
         target,
         removeDiskFiles,
-        subfolders: removeDiskFiles
-            ? vaults.filter((v) => v.name.startsWith(prefix)).map((v) => v.name)
-            : [],
+        subfolders: vaults.filter((v) => v.name.startsWith(prefix)).map((v) => v.name),
     };
 }
 
@@ -736,6 +734,7 @@ function ManageLibraryDialog({
                 <ConfirmDeleteDialog
                     name={pendingDelete.name}
                     summary={deleteSummary(lang, pendingDelete)}
+                    blocked={pendingDelete.subfolders.length > 0}
                     lang={lang}
                     onConfirm={() =>
                         pendingDelete.kind === "playlist"
@@ -752,7 +751,9 @@ function ManageLibraryDialog({
 export function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
     const { kind, target, removeDiskFiles, subfolders } = pending;
     const lines: string[] = [];
-    if (kind === "category") {
+    if (subfolders.length > 0) {
+        lines.push(t(lang, "lib.del_has_subfolders"));
+    } else if (kind === "category") {
         lines.push(
             target ? t(lang, "lib.del_category_move") : t(lang, "lib.del_category_uncategorize"),
             t(lang, "lib.del_no_files")
@@ -760,7 +761,6 @@ export function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
     } else {
         lines.push(target ? t(lang, "lib.del_playlist_move") : t(lang, "lib.del_playlist_clips"));
         lines.push(removeDiskFiles ? t(lang, "lib.del_disk_yes") : t(lang, "lib.del_disk_no"));
-        if (subfolders.length > 0) lines.push(t(lang, "lib.del_disk_subfolders"));
     }
     return lines.map((line) =>
         line
@@ -773,6 +773,8 @@ export function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
 interface ConfirmDeleteDialogProps {
     name: string;
     summary: readonly string[];
+    /** The summary says why it cannot be deleted. */
+    blocked?: boolean;
     lang: Lang;
     onConfirm: () => Promise<void>;
     onClose: () => void;
@@ -783,6 +785,7 @@ interface ConfirmDeleteDialogProps {
 export function ConfirmDeleteDialog({
     name,
     summary,
+    blocked = false,
     lang,
     onConfirm,
     onClose,
@@ -841,7 +844,7 @@ export function ConfirmDeleteDialog({
                 </button>
                 <button
                     type="button"
-                    disabled={deleting}
+                    disabled={deleting || blocked}
                     onClick={() => void confirm()}
                     className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
                 >

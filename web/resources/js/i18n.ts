@@ -383,10 +383,10 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "A pasta e os arquivos dela continuam no disco.",
         es: "La carpeta y sus archivos siguen en el disco.",
     },
-    "lib.del_disk_subfolders": {
-        en: "The files of its subfolders are deleted too: {names}.",
-        pt: "Os arquivos das subpastas também são apagados: {names}.",
-        es: "También se borran los archivos de sus subcarpetas: {names}.",
+    "lib.del_has_subfolders": {
+        en: "This playlist still has subfolders: {names}. Delete them first.",
+        pt: "Esta playlist ainda tem subpastas: {names}. Exclua-as primeiro.",
+        es: "Esta playlist todavía tiene subcarpetas: {names}. Elimínalas primero.",
     },
     "lib.del_category_move": {
         en: "{n} clip(s) change to the category {target}.",
