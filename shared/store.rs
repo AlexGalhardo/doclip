@@ -1891,7 +1891,9 @@ pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<
 
 /// Repeats a file operation refused because the file is open. A player that was just stopped needs
 /// a moment to close the media, and Windows blocks deleting or renaming it until then.
-fn retry_while_locked(mut operation: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+pub(crate) fn retry_while_locked(
+    mut operation: impl FnMut() -> std::io::Result<()>,
+) -> std::io::Result<()> {
     const MAX_RETRIES: u32 = 20;
     // Access denied, sharing violation and lock violation.
     let locked =
