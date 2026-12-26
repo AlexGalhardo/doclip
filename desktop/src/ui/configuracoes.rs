@@ -39,11 +39,14 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         }
     };
     let danger = theme.danger;
-    let update_dirs = updater::candidate_update_dirs();
-    let local_dir_label = update_dirs
-        .first()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "executable folder".to_string());
+    let build_label = match updater::candidate_update_dirs().first() {
+        Some(dir) => format!(
+            "Build {} · Monitored folder: {}",
+            crate::BUILD_DISPLAY,
+            dir.display()
+        ),
+        None => format!("Build {}", crate::BUILD_DISPLAY),
+    };
     let update_check = app.update_check.clone();
     let remote_update = app.remote_update.clone();
     // A local build has its own card below.
@@ -522,10 +525,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                     div()
                                         .text_xs()
                                         .text_color(muted)
-                                        .child(format!(
-                                            "Build {} · Monitored folder: {local_dir_label}",
-                                            crate::BUILD_DISPLAY
-                                        )),
+                                        .child(build_label),
                                 ),
                         )
                         .child(
