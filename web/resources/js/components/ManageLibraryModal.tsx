@@ -36,7 +36,7 @@ interface ManageLibraryModalProps {
 }
 
 /** What the confirmation shows is what gets deleted: nothing here is read again from the form. */
-interface PendingDelete {
+export interface PendingDelete {
     kind: "playlist" | "category";
     id: number;
     name: string;
@@ -45,6 +45,26 @@ interface PendingDelete {
     removeDiskFiles: boolean;
     /** Removing the folder from disk takes these playlists' files with it. */
     subfolders: string[];
+}
+
+export function playlistDeletion(
+    vault: VaultFolder,
+    vaults: readonly VaultFolder[],
+    target: VaultFolder | null,
+    removeDiskFiles: boolean
+): PendingDelete {
+    const prefix = `${vault.name}/`;
+    return {
+        kind: "playlist",
+        id: vault.id,
+        name: vault.name,
+        clipCount: vault.asset_count,
+        target,
+        removeDiskFiles,
+        subfolders: removeDiskFiles
+            ? vaults.filter((v) => v.name.startsWith(prefix)).map((v) => v.name)
+            : [],
+    };
 }
 
 function leafName(vault: VaultFolder): string {
@@ -239,18 +259,7 @@ function ManageLibraryDialog({
 
     const askDeleteVault = (target: VaultFolder | null) => {
         if (!currentVault) return;
-        const prefix = `${currentVault.name}/`;
-        setPendingDelete({
-            kind: "playlist",
-            id: currentVault.id,
-            name: currentVault.name,
-            clipCount: currentVault.asset_count,
-            target,
-            removeDiskFiles: alsoDeleteDisk,
-            subfolders: alsoDeleteDisk
-                ? vaults.filter((v) => v.name.startsWith(prefix)).map((v) => v.name)
-                : [],
-        });
+        setPendingDelete(playlistDeletion(currentVault, vaults, target, alsoDeleteDisk));
     };
 
     const deleteVault = async ({ id, target, removeDiskFiles }: PendingDelete) => {
@@ -725,7 +734,8 @@ function ManageLibraryDialog({
             </div>
             {pendingDelete && (
                 <ConfirmDeleteDialog
-                    pending={pendingDelete}
+                    name={pendingDelete.name}
+                    summary={deleteSummary(lang, pendingDelete)}
                     lang={lang}
                     onConfirm={() =>
                         pendingDelete.kind === "playlist"
@@ -739,7 +749,7 @@ function ManageLibraryDialog({
     );
 }
 
-function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
+export function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
     const { kind, target, removeDiskFiles, subfolders } = pending;
     const lines: string[] = [];
     if (kind === "category") {
@@ -761,20 +771,32 @@ function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
 }
 
 interface ConfirmDeleteDialogProps {
-    pending: PendingDelete;
+    name: string;
+    summary: readonly string[];
     lang: Lang;
     onConfirm: () => Promise<void>;
     onClose: () => void;
+    /** Extra choices, shown between the summary and the buttons. */
+    children?: React.ReactNode;
 }
 
-function ConfirmDeleteDialog({ pending, lang, onConfirm, onClose }: ConfirmDeleteDialogProps) {
+export function ConfirmDeleteDialog({
+    name,
+    summary,
+    lang,
+    onConfirm,
+    onClose,
+    children,
+}: ConfirmDeleteDialogProps) {
     const dialogRef = useRef<HTMLDialogElement | null>(null);
+    const cancelRef = useRef<HTMLButtonElement | null>(null);
     const [deleting, setDeleting] = useState(false);
 
     // A dialog removed while open does not give the focus back to the button that opened it.
     useLayoutEffect(() => {
         const dialog = dialogRef.current;
         dialog?.showModal();
+        cancelRef.current?.focus();
         return () => dialog?.close();
     }, []);
 
@@ -796,19 +818,20 @@ function ConfirmDeleteDialog({ pending, lang, onConfirm, onClose }: ConfirmDelet
                 if (deleting) e.preventDefault();
             }}
             onClose={onClose}
-            className="m-auto w-full max-w-md space-y-4 overscroll-contain rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/70"
+            className="m-auto w-full max-w-md space-y-4 overscroll-contain break-words rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/70"
         >
-            <h1 id="confirm-delete-title" className="text-lg font-bold break-words text-white">
-                {t(lang, "btn.confirm_delete")}: {pending.name}
+            <h1 id="confirm-delete-title" className="text-lg font-bold text-white">
+                {t(lang, "btn.confirm_delete")}: {name}
             </h1>
             <div id="confirm-delete-summary" className="space-y-1.5 text-xs text-slate-300">
-                {deleteSummary(lang, pending).map((line) => (
+                {summary.map((line) => (
                     <p key={line}>{line}</p>
                 ))}
             </div>
+            {children}
             <div className="flex justify-end gap-2 pt-2">
-                {/* First in the dialog, so it is what showModal() focuses. */}
                 <button
+                    ref={cancelRef}
                     type="button"
                     disabled={deleting}
                     onClick={() => dialogRef.current?.close()}
