@@ -31,6 +31,7 @@ import {
     formatBytes,
     formatDuration,
     getSessionDeleteEnabled,
+    markCoverChanged,
     pushToast,
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
@@ -430,6 +431,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             pushToast("error", data.error || "Failed to import playlist cover.");
             return;
         }
+        markCoverChanged(selectedVault.id);
         pushToast(
             "success",
             `Cover updated for '${selectedVault.name}' (${data.width}×${data.height}).`
