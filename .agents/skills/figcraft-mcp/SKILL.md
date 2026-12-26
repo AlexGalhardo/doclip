@@ -18,7 +18,7 @@ FigCraft is not registered in Claude Code (`claude mcp list`), so drive it with 
 ```bash
 python design/tools/figcraft_mcp.py tools
 echo '{"tool":"list_commands","args":{}}' | python design/tools/figcraft_mcp.py
-python design/screens-v0.15/build_screens.py   # rebuild the v0.15 mockups
+python design/v2/build_screens.py main      # rebuild the current mockups
 ```
 
 ## Server invocation

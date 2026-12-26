@@ -1,8 +1,16 @@
-# DoClip Design System & 10-Monitor Responsive FigCraft Library
+# DoClip Design
+
+| Folder | Content |
+| :--- | :--- |
+| [`v2/`](./v2/README.md) | The new interface, proposed on 2026-12-26 and waiting for approval: design system, desktop, web, Android and the most used monitor sizes |
+| [`legacy/`](./legacy/) | Every earlier round, kept as history |
+| [`tools/`](./tools/) | FigCraft MCP client shared by both |
+
+## Legacy: DoClip Design System & 10-Monitor Responsive FigCraft Library
 
 This directory organizes all **FigCraft (`.figcraft`)** design sources and rendered **PNG** previews for DoClip across Desktop, Library, Mobile, and the **10 most used PC monitor resolutions worldwide**.
 
-## Research: Top 10 Worldwide PC Monitor Resolutions (2025/2026)
+### Research: Top 10 Worldwide PC Monitor Resolutions (2025/2026)
 
 Synthesized from **StatCounter Global Desktop Stats** and the **Steam Hardware Survey**, including the local development workstation's primary display (**`1366×768`**):
 
@@ -19,7 +27,7 @@ Synthesized from **StatCounter Global Desktop Stats** and the **Steam Hardware S
 | 9 | **`3840×2160`** | 16:9 | ~4.8% Steam 4K UHD Flagship Monitors | `UltraWide4k` | `216 px` | `18.0 px` | `276 px` / `520 px` |
 | 10 | **`3440×1440`** | 21:9 | ~3.2% Steam Ultra-Wide Productivity Monitors | `UltraWide4k` | `212 px` | `17.0 px` | `272 px` / `500 px` |
 
-## Design Standards Applied in `v0.13.0`
+### Design Standards Applied in `v0.13.0`
 
 - **Subtle Corner Radii:** Cards use `6px` (`rounded-md`) and controls/chips use `4px` (`rounded-sm`) for a crisp, architectural look.
 - **20% Slimmer Sidebar:** Expanded sidebar reduced by ~20% across all tiers (`168px`–`216px` vs. previous `236px`–`256px`), freeing horizontal workspace for content and tables.
@@ -29,19 +37,19 @@ Synthesized from **StatCounter Global Desktop Stats** and the **Steam Hardware S
   - **Streamlined Hero Banner** (removed duplicate Upload / Compress / Manage buttons already present in the page topbar) so track titles remain fully readable even on `1366×768` and `1280×720`.
 - **Automatic Background Display Detection:** Both Desktop (Win32 monitor work-area + viewport observer) and Web (`useDisplayProfile`) automatically detect the user's monitor resolution in the background and adjust base font size, sidebar width, panel widths, and stage heights harmoniously.
 
-## Directory Structure
+### Directory Structure
 
-- `design/library/` — Updated `1366×768` Light & Dark Library showcase (`.figcraft` + `.png`) and Manage Modals.
-- `design/monitors/<rank>-<width>x<height>-<slug>/` — All 10 monitor resolutions, each containing:
+- `design/legacy/library/` — Updated `1366×768` Light & Dark Library showcase (`.figcraft` + `.png`) and Manage Modals.
+- `design/legacy/monitors/<rank>-<width>x<height>-<slug>/` — All 10 monitor resolutions, each containing:
   - `doclip-<W>x<H>-all-screens.figcraft` — All 9 DoClip screens (`01-Login`, `02-Home-Vault`, `03-Library`, `04-Download`, `05-Edit-Video`, `06-Split-60s`, `07-History`, `08-MCP`, `09-Settings`) at exact `<W>×<H>` artboard dimensions.
   - `03-library-<W>x<H>.png` — Direct Library render at that resolution.
   - `overview-<W>x<H>.png` — Complete 3×3 overview board of all 9 screens.
   - In `03-1366x768-wxga-current/`, individual 1× PNGs for all 9 screens (`01-login.png` .. `09-settings.png`).
-- `design/desktop/` — Core desktop exploration studies.
-- `design/mobile/` — Android mobile screen designs.
+- `design/legacy/desktop/` — Core desktop exploration studies.
+- `design/legacy/mobile/` — Android mobile screen designs.
 
-## `screens-v0.15/` (approved 2026-12-21)
+### `legacy/screens-v0.15/` (approved 2026-12-21)
 
 Redesign of **Edit Video**, **60 Seconds** and **History** at `2560×1080` (21:9) plus Android `412×915`: the library picker lives inside each screen, the timeline gets thumbnails, 60s parts can be unchecked, and History offers Edit / Cut 60s per item.
 
-Regenerate with `python design/screens-v0.15/build_screens.py`. How the FigCraft MCP is used: [`.agents/skills/figcraft-mcp/SKILL.md`](../.agents/skills/figcraft-mcp/SKILL.md).
+Regenerate with `python design/legacy/screens-v0.15/build_screens.py`. How the FigCraft MCP is used: [`.agents/skills/figcraft-mcp/SKILL.md`](../.agents/skills/figcraft-mcp/SKILL.md).
