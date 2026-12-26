@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -680,6 +680,33 @@ pub fn probe_remote_url_with_thumb(
     })
 }
 
+const PREVIEW_PREFIX: &str = "remote_preview_";
+
+/// Probes leave one preview each behind, and the UI only needs the latest ones.
+const PREVIEW_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+fn prune_old_previews(thumb_dir: &Path, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(thumb_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let is_preview = entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(PREVIEW_PREFIX);
+        let expired = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|modified| {
+                now.duration_since(modified)
+                    .is_ok_and(|age| age > PREVIEW_MAX_AGE)
+            });
+        if is_preview && expired {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn download_preview_thumbnail(
     url: &str,
     thumb_dir: &Path,
@@ -687,8 +714,8 @@ fn download_preview_thumbnail(
 ) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(thumb_dir);
     let ts = chrono::Local::now().timestamp_millis();
-    let raw_file = thumb_dir.join(format!("remote_preview_{ts}.img"));
-    let jpg_file = thumb_dir.join(format!("remote_preview_{ts}.jpg"));
+    let raw_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.img"));
+    let jpg_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.jpg"));
 
     #[cfg(windows)]
     let curl_bin = Path::new("curl.exe");
@@ -705,6 +732,7 @@ fn download_preview_thumbnail(
         let _ = std::fs::remove_file(&raw_file);
         return None;
     }
+    prune_old_previews(thumb_dir, SystemTime::now());
 
     // Convert any webp/png/jpg thumbnail to clean JPEG via ffmpeg so GPUI & browsers always load it.
     if let Some(ff) = ffmpeg {
@@ -792,6 +820,21 @@ pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
         }
     }
     dir.join(format!("{base}_{}.{}", std::process::id(), ext))
+}
+
+/// Removes the media file and the poster of an operation whose result was not saved in the library.
+pub fn discard_output(output: &ProcessedMedia) {
+    let _ = std::fs::remove_file(&output.file_path);
+    if !output.thumbnail_path.as_os_str().is_empty() {
+        let _ = std::fs::remove_file(&output.thumbnail_path);
+    }
+}
+
+/// Probes a file that was just generated, removing it when it cannot be read.
+fn probe_output(tools: &MediaTools, path: &Path) -> Result<MediaProbe, String> {
+    probe_local_media(tools, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
 }
 
 /// Path for the poster of a new clip. It does not contain the title: a clip keeps its poster when it
@@ -1000,7 +1043,7 @@ where
         })?
     };
 
-    let probe = probe_local_media(tools, &final_path)?;
+    let probe = probe_output(tools, &final_path)?;
     let duration_secs = if probe.duration_secs > 0.0 {
         probe.duration_secs
     } else {
@@ -1204,7 +1247,7 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         return Err(format!("Falha ao editar vídeo: {snippet}"));
     }
 
-    let out_probe = probe_local_media(tools, &dest_path)?;
+    let out_probe = probe_output(tools, &dest_path)?;
     let stem = dest_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -1436,7 +1479,7 @@ pub fn split_video_60s(
                 return Err(format!("Erro ao gerar parte {}: {snippet}", seg.index));
             }
 
-            let probe = probe_local_media(tools, &dest_path)?;
+            let probe = probe_output(tools, &dest_path)?;
             let stem = dest_path
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -1475,10 +1518,7 @@ pub fn split_video_60s(
     };
     if let Err(err) = generate() {
         // Nothing is recorded in the library on failure, so the finished parts would be orphans.
-        for done in outputs {
-            let _ = std::fs::remove_file(&done.file_path);
-            let _ = std::fs::remove_file(&done.thumbnail_path);
-        }
+        outputs.iter().for_each(discard_output);
         return Err(err);
     }
 
@@ -1541,7 +1581,7 @@ pub fn extract_audio_mp3(
         return Err(format!("Falha ao extrair MP3: {snippet}"));
     }
 
-    let probe = probe_local_media(tools, &dest_path)?;
+    let probe = probe_output(tools, &dest_path)?;
     let file_name = dest_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -1927,6 +1967,28 @@ mod tests {
         assert!(validate_downloaded_duration(7202.0).is_ok());
         assert!(validate_downloaded_duration(7202.1).is_err());
         assert!(validate_downloaded_duration(0.0).is_err());
+    }
+
+    #[test]
+    fn pruning_removes_only_old_previews() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let now = SystemTime::now();
+        let add = |name: &str, age: Duration| {
+            let path = dir.path().join(name);
+            let file = std::fs::File::create(&path).expect("create file");
+            file.set_modified(now - age).expect("set modified time");
+            path
+        };
+        let hour = Duration::from_secs(60 * 60);
+        let old_preview = add("remote_preview_1.jpg", hour * 25);
+        let recent_preview = add("remote_preview_2.jpg", hour * 23);
+        let old_thumbnail = add("my_clip.jpg", hour * 500);
+
+        prune_old_previews(dir.path(), now);
+
+        assert!(!old_preview.exists());
+        assert!(recent_preview.exists());
+        assert!(old_thumbnail.exists());
     }
 
     #[test]
