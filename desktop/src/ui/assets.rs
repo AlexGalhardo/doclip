@@ -9,7 +9,30 @@ pub const LOGO_SVG_PATH: &str = "assets/logo.svg";
 
 // Lucide icons outside the default bundle of GPUI Kit. One that is missing here is drawn as an empty
 // box, so add the name of every new icon the test below complains about.
-gpui_kit::assets::icon_assets!(ExtraIcons, [Volume2, VolumeX]);
+gpui_kit::assets::icon_assets!(
+    ExtraIcons,
+    [
+        AudioLines,
+        Download,
+        Film,
+        Image,
+        LayoutGrid,
+        Link,
+        Music,
+        Pencil,
+        RotateCcw,
+        Scissors,
+        SkipBack,
+        SkipForward,
+        Tag,
+        Timer,
+        Trash,
+        Upload,
+        Volume2,
+        VolumeX,
+        X
+    ]
+);
 
 /// Combined asset source serving the embedded DoClip logo (SVG + PNG) alongside the Lucide icons of
 /// GPUI Kit and [`ExtraIcons`].

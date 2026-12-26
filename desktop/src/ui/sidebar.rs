@@ -14,7 +14,6 @@ use crate::ui::update::render_update_control;
 use crate::ui::{DoClipApp, LogoutRequested};
 
 const SIDEBAR_MAIN_ITEMS: &[(PageId, IconName)] = &[
-    (PageId::Vault, IconName::FolderOpen),
     (PageId::Library, IconName::BookOpen),
     (PageId::YouTube, IconName::Play),
     (PageId::X, IconName::Globe),

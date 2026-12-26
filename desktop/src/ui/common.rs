@@ -8,10 +8,9 @@ use crate::design::{DARK, LIGHT, Palette, radius};
 use crate::domain::{AccentColor, DisplayProfile, MediaPlatform, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
 
-/// All sidebar destinations (Home, Library + 5 download platforms + Edit Video + 60s + History + MCP + Settings).
+/// All sidebar destinations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageId {
-    Vault,
     Library,
     YouTube,
     X,
@@ -29,7 +28,6 @@ impl PageId {
     #[must_use]
     pub fn label_for(self, lang: Lang) -> &'static str {
         match self {
-            Self::Vault => tr(lang, "nav.home"),
             Self::Library => tr(lang, "nav.library"),
             Self::YouTube => "YouTube",
             Self::X => "X.com",
@@ -47,7 +45,6 @@ impl PageId {
     #[must_use]
     pub fn subtitle_for(self, lang: Lang) -> &'static str {
         match self {
-            Self::Vault => tr(lang, "sub.home"),
             Self::Library => tr(lang, "sub.library"),
             Self::YouTube | Self::X | Self::Reddit | Self::Instagram | Self::TikTok => {
                 tr(lang, "sub.download")
@@ -60,6 +57,19 @@ impl PageId {
         }
     }
 
+    /// The download screen of a site.
+    #[must_use]
+    pub const fn for_platform(platform: MediaPlatform) -> Option<Self> {
+        match platform {
+            MediaPlatform::YouTube => Some(Self::YouTube),
+            MediaPlatform::X => Some(Self::X),
+            MediaPlatform::Reddit => Some(Self::Reddit),
+            MediaPlatform::Instagram => Some(Self::Instagram),
+            MediaPlatform::TikTok => Some(Self::TikTok),
+            MediaPlatform::Local | MediaPlatform::Edited | MediaPlatform::Split60 => None,
+        }
+    }
+
     #[must_use]
     pub const fn download_platform(self) -> Option<MediaPlatform> {
         match self {
@@ -68,8 +78,7 @@ impl PageId {
             Self::Reddit => Some(MediaPlatform::Reddit),
             Self::Instagram => Some(MediaPlatform::Instagram),
             Self::TikTok => Some(MediaPlatform::TikTok),
-            Self::Vault
-            | Self::Library
+            Self::Library
             | Self::EditVideo
             | Self::Split60
             | Self::History
@@ -365,6 +374,39 @@ mod tests {
         assert!(FONTS.iter().all(|font| font.starts_with(&[0, 1, 0, 0])));
         let total: usize = FONTS.iter().map(|font| font.len()).sum();
         assert!(total < 2 * 1024 * 1024, "{total} bytes");
+    }
+
+    /// A key without a translation shows as an empty text.
+    #[test]
+    fn every_text_key_of_the_screens_is_translated() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("ui");
+        let mut keys = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(ui).expect("ui sources").flatten() {
+            let source = std::fs::read_to_string(entry.path()).expect("read source");
+            for rest in source.split("\"ui.").skip(1) {
+                if let Some((name, _)) = rest.split_once('"') {
+                    let is_key = |c: char| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'
+                    };
+                    if !name.is_empty() && name.chars().all(is_key) {
+                        keys.insert(format!("ui.{name}"));
+                    }
+                }
+            }
+        }
+        assert!(keys.contains("ui.lib.search"), "{keys:?}");
+
+        let missing: Vec<&String> = keys
+            .iter()
+            .filter(|key| {
+                crate::i18n::Lang::all()
+                    .iter()
+                    .any(|&lang| crate::i18n::tr(lang, key).is_empty())
+            })
+            .collect();
+        assert!(missing.is_empty(), "add to shared/i18n.rs: {missing:?}");
     }
 
     #[test]

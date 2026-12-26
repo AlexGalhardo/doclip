@@ -62,6 +62,8 @@ pub enum ActiveModal {
 
 pub struct ModalInputs {
     pub asset_name_input: Entity<InputState>,
+    pub vault_name_input: Entity<InputState>,
+    pub vault_desc_input: Entity<InputState>,
     pub category_name_input: Entity<InputState>,
     pub manage_vault_name_input: Entity<InputState>,
     pub manage_vault_desc_input: Entity<InputState>,
@@ -72,6 +74,10 @@ impl ModalInputs {
     pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let asset_name_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("Unified asset name (4–128 chars)"));
+        let vault_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. gta6 or memes_whatsapp"));
+        let vault_desc_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Short description"));
         let category_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("E.G. MEMES 2026"));
         let manage_vault_name_input =
@@ -82,6 +88,8 @@ impl ModalInputs {
             cx.new(|cx| InputState::new(window, cx).placeholder("UPPERCASE CATEGORY NAME"));
         Self {
             asset_name_input,
+            vault_name_input,
+            vault_desc_input,
             category_name_input,
             manage_vault_name_input,
             manage_vault_desc_input,
@@ -121,7 +129,7 @@ pub fn render_active_modal(
                 let parent_name_opt = selected_parent
                     .and_then(|pid| snap.vaults.iter().find(|v| v.id == pid))
                     .map(|v| v.name.clone());
-                let raw_name = app.vault_ui.vault_name_input.read(cx).value().to_string();
+                let raw_name = app.modal_inputs.vault_name_input.read(cx).value().to_string();
                 let preview_leaf = sanitize_vault_folder_name(&raw_name)
                     .unwrap_or_else(|_| "<snake_case_name>".into());
                 let preview_rel = if let Some(ref parent_name) = parent_name_opt {
@@ -217,7 +225,7 @@ pub fn render_active_modal(
                     })
                     .child(labeled_field(
                         "Folder name * (snake_case lowercase — e.g. games or gta6 inside games)",
-                        Input::new(&app.vault_ui.vault_name_input),
+                        Input::new(&app.modal_inputs.vault_name_input),
                         muted,
                     ))
                     .child(
@@ -241,7 +249,7 @@ pub fn render_active_modal(
                     )
                     .child(labeled_field(
                         "Description (optional note about what memes belong in this folder)",
-                        Input::new(&app.vault_ui.vault_desc_input),
+                        Input::new(&app.modal_inputs.vault_desc_input),
                         muted,
                     ))
                     .child(
@@ -268,13 +276,13 @@ pub fn render_active_modal(
                                     })
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let name = this
-                                            .vault_ui
+                                            .modal_inputs
                                             .vault_name_input
                                             .read(cx)
                                             .value()
                                             .to_string();
                                         let desc = this
-                                            .vault_ui
+                                            .modal_inputs
                                             .vault_desc_input
                                             .read(cx)
                                             .value()
@@ -993,15 +1001,6 @@ pub fn render_active_modal(
                                                                             this.active_modal =
                                                                                 None;
                                                                             if this
-                                                                                .vault_ui
-                                                                                .selected_vault_id
-                                                                                == Some(vid)
-                                                                            {
-                                                                                this.vault_ui
-                                                                                    .selected_vault_id =
-                                                                                    None;
-                                                                            }
-                                                                            if this
                                                                                 .library_ui
                                                                                 .selected_vault_id
                                                                                 == Some(vid)
@@ -1053,15 +1052,6 @@ pub fn render_active_modal(
                                                                     ) {
                                                                     Ok(_) => {
                                                                         this.active_modal = None;
-                                                                        if this
-                                                                            .vault_ui
-                                                                            .selected_vault_id
-                                                                            == Some(vid)
-                                                                        {
-                                                                            this.vault_ui
-                                                                                .selected_vault_id =
-                                                                                None;
-                                                                        }
                                                                         if this
                                                                             .library_ui
                                                                             .selected_vault_id
@@ -1401,15 +1391,6 @@ pub fn render_active_modal(
                                                                             this.active_modal =
                                                                                 None;
                                                                             if this
-                                                                                .vault_ui
-                                                                                .selected_category_id
-                                                                                == Some(cid)
-                                                                            {
-                                                                                this.vault_ui
-                                                                                    .selected_category_id =
-                                                                                    None;
-                                                                            }
-                                                                            if this
                                                                                 .library_ui
                                                                                 .selected_category_id
                                                                                 == Some(cid)
@@ -1454,15 +1435,6 @@ pub fn render_active_modal(
                                                                 {
                                                                     Ok(_) => {
                                                                         this.active_modal = None;
-                                                                        if this
-                                                                            .vault_ui
-                                                                            .selected_category_id
-                                                                            == Some(cid)
-                                                                        {
-                                                                            this.vault_ui
-                                                                                .selected_category_id =
-                                                                                None;
-                                                                        }
                                                                         if this
                                                                             .library_ui
                                                                             .selected_category_id
@@ -1799,9 +1771,6 @@ pub fn render_active_modal(
                                         match this.backend.delete_vault(vid, mode) {
                                             Ok(()) => {
                                                 this.active_modal = None;
-                                                if this.vault_ui.selected_vault_id == Some(vid) {
-                                                    this.vault_ui.selected_vault_id = None;
-                                                }
                                                 this.reload_snapshot();
                                                 this.toast_success("Vault deleted.", window, cx);
                                             }

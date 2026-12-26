@@ -99,7 +99,7 @@ impl DesktopRoot {
                 });
                 cx.stop_propagation();
             } else if event.keystroke.key == "escape"
-                && root.update(cx, |this, cx| this.exit_video_fullscreen(window, cx))
+                && root.update(cx, |this, cx| this.close_top_layer(window, cx))
             {
                 cx.stop_propagation();
             }
@@ -135,6 +135,17 @@ impl DesktopRoot {
             RootState::App { app, .. } => {
                 app.update(cx, |app, cx| app.exit_video_fullscreen(window, cx))
             }
+            RootState::Auth(_) => false,
+        }
+    }
+
+    /// What `Esc` closes: the video view first, then a dialog.
+    fn close_top_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.exit_video_fullscreen(window, cx) {
+            return true;
+        }
+        match &self.state {
+            RootState::App { app, .. } => app.update(cx, |app, cx| app.close_modal(cx)),
             RootState::Auth(_) => false,
         }
     }

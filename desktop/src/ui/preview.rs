@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -806,6 +808,208 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                         }),
                 )
         })
+        .into_any_element()
+}
+
+/// The clips before and after the one on the player.
+#[derive(Debug, Default)]
+pub struct Stepping {
+    pub previous: Option<MediaAsset>,
+    pub next: Option<MediaAsset>,
+}
+
+/// A control over the picture, named by its tooltip.
+fn overlay_control(id: &'static str, icon: LucideIcon, name: &'static str) -> Stateful<Div> {
+    control_chip(id, gpui_kit::white())
+        .child(Icon::new(icon))
+        .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+}
+
+fn step_control(
+    id: &'static str,
+    icon: LucideIcon,
+    name: &'static str,
+    target: Option<MediaAsset>,
+    cx: &Context<DoClipApp>,
+) -> Stateful<Div> {
+    let control = overlay_control(id, icon, name);
+    match target {
+        Some(asset) => control.on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.step_library(asset.clone(), window, cx);
+        })),
+        None => control.opacity(0.4),
+    }
+}
+
+/// The player of the Library, with its controls on the picture.
+pub(crate) fn render_player(
+    app: &DoClipApp,
+    stepping: Stepping,
+    width: Pixels,
+    height: Pixels,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    // The fullscreen view owns the sliders while it is open.
+    if app.video_fullscreen.is_some() {
+        return div()
+            .w(width)
+            .h(height)
+            .flex_shrink_0()
+            .bg(gpui_kit::black())
+            .into_any_element();
+    }
+    let preview = &app.preview;
+    let lang = app.lang;
+    let audio = preview.is_audio();
+    let playing = preview.playing;
+    let white = gpui_kit::white();
+    let on_video = highlight(app.accent, true).color;
+    let time = format!(
+        "{} / {}",
+        format_duration(preview.position_secs()),
+        format_duration(preview.active_duration()),
+    );
+
+    let left = h_flex()
+        .items_center()
+        .gap_1()
+        .child(step_control(
+            "lib-previous",
+            LucideIcon::SkipBack,
+            tr(lang, "ui.player.previous"),
+            stepping.previous,
+            cx,
+        ))
+        .child(
+            overlay_control(
+                "lib-play-pause",
+                if playing {
+                    LucideIcon::Pause
+                } else {
+                    LucideIcon::Play
+                },
+                tr(lang, if playing { "btn.pause" } else { "btn.play" }),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                if audio {
+                    this.toggle_audio_play_pause(window, cx);
+                } else {
+                    this.toggle_video_play_pause(window, cx);
+                }
+            })),
+        )
+        .child(step_control(
+            "lib-next",
+            LucideIcon::SkipForward,
+            tr(lang, "ui.player.next"),
+            stepping.next,
+            cx,
+        ))
+        .child(
+            app.player_sliders
+                .volume_control(preview, lang, white, on_video, cx),
+        )
+        .child(div().text_xs().text_color(white).child(time));
+
+    let right = h_flex()
+        .items_center()
+        .gap_1()
+        .when(audio, |row| {
+            row.child(
+                overlay_control(
+                    "lib-restart",
+                    LucideIcon::RotateCcw,
+                    tr(lang, "ui.player.restart"),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.seek_audio_to(0.0, window, cx);
+                })),
+            )
+        })
+        .child(
+            control_chip("lib-speed", white)
+                .child(speed_label(preview.speed))
+                .tooltip(move |window, cx| {
+                    Tooltip::new(tr(lang, "ui.player.speed")).build(window, cx)
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    if audio {
+                        this.cycle_audio_speed(window, cx);
+                    } else {
+                        this.cycle_video_speed(window, cx);
+                    }
+                })),
+        )
+        .when(!audio, |row| {
+            row.child(
+                overlay_control(
+                    "lib-fullscreen",
+                    LucideIcon::Maximize,
+                    tr(lang, "player.fullscreen"),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.enter_video_fullscreen(window, cx);
+                })),
+            )
+        });
+
+    div()
+        .id("lib-player")
+        .relative()
+        .w(width)
+        .h(height)
+        .flex_shrink_0()
+        .bg(gpui_kit::black())
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if audio {
+                this.toggle_audio_play_pause(window, cx);
+            } else {
+                this.toggle_video_play_pause(window, cx);
+            }
+        }))
+        .child(if audio {
+            Icon::new(LucideIcon::AudioLines)
+                .size(height * 0.3)
+                .text_color(white.opacity(0.7))
+                .into_any_element()
+        } else {
+            video_frame(preview, lang)
+        })
+        .child(
+            v_flex()
+                .id("lib-player-bar")
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .bg(hsla(0.0, 0.0, 0.0, 0.8))
+                .px_3()
+                .pt_1p5()
+                .pb_2()
+                .gap_1p5()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(app.player_sliders.seek_bar(on_video, lang))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .justify_between()
+                        .items_center()
+                        .gap_1()
+                        .child(left)
+                        .child(right),
+                ),
+        )
         .into_any_element()
 }
 

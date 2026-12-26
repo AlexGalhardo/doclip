@@ -18,28 +18,25 @@ pub mod split60;
 pub mod studio;
 pub mod two_factor;
 pub mod update;
-pub mod vault;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
     AUTO_UPGRADE_CHECK_INTERVAL_SECS, AccentColor, AuthSession, DisplayProfile, HistoryEntry,
     MAX_CATEGORIES, MediaAsset, MediaPlatform, RemoteReleaseInfo, SPLIT_CHUNK_SECS, TrimRange,
-    VaultFolder, VaultSnapshot, format_bytes, format_duration, normalize_auto_logout_mins,
-    normalize_zoom_pct, parse_timestamp, plan_60s_splits, validate_asset_name,
+    VaultFolder, VaultSnapshot, ViewLayout, format_bytes, format_duration,
+    normalize_auto_logout_mins, normalize_zoom_pct, parse_timestamp, plan_60s_splits,
+    validate_asset_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::{self, MediaTools};
@@ -51,6 +48,7 @@ use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::{LiveVideoStream, VideoQuality};
 use crate::telemetry;
 use crate::ui::common::{PageId, Ui, apply_theme_and_zoom};
+use crate::ui::components::Look;
 use crate::ui::configuracoes::render_configuracoes_page;
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{
@@ -59,7 +57,7 @@ use crate::ui::edit_video::{
 use crate::ui::error_reports::ReportUiState;
 use crate::ui::history::render_history_page;
 use crate::ui::library::{
-    LibraryUiState, pick_and_upload_media, render_library_page, run_batch_compress_media,
+    FormatFilter, LibraryUiState, render_library_header, render_library_page,
 };
 use crate::ui::mcp::render_mcp_page;
 use crate::ui::mini_player::{
@@ -72,7 +70,6 @@ use crate::ui::sidebar::render_sidebar;
 use crate::ui::split60::{Split60UiState, chosen_parts, render_split60_page};
 use crate::ui::studio::Filmstrip;
 use crate::ui::update::UpdateUiState;
-use crate::ui::vault::{VaultUiState, render_vault_page};
 
 pub struct LogoutRequested;
 
@@ -123,7 +120,6 @@ pub struct DoClipApp {
     pub player_sliders: PlayerSliders,
     pub mini_sliders: PlayerSliders,
     pub video_fullscreen: Option<VideoFullscreen>,
-    pub vault_ui: VaultUiState,
     pub library_ui: LibraryUiState,
     pub download_ui: DownloadUiState,
     pub edit_ui: EditVideoUiState,
@@ -186,8 +182,7 @@ impl DoClipApp {
             preview.set_asset(first);
         }
 
-        let vault_ui = VaultUiState::new(window, cx);
-        let library_ui = LibraryUiState::new(window, cx);
+        let library_ui = LibraryUiState::new(lang, window, cx);
         let download_ui = DownloadUiState::new(window, cx);
         let edit_ui = EditVideoUiState::new(lang, window, cx);
         let split_ui = Split60UiState::new(lang, window, cx);
@@ -312,7 +307,7 @@ impl DoClipApp {
             remote_update: None,
             update_error: None,
             update_ui: UpdateUiState::default(),
-            active_page: PageId::Vault,
+            active_page: PageId::Library,
             installing_yt_dlp: false,
             checking_updates: false,
             scanning_vault: false,
@@ -323,7 +318,6 @@ impl DoClipApp {
             player_sliders,
             mini_sliders,
             video_fullscreen: None,
-            vault_ui,
             library_ui,
             download_ui,
             edit_ui,
@@ -487,6 +481,8 @@ impl DoClipApp {
             (&self.edit_ui.picker.search_input, "picker.search"),
             (&self.split_ui.picker.search_input, "picker.search"),
             (&self.history_search, "history.search"),
+            (&self.library_ui.search_input, "ui.lib.search"),
+            (&self.library_ui.link_input, "ui.link.hint"),
             (&self.report_ui.token_input, "report.token_placeholder"),
         ] {
             input.update(cx, |state, cx| {
@@ -519,6 +515,27 @@ impl DoClipApp {
     #[must_use]
     pub(crate) fn ui(&self) -> Ui {
         Ui::new(self.dark, self.accent)
+    }
+
+    /// Widths of the window in design units at the current zoom.
+    #[must_use]
+    pub(crate) fn view(&self) -> ViewLayout {
+        self.display_profile.view(self.zoom_pct, self.side_min)
+    }
+
+    /// What the base components need to draw on this monitor and zoom.
+    #[must_use]
+    pub(crate) fn look(&self) -> Look {
+        Look::new(self.ui(), self.view().unit)
+    }
+
+    /// Closes the open dialog. Returns `false` when there was none.
+    pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) -> bool {
+        let closed = self.active_modal.take().is_some();
+        if closed {
+            cx.notify();
+        }
+        closed
     }
 
     /// Sidebar width for the current collapse state and UI zoom.
@@ -989,10 +1006,10 @@ impl DoClipApp {
     }
 
     pub fn open_create_vault_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.vault_ui
+        self.modal_inputs
             .vault_name_input
             .update(cx, |s, cx| s.set_value("", window, cx));
-        self.vault_ui
+        self.modal_inputs
             .vault_desc_input
             .update(cx, |s, cx| s.set_value("", window, cx));
         self.active_modal = Some(ActiveModal::VaultForm {
@@ -1008,10 +1025,10 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.vault_ui
+        self.modal_inputs
             .vault_name_input
             .update(cx, |s, cx| s.set_value(vault.name, window, cx));
-        self.vault_ui
+        self.modal_inputs
             .vault_desc_input
             .update(cx, |s, cx| s.set_value(vault.description, window, cx));
         self.active_modal = Some(ActiveModal::VaultForm {
@@ -1096,7 +1113,6 @@ impl DoClipApp {
             self.detach_session();
             drop_live_frame(&mut self.preview, window);
             self.preview.clear();
-            self.vault_ui.open_dropdown = None;
             self.download_ui.open_dropdown = None;
             if !self.edit_ui.busy {
                 self.edit_ui.selected_asset_id = None;
@@ -1177,7 +1193,7 @@ impl DoClipApp {
         self.select_and_play_asset(asset, window, cx);
     }
 
-    /// Navigates to the Home/Vault screen filtered to the asset's folder and selects that asset.
+    /// Shows the clip in the Library, filtered to its playlist.
     pub fn view_history_asset_in_folder(
         &mut self,
         asset_id: i64,
@@ -1200,15 +1216,14 @@ impl DoClipApp {
             return;
         }
         self.detach_session();
-        self.vault_ui.open_dropdown = None;
         self.download_ui.open_dropdown = None;
-        self.vault_ui.selected_vault_id = Some(asset.vault_id);
-        self.vault_ui.selected_category_id = None;
-        self.vault_ui.format_filter = "all".into();
-        self.vault_ui
+        self.library_ui.selected_vault_id = Some(asset.vault_id);
+        self.library_ui.selected_category_id = None;
+        self.library_ui.format_filter = FormatFilter::All;
+        self.library_ui
             .search_input
             .update(cx, |s, cx| s.set_value("", window, cx));
-        self.active_page = PageId::Vault;
+        self.active_page = PageId::Library;
         self.show_in_preview(asset, window);
         cx.notify();
     }
@@ -1676,14 +1691,13 @@ impl DoClipApp {
     }
 
     pub fn cycle_video_speed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let speeds = crate::domain::PLAYBACK_SPEEDS;
-        let cur = self.controlled_mut().speed;
-        let idx = speeds
-            .iter()
-            .position(|&s| (s - cur).abs() < 0.05)
-            .unwrap_or(1);
-        let next = speeds[(idx + 1) % speeds.len()];
+        let next = next_speed(self.controlled_mut().speed);
         self.set_video_speed(next, window, cx);
+    }
+
+    pub fn cycle_audio_speed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = next_speed(self.controlled_mut().speed);
+        self.set_audio_speed(next, window, cx);
     }
 
     pub fn install_yt_dlp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2398,6 +2412,16 @@ impl DoClipApp {
     }
 }
 
+/// The speed after `current` in the list, back to the slowest after the fastest.
+fn next_speed(current: f32) -> f32 {
+    let speeds = crate::domain::PLAYBACK_SPEEDS;
+    let index = speeds
+        .iter()
+        .position(|&s| (s - current).abs() < 0.05)
+        .unwrap_or(1);
+    speeds[(index + 1) % speeds.len()]
+}
+
 /// What to do when the decoder has no more frames.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum StreamEnd {
@@ -2438,13 +2462,19 @@ impl Render for DoClipApp {
             .as_ref()
             .is_some_and(|mini| !mini.is_audio() && self.video_fullscreen.is_none());
 
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let border = theme.border;
         let lang = self.lang;
         let active_page = self.active_page;
         let dp = self.display_profile;
         let compact = dp.is_compact();
+        let in_library = active_page == PageId::Library;
+        let library_header = in_library.then(|| render_library_header(self, cx));
+        let library_page = in_library.then(|| render_library_page(self, cx));
+        let library_pad = px((self.view().pad * self.view().unit).round());
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let border = theme.border;
+        let background = theme.background;
+        let foreground = theme.foreground;
 
         div()
             .relative()
@@ -2464,8 +2494,8 @@ impl Render for DoClipApp {
             .child(
                 h_flex()
                     .size_full()
-                    .bg(theme.background)
-                    .text_color(theme.foreground)
+                    .bg(background)
+                    .text_color(foreground)
                     .child(render_sidebar(self, window, cx))
                     // Main workspace area (NO fixed status/error banners — floating top-right Toasts only!)
                     .child(
@@ -2473,259 +2503,123 @@ impl Render for DoClipApp {
                             .flex_1()
                             .h_full()
                             .min_w_0()
-                            .child(
-                                h_flex()
-                                    .justify_between()
-                                    .items_center()
-                                    .px(px(dp.page_pad_px))
-                                    .py(if compact { px(8.) } else { px(14.) })
-                                    .border_b_1()
-                                    .border_color(border)
-                                    .child(
-                                        v_flex()
-                                            .child(
-                                                div()
-                                                    .when(
-                                                        active_page == PageId::Mcp && !compact,
-                                                        |d| d.text_size(rems(1.6875)),
-                                                    )
-                                                    .when(
-                                                        active_page == PageId::Mcp && compact,
-                                                        |d| d.text_xl(),
-                                                    )
-                                                    .when(active_page != PageId::Mcp, |d| {
-                                                        d.text_lg()
-                                                    })
-                                                    .font_bold()
-                                                    .child(active_page.label_for(lang)),
-                                            )
-                                            .when(
-                                                active_page != PageId::Library
-                                                    && active_page != PageId::Vault,
-                                                |col| {
-                                                    col.child(
-                                                        div()
-                                                            .when(
-                                                                active_page == PageId::Mcp
-                                                                    && !compact,
-                                                                |d| d.text_size(rems(1.125)),
-                                                            )
-                                                            .when(
-                                                                active_page != PageId::Mcp
-                                                                    || compact,
-                                                                |d| d.text_xs(),
-                                                            )
-                                                            .text_color(muted)
-                                                            .child(active_page.subtitle_for(lang)),
-                                                    )
-                                                },
-                                            ),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .flex_wrap()
-                                            .justify_end()
-                                            .gap(if compact { px(6.) } else { px(8.) })
-                                            .items_center()
-                                            // Home & Library header actions -> Upload + Compress + Manage + Create Folder + Create Category
-                                            .when(
-                                                active_page == PageId::Vault
-                                                    || active_page == PageId::Library,
-                                                |hdr| {
-                                                    let cur_vid = if active_page == PageId::Library
-                                                    {
-                                                        self.library_ui.selected_vault_id
-                                                    } else {
-                                                        self.vault_ui.selected_vault_id
-                                                    };
-                                                    hdr.child(
-                                                        Button::new("hdr-btn-upload-media")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::ArrowUp)
-                                                            .label(tr(lang, "btn.upload_media"))
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    pick_and_upload_media(
-                                                                        this, cur_vid, window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-compress-media")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Check)
-                                                            .label(if self.compressing_media {
-                                                                "Compressing...".to_string()
-                                                            } else {
-                                                                tr(lang, "btn.compress_media")
-                                                                    .to_string()
-                                                            })
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    run_batch_compress_media(
-                                                                        this, cur_vid, window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-manage-library")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Settings2)
-                                                            .label(tr(lang, "lib.manage_btn"))
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    this.open_manage_library_modal(
-                                                                        ManageTab::Playlists,
-                                                                        cur_vid,
-                                                                        None,
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-create-folder")
-                                                            .primary()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Plus)
-                                                            .label(tr(lang, "btn.create_folder"))
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.open_create_vault_modal(
-                                                                        window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-create-category")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Plus)
-                                                            .label(tr(lang, "btn.create_category"))
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.open_create_category_modal(
-                                                                        window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                },
-                                            )
-                                            .when(
-                                                active_page != PageId::Vault
-                                                    && active_page != PageId::Library,
-                                                |hdr| {
-                                                    hdr.child(
-                                                        div()
-                                                            .px_3()
-                                                            .py_1()
-                                                            .rounded_full()
-                                                            .border_1()
-                                                            .border_color(border)
-                                                            .text_xs()
-                                                            .text_color(muted)
-                                                            .child(format!(
-                                                                "Zoom: {}%",
-                                                                self.zoom_pct
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .px_3()
-                                                            .py_1()
-                                                            .rounded_full()
-                                                            .border_1()
-                                                            .border_color(border)
-                                                            .text_xs()
-                                                            .text_color(muted)
-                                                            .child(tr(lang, "header.limit")),
-                                                    )
-                                                },
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_y_scrollbar()
-                                    .p(px(dp.page_pad_px))
-                                    .child(
-                                        // Lets the content scroll clear of the floating video.
-                                        v_flex()
-                                            .w_full()
-                                            .gap_4()
-                                            .when(floating_video, |page| {
-                                                page.pb(px(video_window_size(self).1 + 96.0))
-                                            })
-                                            .child(match active_page {
-                                                PageId::Vault => {
-                                                    render_vault_page(self, cx).into_any_element()
-                                                }
-                                                PageId::Library => {
-                                                    render_library_page(self, cx).into_any_element()
-                                                }
-                                                PageId::YouTube => render_download_page(
-                                                    self,
-                                                    MediaPlatform::YouTube,
-                                                    cx,
+                            .when_some(library_header, |column, header| column.child(header))
+                            .when(!in_library, |column| {
+                                column.child(
+                                    h_flex()
+                                        .justify_between()
+                                        .items_center()
+                                        .px(px(dp.page_pad_px))
+                                        .py(if compact { px(8.) } else { px(14.) })
+                                        .border_b_1()
+                                        .border_color(border)
+                                        .child(
+                                            v_flex()
+                                                .child(
+                                                    div()
+                                                        .text_xl()
+                                                        .font_bold()
+                                                        .child(active_page.label_for(lang)),
                                                 )
-                                                .into_any_element(),
-                                                PageId::X => {
-                                                    render_download_page(self, MediaPlatform::X, cx)
-                                                        .into_any_element()
-                                                }
-                                                PageId::Reddit => render_download_page(
-                                                    self,
-                                                    MediaPlatform::Reddit,
-                                                    cx,
-                                                )
-                                                .into_any_element(),
-                                                PageId::Instagram => render_download_page(
-                                                    self,
-                                                    MediaPlatform::Instagram,
-                                                    cx,
-                                                )
-                                                .into_any_element(),
-                                                PageId::TikTok => render_download_page(
-                                                    self,
-                                                    MediaPlatform::TikTok,
-                                                    cx,
-                                                )
-                                                .into_any_element(),
-                                                PageId::EditVideo => {
-                                                    render_edit_video_page(self, cx)
-                                                        .into_any_element()
-                                                }
-                                                PageId::Split60 => {
-                                                    render_split60_page(self, cx).into_any_element()
-                                                }
-                                                PageId::History => {
-                                                    render_history_page(self, cx).into_any_element()
-                                                }
-                                                PageId::Mcp => {
-                                                    render_mcp_page(self, cx).into_any_element()
-                                                }
-                                                PageId::Configuracoes => {
-                                                    render_configuracoes_page(self, cx)
-                                                        .into_any_element()
-                                                }
-                                            }),
-                                    ),
-                            )
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .text_color(muted)
+                                                        .child(active_page.subtitle_for(lang)),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(muted)
+                                                .child(tr(lang, "header.limit")),
+                                        ),
+                                )
+                            })
+                            .when_some(library_page, |column, page| {
+                                column.child(
+                                    div()
+                                        .flex_1()
+                                        .min_h_0()
+                                        .px(library_pad)
+                                        .pb(library_pad)
+                                        .when(floating_video, |area| {
+                                            area.pb(px(video_window_size(self).1 + 96.0))
+                                        })
+                                        .child(page),
+                                )
+                            })
+                            .when(!in_library, |column| {
+                                column.child(
+                                    div()
+                                        .flex_1()
+                                        .min_h_0()
+                                        .overflow_y_scrollbar()
+                                        .p(px(dp.page_pad_px))
+                                        .child(
+                                            // Lets the content scroll clear of the floating video.
+                                            v_flex()
+                                                .w_full()
+                                                .gap_4()
+                                                .when(floating_video, |page| {
+                                                    page.pb(px(video_window_size(self).1 + 96.0))
+                                                })
+                                                .child(match active_page {
+                                                    // Drawn outside the scrolling page.
+                                                    PageId::Library => div().into_any_element(),
+                                                    PageId::YouTube => render_download_page(
+                                                        self,
+                                                        MediaPlatform::YouTube,
+                                                        cx,
+                                                    )
+                                                    .into_any_element(),
+                                                    PageId::X => render_download_page(
+                                                        self,
+                                                        MediaPlatform::X,
+                                                        cx,
+                                                    )
+                                                    .into_any_element(),
+                                                    PageId::Reddit => render_download_page(
+                                                        self,
+                                                        MediaPlatform::Reddit,
+                                                        cx,
+                                                    )
+                                                    .into_any_element(),
+                                                    PageId::Instagram => render_download_page(
+                                                        self,
+                                                        MediaPlatform::Instagram,
+                                                        cx,
+                                                    )
+                                                    .into_any_element(),
+                                                    PageId::TikTok => render_download_page(
+                                                        self,
+                                                        MediaPlatform::TikTok,
+                                                        cx,
+                                                    )
+                                                    .into_any_element(),
+                                                    PageId::EditVideo => {
+                                                        render_edit_video_page(self, cx)
+                                                            .into_any_element()
+                                                    }
+                                                    PageId::Split60 => {
+                                                        render_split60_page(self, cx)
+                                                            .into_any_element()
+                                                    }
+                                                    PageId::History => {
+                                                        render_history_page(self, cx)
+                                                            .into_any_element()
+                                                    }
+                                                    PageId::Mcp => {
+                                                        render_mcp_page(self, cx).into_any_element()
+                                                    }
+                                                    PageId::Configuracoes => {
+                                                        render_configuracoes_page(self, cx)
+                                                            .into_any_element()
+                                                    }
+                                                }),
+                                        ),
+                                )
+                            })
                             // A flex sibling of the page, so it never covers its content.
                             .when_some(
                                 self.mini.as_ref().filter(|mini| mini.is_audio()),
