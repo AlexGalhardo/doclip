@@ -5,8 +5,11 @@ use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::time::Duration;
 
+use app::domain::{MediaAsset, VaultFolder};
 use app::services::backend::DesktopBackend;
-use app::services::mcp::McpHttpServer;
+use app::services::mcp::{McpHttpServer, handle_jsonrpc_request};
+use app::store::{self, NewAssetRecord};
+use serde_json::{Value, json};
 
 fn boot(dir: &Path) -> DesktopBackend {
     DesktopBackend::boot(dir.join("mcp-test.sqlite")).expect("boot backend")
@@ -79,4 +82,167 @@ fn http_transport_waits_for_a_body_sent_after_the_headers() {
     let ping = post(&server, JSON, PING, Duration::from_millis(200));
     assert!(ping.starts_with("HTTP/1.1 200 "), "{ping}");
     assert!(ping.contains(r#""result":{}"#), "{ping}");
+}
+
+/// Calls a tool the way an agent does. `Err` holds the message of a refused call.
+fn call(backend: &DesktopBackend, tool: &str, arguments: Value) -> Result<Value, String> {
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": tool, "arguments": arguments }
+    });
+    let result = handle_jsonrpc_request(backend, &request).expect("response")["result"].clone();
+    let text = result["content"][0]["text"].as_str().expect("text");
+    if result["isError"] == true {
+        return Err(text.to_string());
+    }
+    Ok(serde_json::from_str(text).expect("tool payload is JSON"))
+}
+
+fn assert_refused(result: Result<Value, String>, argument: &str) {
+    let message = result.expect_err("the call must be refused");
+    assert!(message.contains(&format!("'{argument}'")), "{message}");
+}
+
+/// Registers a 30 s clip without needing FFmpeg: the file on disk is not a real video.
+fn add_clip(backend: &DesktopBackend, vault: &VaultFolder, category_id: i64, title: &str) -> i64 {
+    let file_name = format!("{title}.mp4");
+    let path = Path::new(&vault.folder_path).join("video").join(&file_name);
+    std::fs::write(&path, b"clip").expect("write clip");
+    let record = NewAssetRecord {
+        vault_id: vault.id,
+        category_id: Some(category_id),
+        title: title.to_string(),
+        file_name,
+        file_path: path.display().to_string(),
+        format: "mp4".to_string(),
+        platform: "local".to_string(),
+        source_url: String::new(),
+        duration_secs: 30.0,
+        width: 1280,
+        height: 720,
+        size_bytes: 4,
+        thumbnail_path: String::new(),
+    };
+    let db_path = backend.db_path();
+    let application =
+        app::app::configure_for_sqlite(&store::sqlite_url_for_path(db_path), db_path).create();
+    tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(async {
+            application.boot().await.expect("boot app");
+            application
+                .scope(async || store::create_asset(&record).await)
+                .await
+                .expect("create asset")
+        })
+}
+
+fn clip(backend: &DesktopBackend, asset_id: i64) -> MediaAsset {
+    let snapshot = backend.load_snapshot().expect("snapshot");
+    snapshot
+        .assets
+        .into_iter()
+        .find(|asset| asset.id == asset_id)
+        .expect("clip is still in the library")
+}
+
+struct Library {
+    _dir: tempfile::TempDir,
+    backend: DesktopBackend,
+    source: VaultFolder,
+    other: VaultFolder,
+    category_id: i64,
+    clip_id: i64,
+}
+
+fn library() -> Library {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let backend = boot(dir.path());
+    let source = backend
+        .create_vault("mcp_source", None, "")
+        .expect("create source playlist");
+    let other = backend
+        .create_vault("mcp_other", None, "")
+        .expect("create other playlist");
+    let category_id = backend
+        .create_category("mcp kept")
+        .expect("create category")
+        .id;
+    let clip_id = add_clip(&backend, &source, category_id, "mcp_clip");
+    Library {
+        _dir: dir,
+        backend,
+        source,
+        other,
+        category_id,
+        clip_id,
+    }
+}
+
+#[test]
+fn an_optional_id_of_the_wrong_type_refuses_the_call_and_changes_nothing() {
+    let lib = library();
+    let backend = &lib.backend;
+    let other = lib.other.id.to_string();
+
+    assert_refused(
+        call(
+            backend,
+            "delete_vault",
+            json!({ "vault_id": lib.source.id, "transfer_to_vault_id": other }),
+        ),
+        "transfer_to_vault_id",
+    );
+    assert_refused(
+        call(backend, "compress_media", json!({ "vault_id": other })),
+        "vault_id",
+    );
+    assert_refused(
+        call(
+            backend,
+            "move_all_assets_between_categories",
+            json!({ "source_category_id": lib.category_id, "target_category_id": "1" }),
+        ),
+        "target_category_id",
+    );
+    assert_refused(
+        call(
+            backend,
+            "delete_category",
+            json!({ "category_id": lib.category_id, "transfer_to_category_id": true }),
+        ),
+        "transfer_to_category_id",
+    );
+    assert_refused(
+        call(
+            backend,
+            "rename_or_move_asset",
+            json!({ "asset_id": lib.clip_id, "new_name": "mcp_renamed", "category_id": "1" }),
+        ),
+        "category_id",
+    );
+    let not_an_object = call(backend, "compress_media", json!([lib.source.id]));
+    assert!(not_an_object.is_err(), "{not_an_object:?}");
+
+    let clip = clip(backend, lib.clip_id);
+    assert_eq!(clip.title, "mcp_clip");
+    assert_eq!(clip.vault_id, lib.source.id);
+    assert_eq!(clip.category_id, Some(lib.category_id));
+}
+
+#[test]
+fn whole_numbers_sent_as_floats_are_integers_and_null_is_not_given() {
+    let lib = library();
+    let count = |vault_id: Value| {
+        call(&lib.backend, "list_assets", json!({ "vault_id": vault_id }))
+            .map(|found| found["count"].clone())
+    };
+    let as_float = |id: i64| serde_json::from_str(&format!("{id}.0")).expect("float");
+
+    assert_eq!(count(as_float(lib.source.id)), Ok(json!(1)));
+    assert_eq!(count(as_float(lib.other.id)), Ok(json!(0)));
+    assert_eq!(count(Value::Null), Ok(json!(1)));
+    assert!(count(json!(1.5)).is_err());
 }
