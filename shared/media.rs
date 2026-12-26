@@ -1,5 +1,5 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::io::{BufRead as _, BufReader};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -581,7 +581,8 @@ pub fn probe_remote_url_with_thumb(
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
-        cmd.args(["--dump-json", "--no-playlist", "--no-warnings", url])
+        cmd.args(YTDLP_UTF8_OUTPUT)
+            .args(["--dump-json", "--no-playlist", "--no-warnings", url])
             .output()
             .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))
     };
@@ -701,6 +702,24 @@ pub fn parse_ytdlp_percent(line: &str) -> Option<f32> {
         .ok()
         .filter(|v| v.is_finite())
         .map(|v| v.clamp(0.0, 100.0))
+}
+
+/// Without this, yt-dlp on Windows writes to a pipe in the system code page.
+const YTDLP_UTF8_OUTPUT: [&str; 2] = ["--encoding", "utf-8"];
+
+/// Reports every percentage `yt-dlp` prints, always reading to the end: a pipe closed early makes
+/// it abort the download, so a line that is not valid UTF-8 must not stop the loop.
+fn read_ytdlp_progress(mut output: impl BufRead, mut on_pct: impl FnMut(f32)) {
+    let mut line = Vec::new();
+    while output
+        .read_until(b'\n', &mut line)
+        .is_ok_and(|read| read > 0)
+    {
+        if let Some(pct) = parse_ytdlp_percent(&String::from_utf8_lossy(&line)) {
+            on_pct(pct);
+        }
+        line.clear();
+    }
 }
 
 /// Generates a unique destination file path inside `dir` without overwriting existing clips.
@@ -825,7 +844,7 @@ where
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
-        cmd.args([
+        cmd.args(YTDLP_UTF8_OUTPUT).args([
             "--no-playlist",
             "--no-warnings",
             "--newline",
@@ -861,12 +880,9 @@ where
         on_pct(0.0);
 
         if let Some(stdout) = child.stdout.take() {
-            let reader = BufReader::new(stdout);
-            for line in reader.lines().map_while(Result::ok) {
-                if let Some(pct) = parse_ytdlp_percent(&line) {
-                    on_pct(pct);
-                }
-            }
+            read_ytdlp_progress(BufReader::new(stdout), |pct| {
+                on_pct(pct);
+            });
         }
 
         child
@@ -1776,6 +1792,16 @@ mod tests {
             Some(67.8)
         );
         assert_eq!(parse_ytdlp_percent("[Merger] Merging formats"), None);
+    }
+
+    #[test]
+    fn progress_keeps_going_past_a_line_that_is_not_utf8() {
+        let output = b"DOCLIP_PCT: 10.0%\n[download] Destination: Jos\xE9\\a\xE7\xE3o.mp4\r\nDOCLIP_PCT: 55.5%\r\nDOCLIP_PCT:100.0%";
+        let mut seen = Vec::new();
+
+        read_ytdlp_progress(&output[..], |pct| seen.push(pct));
+
+        assert_eq!(seen, [10.0, 55.5, 100.0]);
     }
 
     #[test]
