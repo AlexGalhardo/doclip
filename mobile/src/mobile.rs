@@ -1109,6 +1109,28 @@ pub fn matches_history_filter(action: &str, filter: &str) -> bool {
     }
 }
 
+/// What the user reads after "Compress": nothing to do, what was saved and what failed.
+#[must_use]
+pub fn compression_message(summary: &CompressionBatchSummary) -> String {
+    if summary.compressed_count == 0 && summary.failed_count == 0 {
+        return "All videos & .mp3 audios here are already compressed.".into();
+    }
+    let done = format!(
+        "Compressed {} item(s) · Saved {} (skipped {} already done).",
+        summary.compressed_count,
+        format_bytes(summary.saved_bytes),
+        summary.skipped_already_compressed
+    );
+    if summary.failed_count == 0 {
+        done
+    } else {
+        format!(
+            "{} item(s) could not be compressed. {done}",
+            summary.failed_count
+        )
+    }
+}
+
 /// Builds structured 60-second Reels split plan rows for the mobile 60 Seconds screen.
 #[must_use]
 pub fn build_split_part_rows(base_name: &str, duration_secs: f64) -> Vec<SplitPartData> {
@@ -2740,22 +2762,8 @@ pub fn wire(
                 Ok(s) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    if s.compressed_count == 0 {
-                        ui.set_status_message(
-                            "All videos & .mp3 audios here are already compressed.".into(),
-                        );
-                    } else {
-                        ui.set_status_message(
-                            format!(
-                                "Compressed {} item(s) · Saved {} (skipped {} already done).",
-                                s.compressed_count,
-                                format_bytes(s.saved_bytes),
-                                s.skipped_already_compressed
-                            )
-                            .into(),
-                        );
-                    }
+                    ui.set_status_is_error(s.failed_count > 0);
+                    ui.set_status_message(compression_message(&s).into());
                 }
                 Err(err) => {
                     ui.set_status_is_error(true);

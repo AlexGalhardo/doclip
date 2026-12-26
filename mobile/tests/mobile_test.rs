@@ -2,11 +2,14 @@ use app::auth;
 use app::domain::{
     DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
 };
+use app::media::CompressionBatchSummary;
 use app::mobile::screens::{
     PickerFilter, free_asset_name, free_split_base, job_output, media_meta, name_taken,
     output_destination, picker_assets, player_clock, selected_parts_csv,
 };
-use app::mobile::{MobileBackend, build_split_part_rows, matches_history_filter};
+use app::mobile::{
+    MobileBackend, build_split_part_rows, compression_message, matches_history_filter,
+};
 
 #[test]
 fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
@@ -345,6 +348,22 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
     let split = serde_json::json!({ "clips": [{ "file_path": "/a/video/part.mp4" }] });
     assert_eq!(job_output(&split), Some("/a/video/part.mp4"));
     assert_eq!(job_output(&serde_json::json!({})), None);
+}
+
+#[test]
+fn compression_failures_are_never_reported_as_already_compressed() {
+    let mut summary = CompressionBatchSummary {
+        skipped_already_compressed: 3,
+        ..CompressionBatchSummary::default()
+    };
+    assert!(compression_message(&summary).contains("already compressed"));
+    summary.failed_count = 2;
+    let message = compression_message(&summary);
+    assert!(message.starts_with("2 item(s) could not be compressed."));
+    assert!(!message.contains("already compressed"));
+    summary.failed_count = 0;
+    summary.compressed_count = 1;
+    assert!(compression_message(&summary).starts_with("Compressed 1 item(s)"));
 }
 
 #[test]
