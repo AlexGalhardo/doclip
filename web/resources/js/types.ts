@@ -41,6 +41,15 @@ export interface MediaAsset {
     updated_at: string;
 }
 
+/** `selectedId` while it is still in `items`, otherwise the first one (`0` for an empty list). */
+export function keepSelectedId(
+    items: readonly { id: number }[],
+    selectedId: number | null
+): number {
+    const kept = items.some((item) => item.id === selectedId) ? selectedId : items[0]?.id;
+    return kept ?? 0;
+}
+
 export interface HistoryEntry {
     id: number;
     action: string;
