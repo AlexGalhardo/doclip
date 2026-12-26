@@ -45,7 +45,7 @@ use crate::i18n::{Lang, tr};
 use crate::media::{self, MediaTools};
 use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::DesktopBackend;
-use crate::services::display::detect_primary_monitor;
+use crate::services::display::{screen_size, window_profile};
 use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::{LiveVideoStream, VideoQuality};
@@ -97,7 +97,7 @@ pub struct DoClipApp {
     pub side_min: bool,
     pub zoom_pct: u16,
     pub display_profile: DisplayProfile,
-    /// Monitor size, which decides the ultrawide layout even when the window is narrower.
+    /// Logical size of the monitor, which decides the sizes even when the window is smaller.
     screen_size: (u32, u32),
     pub fullscreen: bool,
     pub auto_upgrade: bool,
@@ -171,8 +171,7 @@ impl DoClipApp {
         let fullscreen = prefs.fullscreen;
         let auto_upgrade = prefs.auto_upgrade;
         let auto_logout_mins = normalize_auto_logout_mins(prefs.auto_logout_mins);
-        let monitor = detect_primary_monitor();
-        let display_profile = monitor.to_display_profile();
+        let display_profile = window_profile(window, cx);
 
         apply_theme_and_zoom(dark, prefs.accent, zoom_pct, display_profile, window, cx);
         if fullscreen != window.is_fullscreen() {
@@ -302,7 +301,7 @@ impl DoClipApp {
             side_min,
             zoom_pct,
             display_profile,
-            screen_size: (monitor.screen_width, monitor.screen_height),
+            screen_size: screen_size(window, cx),
             fullscreen,
             auto_upgrade,
             auto_logout_mins,
@@ -356,30 +355,25 @@ impl DoClipApp {
         app
     }
 
-    /// Watches monitor dimensions in the background so switching displays or resolution
-    /// automatically re-adapts the UI tier, sidebar width, panel proportions, and font size.
+    /// Watches the monitor of the window, so moving it to another screen or changing the
+    /// resolution adapts the sizes without a resize.
     fn start_display_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let task = cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
-                let detected = cx
-                    .background_executor()
-                    .spawn(async move { detect_primary_monitor() })
-                    .await;
                 let keep_going = this
                     .update_in(cx, |app, window, cx| {
-                        let vp = window.viewport_size();
+                        app.screen_size = screen_size(window, cx);
+                        let viewport = window.viewport_size();
                         // Same size `render` uses: on a second, larger monitor any other value
                         // would restyle the whole app back and forth.
-                        let vp_w = f32::from(vp.width).round().max(800.0) as u32;
-                        let vp_h = f32::from(vp.height).round().max(600.0) as u32;
-                        app.screen_size = (detected.screen_width, detected.screen_height);
-                        if app.adopt_display_profile(vp_w, vp_h, window, cx) {
+                        let width = f32::from(viewport.width).round().max(800.0) as u32;
+                        let height = f32::from(viewport.height).round().max(500.0) as u32;
+                        if app.adopt_display_profile(width, height, window, cx) {
                             cx.notify();
                         }
-                        true
                     })
-                    .unwrap_or(false);
+                    .is_ok();
                 if !keep_going {
                     break;
                 }
@@ -2429,7 +2423,8 @@ impl Render for DoClipApp {
         let vp = window.viewport_size();
         let vp_w = f32::from(vp.width).round() as u32;
         let vp_h = f32::from(vp.height).round() as u32;
-        if vp_w >= 800 && vp_h >= 600 {
+        // A window of the minimum height has less than 600 px inside its frame.
+        if vp_w >= 800 && vp_h >= 500 {
             self.adopt_display_profile(vp_w, vp_h, window, cx);
         }
 

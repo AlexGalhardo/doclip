@@ -11,6 +11,7 @@ use crate::auth::{self, USERNAME_MAX_LEN, USERNAME_MIN_LEN};
 use crate::domain::{AccentColor, AuthSession};
 use crate::i18n::{Lang, tr};
 use crate::services::backend::DesktopBackend;
+use crate::services::display::window_profile;
 use crate::ui::assets::LOGO_ASSET_PATH;
 use crate::ui::common::{apply_theme_and_zoom, highlight};
 
@@ -147,7 +148,7 @@ impl DesktopRoot {
         let prefs = backend.load_prefs().unwrap_or_default();
         let dark = prefs.theme != "light";
         let lang = Lang::from_code(&prefs.lang);
-        let display = crate::services::display::detect_primary_monitor().to_display_profile();
+        let display = window_profile(window, cx);
         apply_theme_and_zoom(dark, prefs.accent, prefs.zoom_pct, display, window, cx);
         if prefs.fullscreen && !window.is_fullscreen() {
             window.toggle_fullscreen();
@@ -328,8 +329,7 @@ impl DesktopRoot {
         {
             Ok(prefs) => {
                 form.dark = dark;
-                let display =
-                    crate::services::display::detect_primary_monitor().to_display_profile();
+                let display = window_profile(window, cx);
                 apply_theme_and_zoom(dark, prefs.accent, prefs.zoom_pct, display, window, cx);
             }
             Err(err) => form.error_msg = Some(err),

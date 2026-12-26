@@ -266,14 +266,15 @@ pub fn apply_theme_and_zoom(
 
     let ui = Ui::new(dark, accent);
     let scale = f32::from(normalize_zoom_pct(zoom_pct)) / 100.0;
-    let base_rem = px(display.base_font_px * scale);
+    // Components size their small text from the root size, which keeps it at 12 px or more.
+    let base_rem = px((display.base_font_px * scale).max(14.0));
     let mono_rem = px(display.mono_font_px * scale);
     Theme::update(cx, |theme| {
         theme.font_family = FONT_FAMILY.into();
         theme.font_size = base_rem;
         theme.mono_font_size = mono_rem;
-        theme.radius = px(f32::from(radius::CONTROL));
-        theme.radius_lg = px(f32::from(radius::PANEL));
+        theme.radius = px((f32::from(radius::CONTROL) * display.scale * scale).round());
+        theme.radius_lg = px((f32::from(radius::PANEL) * display.scale * scale).round());
         ui.paint(&mut theme.colors);
     });
     window.set_rem_size(base_rem);
