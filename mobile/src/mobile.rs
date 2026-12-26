@@ -2233,16 +2233,21 @@ pub fn wire(
                     .map_or(0, |p| (p + 1) % ctrl.snapshot.categories.len());
                 (a.title.clone(), ctrl.snapshot.categories[idx].clone())
             };
-            if st
-                .borrow()
-                .backend
-                .update_asset(i64::from(aid), &title, Some(next_cat.id))
-                .is_ok()
-            {
-                st.borrow_mut().reload();
-                st.borrow().sync_window(&ui);
-                ui.set_status_is_error(false);
-                ui.set_status_message(format!("Categoria: {}", next_cat.name).into());
+            let result =
+                st.borrow()
+                    .backend
+                    .update_asset(i64::from(aid), &title, Some(next_cat.id));
+            match result {
+                Ok(()) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message(format!("Categoria: {}", next_cat.name).into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
             }
         });
     }
