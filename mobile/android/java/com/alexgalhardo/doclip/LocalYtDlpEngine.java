@@ -343,7 +343,7 @@ final class LocalYtDlpEngine {
 
             sink.onProgress(0, 100, "");
             sink.onDownloadComplete(payload.toString());
-        } catch (Exception ex) {
+        } catch (Exception | OutOfMemoryError | LinkageError ex) {
             sink.onProgress(0, 0, "");
             sink.onStatus("On-device yt-dlp error: " + ex.getMessage(), true);
         }
@@ -376,7 +376,7 @@ final class LocalYtDlpEngine {
             String version = ver.stdout.trim();
             if (version.isEmpty()) version = "latest";
             sink.onStatus("Built-in yt-dlp updated to " + version + "!", false);
-        } catch (Exception ex) {
+        } catch (Exception | OutOfMemoryError | LinkageError ex) {
             sink.onStatus("Failed to update built-in yt-dlp: " + ex.getMessage(), true);
         }
     }
