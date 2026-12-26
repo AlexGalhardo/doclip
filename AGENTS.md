@@ -82,6 +82,6 @@ cmd /c "C:\dev\vault\build-all-release.bat --publish"
 ## 4. References
 
 - Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-doclip.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/landing-page-copy.md`, `.agents/rules/figcraft-design.md`, `.agents/rules/changelog.md`
-- Workflows: `.agents/workflows/rust-session.md`, `.agents/workflows/design-session.md`
+- Workflows: `.agents/workflows/rust-session.md`, `.agents/workflows/design-session.md`, `.agents/workflows/orchestrated-session.md` (Claude Code: the main session plans and reviews, Sonnet 5.6 high agents implement)
 - Skills: `.agents/skills/rust-best-practices/SKILL.md`, `.agents/skills/rust-review/SKILL.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/media-pipeline/SKILL.md`, `.agents/skills/sync-release/SKILL.md`, `.agents/skills/figcraft-mcp/SKILL.md`, `.agents/skills/improve/SKILL.md` (codebase audit that writes `plans/`)
 - Documentation: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-doclip.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`, `docs/error-reporting.md`
