@@ -554,6 +554,14 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     assert!(window.get_status_is_error());
     assert!(saved.exists());
 
+    window.set_status_is_error(false);
+    window.invoke_confirm_delete_asset(ui_id(late.id));
+    expect_success("delete asset");
+    assert!(!saved.exists());
+    window.invoke_confirm_delete_asset(ui_id(late.id));
+    assert!(window.get_status_is_error(), "a failed deletion is shown");
+    assert!(!window.get_status_message().is_empty());
+
     // Deletion was turned on above; the next session starts protected again.
     assert!(window.get_session_delete_enabled());
     window.invoke_logout();

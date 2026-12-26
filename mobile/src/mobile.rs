@@ -2292,11 +2292,18 @@ pub fn wire(
         let weak = user.clone();
         window.on_confirm_delete_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
-            if st.borrow().backend.delete_asset(i64::from(aid)).is_ok() {
-                st.borrow_mut().reload();
-                st.borrow().sync_window(&ui);
-                ui.set_status_is_error(false);
-                ui.set_status_message("Vídeo excluído.".into());
+            let result = st.borrow().backend.delete_asset(i64::from(aid));
+            match result {
+                Ok(()) => {
+                    st.borrow_mut().reload();
+                    st.borrow().sync_window(&ui);
+                    ui.set_status_is_error(false);
+                    ui.set_status_message("Vídeo excluído.".into());
+                }
+                Err(err) => {
+                    ui.set_status_is_error(true);
+                    ui.set_status_message(err.into());
+                }
             }
         });
     }
