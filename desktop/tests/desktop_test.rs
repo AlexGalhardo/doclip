@@ -441,7 +441,7 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
             "method": "tools/call",
             "params": {
                 "name": "delete_vault",
-                "arguments": { "vault_id": v2_id, "transfer_to_vault_id": games.id, "remove_disk_files": true }
+                "arguments": { "vault_id": v2_id, "transfer_to_vault_id": games.id, "remove_disk_files": true, "confirm": true }
             }
         }),
     )
