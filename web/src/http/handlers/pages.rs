@@ -374,11 +374,7 @@ pub async fn settings_page(request: Request) -> Response {
     if require_auth(&request).is_none() {
         return Redirect::to("/login").into_response();
     }
-    let db_path = std::env::var("DOCLIP_DB_PATH")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(store::resolve_default_db_path);
+    let db_path = resolve_db_path();
     let exports_dir = store::resolve_default_vault_root(&db_path);
     let uploads_dir = store::resolve_uploads_dir(&db_path);
     let abs_str = |p: &std::path::Path| {
