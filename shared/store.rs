@@ -1578,7 +1578,8 @@ fn remove_media_file(file_path: &str) -> laravel::Result<()> {
 /// Files registered to another folder are never removed.
 ///
 /// # Errors
-/// Returns an error when the folder does not exist or still has subfolders.
+/// Returns an error, keeping the folder and its files, when it does not exist, still has subfolders,
+/// or a file in it is open.
 pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Result<()> {
     let rows =
         db::query!("SELECT name, folder_path, cover_image_path FROM vaults WHERE id = {vault_id}")
@@ -1611,20 +1612,45 @@ pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Resu
             remove_media_file(file)?;
         }
     }
+    // Moved aside first because that is all or nothing: deleting could stop half way at an open file.
+    let set_aside = if remove_dir && !shared_dir {
+        let aside = dir.with_file_name(format!(
+            ".doclip_deleted_{}",
+            Local::now().timestamp_micros()
+        ));
+        retry_while_locked(|| std::fs::rename(dir, &aside)).map_err(|err| {
+            laravel::Error::msg(format!(
+                "Could not delete folder '{vname}': {err}. Close any file open in it and try again."
+            ))
+        })?;
+        Some(aside)
+    } else {
+        None
+    };
 
-    db::query!("DELETE FROM vaults WHERE id = {vault_id}")
+    let deleted = db::query!("DELETE FROM vaults WHERE id = {vault_id}")
         .delete()
-        .await?;
+        .await;
+    if let Err(err) = deleted {
+        if let Some(aside) = &set_aside {
+            let _ = retry_while_locked(|| std::fs::rename(aside, dir));
+        }
+        return Err(err);
+    }
 
     for poster in posters.iter().filter(|poster| !poster.is_empty()) {
         let _ = std::fs::remove_file(poster);
     }
 
-    if remove_dir && !shared_dir {
-        let _ = retry_while_locked(|| std::fs::remove_dir_all(dir));
-    }
-
     let _ = record_history("vault_deleted", "vault", &vname, &folder_path).await;
+    if let Some(aside) = set_aside
+        && let Err(err) = retry_while_locked(|| std::fs::remove_dir_all(&aside))
+    {
+        return Err(laravel::Error::msg(format!(
+            "Folder '{vname}' left the library, but some files could not be deleted ({err}). They are in {}.",
+            aside.display()
+        )));
+    }
     Ok(())
 }
 
