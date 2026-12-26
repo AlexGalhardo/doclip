@@ -154,3 +154,13 @@ fn cuts_are_rebased_to_the_keyframe_instead_of_the_requested_time() {
     assert!(body.contains("pts >= baseUs"));
     assert!(!body.contains("pts >= startUs"));
 }
+
+#[test]
+fn cuts_keep_the_rotation_of_the_source() {
+    let body = mux_segment();
+    let hint = body
+        .find("muxer.setOrientationHint(")
+        .expect("orientation hint");
+    let start = body.find("muxer.start()").expect("muxer start");
+    assert!(hint < start, "MediaMuxer rejects it once started");
+}

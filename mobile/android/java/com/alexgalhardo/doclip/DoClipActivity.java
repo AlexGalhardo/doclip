@@ -792,6 +792,21 @@ public final class DoClipActivity extends NativeActivity {
         return baseUs;
     }
 
+    private static int rotationDegrees(MediaFormat video, String srcPath) throws IOException {
+        if (video.containsKey(MediaFormat.KEY_ROTATION)) {
+            return video.getInteger(MediaFormat.KEY_ROTATION);
+        }
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(srcPath);
+            String degrees = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            return degrees == null ? 0 : Integer.parseInt(degrees);
+        } finally {
+            retriever.release();
+        }
+    }
+
     /** Copies a time range without re-encoding and returns the duration written, in seconds. */
     private static double muxSegment(String srcPath, String dstPath, long startUs, long endUs) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
@@ -811,7 +826,10 @@ public final class DoClipActivity extends NativeActivity {
                     extractor.selectTrack(i);
                     int dstIdx = muxer.addTrack(format);
                     trackMap.put(i, dstIdx);
-                    if (videoTrack < 0 && mime.startsWith("video/")) videoTrack = i;
+                    if (videoTrack < 0 && mime.startsWith("video/")) {
+                        videoTrack = i;
+                        muxer.setOrientationHint(rotationDegrees(format, srcPath));
+                    }
                     if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                         maxBufSize = Math.max(maxBufSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
                     }
