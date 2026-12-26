@@ -12,8 +12,8 @@ DoClip Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVersion
 {
   "mcpServers": {
     "doclip": {
-      "command": "C:\\dev\\vault\\desktop\\doclip-desktop.exe",
-      "args": ["--mcp", "--db", "C:\\dev\\vault\\shared\\doclip.sqlite"]
+      "command": "C:\\path\\to\\doclip\\desktop\\doclip-desktop.exe",
+      "args": ["--mcp", "--db", "C:\\path\\to\\doclip\\shared\\doclip.sqlite"]
     }
   }
 }
@@ -36,9 +36,22 @@ Open **DoClip Desktop -> MCP** in the sidebar and click **Start Local HTTP MCP S
 - Health check: `GET http://127.0.0.1:7337/health`
 - JSON-RPC endpoint: `POST http://127.0.0.1:7337/mcp`
 
+The server is off by default, listens on `127.0.0.1` only and is meant for programs on this computer, not for web pages:
+
+| Request | Reply |
+| :--- | :--- |
+| Has an `Origin` header (every browser sends it with a `POST`) | `403` |
+| `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the server's port | `403` |
+| `POST` without `Content-Type: application/json` | `415` |
+| More than 16 KiB or 100 lines of headers | `431` |
+
+There are no CORS headers. Other programs on the same computer can still call the server while it is on.
+
 ---
 
 ## Available Tools (25)
+
+An optional argument that is absent or `null` counts as not given. An argument of the wrong type (an id sent as `"5"`, for example) makes the call fail with an error that names it, and nothing is changed. Whole numbers may be sent as `5` or `5.0`.
 
 ### Playlists & Vault Folders
 
