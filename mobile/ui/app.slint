@@ -4120,30 +4120,33 @@ export component DoClipWindow inherits Window {
 
                                             HorizontalLayout {
                                                 spacing: 10px;
-                                                Rectangle {
-                                                    width: 34px;
-                                                    height: 34px;
-                                                    border-radius: 8px;
-                                                    clip: true;
-                                                    background: v.selected ? root.highlight : root.accent-mono;
-                                                    if v.has-cover: Image {
-                                                        source: v.cover-image;
-                                                        width: 100%;
-                                                        height: 100%;
-                                                        image-fit: cover;
-                                                    }
-                                                    if !v.has-cover && v.id == 0: Text {
-                                                        text: "ALL";
-                                                        font-size: 11px;
-                                                        font-weight: 800;
-                                                        color: v.selected ? root.highlight-fg : root.accent-fg;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
-                                                    }
-                                                    if !v.has-cover && v.id != 0: Symbol {
-                                                        glyph: AppGlyphs.note();
-                                                        size: 15px;
-                                                        ink: v.selected ? root.highlight-fg : root.accent-fg;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    Rectangle {
+                                                        width: 34px;
+                                                        height: 34px;
+                                                        border-radius: 8px;
+                                                        clip: true;
+                                                        background: v.selected ? root.highlight : root.accent-mono;
+                                                        if v.has-cover: Image {
+                                                            source: v.cover-image;
+                                                            width: 100%;
+                                                            height: 100%;
+                                                            image-fit: cover;
+                                                        }
+                                                        if !v.has-cover && v.id == 0: Text {
+                                                            text: "ALL";
+                                                            font-size: 11px;
+                                                            font-weight: 800;
+                                                            color: v.selected ? root.highlight-fg : root.accent-fg;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                        }
+                                                        if !v.has-cover && v.id != 0: Symbol {
+                                                            glyph: AppGlyphs.note();
+                                                            size: 15px;
+                                                            ink: v.selected ? root.highlight-fg : root.accent-fg;
+                                                        }
                                                     }
                                                 }
                                                 VerticalLayout {
@@ -4700,6 +4703,7 @@ export component DoClipWindow inherits Window {
                                 content-width: self.visible-width;
 
                                 VerticalLayout {
+                                    alignment: start;
                                     spacing: 3px;
                                     padding-top: 4px;
                                     padding-bottom: 4px;
