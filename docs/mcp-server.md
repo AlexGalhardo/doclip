@@ -48,7 +48,7 @@ Open **DoClip Desktop -> MCP** in the sidebar and click **Start Local HTTP MCP S
 | `create_vault` | Create a new `snake_case` playlist/folder or level-2 subfolder (`parent_vault_id`, max depth 2). |
 | `rename_vault` | Rename a playlist/folder (preserving level-2 parent prefix and cover) and/or update its description. |
 | `move_all_assets_between_vaults` | Bulk-move all `.mp4` and `.mp3` assets from one playlist/folder to another. |
-| `delete_vault` | Delete a playlist/folder with optional `transfer_to_vault_id` and `remove_disk_files` (defaults to `false`). |
+| `delete_vault` | Delete a playlist/folder with optional `transfer_to_vault_id` and `remove_disk_files` (defaults to `false`). `remove_disk_files: true` also deletes the subfolders and requires explicit `confirm: true`. |
 | `set_playlist_cover` | Import a square cover image (`PNG`/`JPEG`/`WebP`, `256–4096px`, `<= 5 MB`, ratio `<= 1.5:1`) for a playlist. |
 | `clear_playlist_cover` | Remove a playlist's custom cover and revert to its default monogram tile. |
 
