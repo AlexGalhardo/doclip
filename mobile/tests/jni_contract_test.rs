@@ -155,6 +155,15 @@ fn cuts_are_rebased_to_the_keyframe_instead_of_the_requested_time() {
     assert!(body.contains("seekToSegmentStart(extractor, videoTrack, startUs)"));
     assert!(body.contains("pts >= baseUs"));
     assert!(!body.contains("pts >= startUs"));
+
+    // The last seek decides where the audio starts: at the keyframe, not at the requested time.
+    let seek = ACTIVITY
+        .split_once("private static long seekToSegmentStart(")
+        .and_then(|(_, rest)| rest.split_once("return baseUs;"))
+        .map(|(body, _)| body)
+        .expect("seekToSegmentStart in DoClipActivity");
+    let last_seek = seek.rfind("extractor.seekTo(").expect("a seek");
+    assert!(seek[last_seek..].starts_with("extractor.seekTo(baseUs + 1, "));
 }
 
 #[test]

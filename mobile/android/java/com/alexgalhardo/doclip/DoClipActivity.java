@@ -688,8 +688,10 @@ public final class DoClipActivity extends NativeActivity {
             if (!extractor.advance()) throw new IOException("No video frame at the start of the cut");
         }
         long baseUs = extractor.getSampleTime();
-        // Again, because the search above walked past audio that belongs to the clip.
-        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        // Each track seeks on its own and every audio sample is a sync sample, so seeking to startUs
+        // left the audio there, seconds after the keyframe. The extra microsecond covers a keyframe
+        // time cut to whole microseconds, which would send the video to the keyframe before it.
+        extractor.seekTo(baseUs + 1, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
         return baseUs;
     }
 
