@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -460,11 +461,12 @@ public final class DoClipActivity extends NativeActivity {
     }
 
     private void copyAndProbeVideo(Uri uri, String purpose) {
+        // `discard_picked_copies` in src/mobile.rs sweeps these names when the app starts.
+        File uploadsDir = new File(getFilesDir(), "uploads");
+        File dest = new File(uploadsDir, "pick_" + System.currentTimeMillis() + ".mp4");
         try {
             String displayName = queryDisplayName(uri);
-            File uploadsDir = new File(getFilesDir(), "uploads");
             uploadsDir.mkdirs();
-            File dest = new File(uploadsDir, "pick_" + System.currentTimeMillis() + ".mp4");
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new FileOutputStream(dest)) {
                 if (in == null) throw new IOException("Arquivo indisponível");
@@ -477,6 +479,8 @@ public final class DoClipActivity extends NativeActivity {
             double durationSecs = 0.0;
             int width = 0;
             int height = 0;
+            boolean hasVideo;
+            String mime;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(dest.getAbsolutePath());
@@ -486,6 +490,9 @@ public final class DoClipActivity extends NativeActivity {
                 if (durMs != null) durationSecs = Double.parseDouble(durMs) / 1000.0;
                 if (wStr != null) width = Integer.parseInt(wStr);
                 if (hStr != null) height = Integer.parseInt(hStr);
+                hasVideo = "yes".equals(retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO));
+                mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
             } finally {
                 retriever.release();
             }
@@ -496,8 +503,21 @@ public final class DoClipActivity extends NativeActivity {
                 return;
             }
 
+            boolean toLibrary = "vault".equals(purpose);
+            if (!hasVideo && !(toLibrary && "audio/mpeg".equals(mime))) {
+                dest.delete();
+                onStatusMessage(toLibrary
+                        ? "Só é possível importar vídeos ou áudio em MP3. Converta este arquivo para .mp3 e tente de novo."
+                        : "Este arquivo não tem vídeo.", true);
+                return;
+            }
+            // Rust tells audio from video by the extension, which the picked name may lack.
+            boolean namedMp3 = displayName.toLowerCase(Locale.ROOT).endsWith(".mp3");
+            if (hasVideo == namedMp3) displayName += hasVideo ? ".mp4" : ".mp3";
+
             onVideoPicked(purpose, dest.getAbsolutePath(), displayName, durationSecs, width, height, dest.length());
         } catch (Exception ex) {
+            dest.delete();
             fail("upload", "Erro ao importar vídeo do celular: " + ex.getMessage(), ex);
         }
     }

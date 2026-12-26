@@ -365,6 +365,51 @@ fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
     assert_eq!(media_meta(0, 0, 0), "0 B");
 }
 
+#[test]
+fn leftover_picked_copies_are_swept_but_library_and_recent_files_stay() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let backend = MobileBackend::boot(tmp.path().join("sweep.sqlite")).expect("boot");
+    backend.create_vault("sweep_list").expect("create vault");
+    let vault = backend.load_snapshot().expect("snapshot").vaults.remove(0);
+    let uploads = tmp.path().join("uploads");
+    std::fs::create_dir_all(&uploads).expect("uploads folder");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let write = |name: &str, age: Option<std::time::SystemTime>| {
+        let path = uploads.join(name);
+        let file = std::fs::File::create(&path).expect("picked copy");
+        if let Some(time) = age {
+            file.set_modified(time).expect("modification time");
+        }
+        path
+    };
+    let leftover = write("pick_1.mp4", Some(hour_ago));
+    let imported = write("pick_2.mp4", Some(hour_ago));
+    let recent = write("pick_3.mp4", None);
+    let other = write("cover_4.img", Some(hour_ago));
+    backend
+        .create_asset(&app::store::NewAssetRecord {
+            vault_id: vault.id,
+            category_id: None,
+            title: "imported_clip".into(),
+            file_name: "imported_clip.mp4".into(),
+            file_path: "/data/user/0/app/files/uploads/pick_2.mp4".into(),
+            format: "mp4".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 30.0,
+            width: 0,
+            height: 0,
+            size_bytes: 1,
+            thumbnail_path: String::new(),
+        })
+        .expect("create asset");
+
+    backend.discard_picked_copies();
+
+    assert!(!leftover.exists());
+    assert!(imported.exists() && recent.exists() && other.exists());
+}
+
 /// Accepts downloads without doing them, keeping the folder each one was sent to.
 #[cfg(windows)]
 #[derive(Default)]
