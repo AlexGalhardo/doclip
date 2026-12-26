@@ -3016,19 +3016,33 @@ fn replaced_copy(previous: Option<&PickedVideo>, busy: bool) -> Option<PathBuf> 
         .map(|source| PathBuf::from(&source.path))
 }
 
+/// Private copy of a file chosen in the system picker, as Java probed it.
+#[cfg(target_os = "android")]
+pub(crate) struct PickedFile {
+    pub(crate) path: String,
+    pub(crate) name: String,
+    pub(crate) duration_secs: f64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) size_bytes: u64,
+}
+
 /// Called by Android JNI when user selects a local video from the phone's gallery.
 #[cfg(target_os = "android")]
 pub(crate) fn handle_video_picked(
     ctrl_rc: &Rc<RefCell<UiController>>,
     ui: &DoClipWindow,
     purpose: &str,
-    path: String,
-    name: String,
-    duration_secs: f64,
-    width: u32,
-    height: u32,
-    size_bytes: u64,
+    file: PickedFile,
 ) {
+    let PickedFile {
+        path,
+        name,
+        duration_secs,
+        width,
+        height,
+        size_bytes,
+    } = file;
     if duration_secs > 0.0
         && let Err(err) = validate_duration(duration_secs)
     {
