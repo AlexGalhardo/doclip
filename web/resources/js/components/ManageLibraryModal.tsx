@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { router } from "@inertiajs/react";
 import { ArrowRightLeft, FolderKanban, ImagePlus, Tag, Trash2, X } from "lucide-react";
 import {
@@ -34,6 +34,18 @@ interface ManageLibraryModalProps {
     onAfterCategoryDeleted?: (deletedId: number, fallbackId: number | null) => void;
 }
 
+/** What the confirmation shows is what gets deleted: nothing here is read again from the form. */
+interface PendingDelete {
+    kind: "playlist" | "category";
+    id: number;
+    name: string;
+    clipCount: number;
+    target: { id: number; name: string } | null;
+    removeDiskFiles: boolean;
+    /** Removing the folder from disk takes these playlists' files with it. */
+    subfolders: string[];
+}
+
 function leafName(vault: VaultFolder): string {
     return vault.name.split("/").pop() ?? vault.name;
 }
@@ -58,6 +70,7 @@ function ManageLibraryDialog({
 }: Omit<ManageLibraryModalProps, "open">) {
     const [tab, setTab] = useState<ManageModalTab>(initialTab);
     const [busy, setBusy] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
     // Playlist state
     const [srcVaultId, setSrcVaultId] = useState(() => keepSelectedId(vaults, initialVaultId));
@@ -222,37 +235,41 @@ function ManageLibraryDialog({
         }
     };
 
-    const handleDeleteVault = async (transferFirst: boolean) => {
+    const askDeleteVault = (target: VaultFolder | null) => {
         if (!currentVault) return;
-        if (transferFirst && !dstVaultId) {
-            pushToast("warning", "Select a destination playlist before transferring.");
+        const prefix = `${currentVault.name}/`;
+        setPendingDelete({
+            kind: "playlist",
+            id: currentVault.id,
+            name: currentVault.name,
+            clipCount: currentVault.asset_count,
+            target,
+            removeDiskFiles: alsoDeleteDisk,
+            subfolders: alsoDeleteDisk
+                ? vaults.filter((v) => v.name.startsWith(prefix)).map((v) => v.name)
+                : [],
+        });
+    };
+
+    const deleteVault = async ({ id, target, removeDiskFiles }: PendingDelete) => {
+        const params = new URLSearchParams();
+        if (removeDiskFiles) params.set("delete_disk", "true");
+        if (target) params.set("target_vault_id", String(target.id));
+        const res = await apiFetch(`/api/v1/vaults/${id}?${params.toString()}`, {
+            method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            pushToast("error", data.error || "Failed to delete playlist.");
             return;
         }
-        setBusy(true);
-        try {
-            const params = new URLSearchParams();
-            if (alsoDeleteDisk) params.set("delete_disk", "true");
-            if (transferFirst && dstVaultId) params.set("target_vault_id", String(dstVaultId));
-            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}?${params.toString()}`, {
-                method: "DELETE",
-            });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to delete playlist.");
-                return;
-            }
-            pushToast(
-                "success",
-                transferFirst
-                    ? `Moved ${data.moved ?? 0} item(s) and deleted playlist.`
-                    : "Playlist deleted."
-            );
-            onAfterVaultDeleted?.(currentVault.id, transferFirst ? dstVaultId : null);
-            onClose();
-            router.reload();
-        } finally {
-            setBusy(false);
-        }
+        pushToast(
+            "success",
+            target ? `Moved ${data.moved ?? 0} item(s) and deleted playlist.` : "Playlist deleted."
+        );
+        onAfterVaultDeleted?.(id, target?.id ?? null);
+        onClose();
+        router.reload();
     };
 
     const handleRenameCategory = async () => {
@@ -305,37 +322,37 @@ function ManageLibraryDialog({
         }
     };
 
-    const handleDeleteCategory = async (transferFirst: boolean) => {
+    const askDeleteCategory = (target: Category | null) => {
         if (!currentCat) return;
-        if (transferFirst && !dstCatId) {
-            pushToast("warning", "Select a destination category first.");
+        setPendingDelete({
+            kind: "category",
+            id: currentCat.id,
+            name: currentCat.name,
+            clipCount: currentCatCount,
+            target,
+            removeDiskFiles: false,
+            subfolders: [],
+        });
+    };
+
+    const deleteCategory = async ({ id, target }: PendingDelete) => {
+        const params = new URLSearchParams();
+        if (target) params.set("target_category_id", String(target.id));
+        const res = await apiFetch(`/api/v1/categories/${id}?${params.toString()}`, {
+            method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            pushToast("error", data.error || "Failed to delete category.");
             return;
         }
-        setBusy(true);
-        try {
-            const params = new URLSearchParams();
-            if (transferFirst && dstCatId) params.set("target_category_id", String(dstCatId));
-            const res = await apiFetch(
-                `/api/v1/categories/${currentCat.id}?${params.toString()}`,
-                { method: "DELETE" }
-            );
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to delete category.");
-                return;
-            }
-            pushToast(
-                "success",
-                transferFirst
-                    ? `Moved ${data.moved ?? 0} item(s) and deleted category.`
-                    : "Category deleted."
-            );
-            onAfterCategoryDeleted?.(currentCat.id, transferFirst ? dstCatId : null);
-            onClose();
-            router.reload();
-        } finally {
-            setBusy(false);
-        }
+        pushToast(
+            "success",
+            target ? `Moved ${data.moved ?? 0} item(s) and deleted category.` : "Category deleted."
+        );
+        onAfterCategoryDeleted?.(id, target?.id ?? null);
+        onClose();
+        router.reload();
     };
 
     return (
@@ -557,7 +574,12 @@ function ManageLibraryDialog({
                                         <button
                                             type="button"
                                             disabled={busy}
-                                            onClick={() => handleDeleteVault(true)}
+                                            onClick={() =>
+                                                askDeleteVault(
+                                                    otherVaults.find((v) => v.id === dstVaultId) ??
+                                                        null
+                                                )
+                                            }
                                             className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-500 disabled:opacity-50"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
@@ -568,7 +590,7 @@ function ManageLibraryDialog({
                                     <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={() => handleDeleteVault(false)}
+                                        onClick={() => askDeleteVault(null)}
                                         className="rounded-full border border-rose-500 px-4 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:text-rose-400"
                                     >
                                         {t(lang, "btn.delete")}
@@ -674,7 +696,11 @@ function ManageLibraryDialog({
                                         <button
                                             type="button"
                                             disabled={busy}
-                                            onClick={() => handleDeleteCategory(true)}
+                                            onClick={() =>
+                                                askDeleteCategory(
+                                                    otherCats.find((c) => c.id === dstCatId) ?? null
+                                                )
+                                            }
                                             className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-500 disabled:opacity-50"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
@@ -684,7 +710,7 @@ function ManageLibraryDialog({
                                     <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={() => handleDeleteCategory(false)}
+                                        onClick={() => askDeleteCategory(null)}
                                         className="rounded-full border border-rose-500 px-4 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:text-rose-400"
                                     >
                                         {t(lang, "btn.delete")}
@@ -695,6 +721,108 @@ function ManageLibraryDialog({
                     </div>
                 )}
             </div>
+            {pendingDelete && (
+                <ConfirmDeleteDialog
+                    pending={pendingDelete}
+                    lang={lang}
+                    onConfirm={() =>
+                        pendingDelete.kind === "playlist"
+                            ? deleteVault(pendingDelete)
+                            : deleteCategory(pendingDelete)
+                    }
+                    onClose={() => setPendingDelete(null)}
+                />
+            )}
         </div>
+    );
+}
+
+function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
+    const { kind, target, removeDiskFiles, subfolders } = pending;
+    const lines: string[] = [];
+    if (kind === "category") {
+        lines.push(
+            target ? t(lang, "lib.del_category_move") : t(lang, "lib.del_category_uncategorize"),
+            t(lang, "lib.del_no_files")
+        );
+    } else {
+        lines.push(target ? t(lang, "lib.del_playlist_move") : t(lang, "lib.del_playlist_clips"));
+        lines.push(removeDiskFiles ? t(lang, "lib.del_disk_yes") : t(lang, "lib.del_disk_no"));
+        if (subfolders.length > 0) lines.push(t(lang, "lib.del_disk_subfolders"));
+    }
+    return lines.map((line) =>
+        line
+            .replace("{n}", String(pending.clipCount))
+            .replace("{target}", () => target?.name ?? "")
+            .replace("{names}", () => subfolders.join(", "))
+    );
+}
+
+interface ConfirmDeleteDialogProps {
+    pending: PendingDelete;
+    lang: Lang;
+    onConfirm: () => Promise<void>;
+    onClose: () => void;
+}
+
+function ConfirmDeleteDialog({ pending, lang, onConfirm, onClose }: ConfirmDeleteDialogProps) {
+    const dialogRef = useRef<HTMLDialogElement | null>(null);
+    const [deleting, setDeleting] = useState(false);
+
+    // A dialog removed while open does not give the focus back to the button that opened it.
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        dialog?.showModal();
+        return () => dialog?.close();
+    }, []);
+
+    const confirm = async () => {
+        setDeleting(true);
+        try {
+            await onConfirm();
+        } finally {
+            onClose();
+        }
+    };
+
+    return (
+        <dialog
+            ref={dialogRef}
+            aria-labelledby="confirm-delete-title"
+            aria-describedby="confirm-delete-summary"
+            onCancel={(e) => {
+                if (deleting) e.preventDefault();
+            }}
+            onClose={onClose}
+            className="m-auto w-full max-w-md space-y-4 overscroll-contain rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/70"
+        >
+            <h1 id="confirm-delete-title" className="text-lg font-bold break-words text-white">
+                {t(lang, "btn.confirm_delete")}: {pending.name}
+            </h1>
+            <div id="confirm-delete-summary" className="space-y-1.5 text-xs text-slate-300">
+                {deleteSummary(lang, pending).map((line) => (
+                    <p key={line}>{line}</p>
+                ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+                {/* First in the dialog, so it is what showModal() focuses. */}
+                <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => dialogRef.current?.close()}
+                    className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+                >
+                    {t(lang, "btn.cancel")}
+                </button>
+                <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => void confirm()}
+                    className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                >
+                    {t(lang, "btn.confirm_delete")}
+                </button>
+            </div>
+        </dialog>
     );
 }
