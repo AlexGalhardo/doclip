@@ -30,17 +30,8 @@ jobs:
 
       - name: Verify tri-target migrations & logo byte parity
         run: |
-          for rel in \
-            database/migrations/2026_12_15_000001_create_doclip_tables.rs \
-            database/migrations/2026_12_15_000002_create_activity_history.rs \
-            database/migrations/2026_12_18_000003_add_history_source_and_asset.rs \
-            database/migrations/2026_12_21_000004_add_vault_cover_image.rs \
-            database/migrations/2026_12_21_000005_add_asset_compressed.rs \
-            database/migrations/2026_12_21_000006_create_user_backup_codes.rs \
-            database/migrations/2026_12_22_000007_add_user_totp.rs; do
-            cmp -s "desktop/$rel" "web/$rel" || { echo "Divergence: desktop/$rel vs web/$rel"; exit 1; }
-            cmp -s "desktop/$rel" "mobile/$rel" || { echo "Divergence: desktop/$rel vs mobile/$rel"; exit 1; }
-          done
+          diff -r desktop/database/migrations web/database/migrations
+          diff -r desktop/database/migrations mobile/database/migrations
           cmp -s desktop/assets/logo.png mobile/assets/logo.png || { echo "Logo mismatch: desktop vs mobile"; exit 1; }
           cmp -s desktop/assets/logo.png web/public/logo.png || { echo "Logo mismatch: desktop vs web"; exit 1; }
 

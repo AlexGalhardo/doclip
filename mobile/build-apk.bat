@@ -16,9 +16,7 @@ if errorlevel 1 exit /b 1
 
 set "DESKTOP_DIR=%PROJECT_DIR%..\desktop\"
 if exist "%DESKTOP_DIR%Cargo.toml" (
-    copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000001_create_doclip_tables.rs" >nul
-    copy /Y "%DESKTOP_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" "%PROJECT_DIR%database\migrations\2026_12_15_000002_create_activity_history.rs" >nul
-    copy /Y "%DESKTOP_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" "%PROJECT_DIR%database\migrations\2026_12_18_000003_add_history_source_and_asset.rs" >nul
+    copy /Y "%DESKTOP_DIR%database\migrations\*.rs" "%PROJECT_DIR%database\migrations\" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.svg" "%PROJECT_DIR%assets\logo.svg" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.png" "%PROJECT_DIR%assets\logo.png" >nul
     copy /Y "%DESKTOP_DIR%assets\logo.png" "%PROJECT_DIR%android\res\drawable\doclip.png" >nul
