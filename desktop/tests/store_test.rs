@@ -38,8 +38,17 @@ impl Library {
 
     /// Registers a clip backed by a real file of `size` bytes.
     fn clip(&self, vault: &VaultFolder, title: &str, size: usize) -> i64 {
+        self.clip_in(
+            vault,
+            &Path::new(&vault.folder_path).join("video"),
+            title,
+            size,
+        )
+    }
+
+    fn clip_in(&self, vault: &VaultFolder, dir: &Path, title: &str, size: usize) -> i64 {
         let file_name = format!("{title}.mp4");
-        let path = Path::new(&vault.folder_path).join("video").join(&file_name);
+        let path = dir.join(&file_name);
         std::fs::write(&path, vec![7u8; size]).expect("write clip");
         let record = NewAssetRecord {
             vault_id: vault.id,
@@ -59,6 +68,26 @@ impl Library {
         self.rt
             .block_on(self.app.scope(async || store::create_asset(&record).await))
             .expect("create asset")
+    }
+
+    /// A subfolder called `video`, which older versions accepted, with one clip of its own.
+    fn legacy_video_subfolder(&self, parent: &VaultFolder) -> (VaultFolder, i64) {
+        let vault = self.vault("legacy", Some(parent.id));
+        let dir = Path::new(&parent.folder_path).join("video");
+        let name = format!("{}/video", parent.name);
+        let folder_path = dir.to_string_lossy().into_owned();
+        self.rt
+            .block_on(self.app.scope(async || {
+                laravel::db::query!(
+                    "UPDATE vaults SET name = {name}, folder_path = {folder_path}
+                      WHERE id = {vault.id}"
+                )
+                .update()
+                .await
+            }))
+            .expect("make it a legacy subfolder");
+        let clip = self.clip_in(&vault, &dir, "legacy_clip", 200);
+        (self.find_vault(vault.id).expect("legacy vault"), clip)
     }
 
     fn snapshot(&self) -> VaultSnapshot {
@@ -274,6 +303,133 @@ fn a_parent_with_subfolders_cannot_be_deleted() {
             .expect("delete once empty of subfolders");
     }
     assert!(!Path::new(&parent.folder_path).exists());
+}
+
+#[test]
+fn a_subfolder_cannot_take_the_media_folders_of_its_parent() {
+    let lib = Library::new();
+    let parent = lib.vault("clips", None);
+    let child = lib.vault("gta6", Some(parent.id));
+
+    for name in ["video", "Audio"] {
+        assert!(
+            lib.backend
+                .create_vault_in_parent(name, Some(parent.id), "")
+                .is_err()
+        );
+        assert!(lib.backend.update_vault(child.id, name, None, "").is_err());
+    }
+
+    let (legacy, _) = lib.legacy_video_subfolder(&parent);
+    lib.backend
+        .update_vault(legacy.id, "video", None, "new text")
+        .expect("the description of an existing one can change");
+    lib.vault("video", None);
+}
+
+#[test]
+fn deleting_a_legacy_video_subfolder_keeps_the_clips_of_its_parent() {
+    let lib = Library::new();
+    let parent = lib.vault("clips", None);
+    let in_parent = lib.clip(&parent, "parent_clip", 100);
+    let (legacy, in_legacy) = lib.legacy_video_subfolder(&parent);
+    let legacy_file = lib.find_asset(in_legacy).expect("asset").file_path;
+
+    lib.backend
+        .delete_vault(legacy.id, VaultDeleteMode::AlsoRemoveDiskFiles)
+        .expect("delete legacy subfolder");
+
+    assert_clip_in(
+        &asset_of(&lib.snapshot(), in_parent),
+        Path::new(&parent.folder_path),
+        100,
+    );
+    assert!(!Path::new(&legacy_file).exists());
+    assert_eq!(lib.find_vault(legacy.id), None);
+}
+
+#[test]
+fn renaming_a_legacy_video_subfolder_takes_only_its_own_clips() {
+    let lib = Library::new();
+    let parent = lib.vault("clips", None);
+    let in_parent = lib.clip(&parent, "parent_clip", 100);
+    let (legacy, in_legacy) = lib.legacy_video_subfolder(&parent);
+
+    lib.backend
+        .update_vault(legacy.id, "gta6", None, "")
+        .expect("rename legacy subfolder");
+
+    let snap = lib.snapshot();
+    let parent_dir = Path::new(&parent.folder_path);
+    assert_eq!(vault_of(&snap, legacy.id).name, "clips/gta6");
+    assert_clip_in(&asset_of(&snap, in_parent), &parent_dir.join("video"), 100);
+    assert_clip_in(&asset_of(&snap, in_legacy), &parent_dir.join("gta6"), 200);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_folder_stays_listed_when_a_file_in_it_cannot_be_deleted() {
+    let lib = Library::new();
+    let vault = lib.vault("clips", None);
+    let first = lib.clip(&vault, "first_clip", 100);
+    let locked = lib.clip(&vault, "locked_clip", 200);
+    let open = std::fs::File::open(lib.find_asset(locked).expect("asset").file_path).expect("open");
+
+    assert!(
+        lib.backend
+            .delete_vault(vault.id, VaultDeleteMode::AlsoRemoveDiskFiles)
+            .is_err()
+    );
+    drop(open);
+
+    let snap = lib.snapshot();
+    let dir = Path::new(&vault.folder_path);
+    assert_clip_in(&asset_of(&snap, first), dir, 100);
+    assert_clip_in(&asset_of(&snap, locked), dir, 200);
+
+    lib.backend
+        .delete_vault(vault.id, VaultDeleteMode::AlsoRemoveDiskFiles)
+        .expect("delete once closed");
+    let left: Vec<_> = std::fs::read_dir(dir.parent().expect("exports"))
+        .expect("read exports")
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            name == "clips" || name.to_string_lossy().starts_with('.')
+        })
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_shared_poster_lasts_as_long_as_a_clip_uses_it() {
+    let lib = Library::new();
+    let vault = lib.vault("clips", None);
+    let other = lib.vault("other", None);
+    let ids = [
+        lib.clip(&vault, "first_clip", 100),
+        lib.clip(&other, "second_clip", 100),
+        lib.clip(&other, "third_clip", 100),
+    ];
+    let poster = lib.backend.thumb_dir().join("shared.jpg");
+    std::fs::write(&poster, b"poster").expect("write poster");
+    let poster_str = poster.to_string_lossy().into_owned();
+    lib.rt
+        .block_on(lib.app.scope(async || {
+            laravel::db::query!("UPDATE assets SET thumbnail_path = {poster_str}")
+                .update()
+                .await
+        }))
+        .expect("share the poster");
+
+    lib.backend.delete_asset(ids[1]).expect("delete clip");
+    assert!(poster.is_file());
+    lib.backend
+        .delete_vault(vault.id, VaultDeleteMode::AlsoRemoveDiskFiles)
+        .expect("delete folder");
+    assert!(poster.is_file());
+    lib.backend.delete_asset(ids[2]).expect("delete last clip");
+    assert!(!poster.exists());
 }
 
 #[cfg(windows)]

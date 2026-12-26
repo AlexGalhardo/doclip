@@ -1574,6 +1574,20 @@ fn remove_media_file(file_path: &str) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Removes the poster of a deleted asset. Clips saved by older versions may share one, and then it
+/// stays until the last of them is deleted.
+async fn remove_unused_poster(poster: &str) {
+    if poster.is_empty() {
+        return;
+    }
+    let users = db::query!("SELECT id FROM assets WHERE thumbnail_path = {poster} LIMIT 1")
+        .select()
+        .await;
+    if users.is_ok_and(|rows| rows.is_empty()) {
+        let _ = std::fs::remove_file(poster);
+    }
+}
+
 /// Deletes a Vault folder from SQLite (and optionally removes its directory from disk).
 /// Files registered to another folder are never removed.
 ///
@@ -1638,8 +1652,8 @@ pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Resu
         return Err(err);
     }
 
-    for poster in posters.iter().filter(|poster| !poster.is_empty()) {
-        let _ = std::fs::remove_file(poster);
+    for poster in &posters {
+        remove_unused_poster(poster).await;
     }
 
     let _ = record_history("vault_deleted", "vault", &vname, &folder_path).await;
@@ -2033,9 +2047,7 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     db::query!("DELETE FROM assets WHERE id = {asset_id}")
         .delete()
         .await?;
-    if !thumb_path.is_empty() {
-        let _ = std::fs::remove_file(&thumb_path);
-    }
+    remove_unused_poster(&thumb_path).await;
     let _ = record_history_with_meta(
         "asset_deleted",
         "asset",
