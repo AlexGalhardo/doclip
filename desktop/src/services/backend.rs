@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -1114,12 +1115,8 @@ impl DesktopBackend {
 
     /// Extracts a single JPEG frame at `timestamp_secs` for inline scrubbing/preview in GPUI.
     #[must_use]
-    pub fn extract_preview_frame(
-        &self,
-        video_path: &Path,
-        timestamp_secs: f64,
-        cache_key: &str,
-    ) -> Option<PathBuf> {
+    pub fn extract_preview_frame(&self, video_path: &Path, timestamp_secs: f64) -> Option<PathBuf> {
+        let cache_key = file_cache_key(video_path)?;
         let tools = self.discover_tools();
         let ffmpeg = tools.ffmpeg?;
         let out_dir = self.thumb_dir.join("scrub");
@@ -1161,6 +1158,16 @@ impl DesktopBackend {
             None
         }
     }
+}
+
+/// Identifies a file and its content, so that another video or a replaced one gets a new image.
+fn file_cache_key(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    meta.len().hash(&mut hasher);
+    meta.modified().ok().hash(&mut hasher);
+    Some(format!("{:016x}", hasher.finish()))
 }
 
 /// A database write or read that must work: its failure is reported.
@@ -1262,10 +1269,27 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn preview_images_are_kept_per_file_and_content() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let [first, second] = ["first.mp4", "second.mp4"].map(|name| dir.path().join(name));
+        std::fs::write(&first, b"same").expect("write");
+        std::fs::write(&second, b"same").expect("write");
+        let key = file_cache_key(&first);
+
+        assert!(key.is_some());
+        assert_eq!(key, file_cache_key(&first));
+        assert_ne!(key, file_cache_key(&second));
+        std::fs::write(&first, b"another video").expect("replace");
+        assert_ne!(key, file_cache_key(&first));
+        assert_eq!(file_cache_key(&dir.path().join("missing.mp4")), None);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn explorer_gets_hostile_names_as_one_quoted_argument() {
         for name in [

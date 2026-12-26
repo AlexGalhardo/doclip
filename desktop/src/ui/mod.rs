@@ -1938,7 +1938,7 @@ impl DoClipApp {
                     {
                         return Some(Err(err));
                     }
-                    let frame = backend.extract_preview_frame(&path, 1.0, "edit_local");
+                    let frame = backend.extract_preview_frame(&path, 1.0);
                     Some(Ok((path, probe, frame)))
                 })
                 .await;
@@ -2268,7 +2268,7 @@ impl DoClipApp {
                         Ok(p) => p,
                         Err(err) => return Some(Err(err)),
                     };
-                    let frame = backend.extract_preview_frame(&path, 1.0, "split_local");
+                    let frame = backend.extract_preview_frame(&path, 1.0);
                     Some(Ok((path, probe, frame)))
                 })
                 .await;
