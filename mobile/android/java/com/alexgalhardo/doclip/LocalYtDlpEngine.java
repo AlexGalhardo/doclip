@@ -1,6 +1,7 @@
 package com.alexgalhardo.doclip;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.MediaMetadataRetriever;
 import android.system.Os;
 
@@ -120,14 +121,60 @@ final class LocalYtDlpEngine {
             }
 
             File ytdlp = ytdlpFile(context);
-            if (!ytdlp.isFile() || ytdlp.length() < 100_000L) {
+            String installed = readSmallFile(ytdlpStampFile(context));
+            String expected = bundledYtDlpStamp(context);
+            boolean current = expected.equals(installed)
+                    || updatedYtDlpStamp(context).equals(installed);
+            if (!ytdlp.isFile() || !current) {
                 if (sink != null) {
                     sink.onProgress(1, 15, "Extracting built-in yt-dlp engine...");
                 }
-                File parent = ytdlp.getParentFile();
-                if (parent != null) parent.mkdirs();
-                extractBundledYtDlp(context, ytdlp);
+                ytdlp.getParentFile().mkdirs();
+                File tmp = new File(ytdlp.getParentFile(), "yt-dlp.bundled.tmp");
+                extractBundledYtDlp(context, tmp);
+                installYtDlp(context, tmp, expected);
             }
+        }
+    }
+
+    private static File ytdlpStampFile(Context context) {
+        return new File(ytdlpFile(context).getParentFile(), ".doclip_stamp");
+    }
+
+    private static String bundledYtDlpStamp(Context context) throws IOException {
+        long length;
+        try (InputStream in = context.getAssets().open("ytdlp")) {
+            // For an asset stream this is the whole uncompressed size.
+            length = in.available();
+        } catch (IOException missing) {
+            length = 0;
+        }
+        return appVersionCode(context) + ":" + length;
+    }
+
+    /** Marks a copy installed by {@link #updateYtDlp}, kept until the app itself is updated. */
+    private static String updatedYtDlpStamp(Context context) throws IOException {
+        return appVersionCode(context) + ":updated";
+    }
+
+    // getLongVersionCode() needs API 28 and the app supports 26.
+    @SuppressWarnings("deprecation")
+    private static int appVersionCode(Context context) throws IOException {
+        try {
+            return context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionCode;
+        } catch (PackageManager.NameNotFoundException ex) {
+            throw new IOException("Could not read the app version.", ex);
+        }
+    }
+
+    /** Swaps in a complete file, so an interrupted copy never becomes the engine. */
+    private static void installYtDlp(Context context, File complete, String stamp) throws IOException {
+        synchronized (INIT_LOCK) {
+            if (!complete.renameTo(ytdlpFile(context))) {
+                throw new IOException("Failed to replace yt-dlp zipapp.");
+            }
+            writeSmallFile(ytdlpStampFile(context), stamp);
         }
     }
 
@@ -361,10 +408,7 @@ final class LocalYtDlpEngine {
                 tmp.delete();
                 throw new IOException("Downloaded yt-dlp file is unexpectedly small.");
             }
-            if (target.exists()) target.delete();
-            if (!tmp.renameTo(target)) {
-                throw new IOException("Failed to replace yt-dlp zipapp.");
-            }
+            installYtDlp(context, tmp, updatedYtDlpStamp(context));
 
             File binDir = new File(context.getApplicationInfo().nativeLibraryDir);
             File pythonBin = new File(binDir, "libpython.so");
