@@ -54,12 +54,20 @@ Drag directly on the video to reframe for vertical Reels or square posts, pick s
   <img src="site/public/images/doclip-editor.png" alt="DoClip visual crop and trim screen" width="100%">
 </p>
 
-## Split into 60-second Reels and carry on Android
+## Split into 60-second Reels
 
-Turn longer videos into numbered 60-second parts automatically, and access the same simple workflow on your Android phone.
+Turn longer videos into numbered 60-second parts automatically, ready for Reels, Shorts, and TikTok.
 
 <p align="center">
   <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip splitting a video into numbered 60-second Reels parts" width="100%">
+</p>
+
+## Take your library on Android
+
+Browse your playlists, watch at up to 2x speed, and trim clips on your phone, with everything stored on the device.
+
+<p align="center">
+  <img src="site/public/images/doclip-android.png" alt="DoClip on Android: playlist library, video player, and trim screen" width="100%">
 </p>
 
 <p align="center"><sub>Screenshots use open movies by <a href="https://studio.blender.org/films/">Blender Studio</a>, licensed under CC BY.</sub></p>
