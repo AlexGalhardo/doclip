@@ -14,7 +14,14 @@ use crate::domain::{AuthSession, UserAccount};
 
 pub const DEFAULT_USERNAME: &str = "alex";
 pub const DEFAULT_PASSWORD: &str = "alex123";
-pub const USER_PASSWORD_ITERATIONS: u32 = 100_000;
+/// Work factor of new password hashes. An account hashed with fewer is hashed again the next time
+/// it signs in.
+pub const USER_PASSWORD_ITERATIONS: u32 = 600_000;
+/// Backup codes are random, not chosen by a person, and up to five are checked per attempt, so
+/// they keep a lighter work factor.
+pub const BACKUP_CODE_ITERATIONS: u32 = 100_000;
+/// The longest wait after repeated wrong passwords or codes.
+pub const MAX_RETRY_WAIT_SECS: u64 = 60;
 pub const USERNAME_MIN_LEN: usize = 4;
 pub const USERNAME_MAX_LEN: usize = 16;
 pub const PASSWORD_MIN_LEN: usize = 6;
@@ -64,6 +71,76 @@ impl fmt::Debug for TotpSetup {
             .field("qr_width", &self.qr_width)
             .finish()
     }
+}
+
+/// Seconds to wait after `failures` wrong passwords or codes in a row.
+#[must_use]
+pub const fn wait_after_failures(failures: u32) -> u64 {
+    match failures {
+        0..=4 => 0,
+        5 => 5,
+        6 => 10,
+        7 => 20,
+        8 => 40,
+        _ => MAX_RETRY_WAIT_SECS,
+    }
+}
+
+/// Failures in a row of one account, and when it may be tried again (unix seconds).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Attempts {
+    pub failures: u32,
+    pub retry_after: u64,
+}
+
+impl Attempts {
+    /// The state after one more attempt, counted as failed until it proves otherwise.
+    ///
+    /// # Errors
+    /// Returns the seconds still to wait, and counts nothing, while a wait is running.
+    pub fn count(self, now: u64) -> Result<Self, u64> {
+        let wait = self.retry_after.saturating_sub(now);
+        // A wait longer than the longest one means the clock moved back: it must not hold the
+        // account.
+        if wait > 0 && wait <= MAX_RETRY_WAIT_SECS {
+            return Err(wait);
+        }
+        let failures = self.failures.saturating_add(1);
+        // Zero, not `now`, when there is no wait: a clock stepped back a little must not make one.
+        let retry_after = match wait_after_failures(failures) {
+            0 => 0,
+            wait => now.saturating_add(wait),
+        };
+        Ok(Self {
+            failures,
+            retry_after,
+        })
+    }
+}
+
+/// The current time in seconds since 1970.
+#[must_use]
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// Spends the time of a password check of `iterations`, so that a refusal does not tell by its
+/// speed whether there was anything to check.
+pub fn spend_pbkdf2_time(iterations: u32) {
+    let Some(iterations) = NonZeroU32::new(iterations) else {
+        return;
+    };
+    let mut digest = [0u8; 32];
+    pbkdf2::derive(
+        pbkdf2::PBKDF2_HMAC_SHA256,
+        iterations,
+        &[0u8; 16],
+        b"no secret to check",
+        &mut digest,
+    );
+    std::hint::black_box(digest);
 }
 
 /// Live checklist of strong password requirements for user registration and recovery.
@@ -199,8 +276,7 @@ pub fn hash_backup_code(raw_code: &str) -> Result<(u32, Vec<u8>, Vec<u8>), Strin
     rng.fill(&mut salt)
         .map_err(|_| "Failed to generate salt for backup code.".to_string())?;
     let mut digest = [0u8; 32];
-    let iterations =
-        NonZeroU32::new(USER_PASSWORD_ITERATIONS).ok_or("Invalid PBKDF2 iterations")?;
+    let iterations = NonZeroU32::new(BACKUP_CODE_ITERATIONS).ok_or("Invalid PBKDF2 iterations")?;
     pbkdf2::derive(
         pbkdf2::PBKDF2_HMAC_SHA256,
         iterations,
@@ -208,7 +284,7 @@ pub fn hash_backup_code(raw_code: &str) -> Result<(u32, Vec<u8>, Vec<u8>), Strin
         normalized.as_bytes(),
         &mut digest,
     );
-    Ok((USER_PASSWORD_ITERATIONS, salt.to_vec(), digest.to_vec()))
+    Ok((BACKUP_CODE_ITERATIONS, salt.to_vec(), digest.to_vec()))
 }
 
 /// Verifies a user-supplied backup code against a stored PBKDF2 hash.
@@ -335,6 +411,8 @@ pub fn authenticate_with_users(
             return Some(AuthSession {
                 username: user.username.clone(),
                 is_admin: user.is_admin,
+                session_version: 0,
+                default_password: password == DEFAULT_PASSWORD,
             });
         }
     }
@@ -501,27 +579,28 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// Verifies a 6-digit RFC 6238 TOTP code at `unix_secs` with ±1 step (`±30s`) clock skew tolerance.
 #[must_use]
 pub fn verify_totp_code(secret_base32: &str, raw_code: &str, unix_secs: u64) -> bool {
+    matching_totp_step(secret_base32, raw_code, unix_secs).is_some()
+}
+
+/// The 30-second step `raw_code` was made for, when it is valid at `unix_secs`. Remembering the
+/// step is what keeps a code from being used twice.
+#[must_use]
+pub fn matching_totp_step(secret_base32: &str, raw_code: &str, unix_secs: u64) -> Option<u64> {
     let cleaned: String = raw_code
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '-')
         .collect();
     if cleaned.len() != TOTP_DIGITS as usize || !cleaned.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
+        return None;
     }
-    let Ok(secret) = decode_base32(secret_base32) else {
-        return false;
-    };
+    let secret = decode_base32(secret_base32).ok()?;
     let step = unix_secs / TOTP_PERIOD_SECS;
-    for offset in -TOTP_WINDOW_STEPS..=TOTP_WINDOW_STEPS {
-        let Some(candidate_step) = step.checked_add_signed(offset) else {
-            continue;
-        };
-        let expected = hotp_code(&secret, candidate_step);
-        if constant_time_eq(expected.as_bytes(), cleaned.as_bytes()) {
-            return true;
-        }
-    }
-    false
+    (-TOTP_WINDOW_STEPS..=TOTP_WINDOW_STEPS)
+        .rev()
+        .filter_map(|offset| step.checked_add_signed(offset))
+        .find(|&candidate| {
+            constant_time_eq(hotp_code(&secret, candidate).as_bytes(), cleaned.as_bytes())
+        })
 }
 
 /// Verifies a 6-digit RFC 6238 TOTP code against the current system wall-clock time (100% offline).
@@ -814,6 +893,35 @@ mod tests {
         assert!(setup.qr_width >= 21);
         assert_eq!(setup.qr_modules.len(), setup.qr_width * setup.qr_width);
         assert!(setup.qr_svg.starts_with("<svg "));
+    }
+
+    #[test]
+    fn repeated_failures_wait_longer_up_to_a_minute_and_never_count_while_waiting() {
+        let mut attempts = Attempts::default();
+        let mut now = 1_000;
+        for failures in 1..=4 {
+            attempts = attempts.count(now).expect("no wait yet");
+            assert_eq!(attempts.failures, failures);
+            assert_eq!(attempts.retry_after, 0);
+        }
+        for wait in [5, 10, 20, 40, 60, 60] {
+            attempts = attempts.count(now).expect("the previous wait is over");
+            assert_eq!(attempts.retry_after, now + wait);
+            assert_eq!(attempts.count(now), Err(wait), "refused without counting");
+            assert_eq!(attempts.count(now + wait - 1), Err(1));
+            now += wait;
+        }
+        // The clock moved back an hour: the wait must not grow with it.
+        assert!(attempts.count(now - 3_600).is_ok());
+        assert_eq!(wait_after_failures(u32::MAX), MAX_RETRY_WAIT_SECS);
+    }
+
+    #[test]
+    fn a_totp_code_tells_the_step_it_was_made_for() {
+        let secret = encode_base32(b"12345678901234567890");
+        assert_eq!(matching_totp_step(&secret, "287082", 59), Some(1));
+        assert_eq!(matching_totp_step(&secret, "287082", 89), Some(1));
+        assert_eq!(matching_totp_step(&secret, "287082", 120), None);
     }
 
     #[test]
