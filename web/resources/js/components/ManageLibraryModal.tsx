@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { router } from "@inertiajs/react";
 import { ArrowRightLeft, FolderKanban, ImagePlus, Tag, Trash2, X } from "lucide-react";
 import {
@@ -7,6 +7,7 @@ import {
     MediaAsset,
     VaultFolder,
     formatBytes,
+    keepSelectedId,
     pushToast,
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
@@ -33,8 +34,16 @@ interface ManageLibraryModalProps {
     onAfterCategoryDeleted?: (deletedId: number, fallbackId: number | null) => void;
 }
 
-export function ManageLibraryModal({
-    open,
+function leafName(vault: VaultFolder): string {
+    return vault.name.split("/").pop() ?? vault.name;
+}
+
+export function ManageLibraryModal({ open, ...props }: ManageLibraryModalProps) {
+    // Mounted per opening, so the initial selection is only read then and never after a reload.
+    return open ? <ManageLibraryDialog {...props} /> : null;
+}
+
+function ManageLibraryDialog({
     initialTab = "playlists",
     initialVaultId = null,
     initialCategoryId = null,
@@ -46,49 +55,29 @@ export function ManageLibraryModal({
     onClose,
     onAfterVaultDeleted,
     onAfterCategoryDeleted,
-}: ManageLibraryModalProps) {
+}: Omit<ManageLibraryModalProps, "open">) {
     const [tab, setTab] = useState<ManageModalTab>(initialTab);
     const [busy, setBusy] = useState(false);
 
     // Playlist state
-    const [srcVaultId, setSrcVaultId] = useState<number>(initialVaultId ?? vaults[0]?.id ?? 0);
-    const [dstVaultId, setDstVaultId] = useState<number>(0);
-    const [vaultNameInput, setVaultNameInput] = useState("");
-    const [vaultDescInput, setVaultDescInput] = useState("");
+    const [srcVaultId, setSrcVaultId] = useState(() => keepSelectedId(vaults, initialVaultId));
+    const [dstVaultPick, setDstVaultId] = useState(0);
+    const [vaultNameInput, setVaultNameInput] = useState(() => {
+        const vault = vaults.find((v) => v.id === srcVaultId);
+        return vault ? leafName(vault) : "";
+    });
+    const [vaultDescInput, setVaultDescInput] = useState(
+        () => vaults.find((v) => v.id === srcVaultId)?.description ?? ""
+    );
     const [alsoDeleteDisk, setAlsoDeleteDisk] = useState(false);
     const coverInputRef = useRef<HTMLInputElement | null>(null);
 
     // Category state
-    const [srcCatId, setSrcCatId] = useState<number>(initialCategoryId ?? categories[0]?.id ?? 0);
-    const [dstCatId, setDstCatId] = useState<number>(0);
-    const [catNameInput, setCatNameInput] = useState("");
-
-    useEffect(() => {
-        if (!open) return;
-        setTab(initialTab);
-        const pickedVid =
-            (initialVaultId && vaults.some((v) => v.id === initialVaultId)
-                ? initialVaultId
-                : vaults[0]?.id) ?? 0;
-        setSrcVaultId(pickedVid);
-        const pickedVault = vaults.find((v) => v.id === pickedVid);
-        if (pickedVault) {
-            const leaf = pickedVault.name.split("/").pop() ?? pickedVault.name;
-            setVaultNameInput(leaf);
-            setVaultDescInput(pickedVault.description);
-        }
-        setDstVaultId(vaults.find((v) => v.id !== pickedVid)?.id ?? 0);
-        setAlsoDeleteDisk(false);
-
-        const pickedCid =
-            (initialCategoryId && categories.some((c) => c.id === initialCategoryId)
-                ? initialCategoryId
-                : categories[0]?.id) ?? 0;
-        setSrcCatId(pickedCid);
-        const pickedCat = categories.find((c) => c.id === pickedCid);
-        setCatNameInput(pickedCat?.name ?? "");
-        setDstCatId(categories.find((c) => c.id !== pickedCid)?.id ?? 0);
-    }, [open, initialTab, initialVaultId, initialCategoryId, vaults, categories]);
+    const [srcCatId, setSrcCatId] = useState(() => keepSelectedId(categories, initialCategoryId));
+    const [dstCatPick, setDstCatId] = useState(0);
+    const [catNameInput, setCatNameInput] = useState(
+        () => categories.find((c) => c.id === srcCatId)?.name ?? ""
+    );
 
     const currentVault = useMemo(
         () => vaults.find((v) => v.id === srcVaultId) ?? null,
@@ -98,6 +87,7 @@ export function ManageLibraryModal({
         () => vaults.filter((v) => v.id !== srcVaultId),
         [vaults, srcVaultId]
     );
+    const dstVaultId = keepSelectedId(otherVaults, dstVaultPick);
     const currentCat = useMemo(
         () => categories.find((c) => c.id === srcCatId) ?? null,
         [categories, srcCatId]
@@ -106,29 +96,31 @@ export function ManageLibraryModal({
         () => categories.filter((c) => c.id !== srcCatId),
         [categories, srcCatId]
     );
+    const dstCatId = keepSelectedId(otherCats, dstCatPick);
     const currentCatCount = useMemo(
         () => assets.filter((a) => a.category_id === srcCatId).length,
         [assets, srcCatId]
     );
 
-    if (!open) return null;
-
     const selectVault = (vid: number) => {
         setSrcVaultId(vid);
         const found = vaults.find((v) => v.id === vid);
-        if (found) {
-            setVaultNameInput(found.name.split("/").pop() ?? found.name);
-            setVaultDescInput(found.description);
-        }
-        setDstVaultId(vaults.find((v) => v.id !== vid)?.id ?? 0);
+        setVaultNameInput(found ? leafName(found) : "");
+        setVaultDescInput(found?.description ?? "");
+        setAlsoDeleteDisk(false);
     };
 
     const selectCategory = (cid: number) => {
         setSrcCatId(cid);
         const found = categories.find((c) => c.id === cid);
         setCatNameInput(found?.name ?? "");
-        setDstCatId(categories.find((c) => c.id !== cid)?.id ?? 0);
     };
+
+    // Another selection is only made once a reload shows that the selected item is gone.
+    const keptVaultId = keepSelectedId(vaults, srcVaultId);
+    if (keptVaultId !== srcVaultId) selectVault(keptVaultId);
+    const keptCatId = keepSelectedId(categories, srcCatId);
+    if (keptCatId !== srcCatId) selectCategory(keptCatId);
 
     const handleImportCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
