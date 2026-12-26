@@ -43,8 +43,14 @@ Migrations in `desktop/database/migrations/`, `web/database/migrations/`, and `m
 ## Tables
 
 ### `users`
-Stores local user accounts authenticated via PBKDF2-HMAC-SHA256 (`ring`).
+Stores local user accounts authenticated via PBKDF2-HMAC-SHA256 (`ring`, 600,000 iterations for new hashes; older hashes are upgraded on sign-in).
 - Seeded default admin: `alex` / `alex123`.
+
+### `user_security`
+Per-user security state (`user_id` primary key with `ON DELETE CASCADE` to `users(id)`). A missing row means all zeros.
+- `session_version`: incremented when the password changes or is reset with a backup code, invalidating older sessions.
+- `last_totp_step`: last accepted 30-second TOTP time step, preventing code replay.
+- `failed_attempts` and `retry_after` (unix seconds): consecutive failed sign-in or 2FA/backup-code attempts and backoff window (5, 10, 20, 40, capped at 60 seconds).
 
 ### `categories`
 Stores asset classification categories.
