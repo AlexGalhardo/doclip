@@ -687,10 +687,9 @@ impl DesktopBackend {
             size_bytes: processed.size_bytes,
             thumbnail_path: String::new(),
         };
-        let id = watch_db(
-            self.rt
-                .block_on(self.app.scope(async || store::create_asset(&record).await)),
-        )?;
+        let id = watch_db(self.rt.block_on(self.app.scope(async || {
+            store::create_asset_with_compressed(&record, processed.compressed).await
+        })))?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -879,10 +878,9 @@ impl DesktopBackend {
                 size_bytes: processed.size_bytes,
                 thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
             };
-            let id = watch_db(
-                self.rt
-                    .block_on(self.app.scope(async || store::create_asset(&rec).await)),
-            )?;
+            let id = watch_db(self.rt.block_on(self.app.scope(async || {
+                store::create_asset_with_compressed(&rec, processed.compressed).await
+            })))?;
             if let Ok(Some(asset)) = self
                 .rt
                 .block_on(self.app.scope(async || store::find_asset(id).await))
