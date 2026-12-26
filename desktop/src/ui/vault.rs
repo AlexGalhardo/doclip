@@ -14,7 +14,7 @@ use crate::domain::{format_bytes, format_duration};
 use crate::i18n::tr;
 use crate::services::backend::reveal_in_explorer;
 use crate::ui::DoClipApp;
-use crate::ui::common::{accent_fg, highlight, indigo_soft};
+use crate::ui::common::highlight;
 use crate::ui::modals::ActiveModal;
 use crate::ui::preview::render_preview_panel;
 
@@ -134,13 +134,10 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
     let narrow_table = table_w < 560.0;
     let active_asset = app.preview.asset.clone();
     let fg = theme.foreground;
-    let active_row_bg = accent_fg(dark);
-    let active_row_fg = if dark {
-        gpui_kit::black()
-    } else {
-        gpui_kit::white()
-    };
-    let hover_row_bg = indigo_soft(dark);
+    let ui = app.ui();
+    let active_row_bg = ui.soft;
+    let active_row_fg = ui.text;
+    let hover_row_bg = ui.raised;
     let view_for_folder = cx.entity();
     let view_for_cat = cx.entity();
     let view_for_fmt = cx.entity();
@@ -801,7 +798,7 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                             theme.foreground
                                         })
                                         .hover(|s| {
-                                            s.bg(if is_active { inv_bg } else { indigo_soft(dark) })
+                                            s.bg(if is_active { inv_bg } else { ui.raised })
                                         })
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.select_and_play_asset(

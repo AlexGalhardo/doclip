@@ -14,7 +14,7 @@ use image::{Frame, RgbaImage};
 use crate::auth::{self, TotpSetup};
 use crate::i18n::tr;
 use crate::ui::DoClipApp;
-use crate::ui::common::{highlight, indigo, indigo_soft, status_soft, status_text};
+use crate::ui::common::highlight;
 
 pub struct TotpUiState {
     pub enabled: bool,
@@ -157,6 +157,7 @@ impl DoClipApp {
 }
 
 pub fn render_two_factor_card(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
+    let ui = app.ui();
     let theme = cx.theme();
     let dark = app.dark;
     let lang = app.lang;
@@ -213,18 +214,10 @@ pub fn render_two_factor_card(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> i
                                 .px_2p5()
                                 .py_1()
                                 .rounded_full()
-                                .bg(if enabled {
-                                    status_soft(app.accent, dark)
-                                } else {
-                                    indigo_soft(dark)
-                                })
+                                .bg(if enabled { ui.ok_soft } else { ui.raised })
                                 .text_xs()
                                 .font_semibold()
-                                .text_color(if enabled {
-                                    status_text(app.accent, dark)
-                                } else {
-                                    indigo()
-                                })
+                                .text_color(if enabled { ui.ok } else { ui.muted })
                                 .child(if enabled {
                                     tr(lang, "cfg.2fa_enabled")
                                 } else {

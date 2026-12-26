@@ -16,9 +16,7 @@ use crate::domain::{
 use crate::i18n::tr;
 use crate::store::VaultDeleteMode;
 use crate::ui::DoClipApp;
-use crate::ui::common::{
-    Highlight, highlight, indigo, labeled_field, parse_hex_color, red_danger, red_danger_hover,
-};
+use crate::ui::common::{Highlight, highlight, labeled_field, parse_hex_color};
 use crate::ui::library::{clear_playlist_cover, pick_and_import_playlist_cover};
 
 /// Active tab inside the Manage Playlists & Categories modal.
@@ -97,6 +95,7 @@ pub fn render_active_modal(
     modal: &ActiveModal,
     cx: &mut Context<DoClipApp>,
 ) -> impl IntoElement {
+    let ui = app.ui();
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let snap = &app.snapshot;
@@ -227,13 +226,13 @@ pub fn render_active_modal(
                             .gap_0p5()
                             .rounded_sm()
                             .border_1()
-                            .border_color(indigo().opacity(0.45))
+                            .border_color(ui.line)
                             .bg(theme.secondary)
                             .child(
                                 div()
                                     .text_xs()
                                     .font_semibold()
-                                    .text_color(indigo())
+                                    .text_color(ui.muted)
                                     .child(format!(
                                         "exports/{preview_rel} (video/ + audio/) · Category: {linked_cat}"
                                     )),
@@ -358,7 +357,7 @@ pub fn render_active_modal(
                         Input::new(&app.modal_inputs.category_name_input),
                         muted,
                     ))
-                    .child(div().text_xs().text_color(indigo()).child(preview))
+                    .child(div().text_xs().text_color(ui.muted).child(preview))
                     .child(
                         h_flex()
                             .justify_end()
@@ -926,13 +925,13 @@ pub fn render_active_modal(
                                         .gap_2p5()
                                         .rounded_md()
                                         .border_1()
-                                        .border_color(red_danger())
+                                        .border_color(ui.danger)
                                         .bg(theme.secondary)
                                         .child(
                                             div()
                                                 .text_xs()
                                                 .font_bold()
-                                                .text_color(red_danger())
+                                                .text_color(ui.danger)
                                                 .child(format!(
                                                     "4. TRANSFER & DELETE PLAYLIST '{src_name}'"
                                                 )),
@@ -969,11 +968,11 @@ pub fn render_active_modal(
                                                             .px_4()
                                                             .py_2()
                                                             .rounded_full()
-                                                            .bg(red_danger())
-                                                            .hover(|s| s.bg(red_danger_hover()))
+                                                            .bg(ui.danger)
+                                                            .hover(move |s| s.bg(ui.danger.opacity(0.85)))
                                                             .text_xs()
                                                             .font_bold()
-                                                            .text_color(gpui_kit::white())
+                                                            .text_color(ui.bg)
                                                             .cursor_pointer()
                                                             .on_click(cx.listener(
                                                                 move |this, _, window, cx| {
@@ -1116,7 +1115,7 @@ pub fn render_active_modal(
                                             .iter()
                                             .filter(|a| a.category_id == Some(cid))
                                             .count();
-                                        let dot = parse_hex_color(&c.color);
+                                        let dot = parse_hex_color(&c.color).unwrap_or(muted);
                                         h_flex()
                                             .id(format!("manage-src-cat-{cid}"))
                                             .px_2p5()
@@ -1362,13 +1361,13 @@ pub fn render_active_modal(
                                         .gap_2p5()
                                         .rounded_md()
                                         .border_1()
-                                        .border_color(red_danger())
+                                        .border_color(ui.danger)
                                         .bg(theme.secondary)
                                         .child(
                                             div()
                                                 .text_xs()
                                                 .font_bold()
-                                                .text_color(red_danger())
+                                                .text_color(ui.danger)
                                                 .child(format!(
                                                     "4. TRANSFER & DELETE CATEGORY '{src_cat_name}'"
                                                 )),
@@ -1384,11 +1383,11 @@ pub fn render_active_modal(
                                                             .px_4()
                                                             .py_2()
                                                             .rounded_full()
-                                                            .bg(red_danger())
-                                                            .hover(|s| s.bg(red_danger_hover()))
+                                                            .bg(ui.danger)
+                                                            .hover(move |s| s.bg(ui.danger.opacity(0.85)))
                                                             .text_xs()
                                                             .font_bold()
-                                                            .text_color(gpui_kit::white())
+                                                            .text_color(ui.bg)
                                                             .cursor_pointer()
                                                             .on_click(cx.listener(
                                                                 move |this, _, window, cx| {
@@ -1651,14 +1650,14 @@ pub fn render_active_modal(
                     .gap_4()
                     .rounded_md()
                     .border_1()
-                    .border_color(red_danger())
+                    .border_color(ui.danger)
                     .bg(theme.background)
                     .shadow_lg()
                     .child(
                         div()
                             .text_lg()
                             .font_bold()
-                            .text_color(red_danger())
+                            .text_color(ui.danger)
                             .child(tr(lang, "btn.confirm_delete")),
                     )
                     .child(div().text_sm().child(format!(
@@ -1684,11 +1683,11 @@ pub fn render_active_modal(
                                     .px_4()
                                     .py_2()
                                     .rounded_full()
-                                    .bg(red_danger())
-                                    .hover(|s| s.bg(red_danger_hover()))
+                                    .bg(ui.danger)
+                                    .hover(move |s| s.bg(ui.danger.opacity(0.85)))
                                     .text_sm()
                                     .font_semibold()
-                                    .text_color(gpui_kit::white())
+                                    .text_color(ui.bg)
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.halt_session_if(|a| a.id == aid, cx);
@@ -1731,14 +1730,14 @@ pub fn render_active_modal(
                     .gap_4()
                     .rounded_md()
                     .border_1()
-                    .border_color(red_danger())
+                    .border_color(ui.danger)
                     .bg(theme.background)
                     .shadow_lg()
                     .child(
                         div()
                             .text_lg()
                             .font_bold()
-                            .text_color(red_danger())
+                            .text_color(ui.danger)
                             .child(tr(lang, "btn.confirm_delete")),
                     )
                     .child(div().text_sm().child(format!("Vault: \"{name}\"")))
@@ -1784,11 +1783,11 @@ pub fn render_active_modal(
                                     .px_4()
                                     .py_2()
                                     .rounded_full()
-                                    .bg(red_danger())
-                                    .hover(|s| s.bg(red_danger_hover()))
+                                    .bg(ui.danger)
+                                    .hover(move |s| s.bg(ui.danger.opacity(0.85)))
                                     .text_sm()
                                     .font_semibold()
-                                    .text_color(gpui_kit::white())
+                                    .text_color(ui.bg)
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let mode = if del_disk {

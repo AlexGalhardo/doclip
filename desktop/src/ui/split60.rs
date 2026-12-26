@@ -246,7 +246,7 @@ fn render_strip(
             let bar = if !checked {
                 muted.opacity(0.35)
             } else if is_short(&seg) {
-                Hsla::from(rgb(0xf5b942))
+                app.ui().warn
             } else {
                 accent
             };

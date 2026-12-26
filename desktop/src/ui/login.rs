@@ -148,7 +148,7 @@ impl DesktopRoot {
         let dark = prefs.theme != "light";
         let lang = Lang::from_code(&prefs.lang);
         let display = crate::services::display::detect_primary_monitor().to_display_profile();
-        apply_theme_and_zoom(dark, prefs.zoom_pct, display, window, cx);
+        apply_theme_and_zoom(dark, prefs.accent, prefs.zoom_pct, display, window, cx);
         if prefs.fullscreen && !window.is_fullscreen() {
             window.toggle_fullscreen();
         }
@@ -330,7 +330,7 @@ impl DesktopRoot {
                 form.dark = dark;
                 let display =
                     crate::services::display::detect_primary_monitor().to_display_profile();
-                apply_theme_and_zoom(dark, prefs.zoom_pct, display, window, cx);
+                apply_theme_and_zoom(dark, prefs.accent, prefs.zoom_pct, display, window, cx);
             }
             Err(err) => form.error_msg = Some(err),
         }

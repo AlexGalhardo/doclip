@@ -6,7 +6,6 @@ use gpui_kit::*;
 
 use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION, MCP_RESOURCES};
 use crate::ui::DoClipApp;
-use crate::ui::common::{indigo, indigo_soft, status_soft, status_text};
 
 // MCP screen typography scaled +50% relative to standard GPUI sizes at 100% zoom:
 // text_xs (0.75rem = 12px) -> 1.125rem (18px)
@@ -17,10 +16,10 @@ const MCP_TEXT_SUBHEADING: f32 = 1.3125;
 const MCP_TEXT_HEADING: f32 = 1.5;
 
 pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
+    let ui = app.ui();
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let border = theme.border;
-    let dark = app.dark;
     let compact = app.display_profile.is_compact();
     let text_body = if compact { 0.92 } else { MCP_TEXT_BODY };
     let text_subheading = if compact { 1.05 } else { MCP_TEXT_SUBHEADING };
@@ -96,16 +95,16 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                 .py_1p5()
                                 .rounded_full()
                                 .bg(if running {
-                                    status_soft(app.accent, dark)
+                                    ui.ok_soft
                                 } else {
-                                    indigo_soft(dark)
+                                    ui.raised
                                 })
                                 .text_size(rems(text_body))
                                 .font_semibold()
                                 .text_color(if running {
-                                    status_text(app.accent, dark)
+                                    ui.ok
                                 } else {
-                                    indigo()
+                                    ui.muted
                                 })
                                 .child(if running {
                                     "HTTP Server: RUNNING"
@@ -209,7 +208,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                             div()
                                                 .text_size(rems(text_body))
                                                 .font_bold()
-                                                .text_color(indigo())
+                                                .text_color(ui.muted)
                                                 .child("Option A: stdio Transport (Recommended)"),
                                         )
                                         .child(
@@ -257,7 +256,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                             div()
                                                 .text_size(rems(text_body))
                                                 .font_bold()
-                                                .text_color(indigo())
+                                                .text_color(ui.muted)
                                                 .child("Option B: Local HTTP Transport"),
                                         )
                                         .child(
@@ -327,7 +326,7 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl Int
                                 div()
                                     .text_size(rems(text_subheading))
                                     .font_bold()
-                                    .text_color(indigo())
+                                    .text_color(ui.muted)
                                     .child(spec.name),
                             )
                             .child(

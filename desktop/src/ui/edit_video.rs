@@ -781,7 +781,7 @@ fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                     .bottom_0()
                     .left(relative(at))
                     .w(px(2.))
-                    .bg(Hsla::from(rgb(0xef4444))),
+                    .bg(gpui_kit::white()),
             )
         });
 

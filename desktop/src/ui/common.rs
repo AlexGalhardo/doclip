@@ -1,7 +1,10 @@
-use gpui_kit::component::theme::{Theme, ThemeMode};
+use std::borrow::Cow;
+
+use gpui_kit::component::theme::{Theme, ThemeColor, ThemeMode};
 use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, px, rgb};
 
+use crate::design::{DARK, LIGHT, Palette, radius};
 use crate::domain::{AccentColor, DisplayProfile, MediaPlatform, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
 
@@ -76,10 +79,176 @@ impl PageId {
     }
 }
 
-/// Applies the DoClip theme (high-contrast monochrome Dark mode; soft, airy gray-toned Light mode),
-/// subtle architectural border radii (`4px` / `6px`), and monitor-adaptive UI typography + zoom.
+pub const FONT_FAMILY: &str = "Inter";
+/// The three weights the design uses, under the licence in `assets/fonts/Inter-OFL.txt`.
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/Inter-Bold.ttf"),
+];
+
+/// Registers the embedded fonts. Without them the text falls back to a system font.
+///
+/// # Errors
+/// Returns the reason when the text system rejects a font.
+pub fn load_fonts(cx: &App) -> Result<(), String> {
+    cx.text_system()
+        .add_fonts(FONTS.iter().map(|font| Cow::Borrowed(*font)).collect())
+        .map_err(|err| format!("Cannot load the interface font: {err}"))
+}
+
+fn color(value: u32) -> Hsla {
+    Hsla::from(rgb(value))
+}
+
+/// The colors of one theme, from the tokens of `shared/design.rs` and the chosen accent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ui {
+    pub bg: Hsla,
+    pub side: Hsla,
+    pub card: Hsla,
+    pub raised: Hsla,
+    pub line: Hsla,
+    pub field: Hsla,
+    pub text: Hsla,
+    pub muted: Hsla,
+    pub dim: Hsla,
+    pub danger: Hsla,
+    pub danger_soft: Hsla,
+    pub warn: Hsla,
+    pub warn_soft: Hsla,
+    pub ok: Hsla,
+    pub ok_soft: Hsla,
+    pub info: Hsla,
+    pub info_soft: Hsla,
+    pub scrim: Hsla,
+    pub accent: Hsla,
+    pub on_accent: Hsla,
+    /// Background of a selection.
+    pub soft: Hsla,
+}
+
+impl Ui {
+    #[must_use]
+    pub fn new(dark: bool, accent: AccentColor) -> Self {
+        let palette: Palette = if dark { DARK } else { LIGHT };
+        let tone = accent.tone(dark);
+        let mut scrim = color(palette.scrim);
+        scrim.a = f32::from(palette.scrim_alpha) / 255.0;
+        Self {
+            bg: color(palette.bg),
+            side: color(palette.side),
+            card: color(palette.card),
+            raised: color(palette.raised),
+            line: color(palette.line),
+            field: color(palette.field),
+            text: color(palette.text),
+            muted: color(palette.muted),
+            dim: color(palette.dim),
+            danger: color(palette.danger),
+            danger_soft: color(palette.danger_soft),
+            warn: color(palette.warn),
+            warn_soft: color(palette.warn_soft),
+            ok: color(palette.ok),
+            ok_soft: color(palette.ok_soft),
+            info: color(palette.info),
+            info_soft: color(palette.info_soft),
+            scrim,
+            accent: color(tone.accent),
+            on_accent: color(tone.foreground),
+            soft: color(tone.soft),
+        }
+    }
+
+    /// Maps the tokens onto the colors GPUI Kit components read.
+    fn paint(self, theme: &mut ThemeColor) {
+        let hover = |base: Hsla| base.blend(self.text.opacity(0.08));
+        let pressed = |base: Hsla| base.blend(self.text.opacity(0.14));
+
+        theme.background = self.bg;
+        theme.foreground = self.text;
+        theme.border = self.line;
+        theme.input = self.field;
+        theme.caret = self.text;
+        theme.ring = self.accent;
+        theme.selection = self.accent.opacity(0.35);
+        theme.link = self.accent;
+        theme.link_hover = self.accent;
+        theme.link_active = self.accent;
+        theme.overlay = self.scrim;
+
+        theme.muted = self.raised;
+        theme.muted_foreground = self.muted;
+        theme.popover = self.card;
+        theme.popover_foreground = self.text;
+        theme.accent = self.raised;
+        theme.accent_foreground = self.text;
+        theme.secondary = self.card;
+        theme.secondary_foreground = self.text;
+        theme.secondary_hover = self.raised;
+        theme.secondary_active = self.raised;
+
+        theme.primary = self.accent;
+        theme.primary_foreground = self.on_accent;
+        theme.primary_hover = hover(self.accent);
+        theme.primary_active = pressed(self.accent);
+        theme.button_primary = self.accent;
+        theme.button_primary_foreground = self.on_accent;
+        theme.button_primary_hover = hover(self.accent);
+        theme.button_primary_active = pressed(self.accent);
+        theme.button = self.raised;
+        theme.button_foreground = self.text;
+        theme.button_hover = hover(self.raised);
+        theme.button_active = pressed(self.raised);
+        theme.button_secondary = self.raised;
+        theme.button_secondary_foreground = self.text;
+        theme.button_secondary_hover = hover(self.raised);
+        theme.button_secondary_active = pressed(self.raised);
+
+        theme.danger = self.danger;
+        theme.danger_foreground = self.bg;
+        theme.danger_hover = hover(self.danger);
+        theme.danger_active = pressed(self.danger);
+        theme.button_danger = self.danger_soft;
+        theme.button_danger_foreground = self.danger;
+        theme.button_danger_hover = hover(self.danger_soft);
+        theme.button_danger_active = pressed(self.danger_soft);
+        theme.success = self.ok;
+        theme.success_foreground = self.bg;
+        theme.warning = self.warn;
+        theme.warning_foreground = self.bg;
+        theme.info = self.info;
+        theme.info_foreground = self.bg;
+
+        theme.sidebar = self.side;
+        theme.sidebar_foreground = self.text;
+        theme.sidebar_border = self.line;
+        theme.sidebar_accent = self.soft;
+        theme.sidebar_accent_foreground = self.text;
+        theme.sidebar_primary = self.accent;
+        theme.sidebar_primary_foreground = self.on_accent;
+        theme.title_bar = self.side;
+        theme.title_bar_border = self.line;
+
+        theme.list = self.card;
+        theme.list_hover = self.raised;
+        theme.list_active = self.soft;
+        theme.list_active_border = self.accent;
+        theme.slider_bar = self.accent;
+        theme.slider_thumb = self.accent;
+        theme.progress_bar = self.accent;
+        theme.switch = self.field;
+        theme.switch_thumb = self.on_accent;
+        theme.scrollbar = gpui_kit::transparent_black();
+        theme.scrollbar_thumb = self.field.opacity(0.6);
+        theme.scrollbar_thumb_hover = self.field;
+    }
+}
+
+/// Applies the design tokens, corner radii and the monitor-adaptive text size plus zoom.
 pub fn apply_theme_and_zoom(
     dark: bool,
+    accent: AccentColor,
     zoom_pct: u16,
     display: DisplayProfile,
     window: &mut Window,
@@ -95,93 +264,20 @@ pub fn apply_theme_and_zoom(
         cx,
     );
 
-    let pct = normalize_zoom_pct(zoom_pct);
-    let scale = f32::from(pct) / 100.0;
+    let ui = Ui::new(dark, accent);
+    let scale = f32::from(normalize_zoom_pct(zoom_pct)) / 100.0;
     let base_rem = px(display.base_font_px * scale);
     let mono_rem = px(display.mono_font_px * scale);
-    {
-        let theme = Theme::global_mut(cx);
+    Theme::update(cx, |theme| {
+        theme.font_family = FONT_FAMILY.into();
         theme.font_size = base_rem;
         theme.mono_font_size = mono_rem;
-        // Subtle, crisp corner radii across buttons, inputs, cards, and popovers
-        theme.radius = px(4.0);
-        theme.radius_lg = px(6.0);
-        let pure_black = gpui_kit::black();
-        let pure_white = gpui_kit::white();
-        if dark {
-            let surface = Hsla::from(rgb(0x0a0a0a));
-            let border = Hsla::from(rgb(0x262626));
-            let muted = Hsla::from(rgb(0xd4d4d4));
-            theme.background = pure_black;
-            theme.secondary = surface;
-            theme.sidebar = pure_black;
-            theme.popover = surface;
-            theme.border = border;
-            theme.input = border;
-            theme.foreground = pure_white;
-            theme.muted_foreground = muted;
-            theme.secondary_foreground = pure_white;
-            theme.accent_foreground = pure_white;
-            theme.popover_foreground = pure_white;
-            theme.sidebar_foreground = pure_white;
-            theme.info_foreground = pure_white;
-            theme.primary = pure_white;
-            theme.primary_hover = Hsla::from(rgb(0xe5e5e5));
-            theme.primary_active = Hsla::from(rgb(0xd4d4d4));
-            theme.primary_foreground = pure_black;
-        } else {
-            let canvas = pure_white;
-            let surface = Hsla::from(rgb(0xf8f9fb));
-            let border = Hsla::from(rgb(0xe2e6ec));
-            let input_border = Hsla::from(rgb(0xd5dbe3));
-            let ink = Hsla::from(rgb(0x1e293b));
-            let muted = Hsla::from(rgb(0x64748b));
-            theme.background = canvas;
-            theme.secondary = surface;
-            theme.sidebar = surface;
-            theme.popover = pure_white;
-            theme.border = border;
-            theme.input = input_border;
-            theme.foreground = ink;
-            theme.muted_foreground = muted;
-            theme.secondary_foreground = ink;
-            theme.accent_foreground = ink;
-            theme.popover_foreground = ink;
-            theme.sidebar_foreground = ink;
-            theme.info_foreground = ink;
-            theme.primary = ink;
-            theme.primary_hover = Hsla::from(rgb(0x334155));
-            theme.primary_active = Hsla::from(rgb(0x475569));
-            theme.primary_foreground = pure_white;
-        }
-    }
+        theme.radius = px(f32::from(radius::CONTROL));
+        theme.radius_lg = px(f32::from(radius::PANEL));
+        ui.paint(&mut theme.colors);
+    });
     window.set_rem_size(base_rem);
     window.refresh();
-}
-
-/// Primary foreground/accent color (white in dark mode; soft slate-800 in light mode).
-#[must_use]
-pub fn accent_fg(dark: bool) -> Hsla {
-    if dark {
-        gpui_kit::white()
-    } else {
-        Hsla::from(rgb(0x1e293b))
-    }
-}
-
-/// Neutral muted accent for subtle highlights.
-#[must_use]
-pub fn indigo() -> Hsla {
-    Hsla::from(rgb(0x94a3b8))
-}
-
-#[must_use]
-pub fn indigo_soft(dark: bool) -> Hsla {
-    if dark {
-        Hsla::from(rgb(0x1a1a1a))
-    } else {
-        Hsla::from(rgb(0xeef2f6))
-    }
 }
 
 /// The accent chosen in Settings, resolved for one theme.
@@ -197,7 +293,6 @@ pub struct Highlight {
 #[must_use]
 pub fn highlight(accent: AccentColor, dark: bool) -> Highlight {
     let tone = accent.tone(dark);
-    let color = |value: u32| Hsla::from(rgb(value));
     Highlight {
         color: color(tone.accent),
         foreground: color(tone.foreground),
@@ -206,72 +301,14 @@ pub fn highlight(accent: AccentColor, dark: bool) -> Highlight {
     }
 }
 
-/// Status text: monochrome in dark mode, accented in light mode.
+/// Parses a `#RRGGBB` hex string, such as the color of a category. `None` if it is malformed.
 #[must_use]
-pub fn status_text(accent: AccentColor, dark: bool) -> Hsla {
-    if dark {
-        gpui_kit::white()
-    } else {
-        highlight(accent, false).color
-    }
-}
-
-#[must_use]
-pub fn status_soft(accent: AccentColor, dark: bool) -> Hsla {
-    if dark {
-        Hsla::from(rgb(0x171717))
-    } else {
-        highlight(accent, false).soft
-    }
-}
-
-#[must_use]
-pub fn amber_text(dark: bool) -> Hsla {
-    if dark {
-        gpui_kit::white()
-    } else {
-        Hsla::from(rgb(0xb45309))
-    }
-}
-
-#[must_use]
-pub fn red_danger() -> Hsla {
-    Hsla::from(rgb(0xdc2626))
-}
-
-#[must_use]
-pub fn red_danger_hover() -> Hsla {
-    Hsla::from(rgb(0xb91c1c))
-}
-
-#[must_use]
-pub fn red_soft(dark: bool) -> Hsla {
-    if dark {
-        Hsla::from(rgb(0x1c1c1c))
-    } else {
-        Hsla::from(rgb(0xfef2f2))
-    }
-}
-
-#[must_use]
-pub fn red_text(dark: bool) -> Hsla {
-    if dark {
-        gpui_kit::white()
-    } else {
-        Hsla::from(rgb(0xdc2626))
-    }
-}
-
-/// Parses a `#RRGGBB` hex string into an `Hsla` color (falls back to neutral slate if malformed).
-#[must_use]
-pub fn parse_hex_color(hex: &str) -> Hsla {
+pub fn parse_hex_color(hex: &str) -> Option<Hsla> {
     let trimmed = hex.trim().trim_start_matches('#');
-    if trimmed.len() == 6
-        && let Ok(val) = u32::from_str_radix(trimmed, 16)
-    {
-        return Hsla::from(rgb(val));
+    if trimmed.len() != 6 {
+        return None;
     }
-    Hsla::from(rgb(0x10b981))
+    u32::from_str_radix(trimmed, 16).ok().map(color)
 }
 
 /// Consistent labeled input/control wrapper.
@@ -287,4 +324,53 @@ pub fn labeled_field(label: &str, control: impl IntoElement, muted: Hsla) -> gpu
                 .child(label.to_string()),
         )
         .child(control)
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`, which would pull in GPUI's `test` attribute.
+    use super::{FONTS, Ui, parse_hex_color};
+    use crate::domain::AccentColor;
+
+    #[test]
+    fn the_theme_takes_its_colors_from_the_design_tokens() {
+        for dark in [true, false] {
+            let palette = if dark {
+                crate::design::DARK
+            } else {
+                crate::design::LIGHT
+            };
+            for accent in AccentColor::ALL {
+                let ui = Ui::new(dark, accent);
+                let tone = accent.tone(dark);
+                assert_eq!(Some(ui.bg), parse_hex_color(&format!("{:06x}", palette.bg)));
+                assert_eq!(
+                    Some(ui.accent),
+                    parse_hex_color(&format!("{:06x}", tone.accent))
+                );
+                assert_eq!(
+                    Some(ui.danger),
+                    parse_hex_color(&format!("{:06x}", palette.danger))
+                );
+                assert_ne!(ui.danger, ui.text, "a status color keeps its meaning");
+                assert_ne!(ui.warn, ui.text);
+                assert_ne!(ui.ok, ui.text);
+            }
+        }
+    }
+
+    #[test]
+    fn the_embedded_font_is_truetype_and_small() {
+        assert!(FONTS.iter().all(|font| font.starts_with(&[0, 1, 0, 0])));
+        let total: usize = FONTS.iter().map(|font| font.len()).sum();
+        assert!(total < 2 * 1024 * 1024, "{total} bytes");
+    }
+
+    #[test]
+    fn category_colors_are_parsed_or_refused() {
+        assert!(parse_hex_color("#2dd4a7").is_some());
+        assert!(parse_hex_color("2dd4a7").is_some());
+        assert!(parse_hex_color("#fff").is_none());
+        assert!(parse_hex_color("green!").is_none());
+    }
 }

@@ -12,12 +12,11 @@ use crate::services::updater::{
     self, GITHUB_RELEASE_UPGRADE_ENABLED, GITHUB_REPO, UpdateCheckResult,
 };
 use crate::ui::DoClipApp;
-use crate::ui::common::{
-    amber_text, highlight, indigo, indigo_soft, red_soft, red_text, status_soft, status_text,
-};
+use crate::ui::common::highlight;
 use crate::ui::update::{UpdatePhase, render_update_control};
 
 pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
+    let ui = app.ui();
     let theme = cx.theme();
     let dark = app.dark;
     let lang = app.lang;
@@ -126,8 +125,8 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             .border_color(if active { color } else { border })
                             .cursor_pointer()
                             .hover(move |s| s.border_color(color))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.set_accent(option, cx);
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_accent(option, window, cx);
                             }))
                             .child(div().size(px(18.)).rounded_full().bg(color))
                             .child(
@@ -277,7 +276,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                         .child(
                                             Icon::new(IconName::User)
                                                 .small()
-                                                .text_color(indigo()),
+                                                .text_color(ui.muted),
                                         )
                                         .child(
                                             div()
@@ -310,7 +309,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                         .bg(subtle_bg)
                                         .border_1()
                                         .border_color(if auto_logout_open {
-                                            indigo()
+                                            ui.muted
                                         } else {
                                             border
                                         })
@@ -360,8 +359,8 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                                         .font_medium()
                                                         .cursor_pointer()
                                                         .when(selected, |row| {
-                                                            row.bg(indigo_soft(dark))
-                                                                .text_color(indigo())
+                                                            row.bg(ui.raised)
+                                                                .text_color(ui.muted)
                                                                 .font_semibold()
                                                         })
                                                         .when(!selected, |row| {
@@ -379,7 +378,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                                             row.child(
                                                                 Icon::new(IconName::Check)
                                                                     .xsmall()
-                                                                    .text_color(indigo()),
+                                                                    .text_color(ui.muted),
                                                             )
                                                         })
                                                 },
@@ -421,9 +420,9 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                             })
                                             .small()
                                             .text_color(if session_delete_enabled {
-                                                red_text(dark)
+                                                ui.danger
                                             } else {
-                                                status_text(app.accent, dark)
+                                                ui.ok
                                             }),
                                         )
                                         .child(
@@ -447,16 +446,16 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .py_1()
                                 .rounded_md()
                                 .bg(if session_delete_enabled {
-                                    red_soft(dark)
+                                    ui.danger_soft
                                 } else {
-                                    status_soft(app.accent, dark)
+                                    ui.ok_soft
                                 })
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(if session_delete_enabled {
-                                    red_text(dark)
+                                    ui.danger
                                 } else {
-                                    status_text(app.accent, dark)
+                                    ui.ok
                                 })
                                 .child(if session_delete_enabled {
                                     tr(lang, "cfg.delete_on")
@@ -512,7 +511,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                         .child(
                                             Icon::new(IconName::RefreshCw)
                                                 .small()
-                                                .text_color(indigo()),
+                                                .text_color(ui.muted),
                                         )
                                         .child(
                                             div()
@@ -535,13 +534,13 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .py_1()
                                 .rounded_md()
                                 .bg(if auto_upgrade {
-                                    indigo_soft(dark)
+                                    ui.raised
                                 } else {
                                     subtle_bg
                                 })
                                 .text_xs()
                                 .font_semibold()
-                                .text_color(if auto_upgrade { indigo() } else { muted })
+                                .text_color(if auto_upgrade { ui.muted } else { muted })
                                 .child(if auto_upgrade {
                                     "Auto-upgrade: ON"
                                 } else {
@@ -599,12 +598,8 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                         }),
                 )
                 .when_some(update_control, |card, control| {
-                    let orange = Hsla::from(rgb(0xf97316));
-                    let orange_bg = if dark {
-                        Hsla::from(rgb(0x2c1404))
-                    } else {
-                        Hsla::from(rgb(0xfff7ed))
-                    };
+                    let orange = ui.warn;
+                    let orange_bg = ui.warn_soft;
                     card.child(
                         h_flex()
                             .p_3()
@@ -674,9 +669,9 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             h_flex()
                                 .p_3()
                                 .rounded_sm()
-                                .bg(indigo_soft(dark))
+                                .bg(ui.raised)
                                 .border_1()
-                                .border_color(indigo())
+                                .border_color(ui.muted)
                                 .items_center()
                                 .justify_between()
                                 .gap_3()
@@ -687,7 +682,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                             div()
                                                 .text_sm()
                                                 .font_semibold()
-                                                .text_color(indigo())
+                                                .text_color(ui.muted)
                                                 .child(format!(
                                                     "New local build available: Build {}",
                                                     update.build_display
@@ -722,7 +717,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                     } => card.child(
                         div()
                             .text_xs()
-                            .text_color(status_text(app.accent, dark))
+                            .text_color(ui.ok)
                             .child(format!(
                                 "Up to date (Build {current_display}). No newer build in {scanned_dir}."
                             )),
@@ -955,7 +950,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             div()
                                 .text_xs()
                                 .font_semibold()
-                                .text_color(status_text(app.accent, dark))
+                                .text_color(ui.ok)
                                 .child("OK")
                                 .into_any_element()
                         } else {
@@ -996,9 +991,9 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(if has_ffmpeg {
-                                    status_text(app.accent, dark)
+                                    ui.ok
                                 } else {
-                                    amber_text(dark)
+                                    ui.warn
                                 })
                                 .child(if has_ffmpeg { "OK" } else { "Missing" }),
                         ),
@@ -1077,7 +1072,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                             el.child(
                                 div()
                                     .text_xs()
-                                    .text_color(status_text(app.accent, dark))
+                                    .text_color(ui.ok)
                                     .child(format!("Active cookies.txt: {}", path.display())),
                             )
                         }),

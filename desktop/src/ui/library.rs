@@ -15,7 +15,7 @@ use crate::domain::{
 };
 use crate::i18n::tr;
 use crate::ui::DoClipApp;
-use crate::ui::common::{Highlight, highlight, indigo_soft, parse_hex_color};
+use crate::ui::common::{Highlight, highlight, parse_hex_color};
 use crate::ui::modals::{ActiveModal, ManageTab};
 use crate::ui::preview::render_preview_panel;
 
@@ -531,6 +531,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
             selected_vault_idx,
             &snap.categories,
         ))
+        .unwrap_or(accent)
     });
     let hero_mono = selected_vault
         .as_ref()
@@ -712,7 +713,8 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                 &vault.name,
                                 idx,
                                 &snap.categories,
-                            ));
+                            ))
+                            .unwrap_or(accent);
                             let mono = playlist_monogram(&vault.name);
                             let cover_path = (!vault.cover_image_path.is_empty())
                                 .then(|| PathBuf::from(&vault.cover_image_path))
@@ -737,7 +739,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                     s.bg(if active {
                                         row_active_bg
                                     } else {
-                                        indigo_soft(dark)
+                                        app.ui().raised
                                     })
                                 })
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -900,7 +902,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                 .children(snap.categories.iter().map(|cat| {
                                     let cid = cat.id;
                                     let active = app.library_ui.selected_category_id == Some(cid);
-                                    let dot_col = parse_hex_color(&cat.color);
+                                    let dot_col = parse_hex_color(&cat.color).unwrap_or(muted);
                                     let cat_count = snap
                                         .assets
                                         .iter()
@@ -1244,7 +1246,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                             let asset_edit = asset.clone();
                             let del_title = asset.title.clone();
                             let del_file = asset.file_name.clone();
-                            let cat_dot = parse_hex_color(&asset.category_color);
+                            let cat_dot = parse_hex_color(&asset.category_color).unwrap_or(muted);
 
                             h_flex()
                                 .id(format!("lib-track-{aid}"))
@@ -1260,7 +1262,7 @@ pub fn render_library_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl
                                     s.bg(if is_active {
                                         row_active_bg
                                     } else {
-                                        indigo_soft(dark)
+                                        app.ui().raised
                                     })
                                 })
                                 .cursor_pointer()

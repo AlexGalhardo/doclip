@@ -18,7 +18,7 @@ use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::services::video_player::LiveVideoStream;
 use crate::ui::DoClipApp;
-use crate::ui::common::{PageId, accent_fg, highlight};
+use crate::ui::common::{PageId, highlight};
 use crate::ui::player_controls::{PlayerSliders, control_chip};
 
 /// Metadata for a locally selected (unsaved) video preview.
@@ -307,7 +307,7 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
             .w_full()
             .rounded_md()
             .border_1()
-            .border_color(accent_fg(dark))
+            .border_color(highlight(app.accent, dark).color)
             .bg(theme.secondary)
             .overflow_hidden()
             .child(
@@ -340,14 +340,10 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
                             .px_2()
                             .py_0p5()
                             .rounded_full()
-                            .bg(accent_fg(dark))
+                            .bg(highlight(app.accent, dark).color)
                             .text_xs()
                             .font_semibold()
-                            .text_color(if dark {
-                                gpui_kit::black()
-                            } else {
-                                gpui_kit::white()
-                            })
+                            .text_color(highlight(app.accent, dark).foreground)
                             .child("1/2 OK"),
                     ),
             )

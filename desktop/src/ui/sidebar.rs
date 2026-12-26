@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use crate::i18n::tr;
 use crate::ui::assets::LOGO_ASSET_PATH;
-use crate::ui::common::{PageId, accent_fg, indigo_soft};
+use crate::ui::common::{PageId, Ui};
 use crate::ui::update::render_update_control;
 use crate::ui::{DoClipApp, LogoutRequested};
 
@@ -82,8 +82,7 @@ fn sidebar_row(
     label: Option<&'static str>,
     active: bool,
     fit: SidebarFit,
-    dark: bool,
-    foreground: Hsla,
+    ui: Ui,
 ) -> Stateful<Div> {
     h_flex()
         .id(id)
@@ -97,22 +96,12 @@ fn sidebar_row(
         .rounded_sm()
         .cursor_pointer()
         .bg(if active {
-            accent_fg(dark)
+            ui.soft
         } else {
             gpui_kit::transparent_black()
         })
-        .text_color(match (active, dark) {
-            (true, true) => gpui_kit::black(),
-            (true, false) => gpui_kit::white(),
-            (false, _) => foreground,
-        })
-        .hover(move |s| {
-            s.bg(if active {
-                accent_fg(dark)
-            } else {
-                indigo_soft(dark)
-            })
-        })
+        .text_color(ui.text)
+        .hover(move |s| s.bg(if active { ui.soft } else { ui.raised }))
         .child(Icon::new(icon))
         .when_some(label, |el, label| {
             el.child(
@@ -145,12 +134,12 @@ pub(crate) fn render_sidebar(
     cx: &mut Context<DoClipApp>,
 ) -> AnyElement {
     let theme = cx.theme();
-    let foreground = theme.foreground;
     let muted = theme.muted_foreground;
     let border = theme.border;
     let background = theme.background;
     let surface = theme.secondary;
     let dark = app.dark;
+    let ui = app.ui();
     let lang = app.lang;
     let collapsed = app.side_min;
     let active_page = app.active_page;
@@ -222,8 +211,7 @@ pub(crate) fn render_sidebar(
                 label_of(page.label_for(lang)),
                 active_page == page,
                 fit,
-                dark,
-                foreground,
+                ui,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.navigate_to(page, window, cx);
@@ -247,8 +235,7 @@ pub(crate) fn render_sidebar(
                 label_of(tr(lang, "nav.settings")),
                 active_page == PageId::Configuracoes,
                 fit,
-                dark,
-                foreground,
+                ui,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.navigate_to(PageId::Configuracoes, window, cx);
@@ -265,8 +252,7 @@ pub(crate) fn render_sidebar(
                 }),
                 false,
                 fit,
-                dark,
-                foreground,
+                ui,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_theme(window, cx);
@@ -294,7 +280,7 @@ pub(crate) fn render_sidebar(
                             .child(
                                 Icon::new(IconName::CircleUser)
                                     .small()
-                                    .text_color(accent_fg(dark)),
+                                    .text_color(ui.accent),
                             )
                             .child(
                                 div()

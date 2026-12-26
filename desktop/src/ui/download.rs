@@ -18,7 +18,7 @@ use crate::domain::{
 };
 use crate::i18n::tr;
 use crate::ui::DoClipApp;
-use crate::ui::common::{accent_fg, indigo_soft, labeled_field};
+use crate::ui::common::labeled_field;
 use crate::ui::preview::render_preview_panel;
 
 /// Active vertical dropdown menu on the Download page.
@@ -87,7 +87,6 @@ pub fn render_download_page(
     let bg_primary = cx.theme().background;
     let fg = cx.theme().foreground;
     let muted = cx.theme().muted_foreground;
-    let dark = app.dark;
     let lang = app.lang;
     let snap = &app.snapshot;
     let selected_vault = app
@@ -142,13 +141,10 @@ pub fn render_download_page(
 
     let view_for_folder = cx.entity();
     let view_for_cat = cx.entity();
-    let active_row_bg = accent_fg(dark);
-    let active_row_fg = if dark {
-        gpui_kit::black()
-    } else {
-        gpui_kit::white()
-    };
-    let hover_row_bg = indigo_soft(dark);
+    let ui = app.ui();
+    let active_row_bg = ui.soft;
+    let active_row_fg = ui.text;
+    let hover_row_bg = ui.raised;
 
     let name_format_row = h_flex()
         .w_full()

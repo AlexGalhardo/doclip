@@ -7,9 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, StyledExt as _, WindowExt as _, h_flex,
-};
+use gpui_kit::component::{Icon, IconName, StyledExt as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -22,9 +20,6 @@ use crate::ui::DoClipApp;
 
 const PULSE_PERIOD: Duration = Duration::from_millis(1200);
 const CONFIRM_WINDOW: Duration = Duration::from_secs(10);
-const ORANGE: u32 = 0x00f9_7316;
-const ORANGE_DEEP: u32 = 0x009a_3412;
-const ORANGE_LIGHT: u32 = 0x00fd_ba74;
 
 pub enum UpdatePhase {
     Idle,
@@ -67,15 +62,6 @@ impl Default for UpdateUiState {
 fn pulse_level(elapsed: Duration) -> f32 {
     let turns = elapsed.as_secs_f32() / PULSE_PERIOD.as_secs_f32();
     (1.0 - (turns * std::f32::consts::TAU).cos()) / 2.0
-}
-
-fn mix(from: u32, to: u32, level: f32) -> Hsla {
-    let channel = |shift: u32| {
-        let a = ((from >> shift) & 0xff) as f32;
-        let b = ((to >> shift) & 0xff) as f32;
-        ((a + (b - a) * level).round() as u32) << shift
-    };
-    Hsla::from(rgb(channel(16) | channel(8) | channel(0)))
 }
 
 fn progress_label(received: u64, total: u64, collapsed: bool) -> String {
@@ -319,8 +305,8 @@ pub(crate) fn render_update_control(
     collapsed: bool,
     cx: &mut Context<DoClipApp>,
 ) -> AnyElement {
-    let foreground = cx.theme().foreground;
-    let orange = Hsla::from(rgb(ORANGE));
+    let ui = app.ui();
+    let foreground = ui.text;
     let frame = h_flex()
         .id(id)
         .relative()
@@ -334,6 +320,7 @@ pub(crate) fn render_update_control(
         .overflow_hidden()
         .rounded_sm()
         .border_2()
+        .bg(ui.warn_soft)
         .text_xs()
         .font_bold();
 
@@ -347,7 +334,7 @@ pub(crate) fn render_update_control(
                 (received as f32 / total as f32).min(1.0)
             };
             return frame
-                .border_color(orange)
+                .border_color(ui.warn)
                 .text_color(foreground)
                 .child(
                     div()
@@ -356,7 +343,7 @@ pub(crate) fn render_update_control(
                         .left_0()
                         .h_full()
                         .w(relative(fraction))
-                        .bg(orange.opacity(0.5)),
+                        .bg(ui.warn.opacity(0.35)),
                 )
                 .child(
                     div()
@@ -367,9 +354,8 @@ pub(crate) fn render_update_control(
         }
         UpdatePhase::Installing => {
             return frame
-                .border_color(orange)
+                .border_color(ui.warn)
                 .text_color(foreground)
-                .bg(orange.opacity(0.5))
                 .when(!collapsed, |el| el.child(tr(app.lang, "upd.installing")))
                 .when(collapsed, |el| el.child(Icon::new(IconName::RefreshCw)))
                 .into_any_element();
@@ -384,9 +370,8 @@ pub(crate) fn render_update_control(
 
     let level = pulse_level(app.update_ui.pulse_epoch.elapsed());
     frame
-        .bg(mix(ORANGE, ORANGE_DEEP, level))
-        .border_color(mix(ORANGE, ORANGE_LIGHT, level))
-        .text_color(gpui_kit::white())
+        .border_color(ui.warn.opacity(0.25 + 0.75 * level))
+        .text_color(ui.warn)
         .cursor_pointer()
         .on_click(cx.listener(|this, _, window, cx| {
             this.trigger_remote_upgrade(window, cx);

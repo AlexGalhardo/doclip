@@ -49,7 +49,7 @@ use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::{LiveVideoStream, VideoQuality};
 use crate::telemetry;
-use crate::ui::common::{PageId, apply_theme_and_zoom};
+use crate::ui::common::{PageId, Ui, apply_theme_and_zoom};
 use crate::ui::configuracoes::render_configuracoes_page;
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{
@@ -173,7 +173,7 @@ impl DoClipApp {
         let monitor = detect_primary_monitor();
         let display_profile = monitor.to_display_profile();
 
-        apply_theme_and_zoom(dark, zoom_pct, display_profile, window, cx);
+        apply_theme_and_zoom(dark, prefs.accent, zoom_pct, display_profile, window, cx);
         if fullscreen != window.is_fullscreen() {
             window.toggle_fullscreen();
         }
@@ -401,7 +401,7 @@ impl DoClipApp {
             || (next.base_font_px - self.display_profile.base_font_px).abs() > 0.1;
         self.display_profile = next;
         if restyle {
-            apply_theme_and_zoom(self.dark, self.zoom_pct, next, window, cx);
+            apply_theme_and_zoom(self.dark, self.accent, self.zoom_pct, next, window, cx);
         }
         restyle
     }
@@ -502,10 +502,28 @@ impl DoClipApp {
         self.toast_success(format!("Language: {}", lang.label()), window, cx);
     }
 
-    pub fn set_accent(&mut self, accent: AccentColor, cx: &mut Context<Self>) {
+    pub fn set_accent(&mut self, accent: AccentColor, window: &mut Window, cx: &mut Context<Self>) {
         self.accent = accent;
+        self.apply_theme(window, cx);
         self.persist_prefs();
         cx.notify();
+    }
+
+    fn apply_theme(&self, window: &mut Window, cx: &mut App) {
+        apply_theme_and_zoom(
+            self.dark,
+            self.accent,
+            self.zoom_pct,
+            self.display_profile,
+            window,
+            cx,
+        );
+    }
+
+    /// Colors of the current theme and accent.
+    #[must_use]
+    pub(crate) fn ui(&self) -> Ui {
+        Ui::new(self.dark, self.accent)
     }
 
     /// Sidebar width for the current collapse state and UI zoom.
@@ -956,14 +974,21 @@ impl DoClipApp {
     pub fn set_zoom_pct(&mut self, zoom_pct: u16, window: &mut Window, cx: &mut Context<Self>) {
         let normalized = normalize_zoom_pct(zoom_pct);
         self.zoom_pct = normalized;
-        apply_theme_and_zoom(self.dark, normalized, self.display_profile, window, cx);
+        apply_theme_and_zoom(
+            self.dark,
+            self.accent,
+            normalized,
+            self.display_profile,
+            window,
+            cx,
+        );
         self.persist_prefs();
         self.toast_success(format!("Zoom: {normalized}%"), window, cx);
     }
 
     pub fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dark = !self.dark;
-        apply_theme_and_zoom(self.dark, self.zoom_pct, self.display_profile, window, cx);
+        self.apply_theme(window, cx);
         self.persist_prefs();
         cx.notify();
     }
