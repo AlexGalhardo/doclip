@@ -396,12 +396,6 @@ fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
         );
         dirs.push(local_path.join("Microsoft").join("WinGet").join("Links"));
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(parent) = exe.parent()
-    {
-        dirs.push(parent.to_path_buf());
-        dirs.push(parent.join("bin"));
-    }
     dirs
 }
 

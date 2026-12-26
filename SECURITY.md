@@ -44,8 +44,8 @@ This is an open-source personal project maintained on a best-effort basis with n
   PowerShell helpers that replace the running executable during an update.
 - Programs that come with Windows (`curl`, `powershell`, `explorer`) are started by their full path, so a file with the
   same name beside DoClip is never run. `gh` is searched in `PATH`, skipping the app folder and the current folder.
-- `yt-dlp`, `ffmpeg` and `ffprobe` come from the path chosen in Settings, then `PATH`, then the folder DoClip manages,
-  then the app folder.
+- `yt-dlp`, `ffmpeg` and `ffprobe` come from the path chosen in Settings, then `PATH`, then the folder DoClip manages
+  and the usual install locations. The app folder is not searched.
 - Updates and the `yt-dlp` installed from Settings are checked against the SHA-256 published with their release before
   they replace anything. Release binaries are not signed yet.
 - Builds found on disk are only offered from `DOCLIP_UPDATE_DIR` or a source checkout, never from the folder of the app.
