@@ -94,7 +94,7 @@ const EXTRACTOR_TAGS: [&str; 6] = [
 ];
 
 /// Failures caused by input, account state or the network. They are not bugs.
-const EXPECTED_ERRORS: [&str; 72] = [
+const EXPECTED_ERRORS: [&str; 73] = [
     "já existe",
     "áudio não podem ser cortados",
     "passa da duração do vídeo",
@@ -138,6 +138,7 @@ const EXPECTED_ERRORS: [&str; 72] = [
     "no space left",
     "not enough space",
     "disk is full",
+    "the file is in use",
     "os error 112",
     "cancelad",
     "arquivo não encontrado:",
@@ -1626,6 +1627,9 @@ mod tests {
     fn expected_user_errors_are_not_reported_but_a_persistent_403_is() {
         assert!(!crash("ERROR: [youtube] x: Private video").is_reportable());
         assert!(!crash("Um arquivo com esse nome já existe").is_reportable());
+        assert!(
+            !crash("Could not replace 'a.mp4', the file is in use (os error 32)").is_reportable()
+        );
         for scheduled in [
             "ERROR: [youtube] x: This live event will begin in 7 hours.",
             "ERROR: [youtube] x: Premieres in 2 days",
