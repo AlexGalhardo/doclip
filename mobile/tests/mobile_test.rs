@@ -2,11 +2,14 @@ use app::auth;
 use app::domain::{
     DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
 };
+use app::media::CompressionBatchSummary;
 use app::mobile::screens::{
     PickerFilter, free_asset_name, free_split_base, job_output, media_meta, name_taken,
     output_destination, picker_assets, player_clock, selected_parts_csv,
 };
-use app::mobile::{MobileBackend, build_split_part_rows, matches_history_filter};
+use app::mobile::{
+    MobileBackend, build_split_part_rows, compression_message, matches_history_filter,
+};
 
 #[test]
 fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
@@ -348,6 +351,22 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
 }
 
 #[test]
+fn compression_failures_are_never_reported_as_already_compressed() {
+    let mut summary = CompressionBatchSummary {
+        skipped_already_compressed: 3,
+        ..CompressionBatchSummary::default()
+    };
+    assert!(compression_message(&summary).contains("already compressed"));
+    summary.failed_count = 2;
+    let message = compression_message(&summary);
+    assert!(message.starts_with("2 item(s) could not be compressed."));
+    assert!(!message.contains("already compressed"));
+    summary.failed_count = 0;
+    summary.compressed_count = 1;
+    assert!(compression_message(&summary).starts_with("Compressed 1 item(s)"));
+}
+
+#[test]
 fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
     let mut rows = build_split_part_rows("podcast", 200.0);
     assert_eq!(selected_parts_csv(&rows), "1,2,3,4");
@@ -598,6 +617,14 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     finish("late_download");
     assert!(window.get_status_is_error());
     assert!(saved.exists());
+
+    window.set_status_is_error(false);
+    window.invoke_confirm_delete_asset(ui_id(late.id));
+    expect_success("delete asset");
+    assert!(!saved.exists());
+    window.invoke_confirm_delete_asset(ui_id(late.id));
+    assert!(window.get_status_is_error(), "a failed deletion is shown");
+    assert!(!window.get_status_message().is_empty());
 
     // Deletion was turned on above; the next session starts protected again.
     assert!(window.get_session_delete_enabled());
