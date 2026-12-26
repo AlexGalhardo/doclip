@@ -1,6 +1,6 @@
-# UI v2 (waiting for approval)
+# UI v2 (approved on 2026-12-26)
 
-Proposal of 2026-12-26 for every screen of DoClip, made with the FigCraft MCP (0.21.0). Nothing here is in the app yet.
+Proposal of 2026-12-26 for every screen of DoClip, made with the FigCraft MCP (0.21.0). It goes into the app in v0.17.0 (plans 026 to 029).
 
 | Path | Content |
 | :--- | :--- |

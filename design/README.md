@@ -2,7 +2,7 @@
 
 | Folder | Content |
 | :--- | :--- |
-| [`v2/`](./v2/README.md) | The new interface, proposed on 2026-12-26 and waiting for approval: design system, desktop, web, Android and the most used monitor sizes |
+| [`v2/`](./v2/README.md) | The new interface, approved on 2026-12-26 for v0.17.0: design system, desktop, web, Android and the most used monitor sizes |
 | [`legacy/`](./legacy/) | Every earlier round, kept as history |
 | [`tools/`](./tools/) | FigCraft MCP client shared by both |
 
