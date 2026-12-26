@@ -419,3 +419,37 @@ async fn preferences_that_cannot_be_read_are_not_replaced_by_the_defaults() {
     assert_eq!(prefs.lang, "pt");
     assert_eq!(prefs.theme, "dark");
 }
+
+#[tokio::test]
+async fn accounts_that_cannot_be_read_are_an_error_and_not_a_first_run() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let login = async || {
+        application
+            .post("/login")
+            .json(json!({ "username": "alex", "password": "alex123" }))
+            .await
+    };
+
+    application
+        .scope(async || {
+            laravel::db::query!("ALTER TABLE user_totp RENAME TO user_totp_gone")
+                .statement()
+                .await
+        })
+        .await
+        .expect("hide the second factors");
+    let unknown_second_factor = login().await;
+    assert_eq!(unknown_second_factor.status().as_u16(), 500);
+
+    application
+        .scope(async || {
+            laravel::db::query!("ALTER TABLE users RENAME TO users_gone")
+                .statement()
+                .await
+        })
+        .await
+        .expect("hide the accounts");
+    assert_eq!(application.get("/login").await.status().as_u16(), 500);
+    assert_eq!(login().await.status().as_u16(), 500);
+}
