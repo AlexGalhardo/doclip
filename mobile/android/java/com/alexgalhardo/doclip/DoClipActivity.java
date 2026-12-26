@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -477,6 +478,8 @@ public final class DoClipActivity extends NativeActivity {
             double durationSecs = 0.0;
             int width = 0;
             int height = 0;
+            boolean hasVideo;
+            String mime;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(dest.getAbsolutePath());
@@ -486,6 +489,9 @@ public final class DoClipActivity extends NativeActivity {
                 if (durMs != null) durationSecs = Double.parseDouble(durMs) / 1000.0;
                 if (wStr != null) width = Integer.parseInt(wStr);
                 if (hStr != null) height = Integer.parseInt(hStr);
+                hasVideo = "yes".equals(retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO));
+                mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
             } finally {
                 retriever.release();
             }
@@ -495,6 +501,18 @@ public final class DoClipActivity extends NativeActivity {
                 onStatusMessage("Vídeo excede o limite máximo de 2 horas (02:00:00).", true);
                 return;
             }
+
+            boolean toLibrary = "vault".equals(purpose);
+            if (!hasVideo && !(toLibrary && "audio/mpeg".equals(mime))) {
+                dest.delete();
+                onStatusMessage(toLibrary
+                        ? "Só é possível importar vídeos ou áudio em MP3. Converta este arquivo para .mp3 e tente de novo."
+                        : "Este arquivo não tem vídeo.", true);
+                return;
+            }
+            // Rust tells audio from video by the extension, which the picked name may lack.
+            boolean namedMp3 = displayName.toLowerCase(Locale.ROOT).endsWith(".mp3");
+            if (hasVideo == namedMp3) displayName += hasVideo ? ".mp4" : ".mp3";
 
             onVideoPicked(purpose, dest.getAbsolutePath(), displayName, durationSecs, width, height, dest.length());
         } catch (Exception ex) {

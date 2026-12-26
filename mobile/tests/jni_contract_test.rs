@@ -164,3 +164,15 @@ fn cuts_keep_the_rotation_of_the_source() {
     let start = body.find("muxer.start()").expect("muxer start");
     assert!(hint < start, "MediaMuxer rejects it once started");
 }
+
+#[test]
+fn imports_are_classified_by_content_and_only_mp3_audio_is_accepted() {
+    let (_, import) = ACTIVITY
+        .split_once("private void copyAndProbeVideo(")
+        .expect("import method");
+    let refusal = import
+        .find(r#"!hasVideo && !(toLibrary && "audio/mpeg".equals(mime))"#)
+        .expect("refusal of other audio");
+    let delivery = import.find("onVideoPicked(").expect("delivery to Rust");
+    assert!(refusal < delivery);
+}
