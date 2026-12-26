@@ -350,6 +350,7 @@ fn now_timestamp() -> String {
 
 /// Ensures initial user (`alex`/`alex123`), 6 default categories, and a starter Vault folder exist.
 pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
+    relink_moved_library(default_vault_root).await?;
     let now = now_timestamp();
 
     // 1. Seed default user `alex` / `alex123`
@@ -489,6 +490,150 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+/// The `exports/` folder a vault was created in: its path without the parts that are its name.
+/// `None` for a folder that does not follow that layout, which nothing can be said about.
+fn stored_exports_root(folder_path: &str, vault_name: &str) -> Option<PathBuf> {
+    let mut root = Path::new(folder_path);
+    for part in vault_name.rsplit('/') {
+        if !root.file_name()?.eq_ignore_ascii_case(part) {
+            return None;
+        }
+        root = root.parent()?;
+    }
+    Some(root.to_path_buf())
+}
+
+fn is_same_dir(a: &Path, b: &Path) -> bool {
+    let comparable = |dir: &Path| {
+        let full = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+        if cfg!(windows) {
+            PathBuf::from(full.to_string_lossy().to_lowercase())
+        } else {
+            full
+        }
+    };
+    comparable(a) == comparable(b)
+}
+
+/// Points the rows of a library whose folder was moved, or that came back on another drive letter,
+/// at the files that are now beside the database. No file is moved or deleted.
+///
+/// Rows hold full paths. When every folder is where the rows say, this costs one query and nothing
+/// else; a folder root that is somewhere else costs one file test, of a clip it should have.
+async fn relink_moved_library(exports_root: &Path) -> laravel::Result<()> {
+    let Some(library) = exports_root.parent() else {
+        return Ok(());
+    };
+    let rows = db::query!(
+        "SELECT v.name, v.folder_path,
+                (SELECT a.file_path FROM assets a WHERE a.vault_id = v.id LIMIT 1) AS clip
+           FROM vaults v"
+    )
+    .select()
+    .await?;
+    let mut known_paths: HashMap<PathBuf, (Option<String>, String)> = HashMap::new();
+    for row in rows {
+        let name: String = row.try_get("name")?;
+        let folder: String = row.try_get("folder_path")?;
+        let clip: Option<String> = row.try_get("clip")?;
+        let Some(root) = stored_exports_root(&folder, &name) else {
+            continue;
+        };
+        if !is_same_dir(&root, exports_root) {
+            let known = known_paths.entry(root).or_insert((None, folder));
+            known.0 = known.0.take().or(clip);
+        }
+    }
+
+    for (root, (clip, folder)) in known_paths {
+        // A clip tells more than the folder: another library may be on the old drive letter.
+        let stayed = Path::new(clip.as_ref().unwrap_or(&folder)).exists();
+        if !stayed && let Some(old_library) = root.parent() {
+            relink_rows(old_library, library).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn relink_rows(old_library: &Path, library: &Path) -> laravel::Result<()> {
+    let new_place = |path: &str| {
+        rebase_path(path, old_library, library).map(|new| new.to_string_lossy().into_owned())
+    };
+    let found_only_in_new_place = |path: &str| {
+        new_place(path).filter(|new| Path::new(new).is_file() && !Path::new(path).exists())
+    };
+
+    let mut clips = Vec::new();
+    let mut clips_left_behind = false;
+    let rows = db::query!("SELECT id, file_path, thumbnail_path FROM assets")
+        .select()
+        .await?;
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let file_path: String = row.try_get("file_path")?;
+        let poster: String = row.try_get("thumbnail_path")?;
+        let new_file = found_only_in_new_place(&file_path);
+        clips_left_behind |= new_file.is_none()
+            && is_inside(&file_path, old_library)
+            && Path::new(&file_path).exists();
+        let new_poster = found_only_in_new_place(&poster);
+        if new_file.is_some() || new_poster.is_some() {
+            clips.push((
+                id,
+                new_file.unwrap_or(file_path),
+                new_poster.unwrap_or(poster),
+            ));
+        }
+    }
+    // Then the old folders are gone, or belong to another library that is there now.
+    let whole_library_moved = !clips.is_empty() && !clips_left_behind;
+
+    let mut folders = Vec::new();
+    let rows = db::query!("SELECT id, folder_path, cover_image_path FROM vaults")
+        .select()
+        .await?;
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let folder: String = row.try_get("folder_path")?;
+        let cover: String = row.try_get("cover_image_path").unwrap_or_default();
+        let Some(new_folder) = new_place(&folder) else {
+            continue;
+        };
+        let found = Path::new(&new_folder).is_dir() && !Path::new(&folder).exists();
+        // An empty folder is often lost in a copy or a zip, and has to follow the others.
+        if found || (whole_library_moved && ensure_vault_subfolders(Path::new(&new_folder)).is_ok())
+        {
+            let new_cover = new_place(&cover).filter(|new| Path::new(new).is_file());
+            folders.push((id, new_folder, new_cover.unwrap_or(cover)));
+        }
+    }
+    if clips.is_empty() && folders.is_empty() {
+        return Ok(());
+    }
+
+    // `OR IGNORE`: a path that another row already has must not keep the app from starting.
+    db::transaction(async |_| {
+        for (id, folder, cover) in &folders {
+            db::query!(
+                "UPDATE OR IGNORE vaults SET folder_path = {folder}, cover_image_path = {cover}
+                  WHERE id = {id}"
+            )
+            .update()
+            .await?;
+        }
+        for (id, file_path, poster) in &clips {
+            db::query!(
+                "UPDATE OR IGNORE assets SET file_path = {file_path}, thumbnail_path = {poster}
+                  WHERE id = {id}"
+            )
+            .update()
+            .await?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Creates a new UPPERCASE alphanumeric category (max 20 total, no special chars, no duplicates).
@@ -2902,6 +3047,17 @@ mod location_tests {
                 "{exe_dir}"
             );
         }
+    }
+
+    #[test]
+    fn a_stored_root_is_the_folder_without_the_vault_name() {
+        let folder = Path::new("lib").join("exports").join("games").join("gta6");
+        let folder = folder.to_string_lossy();
+        let exports = Path::new("lib").join("exports");
+
+        assert_eq!(stored_exports_root(&folder, "games/gta6"), Some(exports));
+        assert_eq!(stored_exports_root(&folder, "games/other"), None);
+        assert_eq!(stored_exports_root("games", "games/gta6"), None);
     }
 
     #[test]
