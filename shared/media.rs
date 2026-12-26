@@ -450,44 +450,73 @@ fn resolve_binary(preferred: &str, names: &[&str], extra_dirs: &[PathBuf]) -> Op
     None
 }
 
+const YTDLP_RELEASE_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+
 /// Downloads the official `yt-dlp` release binary for Windows, Linux, or macOS into the managed bin directory.
+/// The binary already there is only replaced by one that matches the SHA-256 published with it.
 ///
 /// # Errors
-/// Returns a Portuguese error message when the download or write fails.
+/// Returns a Portuguese error message when the download, the check or the write fails.
 pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
-    let bin_dir = managed_bin_dir();
-    std::fs::create_dir_all(&bin_dir)
+    install_yt_dlp_into(&managed_bin_dir())
+}
+
+fn install_yt_dlp_into(bin_dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(bin_dir)
         .map_err(|err| format!("Erro ao criar pasta {}: {err}", bin_dir.display()))?;
 
-    #[cfg(windows)]
-    let (file_name, url) = (
-        "yt-dlp.exe",
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-    );
-    #[cfg(target_os = "macos")]
-    let (file_name, url) = (
-        "yt-dlp",
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
-    );
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let (file_name, url) = (
-        "yt-dlp",
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
-    );
-
+    let (file_name, asset) = if cfg!(windows) {
+        ("yt-dlp.exe", "yt-dlp.exe")
+    } else if cfg!(target_os = "macos") {
+        ("yt-dlp", "yt-dlp_macos")
+    } else {
+        ("yt-dlp", "yt-dlp_linux")
+    };
     let target = bin_dir.join(file_name);
+    let staged = bin_dir.join(format!(".{file_name}.{}.part", std::process::id()));
 
-    let status = new_hidden_command(&system_tool("curl.exe", "curl"))
-        .args(["-fSL", "--retry", "2", "-o"])
-        .arg(&target)
-        .arg(url)
-        .status()
-        .map_err(|err| format!("Falha ao executar curl para baixar yt-dlp: {err}"))?;
+    let installed = download_verified_yt_dlp(asset, &staged).and_then(|()| {
+        std::fs::rename(&staged, &target)
+            .map_err(|err| format!("Não foi possível substituir o yt-dlp instalado: {err}"))
+    });
+    if let Err(err) = installed {
+        let _ = std::fs::remove_file(&staged);
+        return Err(err);
+    }
+    Ok(target)
+}
 
-    if !status.success() || !target.is_file() {
-        let _ = std::fs::remove_file(&target);
+fn download_verified_yt_dlp(asset: &str, dest: &Path) -> Result<(), String> {
+    let fetch = |file: &str, output: &Path| -> Result<Vec<u8>, String> {
+        let out = new_hidden_command(&system_tool("curl.exe", "curl"))
+            .args(["-fsSL", "--retry", "2"])
+            .args(["--proto", "=https", "--proto-redir", "=https", "-o"])
+            .arg(output)
+            .arg(format!("{YTDLP_RELEASE_URL}/{file}"))
+            .output()
+            .map_err(|err| format!("Falha ao executar curl para baixar yt-dlp: {err}"))?;
+        if !out.status.success() {
+            return Err(
+                "Não foi possível baixar yt-dlp automaticamente. Verifique a conexão com a internet."
+                    .into(),
+            );
+        }
+        Ok(out.stdout)
+    };
+    let sums = fetch("SHA2-256SUMS", Path::new("-"))?;
+    let expected = published_sha256(&String::from_utf8_lossy(&sums), asset)
+        .ok_or_else(|| format!("O yt-dlp não publicou a soma SHA-256 de {asset}."))?;
+    fetch(asset, dest)?;
+
+    let content = std::fs::read(dest).map_err(|err| format!("Erro ao ler o yt-dlp: {err}"))?;
+    let actual: String = ring::digest::digest(&ring::digest::SHA256, &content)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if actual != expected {
         return Err(
-            "Não foi possível baixar yt-dlp automaticamente. Verifique a conexão com a internet."
+            "O yt-dlp baixado não confere com a soma SHA-256 publicada. A versão instalada foi mantida."
                 .into(),
         );
     }
@@ -495,14 +524,20 @@ pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        if let Ok(meta) = std::fs::metadata(&target) {
-            let mut perms = meta.permissions();
-            perms.set_mode(0o755);
-            let _ = std::fs::set_permissions(&target, perms);
-        }
+        std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755))
+            .map_err(|err| format!("Erro ao tornar o yt-dlp executável: {err}"))?;
     }
+    Ok(())
+}
 
-    Ok(target)
+/// The lower-case SHA-256 of `file_name` in the text of a `SHA2-256SUMS` file.
+fn published_sha256(sums: &str, file_name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (hash, name) = line.split_once(char::is_whitespace)?;
+        let is_sha256 = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+        (is_sha256 && name.trim().trim_start_matches('*') == file_name)
+            .then(|| hash.to_ascii_lowercase())
+    })
 }
 
 #[derive(Deserialize)]
@@ -1930,6 +1965,41 @@ mod tests {
             None
         );
         assert_eq!(find_in_dirs([PathBuf::from(".")], "Cargo", &[]), None);
+    }
+
+    #[test]
+    fn finds_the_published_hash_of_the_right_file() {
+        let hash = "AB".repeat(32);
+        let sums = format!(
+            "{}  yt-dlp\n{hash}  yt-dlp.exe\n{}  yt-dlp.exe.sig\nshort  yt-dlp_linux\n",
+            "1".repeat(64),
+            "2".repeat(64)
+        );
+
+        assert_eq!(published_sha256(&sums, "yt-dlp.exe"), Some("ab".repeat(32)));
+        assert_eq!(published_sha256(&sums, "yt-dlp_macos"), None);
+        assert_eq!(published_sha256(&sums, "yt-dlp_linux"), None);
+        assert_eq!(published_sha256("", "yt-dlp.exe"), None);
+    }
+
+    #[test]
+    #[ignore = "requires live internet access"]
+    fn installs_the_verified_yt_dlp_over_an_old_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let old = dir
+            .path()
+            .join(format!("yt-dlp{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&old, b"old").expect("write old binary");
+
+        let installed = install_yt_dlp_into(dir.path()).expect("install");
+
+        assert_eq!(installed, old);
+        let version = new_hidden_command(&installed)
+            .arg("--version")
+            .output()
+            .expect("run yt-dlp");
+        assert!(version.status.success());
+        assert_eq!(std::fs::read_dir(dir.path()).expect("read dir").count(), 1);
     }
 
     #[cfg(windows)]
