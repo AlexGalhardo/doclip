@@ -1059,7 +1059,86 @@ pub async fn create_vault_in_parent(
     })
 }
 
+/// A Vault row and what a rename of it, or of its parent, has to rewrite.
+struct VaultLocation {
+    id: i64,
+    name: String,
+    folder_path: String,
+    cover_image_path: String,
+}
+
+/// Loads the vaults nested inside the folder called `parent_name`.
+///
+/// The prefix is compared here and not with `LIKE`, where the `_` of a `snake_case` name would
+/// match any character.
+async fn load_subfolders(parent_name: &str) -> laravel::Result<Vec<VaultLocation>> {
+    let prefix = format!("{parent_name}/");
+    let rows = db::query!("SELECT id, name, folder_path, cover_image_path FROM vaults ORDER BY id")
+        .select()
+        .await?;
+    let mut subfolders = Vec::new();
+    for row in rows {
+        let name: String = row.try_get("name")?;
+        if name.starts_with(&prefix) {
+            subfolders.push(VaultLocation {
+                id: row.try_get("id")?,
+                name,
+                folder_path: row.try_get("folder_path")?,
+                cover_image_path: row.try_get("cover_image_path").unwrap_or_default(),
+            });
+        }
+    }
+    Ok(subfolders)
+}
+
+/// Where `path` is once `old_root` has become `new_root`; `None` when it is not inside `old_root`.
+fn rebase_path(path: &str, old_root: &Path, new_root: &Path) -> Option<PathBuf> {
+    let relative = Path::new(path).strip_prefix(old_root).ok()?;
+    if relative.as_os_str().is_empty() {
+        return Some(new_root.to_path_buf());
+    }
+    Some(new_root.join(relative))
+}
+
+/// Renames done on disk ahead of a database write, kept so that they can be undone if it fails.
+#[derive(Default)]
+struct DiskRenames(Vec<(PathBuf, PathBuf)>);
+
+impl DiskRenames {
+    fn rename(&mut self, from: &Path, to: &Path) -> std::io::Result<()> {
+        retry_while_locked(|| std::fs::rename(from, to))?;
+        self.0.push((from.to_path_buf(), to.to_path_buf()));
+        Ok(())
+    }
+
+    /// Moves one file unless `to` is taken, and returns the path the file really has afterwards.
+    fn relocate_file(&mut self, from: &str, to: &Path) -> String {
+        let source = Path::new(from);
+        let moved = if source.is_file() {
+            !to.exists() && self.rename(source, to).is_ok()
+        } else {
+            to.is_file()
+        };
+        if moved {
+            to.to_string_lossy().into_owned()
+        } else {
+            from.to_string()
+        }
+    }
+
+    fn undo(self) {
+        for (from, to) in self.0.into_iter().rev() {
+            let _ = retry_while_locked(|| std::fs::rename(&to, &from));
+        }
+    }
+}
+
 /// Edits a Vault folder name (enforcing strict `snake_case` lowercase under `exports/`) and description.
+/// Subfolders follow a renamed parent, on disk and in SQLite.
+///
+/// # Errors
+/// Returns an error, with files and rows as they were, when the name is taken, the directory cannot
+/// be renamed (a file in it is open, for example), or the database refuses the change.
 pub async fn update_vault(
     vault_id: i64,
     new_name: &str,
@@ -1100,80 +1179,101 @@ pub async fn update_vault(
         )));
     }
 
+    let mut family = load_subfolders(&old_name).await?;
+    for subfolder in &mut family {
+        subfolder.name = format!("{clean_name}{}", &subfolder.name[old_name.len()..]);
+        let subfolder_name = &subfolder.name;
+        let taken = db::query!(
+            "SELECT id FROM vaults
+              WHERE id != {subfolder.id} AND LOWER(name) = LOWER({subfolder_name}) LIMIT 1"
+        )
+        .select()
+        .await?;
+        if !taken.is_empty() {
+            return Err(laravel::Error::msg(format!(
+                "Folder '{subfolder_name}' already exists."
+            )));
+        }
+    }
+    family.push(VaultLocation {
+        id: vault_id,
+        name: clean_name.clone(),
+        folder_path: old_path.clone(),
+        cover_image_path: old_cover_path,
+    });
+
     let parent = Path::new(&old_path)
         .parent()
         .unwrap_or_else(|| Path::new("exports"));
     let final_path = parent.join(&clean_leaf).to_string_lossy().to_string();
 
-    if final_path != old_path {
-        let src = Path::new(&old_path);
-        let dst = Path::new(&final_path);
-        if src.is_dir() && !dst.exists() {
-            if let Some(p) = dst.parent() {
-                let _ = std::fs::create_dir_all(p);
+    let old_root = Path::new(&old_path);
+    let new_root = Path::new(&final_path);
+    let path_changed = final_path != old_path;
+    let whole_dir = path_changed && old_root.is_dir() && !new_root.exists();
+    let mut renames = DiskRenames::default();
+    if whole_dir {
+        renames.rename(old_root, new_root).map_err(|err| {
+            laravel::Error::msg(format!(
+                "Could not rename folder '{old_name}': {err}. Close any file open in it and try again."
+            ))
+        })?;
+    }
+
+    let mut asset_paths: Vec<(i64, String)> = Vec::new();
+    if path_changed {
+        for vault in &mut family {
+            let Some(new_folder) = rebase_path(&vault.folder_path, old_root, new_root) else {
+                continue;
+            };
+            let relocated = relocate_vault_files(
+                vault,
+                &new_folder,
+                whole_dir.then_some((old_root, new_root)),
+                &mut renames,
+            )
+            .await;
+            match relocated {
+                Ok(paths) => asset_paths.extend(paths),
+                Err(err) => {
+                    renames.undo();
+                    return Err(err);
+                }
             }
-            if retry_while_locked(|| std::fs::rename(src, dst)).is_err() {
-                ensure_vault_subfolders(dst).map_err(|err| {
-                    laravel::Error::msg(format!("Erro ao criar nova pasta no disco: {err}"))
-                })?;
-            }
-        } else {
-            ensure_vault_subfolders(dst).map_err(|err| {
-                laravel::Error::msg(format!("Erro ao preparar pasta no disco: {err}"))
-            })?;
         }
     } else {
-        let _ = ensure_vault_subfolders(Path::new(&final_path));
+        let _ = ensure_vault_subfolders(new_root);
     }
 
     let now = now_timestamp();
     let desc = new_description.trim().to_string();
-    let updated_cover_path = if !old_cover_path.is_empty() && final_path != old_path {
-        if let Some(fname) = Path::new(&old_cover_path).file_name() {
-            let moved_cover = Path::new(&final_path).join(fname);
-            if Path::new(&old_cover_path).is_file() && !moved_cover.exists() {
-                let _ = std::fs::rename(&old_cover_path, &moved_cover);
-            }
-            moved_cover.to_string_lossy().to_string()
-        } else {
-            old_cover_path
-        }
-    } else {
-        old_cover_path
-    };
-    db::query!(
-        "UPDATE vaults
-            SET name = {clean_name}, folder_path = {final_path}, description = {desc},
-                cover_image_path = {updated_cover_path}, updated_at = {now}
-          WHERE id = {vault_id}"
-    )
-    .update()
-    .await?;
-
-    if final_path != old_path {
-        let asset_rows = db::query!(
-            "SELECT id, file_name, file_path, format FROM assets WHERE vault_id = {vault_id}"
-        )
-        .select()
-        .await?;
-        for arow in asset_rows {
-            let aid: i64 = arow.try_get("id")?;
-            let fname: String = arow.try_get("file_name")?;
-            let old_file: String = arow.try_get("file_path")?;
-            let fmt: String = arow.try_get("format")?;
-            let target_sub = vault_media_subdir(Path::new(&final_path), &fmt);
-            let _ = std::fs::create_dir_all(&target_sub);
-            let new_file = target_sub.join(&fname);
-            if Path::new(&old_file).is_file() && !new_file.exists() {
-                let _ = retry_while_locked(|| std::fs::rename(&old_file, &new_file));
-            }
-            let new_file_str = new_file.to_string_lossy().to_string();
+    let saved = db::transaction(async |_| {
+        for vault in &family {
             db::query!(
-                "UPDATE assets SET file_path = {new_file_str}, updated_at = {now} WHERE id = {aid}"
+                "UPDATE vaults
+                    SET name = {vault.name}, folder_path = {vault.folder_path},
+                        cover_image_path = {vault.cover_image_path}, updated_at = {now}
+                  WHERE id = {vault.id}"
             )
             .update()
             .await?;
         }
+        db::query!("UPDATE vaults SET description = {desc} WHERE id = {vault_id}")
+            .update()
+            .await?;
+        for (asset_id, file_path) in &asset_paths {
+            db::query!(
+                "UPDATE assets SET file_path = {file_path}, updated_at = {now} WHERE id = {asset_id}"
+            )
+            .update()
+            .await?;
+        }
+        Ok(())
+    })
+    .await;
+    if let Err(err) = saved {
+        renames.undo();
+        return Err(err);
     }
 
     // Ensure linked UPPERCASE category exists for the updated Vault folder name
@@ -1181,6 +1281,56 @@ pub async fn update_vault(
     let _ = record_history("vault_updated", "vault", &clean_name, &final_path).await;
 
     Ok(())
+}
+
+/// Points `vault` at `new_folder` and returns the new path of each of its assets that moved.
+///
+/// `renamed_dir` is the old and new path of the directory when it was renamed in one piece: what was
+/// inside is already in place. Anything else is moved file by file, and a file that cannot be moved
+/// keeps its old path.
+async fn relocate_vault_files(
+    vault: &mut VaultLocation,
+    new_folder: &Path,
+    renamed_dir: Option<(&Path, &Path)>,
+    renames: &mut DiskRenames,
+) -> laravel::Result<Vec<(i64, String)>> {
+    let already_moved = |path: &str| {
+        renamed_dir.and_then(|(old_root, new_root)| rebase_path(path, old_root, new_root))
+    };
+
+    ensure_vault_subfolders(new_folder)
+        .map_err(|err| laravel::Error::msg(format!("Erro ao preparar pasta no disco: {err}")))?;
+    vault.folder_path = new_folder.to_string_lossy().into_owned();
+
+    if let Some(moved) = already_moved(&vault.cover_image_path) {
+        vault.cover_image_path = moved.to_string_lossy().into_owned();
+    } else if let Some(file_name) = Path::new(&vault.cover_image_path).file_name() {
+        vault.cover_image_path =
+            renames.relocate_file(&vault.cover_image_path, &new_folder.join(file_name));
+    }
+
+    let rows = db::query!(
+        "SELECT id, file_name, file_path, format FROM assets WHERE vault_id = {vault.id}"
+    )
+    .select()
+    .await?;
+    let mut moved_assets = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let file_name: String = row.try_get("file_name")?;
+        let file_path: String = row.try_get("file_path")?;
+        let format: String = row.try_get("format")?;
+        let new_path = if let Some(moved) = already_moved(&file_path) {
+            moved.to_string_lossy().into_owned()
+        } else {
+            let target = vault_media_subdir(new_folder, &format).join(&file_name);
+            renames.relocate_file(&file_path, &target)
+        };
+        if new_path != file_path {
+            moved_assets.push((id, new_path));
+        }
+    }
+    Ok(moved_assets)
 }
 
 /// Validates and saves a playlist cover/logo image (PNG/JPEG/WebP, 256..=4096 px, <= 5 MB, ratio <= 1.5:1)
