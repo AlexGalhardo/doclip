@@ -281,9 +281,9 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                     "output_name": { "type": "string", "description": "Unique output name (4-128 chars)" },
                     "vault_id": { "type": "integer" },
                     "category_id": { "type": "integer" },
-                    "start_secs": { "type": "number" },
-                    "end_secs": { "type": "number" },
-                    "crop_x": { "type": "integer" },
+                    "start_secs": { "type": "number", "description": "Trim start in seconds (defaults to the beginning when only end_secs is given)" },
+                    "end_secs": { "type": "number", "description": "Trim end in seconds (defaults to the end of the video when only start_secs is given)" },
+                    "crop_x": { "type": "integer", "description": "Crop rectangle in pixels: pass crop_x, crop_y, crop_w and crop_h together" },
                     "crop_y": { "type": "integer" },
                     "crop_w": { "type": "integer" },
                     "crop_h": { "type": "integer" }
@@ -648,6 +648,44 @@ fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     opt_str(args, key)?.ok_or_else(|| missing(key))
 }
 
+/// A missing `start_secs` is the beginning of the video and a missing `end_secs` is its end.
+fn trim_from_args(args: &Value, source_duration_secs: f64) -> Result<Option<TrimRange>, String> {
+    match (opt_f64(args, "start_secs")?, opt_f64(args, "end_secs")?) {
+        (None, None) => Ok(None),
+        (start, end) => TrimRange::try_new(
+            start.unwrap_or(0.0),
+            end.unwrap_or(source_duration_secs),
+            source_duration_secs,
+        )
+        .map(Some),
+    }
+}
+
+fn crop_from_args(
+    args: &Value,
+    source_width: u32,
+    source_height: u32,
+) -> Result<Option<CropRect>, String> {
+    match (
+        opt_u32(args, "crop_x")?,
+        opt_u32(args, "crop_y")?,
+        opt_u32(args, "crop_w")?,
+        opt_u32(args, "crop_h")?,
+    ) {
+        (None, None, None, None) => Ok(None),
+        (Some(x), Some(y), Some(width), Some(height)) => CropRect::try_new(
+            x,
+            y,
+            width,
+            height,
+            (source_width > 0).then_some(source_width),
+            (source_height > 0).then_some(source_height),
+        )
+        .map(Some),
+        _ => Err("A crop needs all of 'crop_x', 'crop_y', 'crop_w' and 'crop_h'.".into()),
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Value, String> {
     if !args.is_object() && !args.is_null() {
@@ -879,26 +917,8 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 .into_iter()
                 .find(|a| a.id == asset_id)
                 .ok_or_else(|| format!("Asset #{asset_id} not found."))?;
-            let trim = match (opt_f64(args, "start_secs")?, opt_f64(args, "end_secs")?) {
-                (Some(s), Some(e)) => Some(TrimRange::try_new(s, e, src.duration_secs)?),
-                _ => None,
-            };
-            let crop = match (
-                opt_u32(args, "crop_x")?,
-                opt_u32(args, "crop_y")?,
-                opt_u32(args, "crop_w")?,
-                opt_u32(args, "crop_h")?,
-            ) {
-                (Some(x), Some(y), Some(w), Some(h)) => Some(CropRect::try_new(
-                    x,
-                    y,
-                    w,
-                    h,
-                    (src.width > 0).then_some(src.width),
-                    (src.height > 0).then_some(src.height),
-                )?),
-                _ => None,
-            };
+            let trim = trim_from_args(args, src.duration_secs)?;
+            let crop = crop_from_args(args, src.width, src.height)?;
             let edited = backend.edit_video(
                 PathBuf::from(src.file_path),
                 output_name.to_string(),
@@ -1183,4 +1203,31 @@ fn write_http_json(stream: &mut TcpStream, status: &str, body: &str) {
     );
     let _ = stream.write_all(resp.as_bytes());
     let _ = stream.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trim_with_one_end_uses_the_limit_of_the_video_for_the_other() {
+        let trim = |args: Value| {
+            trim_from_args(&args, 30.0).map(|range| range.map(|r| (r.start_secs, r.end_secs)))
+        };
+        assert_eq!(trim(json!({ "start_secs": 5 })), Ok(Some((5.0, 30.0))));
+        assert_eq!(trim(json!({ "end_secs": 10.5 })), Ok(Some((0.0, 10.5))));
+        assert_eq!(trim(json!({})), Ok(None));
+        assert!(trim(json!({ "start_secs": 40 })).is_err());
+        assert!(trim(json!({ "start_secs": "5" })).is_err());
+    }
+
+    #[test]
+    fn a_crop_needs_its_four_values() {
+        let crop = |args: Value| crop_from_args(&args, 1280, 720);
+        let full = json!({ "crop_x": 0, "crop_y": 0, "crop_w": 640, "crop_h": 360 });
+        assert!(matches!(crop(full), Ok(Some(_))));
+        assert_eq!(crop(json!({})), Ok(None));
+        assert!(crop(json!({ "crop_x": 0, "crop_w": 640, "crop_h": 360 })).is_err());
+        assert!(crop(json!({ "crop_x": -1, "crop_y": 0, "crop_w": 640, "crop_h": 360 })).is_err());
+    }
 }
