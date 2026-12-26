@@ -17,6 +17,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 | `design/` | Screen mockups and history (`.figcraft` + PNG + generator scripts); see `design/README.md` | FigCraft MCP, Python |
 | `docs/` | Detailed technical documentation (architecture, database, domain, media tools, release, testing) | Markdown |
 | `.agents/` | Rules (`rules/`), skills (`skills/`), and workflows (`workflows/`) | Markdown with YAML frontmatter |
+| `plans/` | Improvement plans from the `improve` skill, one file per plan, with status in `plans/README.md` | Markdown |
 | `.githooks/` | Automated `pre-commit` and `pre-push` validations | POSIX `sh` |
 | `scripts/` | `changelog.py`: drafts, checks and prints the release notes | Python |
 
@@ -82,5 +83,5 @@ cmd /c "C:\dev\vault\build-all-release.bat --publish"
 
 - Rules: `.agents/rules/rust-quality.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/domain-doclip.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/landing-page-copy.md`, `.agents/rules/figcraft-design.md`, `.agents/rules/changelog.md`
 - Workflows: `.agents/workflows/rust-session.md`, `.agents/workflows/design-session.md`
-- Skills: `.agents/skills/rust-best-practices/SKILL.md`, `.agents/skills/rust-review/SKILL.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/media-pipeline/SKILL.md`, `.agents/skills/sync-release/SKILL.md`, `.agents/skills/figcraft-mcp/SKILL.md`
+- Skills: `.agents/skills/rust-best-practices/SKILL.md`, `.agents/skills/rust-review/SKILL.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/media-pipeline/SKILL.md`, `.agents/skills/sync-release/SKILL.md`, `.agents/skills/figcraft-mcp/SKILL.md`, `.agents/skills/improve/SKILL.md` (codebase audit that writes `plans/`)
 - Documentation: `docs/architecture.md`, `docs/database-schema.md`, `docs/domain-doclip.md`, `docs/media-tools.md`, `docs/release-workflow.md`, `docs/testing-and-debugging.md`, `docs/error-reporting.md`
