@@ -745,84 +745,93 @@ pub async fn upload_media_asset(Valid(form): Valid<MediaUploadForm>) -> Response
         .as_deref()
         .and_then(|s| s.trim().parse::<i64>().ok())
         .filter(|&id| id > 0);
-    let db_path = resolve_db_path();
-    let default_vault_root = store::resolve_default_vault_root(&db_path);
+    let default_vault_root = store::resolve_default_vault_root(&resolve_db_path());
     let vault =
         match store::resolve_upload_target_vault(requested_vault_id, &default_vault_root).await {
             Ok(v) => v,
             Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
         };
 
-    let archived_path = archive_uploaded_file(&form.media).await;
-    let custom_name = form
-        .custom_name
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| {
-            std::path::Path::new(form.media.client_name())
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .map(ToString::to_string)
-        });
-    let tools = resolve_tools().await;
-    let thumb_dir = store::resolve_thumb_dir(&db_path);
-    let out_dir = PathBuf::from(&vault.folder_path);
+    let upload = archive_uploaded_file(&form.media).await;
+    let typed_name = form.custom_name.filter(|s| !s.trim().is_empty());
+    let source_name = file_stem(Path::new(form.media.client_name())).to_string();
+    run_on_upload(
+        upload.clone(),
+        execute_import(upload, typed_name, source_name, vault, category_id),
+    )
+    .await
+}
 
-    run_detached(async move {
-        let processed = match tokio::task::spawn_blocking(move || {
-            telemetry::watch_media(
-                "upload",
-                &tools,
-                &[
-                    custom_name.as_deref().unwrap_or_default(),
-                    file_stem(&archived_path),
-                ],
-                &[],
-                media::import_local_media_to_vault(
-                    &tools,
-                    &archived_path,
-                    custom_name.as_deref(),
-                    &out_dir,
-                    &thumb_dir,
-                ),
-            )
-        })
+/// A name the user typed is refused when it is taken. One that comes from the file gets a number.
+async fn import_name(
+    typed_name: Option<&str>,
+    source_name: &str,
+    upload: &Path,
+    target_dir: &Path,
+    ext: &str,
+) -> Result<String, String> {
+    let wanted = media::import_stem(typed_name.or(Some(source_name)), upload);
+    if typed_name.is_none() {
+        return store::first_free_asset_name(&wanted, target_dir, ext)
+            .await
+            .map_err(|err| err.to_string());
+    }
+    let name = store::assert_unique_asset_name(&wanted, None)
         .await
-        {
-            Ok(Ok(res)) => res,
-            Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
-            Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-        };
+        .map_err(|err| err.to_string())?;
+    if target_dir.join(format!("{name}.{ext}")).exists() {
+        return Err(format!(
+            "File '{name}.{ext}' already exists. Choose a unique name."
+        ));
+    }
+    Ok(name)
+}
 
-        let record = NewAssetRecord {
-            vault_id: vault.id,
-            category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: "local".into(),
-            source_url: String::new(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        match store::create_asset_with_compressed(&record, processed.compressed).await {
-            Ok(id) => {
-                let asset = store::find_asset(id).await.ok().flatten();
-                Json(json!({ "ok": true, "asset": asset }))
-                    .into_response()
-                    .with_status(StatusCode::CREATED)
-            }
-            Err(err) => {
-                let err = err.to_string();
-                telemetry::capture("database", &err, |report| report);
-                json_err(StatusCode::UNPROCESSABLE_ENTITY, err)
-            }
-        }
+async fn execute_import(
+    upload: PathBuf,
+    typed_name: Option<String>,
+    source_name: String,
+    vault: VaultFolder,
+    category_id: Option<i64>,
+) -> Response {
+    let ext = match detect_upload_format(&upload) {
+        Ok(format) => format.extension(),
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
+    let out_dir = PathBuf::from(&vault.folder_path);
+    let target_dir = vault_media_subdir(&out_dir, ext);
+    let name = match import_name(
+        typed_name.as_deref(),
+        &source_name,
+        &upload,
+        &target_dir,
+        ext,
+    )
+    .await
+    {
+        Ok(name) => name,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
+
+    let tools = resolve_tools().await;
+    let thumb_dir = store::resolve_thumb_dir(&resolve_db_path());
+    let processed = match tokio::task::spawn_blocking(move || {
+        telemetry::watch_media(
+            "upload",
+            &tools,
+            &[&name, &source_name, file_stem(&upload)],
+            &[],
+            media::import_local_media_to_vault(&tools, &upload, Some(&name), &out_dir, &thumb_dir),
+        )
     })
     .await
+    {
+        Ok(Ok(res)) => res,
+        Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+
+    asset_response(save_output(processed, vault.id, category_id, "local", String::new()).await)
 }
 
 #[derive(Deserialize, Default)]
@@ -1140,6 +1149,15 @@ struct EditParams {
 }
 
 async fn execute_edit(params: EditParams) -> Response {
+    let wanted_name = if params.output_name.trim().is_empty() {
+        format!("{}_edit", file_stem(&params.input_path))
+    } else {
+        params.output_name
+    };
+    let output_name = match store::assert_unique_asset_name(&wanted_name, None).await {
+        Ok(name) => name,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+    };
     let Ok(Some(vault)) = store::find_vault(params.vault_id).await else {
         return json_err(
             StatusCode::NOT_FOUND,
@@ -1211,7 +1229,7 @@ async fn execute_edit(params: EditParams) -> Response {
     let thumb_dir = store::resolve_thumb_dir(&db_path);
     let req = EditRequest {
         input_path: params.input_path,
-        output_name: params.output_name,
+        output_name,
         output_dir: PathBuf::from(&vault.folder_path),
         thumb_dir,
         trim,
@@ -1234,31 +1252,16 @@ async fn execute_edit(params: EditParams) -> Response {
         Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
     };
 
-    let record = NewAssetRecord {
-        vault_id: vault.id,
-        category_id: params.category_id,
-        title: processed.title,
-        file_name: processed.file_name,
-        file_path: processed.file_path.to_string_lossy().to_string(),
-        format: processed.format.extension().to_string(),
-        platform: MediaPlatform::Edited.as_str().to_string(),
-        source_url: String::new(),
-        duration_secs: processed.duration_secs,
-        width: processed.width,
-        height: processed.height,
-        size_bytes: processed.size_bytes,
-        thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-    };
-
-    match store::create_asset_with_compressed(&record, processed.compressed).await {
-        Ok(id) => {
-            let asset = store::find_asset(id).await.ok().flatten();
-            Json(json!({ "asset": asset }))
-                .into_response()
-                .with_status(StatusCode::CREATED)
-        }
-        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-    }
+    asset_response(
+        save_output(
+            processed,
+            vault.id,
+            params.category_id,
+            MediaPlatform::Edited.as_str(),
+            String::new(),
+        )
+        .await,
+    )
 }
 
 pub async fn edit_video_from_vault(AxumJson(payload): AxumJson<EditVaultPayload>) -> Response {
@@ -1344,20 +1347,23 @@ pub async fn edit_video_upload(Valid(form): Valid<EditUploadForm>) -> Response {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| form.video.client_name().to_string());
 
-    let archived_path = archive_uploaded_file(&form.video).await;
-    run_detached(execute_edit(EditParams {
-        input_path: archived_path,
-        start_time: form.start_time.unwrap_or_default(),
-        end_time: form.end_time.unwrap_or_default(),
-        enable_crop,
-        crop_x,
-        crop_y,
-        crop_w,
-        crop_h,
-        output_name,
-        vault_id,
-        category_id,
-    }))
+    let upload = archive_uploaded_file(&form.video).await;
+    run_on_upload(
+        upload.clone(),
+        execute_edit(EditParams {
+            input_path: upload,
+            start_time: form.start_time.unwrap_or_default(),
+            end_time: form.end_time.unwrap_or_default(),
+            enable_crop,
+            crop_x,
+            crop_y,
+            crop_w,
+            crop_h,
+            output_name,
+            vault_id,
+            category_id,
+        }),
+    )
     .await
 }
 
@@ -1415,6 +1421,32 @@ async fn execute_split60(
         parts,
     };
 
+    let (tools, req, part_names) = match tokio::task::spawn_blocking(move || {
+        let names = telemetry::watch_media(
+            "split",
+            &tools,
+            &[&req.base_name, file_stem(&req.input_path)],
+            &[],
+            media::probe_local_media(&tools, &req.input_path).and_then(|probe| {
+                media::planned_split_stems(
+                    req.base_name_or_source(),
+                    probe.duration_secs,
+                    req.parts.as_deref(),
+                )
+            }),
+        );
+        names.map(|names| (tools, req, names))
+    })
+    .await
+    {
+        Ok(Ok(res)) => res,
+        Ok(Err(err)) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+    if let Err(err) = store::assert_unique_asset_names(&part_names).await {
+        return json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string());
+    }
+
     let (segments, outputs) = match tokio::task::spawn_blocking(move || {
         telemetry::watch_media(
             "split",
@@ -1431,43 +1463,27 @@ async fn execute_split60(
         Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
     };
 
-    let mut created_assets = Vec::with_capacity(outputs.len());
-    for processed in outputs {
-        let record = NewAssetRecord {
-            vault_id: vault.id,
-            category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: MediaPlatform::Split60.as_str().to_string(),
-            source_url: String::new(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        match store::create_asset(&record).await {
-            Ok(id) => {
-                if let Ok(Some(asset)) = store::find_asset(id).await {
-                    created_assets.push(asset);
-                }
-            }
-            Err(err) => telemetry::capture("database", &err.to_string(), |report| report),
+    let mut assets = Vec::with_capacity(outputs.len());
+    let mut errors = Vec::new();
+    for output in outputs {
+        let platform = MediaPlatform::Split60.as_str();
+        match save_output(output, vault.id, category_id, platform, String::new()).await {
+            Ok(asset) => assets.push(asset),
+            Err(err) => errors.push(err),
         }
     }
-
-    #[derive(Serialize)]
-    struct SplitResponse {
-        segments_count: usize,
-        assets: Vec<crate::domain::MediaAsset>,
+    if let Some(err) = errors.first() {
+        if assets.is_empty() {
+            return json_err(StatusCode::INTERNAL_SERVER_ERROR, err);
+        }
+        telemetry::capture("database", err, |report| report);
     }
 
-    Json(SplitResponse {
-        segments_count: segments.len(),
-        assets: created_assets,
-    })
+    Json(json!({
+        "segments_count": segments.len(),
+        "assets": assets.into_iter().flatten().collect::<Vec<_>>(),
+        "failed": errors.len(),
+    }))
     .into_response()
     .with_status(StatusCode::CREATED)
 }
@@ -1517,14 +1533,11 @@ pub async fn split60_upload(Valid(form): Valid<Split60UploadForm>) -> Response {
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
     };
 
-    let archived_path = archive_uploaded_file(&form.video).await;
-    run_detached(execute_split60(
-        archived_path,
-        base_name,
-        vault_id,
-        category_id,
-        parts,
-    ))
+    let upload = archive_uploaded_file(&form.video).await;
+    run_on_upload(
+        upload.clone(),
+        execute_split60(upload, base_name, vault_id, category_id, parts),
+    )
     .await
 }
 
