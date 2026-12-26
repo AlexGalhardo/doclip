@@ -211,3 +211,13 @@ fn names_sent_by_a_pc_never_reach_the_file_system_unchecked() {
         .expect("name check");
     assert!(helper.contains("LocalYtDlpEngine.sanitizeStem(base)"));
 }
+
+#[test]
+fn a_yt_dlp_update_must_run_before_it_replaces_the_working_copy() {
+    let (_, update) = ENGINE
+        .split_once("static void updateYtDlp(")
+        .expect("update method");
+    let check = update.find("ver.exitCode != 0").expect("exit code check");
+    let install = update.find("installYtDlp(").expect("installation");
+    assert!(check < install);
+}

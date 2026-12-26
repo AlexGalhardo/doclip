@@ -403,26 +403,27 @@ final class LocalYtDlpEngine {
     static void updateYtDlp(Context context, ProgressSink sink) {
         try {
             ensureInitialized(context, null);
-            File target = ytdlpFile(context);
-            File parent = target.getParentFile();
-            if (parent != null) parent.mkdirs();
-            File tmp = new File(parent, "yt-dlp.tmp");
+            File tmp = new File(ytdlpFile(context).getParentFile(), "yt-dlp.tmp");
             downloadFileOverHttps(YTDLP_LATEST_URL, tmp);
             if (tmp.length() < 500_000L) {
                 tmp.delete();
                 throw new IOException("Downloaded yt-dlp file is unexpectedly small.");
             }
-            installYtDlp(context, tmp, updatedYtDlpStamp(context));
-
+            // Run before it replaces the working copy, which a broken download must not take away.
             File binDir = new File(context.getApplicationInfo().nativeLibraryDir);
             File pythonBin = new File(binDir, "libpython.so");
             List<String> verCmd = new ArrayList<>();
             verCmd.add(pythonBin.getAbsolutePath());
-            verCmd.add(target.getAbsolutePath());
+            verCmd.add(tmp.getAbsolutePath());
             verCmd.add("--version");
             CommandResult ver = runCommand(verCmd, buildRuntimeEnv(context), null);
             String version = ver.stdout.trim();
-            if (version.isEmpty()) version = "latest";
+            if (ver.exitCode != 0 || version.isEmpty()) {
+                tmp.delete();
+                throw new IOException("the new version does not run on this device, so the previous one was kept. "
+                        + compactError(ver.stderr, ver.stdout, ""));
+            }
+            installYtDlp(context, tmp, updatedYtDlpStamp(context));
             sink.onStatus("Built-in yt-dlp updated to " + version + "!", false);
         } catch (Exception | OutOfMemoryError | LinkageError ex) {
             sink.onStatus("Failed to update built-in yt-dlp: " + ex.getMessage(), true);
