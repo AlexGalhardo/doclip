@@ -12,11 +12,12 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::auth;
-use crate::domain::{AuthSession, MediaPlatform};
+use crate::domain::{AuthSession, MediaPlatform, VaultSnapshot};
 use crate::http::guard::signed_in;
 use crate::http::handlers::api::{resolve_db_path, resolve_tools};
 use crate::media;
 use crate::store;
+use crate::telemetry;
 
 const APP_JS: &[u8] = include_bytes!("../../../public/build/assets/app.js");
 const APP_CSS: &[u8] = include_bytes!("../../../public/build/assets/app.css");
@@ -260,12 +261,21 @@ pub async fn logout(request: Request) -> Response {
     Redirect::to("/login").into_response()
 }
 
-pub async fn vault_page(request: Request) -> Response {
+/// A library that cannot be read is an error page: an empty one would look like lost data.
+fn or_error_page<T>(read: laravel::Result<T>) -> laravel::Result<T> {
+    read.inspect_err(|err| telemetry::capture("database", &err.to_string(), |report| report))
+}
+
+async fn library() -> laravel::Result<VaultSnapshot> {
+    or_error_page(store::load_snapshot().await)
+}
+
+pub async fn vault_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
-        return Redirect::to("/login").into_response();
+        return Ok(Redirect::to("/login").into_response());
     }
-    let snap = store::load_snapshot().await.unwrap_or_default();
-    inertia::render(
+    let snap = library().await?;
+    Ok(inertia::render(
         "Vault",
         props! {
             vaults => snap.vaults,
@@ -273,15 +283,15 @@ pub async fn vault_page(request: Request) -> Response {
             categories => snap.categories,
         },
     )
-    .into_response()
+    .into_response())
 }
 
-pub async fn library_page(request: Request) -> Response {
+pub async fn library_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
-        return Redirect::to("/login").into_response();
+        return Ok(Redirect::to("/login").into_response());
     }
-    let snap = store::load_snapshot().await.unwrap_or_default();
-    inertia::render(
+    let snap = library().await?;
+    Ok(inertia::render(
         "Library",
         props! {
             vaults => snap.vaults,
@@ -289,17 +299,20 @@ pub async fn library_page(request: Request) -> Response {
             categories => snap.categories,
         },
     )
-    .into_response()
+    .into_response())
 }
 
-pub async fn download_page(Params(platform_raw): Params<String>, request: Request) -> Response {
+pub async fn download_page(
+    Params(platform_raw): Params<String>,
+    request: Request,
+) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
-        return Redirect::to("/login").into_response();
+        return Ok(Redirect::to("/login").into_response());
     }
     let platform = platform_raw
         .parse::<MediaPlatform>()
         .unwrap_or(MediaPlatform::YouTube);
-    let snap = store::load_snapshot().await.unwrap_or_default();
+    let snap = library().await?;
     let slug = platform.as_str();
     let recent_assets: Vec<_> = snap
         .assets
@@ -308,7 +321,7 @@ pub async fn download_page(Params(platform_raw): Params<String>, request: Reques
         .take(25)
         .collect();
 
-    inertia::render(
+    Ok(inertia::render(
         "Download",
         props! {
             platform => slug,
@@ -319,15 +332,15 @@ pub async fn download_page(Params(platform_raw): Params<String>, request: Reques
             recent_assets => recent_assets,
         },
     )
-    .into_response()
+    .into_response())
 }
 
-pub async fn edit_video_page(request: Request) -> Response {
+pub async fn edit_video_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
-        return Redirect::to("/login").into_response();
+        return Ok(Redirect::to("/login").into_response());
     }
-    let snap = store::load_snapshot().await.unwrap_or_default();
-    inertia::render(
+    let snap = library().await?;
+    Ok(inertia::render(
         "EditVideo",
         props! {
             vaults => snap.vaults,
@@ -335,15 +348,15 @@ pub async fn edit_video_page(request: Request) -> Response {
             categories => snap.categories,
         },
     )
-    .into_response()
+    .into_response())
 }
 
-pub async fn split60_page(request: Request) -> Response {
+pub async fn split60_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
-        return Redirect::to("/login").into_response();
+        return Ok(Redirect::to("/login").into_response());
     }
-    let snap = store::load_snapshot().await.unwrap_or_default();
-    inertia::render(
+    let snap = library().await?;
+    Ok(inertia::render(
         "Split60",
         props! {
             vaults => snap.vaults,
@@ -351,23 +364,23 @@ pub async fn split60_page(request: Request) -> Response {
             categories => snap.categories,
         },
     )
-    .into_response()
+    .into_response())
 }
 
-pub async fn history_page(request: Request) -> Response {
+pub async fn history_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
-        return Redirect::to("/login").into_response();
+        return Ok(Redirect::to("/login").into_response());
     }
-    let entries = store::list_history(200, None).await.unwrap_or_default();
-    let snap = store::load_snapshot().await.unwrap_or_default();
-    inertia::render(
+    let entries = or_error_page(store::list_history(200, None).await)?;
+    let snap = library().await?;
+    Ok(inertia::render(
         "History",
         props! {
             entries => entries,
             assets => snap.assets,
         },
     )
-    .into_response()
+    .into_response())
 }
 
 pub async fn settings_page(request: Request) -> Response {
