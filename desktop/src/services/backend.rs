@@ -11,7 +11,8 @@ use crate::domain::{
     vault_media_subdir,
 };
 use crate::media::{
-    self, DownloadRequest, EditRequest, MediaProbe, MediaTools, RemoteProbe, Split60Request,
+    self, DownloadRequest, EditRequest, MediaProbe, MediaTools, ProcessedMedia, RemoteProbe,
+    Split60Request,
 };
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::telemetry;
@@ -147,6 +148,51 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
+    /// Registers a finished file in the library, or removes it when that fails.
+    fn save_output(
+        &self,
+        output: &ProcessedMedia,
+        vault_id: i64,
+        category_id: Option<i64>,
+        platform: &str,
+        source_url: String,
+    ) -> Result<i64, String> {
+        let record = NewAssetRecord {
+            vault_id,
+            category_id,
+            title: output.title.clone(),
+            file_name: output.file_name.clone(),
+            file_path: output.file_path.to_string_lossy().into_owned(),
+            format: output.format.extension().to_string(),
+            platform: platform.to_string(),
+            source_url,
+            duration_secs: output.duration_secs,
+            width: output.width,
+            height: output.height,
+            size_bytes: output.size_bytes,
+            thumbnail_path: output.thumbnail_path.to_string_lossy().into_owned(),
+        };
+        watch_db(self.rt.block_on(
+            self.app.scope(async || {
+                store::create_asset_with_compressed(&record, output.compressed).await
+            }),
+        ))
+        .inspect_err(|_| self.discard_unsaved(output))
+    }
+
+    /// A folder scan can register a file between its encoding and its saving, and then it is not
+    /// ours to delete. When the library cannot tell, the file stays.
+    fn discard_unsaved(&self, output: &ProcessedMedia) {
+        let path = output.file_path.to_string_lossy();
+        let registered = self.rt.block_on(
+            self.app
+                .scope(async || store::is_file_registered(&path).await),
+        );
+        if matches!(registered, Ok(false)) {
+            media::discard_output(output);
+        }
+    }
+
     /// Stage 1 of two-stage download: fetches remote metadata & preview thumbnail and validates <= 2 h.
     pub fn probe_remote_url(
         &self,
@@ -212,24 +258,13 @@ impl DesktopBackend {
             ],
             media::download_from_platform_with_progress(&tools, &req, prefetched, on_progress),
         )?;
-        let rec = NewAssetRecord {
+        let id = self.save_output(
+            &processed,
             vault_id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: platform.as_str().to_string(),
-            source_url: url.to_string(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            platform.as_str(),
+            url.to_string(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -673,24 +708,13 @@ impl DesktopBackend {
                 &clean_audio_stem,
             ),
         )?;
-        let record = NewAssetRecord {
-            vault_id: vault.id,
-            category_id: asset.category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: "mp3".into(),
-            platform: asset.platform,
-            source_url: format!("extracted:{asset_id}"),
-            duration_secs: processed.duration_secs,
-            width: 0,
-            height: 0,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: String::new(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&record, processed.compressed).await
-        })))?;
+        let id = self.save_output(
+            &processed,
+            vault.id,
+            asset.category_id,
+            &asset.platform,
+            format!("extracted:{asset_id}"),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -738,24 +762,13 @@ impl DesktopBackend {
             ],
             media::download_from_platform(&tools, &req),
         )?;
-        let rec = NewAssetRecord {
+        let id = self.save_output(
+            &processed,
             vault_id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: platform.as_str().to_string(),
-            source_url: url.to_string(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            platform.as_str(),
+            url.to_string(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -809,24 +822,13 @@ impl DesktopBackend {
             &[],
             media::edit_video(&tools, &req),
         )?;
-        let rec = NewAssetRecord {
+        let id = self.save_output(
+            &processed,
             vault_id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: MediaPlatform::Edited.as_str().to_string(),
-            source_url: String::new(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            MediaPlatform::Edited.as_str(),
+            String::new(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -882,25 +884,21 @@ impl DesktopBackend {
             media::split_video_60s(&tools, &req),
         )?;
         let mut saved = Vec::with_capacity(outputs.len());
-        for processed in outputs {
-            let rec = NewAssetRecord {
-                vault_id,
-                category_id,
-                title: processed.title,
-                file_name: processed.file_name,
-                file_path: processed.file_path.to_string_lossy().to_string(),
-                format: processed.format.extension().to_string(),
-                platform: MediaPlatform::Split60.as_str().to_string(),
-                source_url: String::new(),
-                duration_secs: processed.duration_secs,
-                width: processed.width,
-                height: processed.height,
-                size_bytes: processed.size_bytes,
-                thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-            };
-            let id = watch_db(self.rt.block_on(self.app.scope(async || {
-                store::create_asset_with_compressed(&rec, processed.compressed).await
-            })))?;
+        let mut pending = outputs.into_iter();
+        while let Some(processed) = pending.next() {
+            let id = self
+                .save_output(
+                    &processed,
+                    vault_id,
+                    category_id,
+                    MediaPlatform::Split60.as_str(),
+                    String::new(),
+                )
+                .inspect_err(|_| {
+                    for unsaved in pending.by_ref() {
+                        self.discard_unsaved(&unsaved);
+                    }
+                })?;
             if let Ok(Some(asset)) = self
                 .rt
                 .block_on(self.app.scope(async || store::find_asset(id).await))
@@ -972,24 +970,13 @@ impl DesktopBackend {
             ),
         )?;
 
-        let rec = NewAssetRecord {
-            vault_id: vault.id,
+        let id = self.save_output(
+            &processed,
+            vault.id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: "local".into(),
-            source_url: String::new(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            MediaPlatform::Local.as_str(),
+            String::new(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
