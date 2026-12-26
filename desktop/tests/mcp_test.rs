@@ -246,3 +246,31 @@ fn whole_numbers_sent_as_floats_are_integers_and_null_is_not_given() {
     assert_eq!(count(Value::Null), Ok(json!(1)));
     assert!(count(json!(1.5)).is_err());
 }
+
+#[test]
+fn renaming_a_clip_keeps_its_category_unless_asked_to_clear_it() {
+    let lib = library();
+    let rename = |arguments: Value| {
+        call(&lib.backend, "rename_or_move_asset", arguments).expect("rename");
+        clip(&lib.backend, lib.clip_id)
+    };
+
+    let renamed = rename(json!({ "asset_id": lib.clip_id, "new_name": "mcp_renamed" }));
+    assert_eq!(renamed.title, "mcp_renamed");
+    assert_eq!(renamed.category_id, Some(lib.category_id));
+
+    let moved = rename(json!({
+        "asset_id": lib.clip_id,
+        "new_name": "mcp_renamed",
+        "vault_id": lib.other.id
+    }));
+    assert_eq!(moved.vault_id, lib.other.id);
+    assert_eq!(moved.category_id, Some(lib.category_id));
+
+    let cleared = rename(json!({
+        "asset_id": lib.clip_id,
+        "new_name": "mcp_renamed",
+        "category_id": null
+    }));
+    assert_eq!(cleared.category_id, None);
+}

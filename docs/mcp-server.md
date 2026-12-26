@@ -74,7 +74,7 @@ Open **DoClip Desktop -> MCP** in the sidebar and click **Start Local HTTP MCP S
 | `extract_audio_mp3` | Extract standalone `.mp3` audio from a video asset into `<vault>/audio/` (duplicate-guarded). |
 | `edit_video` | Trim (`start_secs`/`end_secs`; a missing one is the beginning or the end of the video) and/or crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`, all four together) an existing video asset via FFmpeg. |
 | `split_video_60s` | Automatically split a `> 1 min` (`<= 2 h`) video asset into numbered 60-second Reels clips. |
-| `rename_or_move_asset` | Rename an asset (`title == disk file_stem`, 4–128 chars) and/or move it across playlists/categories. |
+| `rename_or_move_asset` | Rename an asset (`title == disk file_stem`, 4–128 chars) and/or move it across playlists/categories. Without `category_id` the clip keeps its category; `category_id: null` clears it. |
 | `delete_asset` | Permanently delete a saved media asset (requires explicit `confirm: true`). |
 
 ### Activity, Settings & System

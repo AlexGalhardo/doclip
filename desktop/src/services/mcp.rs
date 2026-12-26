@@ -313,8 +313,8 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                 "properties": {
                     "asset_id": { "type": "integer" },
                     "new_name": { "type": "string" },
-                    "vault_id": { "type": "integer" },
-                    "category_id": { "type": "integer" }
+                    "vault_id": { "type": "integer", "description": "Destination playlist/Vault ID (omit to keep the current one)" },
+                    "category_id": { "type": ["integer", "null"], "description": "New Category ID (omit to keep the current category, null to clear it)" }
                 },
                 "required": ["asset_id", "new_name"]
             }),
@@ -953,7 +953,18 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             let asset_id = req_i64(args, "asset_id")?;
             let new_name = req_str(args, "new_name")?;
             let vault_id = opt_i64(args, "vault_id")?;
-            let category_id = opt_i64(args, "category_id")?;
+            let category_id = match args.get("category_id") {
+                Some(_) => opt_i64(args, "category_id")?,
+                None => {
+                    backend
+                        .load_snapshot()?
+                        .assets
+                        .into_iter()
+                        .find(|a| a.id == asset_id)
+                        .ok_or_else(|| format!("Asset #{asset_id} not found."))?
+                        .category_id
+                }
+            };
             backend.edit_asset_full(asset_id, new_name, Some(new_name), category_id, vault_id)?;
             Ok(json!({ "ok": true, "asset_id": asset_id, "new_name": new_name }))
         }
