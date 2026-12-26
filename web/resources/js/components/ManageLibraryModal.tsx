@@ -16,7 +16,7 @@ import {
     vaultCoverUrl,
 } from "../types";
 import { Lang, t } from "../i18n";
-import { apiFetch } from "../api";
+import { CategoryReply, CoverReply, MovedReply, apiJson, showError } from "../api";
 
 export type ManageModalTab = "playlists" | "categories";
 
@@ -167,21 +167,18 @@ function ManageLibraryDialog({
         try {
             const form = new FormData();
             form.append("cover", file);
-            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}/cover`, {
+            const data = await apiJson<CoverReply>(`/api/v1/vaults/${currentVault.id}/cover`, {
                 method: "POST",
                 body: form,
             });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to upload cover image.");
-                return;
-            }
             markCoverChanged(currentVault.id);
             pushToast(
                 "success",
                 `Cover imported (${data.width}×${data.height} .${data.format}) for '${currentVault.name}'.`
             );
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -191,15 +188,13 @@ function ManageLibraryDialog({
         if (!currentVault) return;
         setBusy(true);
         try {
-            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}/cover`, {
+            await apiJson(`/api/v1/vaults/${currentVault.id}/cover`, {
                 method: "DELETE",
             });
-            if (!res.ok) {
-                pushToast("error", "Failed to remove cover.");
-                return;
-            }
             pushToast("success", "Playlist cover reverted to default.");
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -214,18 +209,15 @@ function ManageLibraryDialog({
         }
         setBusy(true);
         try {
-            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}`, {
+            await apiJson(`/api/v1/vaults/${currentVault.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: clean, description: vaultDescInput }),
             });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to rename playlist.");
-                return;
-            }
             pushToast("success", "Playlist renamed and disk paths synced.");
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -238,18 +230,15 @@ function ManageLibraryDialog({
         }
         setBusy(true);
         try {
-            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}/move-all`, {
+            const data = await apiJson<MovedReply>(`/api/v1/vaults/${currentVault.id}/move-all`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ target_vault_id: dstVaultId }),
             });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to move playlist items.");
-                return;
-            }
-            pushToast("success", `Moved ${data.moved ?? 0} item(s) to destination playlist.`);
+            pushToast("success", `Moved ${data.moved} item(s) to destination playlist.`);
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -264,21 +253,20 @@ function ManageLibraryDialog({
         const params = new URLSearchParams();
         if (removeDiskFiles) params.set("delete_disk", "true");
         if (target) params.set("target_vault_id", String(target.id));
-        const res = await apiFetch(`/api/v1/vaults/${id}?${params.toString()}`, {
-            method: "DELETE",
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            pushToast("error", data.error || "Failed to delete playlist.");
-            return;
+        try {
+            const data = await apiJson<MovedReply>(`/api/v1/vaults/${id}?${params.toString()}`, {
+                method: "DELETE",
+            });
+            pushToast(
+                "success",
+                target ? `Moved ${data.moved} item(s) and deleted playlist.` : "Playlist deleted."
+            );
+            onAfterVaultDeleted?.(id, target?.id ?? null);
+            onClose();
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        pushToast(
-            "success",
-            target ? `Moved ${data.moved ?? 0} item(s) and deleted playlist.` : "Playlist deleted."
-        );
-        onAfterVaultDeleted?.(id, target?.id ?? null);
-        onClose();
-        router.reload();
     };
 
     const handleRenameCategory = async () => {
@@ -290,18 +278,15 @@ function ManageLibraryDialog({
         }
         setBusy(true);
         try {
-            const res = await apiFetch(`/api/v1/categories/${currentCat.id}`, {
+            const data = await apiJson<CategoryReply>(`/api/v1/categories/${currentCat.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: clean }),
             });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to rename category.");
-                return;
-            }
-            pushToast("success", `Category renamed to '${data.category?.name ?? clean}'.`);
+            pushToast("success", `Category renamed to '${data.category.name}'.`);
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -314,18 +299,15 @@ function ManageLibraryDialog({
         }
         setBusy(true);
         try {
-            const res = await apiFetch(`/api/v1/categories/${currentCat.id}/move-all`, {
+            const data = await apiJson<MovedReply>(`/api/v1/categories/${currentCat.id}/move-all`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ target_category_id: dstCatId }),
             });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to move category items.");
-                return;
-            }
-            pushToast("success", `Moved ${data.moved ?? 0} item(s) to destination category.`);
+            pushToast("success", `Moved ${data.moved} item(s) to destination category.`);
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -347,21 +329,20 @@ function ManageLibraryDialog({
     const deleteCategory = async ({ id, target }: PendingDelete) => {
         const params = new URLSearchParams();
         if (target) params.set("target_category_id", String(target.id));
-        const res = await apiFetch(`/api/v1/categories/${id}?${params.toString()}`, {
-            method: "DELETE",
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            pushToast("error", data.error || "Failed to delete category.");
-            return;
+        try {
+            const data = await apiJson<MovedReply>(`/api/v1/categories/${id}?${params.toString()}`, {
+                method: "DELETE",
+            });
+            pushToast(
+                "success",
+                target ? `Moved ${data.moved} item(s) and deleted category.` : "Category deleted."
+            );
+            onAfterCategoryDeleted?.(id, target?.id ?? null);
+            onClose();
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        pushToast(
-            "success",
-            target ? `Moved ${data.moved ?? 0} item(s) and deleted category.` : "Category deleted."
-        );
-        onAfterCategoryDeleted?.(id, target?.id ?? null);
-        onClose();
-        router.reload();
     };
 
     return (

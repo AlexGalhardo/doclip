@@ -30,7 +30,7 @@ import { setSpeed, useElementState, usePreviewMedia } from "../playerSession";
 import { applyVolume, usePlayerVolume } from "../playerVolume";
 import { MediaSlot } from "./MediaSlot";
 import { FullscreenButton, SeekBar, VolumeControl, useIsFullscreen } from "./PlayerControls";
-import { apiFetch } from "../api";
+import { AssetReply, apiJson, showError } from "../api";
 
 export interface CropOverlay {
     x: number;
@@ -302,18 +302,13 @@ export function MediaPreview({
         if (!asset || extractingMp3) return;
         setExtractingMp3(true);
         try {
-            const resp = await apiFetch(`/api/v1/assets/${asset.id}/extract-mp3`, {
+            const data = await apiJson<AssetReply>(`/api/v1/assets/${asset.id}/extract-mp3`, {
                 method: "POST",
             });
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "Failed to extract MP3 audio.");
-            } else {
-                pushToast("success", `MP3 saved to audio/: ${data.asset?.file_name || "audio.mp3"}`);
-                router.reload({ only: ["assets", "vaults", "total_size_bytes"] });
-            }
-        } catch {
-            pushToast("error", "Network error extracting MP3.");
+            pushToast("success", `MP3 saved to audio/: ${data.asset?.file_name || "audio.mp3"}`);
+            router.reload({ only: ["assets", "vaults"] });
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setExtractingMp3(false);
         }

@@ -28,7 +28,7 @@ import {
     splitPartStem,
 } from "../types";
 import { Lang, normalizeLang, t } from "../i18n";
-import { apiFetch } from "../api";
+import { apiJson, jsonBody, showError } from "../api";
 
 interface Split60Props {
     vaults: VaultFolder[];
@@ -170,7 +170,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
         const subset = excluded.size > 0 ? chosen : undefined;
 
         try {
-            let resp: Response;
+            let request: { path: string; init: RequestInit };
             if (uploading) {
                 if (!uploadedFile) {
                     pushToast("warning", t(lang, "split.pick_hint"));
@@ -182,38 +182,41 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                 form.append("vault_id", String(targetVaultId));
                 if (categoryId) form.append("category_id", String(categoryId));
                 if (subset) form.append("parts", subset.join(","));
-                resp = await apiFetch("/api/v1/split-60s/upload", { method: "POST", body: form });
+                request = {
+                    path: "/api/v1/split-60s/upload",
+                    init: { method: "POST", body: form },
+                };
             } else {
                 if (!selectedAsset) {
                     pushToast("warning", t(lang, "split.pick_hint"));
                     return;
                 }
-                resp = await apiFetch("/api/v1/split-60s", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
+                request = {
+                    path: "/api/v1/split-60s",
+                    init: jsonBody("POST", {
                         asset_id: selectedAsset.id,
                         base_name: baseName || selectedAsset.title,
                         vault_id: targetVaultId,
                         category_id: categoryId || null,
                         parts: subset,
                     }),
-                });
+                };
             }
 
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "60s split failed.");
-            } else {
-                const clips: MediaAsset[] = data.assets || [];
-                setViewingPart(null);
-                setGeneratedClips(clips);
-                setActiveClip(clips[0] ?? null);
-                pushToast("success", t(lang, "split.saved").replace("{n}", String(clips.length)));
-                router.reload({ only: ["assets", "vaults", "total_size_bytes"] });
+            const { assets: clips, failed } = await apiJson<{
+                assets: MediaAsset[];
+                failed: number;
+            }>(request.path, request.init);
+            setViewingPart(null);
+            setGeneratedClips(clips);
+            setActiveClip(clips[0] ?? null);
+            pushToast("success", t(lang, "split.saved").replace("{n}", String(clips.length)));
+            if (failed > 0) {
+                pushToast("error", t(lang, "split.failed").replace("{n}", String(failed)));
             }
-        } catch {
-            pushToast("error", "Network error splitting video.");
+            router.reload({ only: ["assets", "vaults"] });
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setSplitting(false);
         }

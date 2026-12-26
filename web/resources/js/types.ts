@@ -242,7 +242,6 @@ export interface SharedProps {
     tools: ToolsStatus;
     prefs?: AppPrefs;
     accent_swatches: AccentSwatch[];
-    total_size_bytes: number;
     flash?: {
         success?: string;
         error?: string;
@@ -370,4 +369,17 @@ export function formatDuration(secs: number): string {
     const s = total % 60;
     const pad = (n: number) => String(n).padStart(2, "0");
     return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+/** Like `formatDuration`, but exact to the millisecond, for times that go back to the server. */
+export function formatTimestamp(secs: number): string {
+    const totalMs = Number.isFinite(secs) ? Math.max(0, Math.round(secs * 1000)) : 0;
+    const whole = Math.floor(totalMs / 1000);
+    const fraction = String(totalMs % 1000)
+        .padStart(3, "0")
+        .replace(/0+$/, "");
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const minutes = `${pad(Math.floor((whole % 3600) / 60))}:${pad(whole % 60)}`;
+    const clock = whole >= 3600 ? `${pad(Math.floor(whole / 3600))}:${minutes}` : minutes;
+    return fraction ? `${clock}.${fraction}` : clock;
 }

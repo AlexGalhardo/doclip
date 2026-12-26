@@ -334,6 +334,31 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "O navegador bloqueou a tela cheia.",
         es: "El navegador bloqueó la pantalla completa.",
     },
+    "err.network": {
+        en: "DoClip did not answer. Check that it is still running and try again.",
+        pt: "O DoClip não respondeu. Veja se ele ainda está aberto e tente de novo.",
+        es: "DoClip no respondió. Comprueba que siga abierto e inténtalo de nuevo.",
+    },
+    "err.reply": {
+        en: "DoClip had a problem and could not finish this. Try again.",
+        pt: "O DoClip teve um problema e não conseguiu terminar. Tente de novo.",
+        es: "DoClip tuvo un problema y no pudo terminar. Inténtalo de nuevo.",
+    },
+    "err.unexpected": {
+        en: "Something went wrong. Reload the page and try again.",
+        pt: "Algo deu errado. Recarregue a página e tente de novo.",
+        es: "Algo salió mal. Recarga la página e inténtalo de nuevo.",
+    },
+    "edit.nothing_changed": {
+        en: "Choose where to cut or a format first.",
+        pt: "Escolha antes onde cortar ou um formato.",
+        es: "Elige antes dónde cortar o un formato.",
+    },
+    "split.failed": {
+        en: "{n} part(s) could not be saved.",
+        pt: "{n} parte(s) não puderam ser salvas.",
+        es: "{n} parte(s) no se pudieron guardar.",
+    },
     "lib.playlists": { en: "Playlists", pt: "Playlists", es: "Playlists" },
     "lib.all_playlists": { en: "All Playlists", pt: "Todas as Playlists", es: "Todas las Listas" },
     "lib.videos_only": { en: "Videos (.mp4)", pt: "Vídeos (.mp4)", es: "Videos (.mp4)" },

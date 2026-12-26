@@ -16,6 +16,7 @@ import {
     parseTimestamp,
     presetCrop,
     requestedAssetId,
+    trimFields,
 } from "../studio";
 import {
     Category,
@@ -24,10 +25,11 @@ import {
     VaultFolder,
     formatBytes,
     formatDuration,
+    formatTimestamp,
     pushToast,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
-import { apiFetch } from "../api";
+import { apiJson, jsonBody, showError } from "../api";
 
 interface EditVideoProps {
     vaults: VaultFolder[];
@@ -64,7 +66,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
 
     const [startTime, setStartTime] = useState("00:00");
     const [endTime, setEndTime] = useState(
-        initialAsset ? formatDuration(initialAsset.duration_secs) : ""
+        initialAsset ? formatTimestamp(initialAsset.duration_secs) : ""
     );
     const [cropRect, setCropRect] = useState<CropOverlay | null>(null);
     const [playbackTime, setPlaybackTime] = useState(0);
@@ -122,7 +124,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
         resetEdit();
         setSourceMode("vault");
         setSelectedAssetId(asset.id);
-        setEndTime(formatDuration(asset.duration_secs));
+        setEndTime(formatTimestamp(asset.duration_secs));
         setOutputName(`${asset.title}_edit`);
     };
 
@@ -139,8 +141,8 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
     };
 
     const trim = (start: number, end: number, kind: TrimDrag["kind"], released: boolean) => {
-        setStartTime(formatDuration(start));
-        setEndTime(formatDuration(end));
+        setStartTime(formatTimestamp(start));
+        setEndTime(formatTimestamp(end));
         const endTarget = released ? Math.max(start, end - 2) : end;
         seek({ time: kind === "end" ? endTarget : start, autoPlay: released });
     };
@@ -170,10 +172,15 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
     };
 
     const runEdit = async () => {
+        const enableCrop = cropRect !== null && cropRect.width >= 16 && cropRect.height >= 16;
+        const times = trimFields(startTime, endTime, activeDuration);
+        if (!enableCrop && !times.start_time && !times.end_time) {
+            pushToast("warning", t(lang, "edit.nothing_changed"));
+            return;
+        }
         setProcessing(true);
         try {
-            const enableCrop = cropRect !== null && cropRect.width >= 16 && cropRect.height >= 16;
-            let resp: Response;
+            let request: { path: string; init: RequestInit };
             if (uploading) {
                 if (!uploadedFile) {
                     pushToast("warning", t(lang, "edit.pick_hint"));
@@ -181,8 +188,8 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                 }
                 const form = new FormData();
                 form.append("video", uploadedFile);
-                form.append("start_time", startTime);
-                form.append("end_time", endTime);
+                form.append("start_time", times.start_time);
+                form.append("end_time", times.end_time);
                 form.append("enable_crop", enableCrop ? "1" : "0");
                 form.append("crop_x", String(cropRect?.x ?? 0));
                 form.append("crop_y", String(cropRect?.y ?? 0));
@@ -191,19 +198,20 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                 form.append("output_name", outputName);
                 form.append("vault_id", String(targetVaultId));
                 if (categoryId) form.append("category_id", String(categoryId));
-                resp = await apiFetch("/api/v1/edit-video/upload", { method: "POST", body: form });
+                request = {
+                    path: "/api/v1/edit-video/upload",
+                    init: { method: "POST", body: form },
+                };
             } else {
                 if (!selectedAsset) {
                     pushToast("warning", t(lang, "edit.pick_hint"));
                     return;
                 }
-                resp = await apiFetch("/api/v1/edit-video", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
+                request = {
+                    path: "/api/v1/edit-video",
+                    init: jsonBody("POST", {
                         asset_id: selectedAsset.id,
-                        start_time: startTime,
-                        end_time: endTime,
+                        ...times,
                         enable_crop: enableCrop,
                         crop_x: cropRect?.x ?? 0,
                         crop_y: cropRect?.y ?? 0,
@@ -213,22 +221,18 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                         vault_id: targetVaultId,
                         category_id: categoryId || null,
                     }),
-                });
+                };
             }
 
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "Video edit failed.");
-            } else {
-                setResultAsset(data.asset);
-                pushToast(
-                    "success",
-                    `${t(lang, "edit.saved").replace("{name}", data.asset.file_name)} (${formatBytes(data.asset.size_bytes)})`
-                );
-                router.reload({ only: ["assets", "vaults", "total_size_bytes"] });
-            }
-        } catch {
-            pushToast("error", "Network error while editing video.");
+            const { asset } = await apiJson<{ asset: MediaAsset }>(request.path, request.init);
+            setResultAsset(asset);
+            pushToast(
+                "success",
+                `${t(lang, "edit.saved").replace("{name}", asset.file_name)} (${formatBytes(asset.size_bytes)})`
+            );
+            router.reload({ only: ["assets", "vaults"] });
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setProcessing(false);
         }
@@ -283,11 +287,11 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                 onMetadataLoaded={(meta) => {
                                     setLocalMeta(meta);
                                     if (!endTime && meta.duration > 0) {
-                                        setEndTime(formatDuration(meta.duration));
+                                        setEndTime(formatTimestamp(meta.duration));
                                     }
                                 }}
                                 onTimeCapture={(kind, current) => {
-                                    const formatted = formatDuration(current);
+                                    const formatted = formatTimestamp(current);
                                     if (kind === "start") setStartTime(formatted);
                                     else setEndTime(formatted);
                                 }}

@@ -7,11 +7,13 @@ import {
     filmstripIndexAt,
     filterLibrary,
     matchesHistory,
+    parseTimestamp,
     planSplitParts,
     presetCrop,
     requestedAssetId,
+    trimFields,
 } from "../resources/js/studio";
-import type { HistoryEntry, MediaAsset } from "../resources/js/types";
+import { formatTimestamp, type HistoryEntry, type MediaAsset } from "../resources/js/types";
 
 function asset(id: number, vaultId: number, title: string, format: string, secs: number) {
     return { id, vault_id: vaultId, title, format, duration_secs: secs } as MediaAsset;
@@ -109,5 +111,28 @@ describe("history", () => {
         expect(dayKey("01/12/2026", now)).toBe("history.today");
         expect(dayKey("30/11/2026", now)).toBe("history.yesterday");
         expect(dayKey("29/11/2026", now)).toBeNull();
+    });
+});
+
+describe("exact times", () => {
+    test("are written to the millisecond without useless zeros", () => {
+        const written = [0, 0.4, 10.4, 59.9996, 61.05, 3600.5].map(formatTimestamp);
+        expect(written).toEqual(["00:00", "00:00.4", "00:10.4", "01:00", "01:01.05", "01:00:00.5"]);
+        expect(formatTimestamp(Number.NaN)).toBe("00:00");
+    });
+
+    test("survive being read back", () => {
+        for (const secs of [0, 0.4, 10.4, 12.345, 599.999, 3600.5, 7199.25]) {
+            expect(parseTimestamp(formatTimestamp(secs))).toBeCloseTo(secs, 3);
+        }
+    });
+
+    test("only the ends that were moved are sent", () => {
+        const duration = 10.4321;
+        const end = formatTimestamp(duration);
+        expect(trimFields("00:00", end, duration)).toEqual({ start_time: "", end_time: "" });
+        expect(trimFields("00:01.5", end, duration)).toEqual({ start_time: "00:01.5", end_time: "" });
+        expect(trimFields("00:00", "00:10", duration)).toEqual({ start_time: "", end_time: "00:10" });
+        expect(trimFields("x", "00:99:", 0)).toEqual({ start_time: "x", end_time: "00:99:" });
     });
 });
