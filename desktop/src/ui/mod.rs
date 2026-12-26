@@ -400,6 +400,7 @@ impl DoClipApp {
     pub fn reload_snapshot(&mut self) {
         if let Ok(snap) = self.backend.load_snapshot() {
             self.snapshot = snap;
+            self.library_ui.forget_missing(&self.snapshot);
             self.reconcile_playback();
         }
         self.refresh_history();

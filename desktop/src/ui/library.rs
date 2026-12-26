@@ -16,7 +16,7 @@ use gpui_kit::*;
 use crate::design::text;
 use crate::domain::{
     CATEGORY_COLOR_PALETTE, Category, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultFolder,
-    format_bytes, vault_folder_to_category_name,
+    VaultSnapshot, format_bytes, vault_folder_to_category_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
@@ -98,6 +98,23 @@ impl LibraryUiState {
             _link_sub,
         }
     }
+}
+
+impl LibraryUiState {
+    /// Drops a chosen playlist or category that was deleted, which would leave the list empty.
+    pub(crate) fn forget_missing(&mut self, snapshot: &VaultSnapshot) {
+        self.selected_vault_id =
+            existing(self.selected_vault_id, snapshot.vaults.iter().map(|v| v.id));
+        self.selected_category_id = existing(
+            self.selected_category_id,
+            snapshot.categories.iter().map(|c| c.id),
+        );
+    }
+}
+
+/// `chosen`, while it is still one of `ids`.
+fn existing(chosen: Option<i64>, mut ids: impl Iterator<Item = i64>) -> Option<i64> {
+    chosen.filter(|id| ids.any(|other| other == *id))
 }
 
 fn is_audio(asset: &MediaAsset) -> bool {
@@ -2050,8 +2067,8 @@ fn render_clip_panel(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipA
 mod tests {
     // Not `super::*`, which would pull in GPUI's `test` attribute.
     use super::{
-        Columns, FormatFilter, category_title, listed_clips, monogram, quality_label, short_path,
-        short_url, total_time,
+        Columns, FormatFilter, category_title, existing, listed_clips, monogram, quality_label,
+        short_path, short_url, total_time,
     };
     use crate::domain::MediaAsset;
 
@@ -2102,6 +2119,13 @@ mod tests {
         );
         // The category name is searched too.
         assert_eq!(list(None, None, FormatFilter::All, "sci"), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_deleted_playlist_or_category_is_no_longer_chosen() {
+        assert_eq!(existing(Some(2), [1, 2].into_iter()), Some(2));
+        assert_eq!(existing(Some(3), [1, 2].into_iter()), None);
+        assert_eq!(existing(None, [1, 2].into_iter()), None);
     }
 
     #[test]
