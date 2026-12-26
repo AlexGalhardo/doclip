@@ -270,6 +270,46 @@ fn a_parent_with_subfolders_cannot_be_deleted() {
     assert!(!Path::new(&parent.folder_path).exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn an_item_stays_listed_when_its_file_cannot_be_deleted() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let lib = Library::new();
+    let vault = lib.vault("clips", None);
+    let id = lib.clip(&vault, "locked_clip", 100);
+    let path = lib.find_asset(id).expect("asset").file_path;
+    let open = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .expect("lock the file");
+
+    assert!(lib.backend.delete_asset(id).is_err());
+    drop(open);
+    assert_clip_in(
+        &asset_of(&lib.snapshot(), id),
+        Path::new(&vault.folder_path),
+        100,
+    );
+
+    lib.backend.delete_asset(id).expect("delete once unlocked");
+    assert!(!Path::new(&path).exists());
+    assert_eq!(lib.find_asset(id), None);
+}
+
+#[test]
+fn an_item_whose_file_is_already_gone_can_be_deleted() {
+    let lib = Library::new();
+    let vault = lib.vault("clips", None);
+    let id = lib.clip(&vault, "gone_clip", 100);
+    std::fs::remove_file(lib.find_asset(id).expect("asset").file_path).expect("remove file");
+
+    lib.backend.delete_asset(id).expect("delete the row");
+
+    assert_eq!(lib.find_asset(id), None);
+}
+
 /// Just the header the cover check reads: a 512x512 PNG.
 fn png_512() -> Vec<u8> {
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
