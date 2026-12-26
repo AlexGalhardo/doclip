@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use app::domain::{MediaAsset, VaultFolder, VaultSnapshot};
+use app::domain::{MediaAsset, VaultFolder, VaultSnapshot, format_bytes};
 use app::services::backend::DesktopBackend;
 use app::store::{self, NewAssetRecord, VaultDeleteMode};
 use laravel::Application;
@@ -308,6 +308,27 @@ fn an_item_whose_file_is_already_gone_can_be_deleted() {
     lib.backend.delete_asset(id).expect("delete the row");
 
     assert_eq!(lib.find_asset(id), None);
+}
+
+#[test]
+fn total_disk_usage_counts_a_subfolder_once() {
+    let lib = Library::new();
+    let before = lib.snapshot().total_size_bytes;
+    let parent = lib.vault("clips", None);
+    let child = lib.vault("gta6", Some(parent.id));
+    lib.clip(&parent, "parent_clip", 100);
+    lib.clip(&child, "child_clip", 200);
+
+    let snap = lib.snapshot();
+
+    assert_eq!(vault_of(&snap, parent.id).size_bytes, 300);
+    assert_eq!(vault_of(&snap, child.id).size_bytes, 200);
+    assert_eq!(
+        snap.total_size_bytes - before,
+        300,
+        "{}",
+        format_bytes(snap.total_size_bytes)
+    );
 }
 
 /// Just the header the cover check reads: a 512x512 PNG.

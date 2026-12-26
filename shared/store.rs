@@ -784,7 +784,10 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
         let disk_size = compute_directory_size(Path::new(&vault.folder_path));
         let db_sum = vault_db_sizes.get(&vault.id).copied().unwrap_or(0);
         vault.size_bytes = disk_size.max(db_sum);
-        total_size_bytes = total_size_bytes.saturating_add(vault.size_bytes);
+        // A subfolder's files are already in the size of the folder that contains it.
+        if vault_depth(&vault.name) == 1 {
+            total_size_bytes = total_size_bytes.saturating_add(vault.size_bytes);
+        }
     }
 
     Ok(VaultSnapshot {
