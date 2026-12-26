@@ -553,5 +553,9 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     finish("late_download");
     assert!(window.get_status_is_error());
     assert!(saved.exists());
-    window.set_status_is_error(false);
+
+    // Deletion was turned on above; the next session starts protected again.
+    assert!(window.get_session_delete_enabled());
+    window.invoke_logout();
+    assert!(!window.get_session_delete_enabled());
 }
