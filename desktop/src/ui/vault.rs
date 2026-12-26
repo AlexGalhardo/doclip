@@ -683,31 +683,7 @@ pub fn render_vault_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl I
                                                     .label(tr(lang, "btn.scan"))
                                                     .on_click(cx.listener(
                                                         move |this, _, window, cx| {
-                                                            let cat = this
-                                                                .snapshot
-                                                                .categories
-                                                                .first()
-                                                                .map(|c| c.id);
-                                                            match this
-                                                                .backend
-                                                                .scan_vault_folder(vid, cat)
-                                                            {
-                                                                Ok(count) => {
-                                                                    this.reload_snapshot();
-                                                                    this.toast_success(
-                                                                        format!(
-                                                                            "Scanned folder: {count} new file(s) imported."
-                                                                        ),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                                Err(err) => {
-                                                                    this.toast_error(
-                                                                        err, window, cx,
-                                                                    );
-                                                                }
-                                                            }
+                                                            this.scan_vault(vid, window, cx);
                                                         },
                                                     )),
                                             )
