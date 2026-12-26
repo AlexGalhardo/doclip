@@ -15,11 +15,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -560,7 +557,7 @@ final class LocalYtDlpEngine {
      * version symlinks inside libpython.zip.so and libffmpeg.zip.so.
      */
     private static void unzipWithSymlinks(File zipFile, File targetDir) throws IOException {
-        Map<String, Integer> unixModes = readZipCentralUnixModes(zipFile);
+        Map<String, Integer> unixModes = ZipModes.read(zipFile);
         String canonicalBase = targetDir.getCanonicalPath() + File.separator;
 
         try (ZipFile zf = new ZipFile(zipFile)) {
@@ -613,53 +610,6 @@ final class LocalYtDlpEngine {
                 }
             }
         }
-    }
-
-    private static Map<String, Integer> readZipCentralUnixModes(File file) throws IOException {
-        Map<String, Integer> modes = new HashMap<>();
-        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
-            long len = raf.length();
-            int scanLen = (int) Math.min(len, 65_557L);
-            byte[] tail = new byte[scanLen];
-            raf.seek(len - scanLen);
-            raf.readFully(tail);
-
-            int eocdPos = -1;
-            for (int i = scanLen - 22; i >= 0; i--) {
-                if (tail[i] == 0x50 && tail[i + 1] == 0x4B
-                        && tail[i + 2] == 0x05 && tail[i + 3] == 0x06) {
-                    eocdPos = i;
-                    break;
-                }
-            }
-            if (eocdPos < 0) return modes;
-
-            ByteBuffer eocd = ByteBuffer.wrap(tail, eocdPos, 22).order(ByteOrder.LITTLE_ENDIAN);
-            int totalEntries = eocd.getShort(10) & 0xFFFF;
-            long cdSize = eocd.getInt(12) & 0xFFFFFFFFL;
-            long cdOffset = eocd.getInt(16) & 0xFFFFFFFFL;
-
-            byte[] cd = new byte[(int) cdSize];
-            raf.seek(cdOffset);
-            raf.readFully(cd);
-
-            ByteBuffer buf = ByteBuffer.wrap(cd).order(ByteOrder.LITTLE_ENDIAN);
-            int pos = 0;
-            for (int i = 0; i < totalEntries && pos + 46 <= cd.length; i++) {
-                if (buf.getInt(pos) != 0x02014b50) break;
-                int nameLen = buf.getShort(pos + 28) & 0xFFFF;
-                int extraLen = buf.getShort(pos + 30) & 0xFFFF;
-                int commentLen = buf.getShort(pos + 32) & 0xFFFF;
-                int extAttr = buf.getInt(pos + 38);
-                int unixMode = (extAttr >>> 16) & 0xFFFF;
-                String name = new String(cd, pos + 46, nameLen, StandardCharsets.UTF_8);
-                if (unixMode != 0) {
-                    modes.put(name, unixMode);
-                }
-                pos += 46 + nameLen + extraLen + commentLen;
-            }
-        }
-        return modes;
     }
 
     private static String readEntryString(ZipFile zf, ZipEntry entry) throws IOException {
