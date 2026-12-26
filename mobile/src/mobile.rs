@@ -32,6 +32,8 @@ use crate::{
     VaultItemData,
 };
 
+const SETTINGS_TAB: i32 = 8;
+
 /// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
 pub trait PlatformBridge {
     fn configure(&self, window: Weak<DoClipWindow>);
@@ -1991,6 +1993,9 @@ pub fn wire(
                 if prev_tab != tab {
                     st.borrow_mut().reset_media_preview_context(&ui);
                 }
+                if tab == SETTINGS_TAB && prev_tab != SETTINGS_TAB {
+                    ui.app().set_return_tab(prev_tab);
+                }
                 ui.app().set_active_tab(tab);
                 ui.app().set_status_message("".into());
                 if tab == 9 {
@@ -2581,10 +2586,10 @@ pub fn wire(
             if let Some(ui) = weak.upgrade() {
                 if !ui.app().get_modal_kind().is_empty() {
                     ui.app().set_modal_kind("".into());
-                } else if ui.app().get_menu_open() {
-                    ui.app().set_menu_open(false);
                 } else if ui.app().get_target_open() {
                     ui.app().set_target_open(false);
+                } else if ui.app().get_active_tab() == SETTINGS_TAB {
+                    ui.app().invoke_select_tab(ui.app().get_return_tab());
                 } else if !st.borrow_mut().leave_source(&ui) {
                     if ui.app().get_active_tab() != 0 {
                         st.borrow_mut().reset_media_preview_context(&ui);
@@ -3066,7 +3071,6 @@ pub fn wire(
                     ui.app().set_auth_mode("login".into());
                     ui.app().set_current_user("".into());
                     ui.app().set_session_delete_enabled(false);
-                    ui.app().set_menu_open(false);
                     ui.app().set_modal_kind("".into());
                     if let Err(err) = br.player_command("stop", "") {
                         ui.app().set_login_error(err.into());

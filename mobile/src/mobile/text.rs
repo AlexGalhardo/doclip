@@ -19,6 +19,11 @@ macro_rules! ui_texts {
 }
 
 ui_texts! {
+    back: "mobile.back",
+    tab_download: "mobile.tab_download",
+    tab_edit: "mobile.tab_edit",
+    tab_split: "mobile.tab_split",
+    download_sources: "mobile.download_sources",
     cancel: "btn.cancel",
     close: "btn.close",
     create: "mobile.create",

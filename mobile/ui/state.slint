@@ -100,7 +100,8 @@ export global AppState {
 
     // Navigation: 0 Home, 1 YT, 2 X, 3 Reddit, 4 IG, 5 TikTok, 6 Edit Video, 7 60s, 8 Settings, 9 History, 10 Library
     in-out property <int> active-tab: 0;
-    in-out property <bool> menu-open: false;
+    // Where the back arrow of Settings returns to.
+    in-out property <int> return-tab: 0;
 
     // Floating Safe Toast notification (always strictly below safe-inset-top)
     in-out property <string> status-message: "";
@@ -242,8 +243,8 @@ export global AppState {
         fg: root.fg-text,
         fg-muted: root.fg-muted,
     };
-    // The floating video is a separate window that would otherwise cover drawers and modals.
-    out property <bool> overlay-open: root.menu-open || root.modal-kind != "";
+    // The floating video is a separate window that would otherwise cover the sheets.
+    out property <bool> overlay-open: root.modal-kind != "";
 
     callback login-submit();
     callback totp-login-submit();

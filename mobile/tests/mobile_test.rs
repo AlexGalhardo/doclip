@@ -632,6 +632,18 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     );
     assert!(!window.app().get_status_message().is_empty());
 
+    // Back closes the open sheet first, then leaves Settings for the tab it was opened from.
+    window.app().invoke_select_tab(9);
+    window.app().invoke_select_tab(8);
+    window.app().set_modal_kind("create-category".into());
+    window.app().invoke_back();
+    assert_eq!(window.app().get_modal_kind(), "");
+    assert_eq!(window.app().get_active_tab(), 8);
+    window.app().invoke_back();
+    assert_eq!(window.app().get_active_tab(), 9);
+    window.app().invoke_back();
+    assert_eq!(window.app().get_active_tab(), 0);
+
     // Deletion was turned on above; the next session starts protected again.
     assert!(window.app().get_session_delete_enabled());
     window.app().invoke_logout();

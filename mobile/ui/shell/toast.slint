@@ -1,49 +1,71 @@
-import { KitGlyphs } from "@kit";
 import { AppState } from "../state.slint";
-import { Symbol } from "../icons.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { Button, IconButton, ButtonKind } from "../widgets.slint";
 
+// Message bar above the tabs. It is as tall as its text, never more than three lines.
 export component Toast inherits Rectangle {
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: AppState.status-is-error ? #dc2626 : AppState.accent-mono;
-    background: AppState.dark-mode ? #111111 : #000000;
-    drop-shadow-blur: 14px;
-    drop-shadow-color: #00000088;
+    property <color> tone: AppState.status-is-error ? Tokens.danger
+        : AppState.status-is-warning ? Tokens.warn : Tokens.info;
 
-    HorizontalLayout {
-        padding: 12px;
-        spacing: 8px;
-        alignment: space-between;
-        Text {
+    height: bar.preferred-height;
+    border-radius: Tokens.radius-panel;
+    background: AppState.status-is-error ? Tokens.danger-soft
+        : AppState.status-is-warning ? Tokens.warn-soft : Tokens.info-soft;
+    clip: true;
+
+    // Keeps taps on the bar from reaching what it covers.
+    TouchArea {}
+    Rectangle {
+        x: 0px;
+        width: 4px;
+        height: 100%;
+        background: root.tone;
+    }
+    bar := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 4px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 10px;
+
+        Symbol {
+            width: 22px;
+            glyph: AppState.status-is-error || AppState.status-is-warning ? AppGlyphs.triangle-alert() : AppGlyphs.info();
+            size: 22px;
+            ink: root.tone;
+        }
+        VerticalLayout {
             horizontal-stretch: 1;
-            text: AppState.status-message;
-            color: #ffffff;
-            font-size: 12px;
-            font-weight: 600;
-            wrap: word-wrap;
-        }
-        if AppState.report-url != "" && AppState.status-message == AppState.report-text.prompt: TouchArea {
-            width: 72px;
-            clicked => {
-                AppState.status-message = "";
-                AppState.open-report(AppState.report-url);
-            }
+            alignment: center;
+            padding-top: 6px;
+            padding-bottom: 6px;
             Text {
-                text: AppState.report-text.action;
-                color: #ffffff;
-                font-size: 12px;
-                font-weight: 800;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                text: AppState.status-message;
+                font-size: Tokens.text-support;
+                color: Tokens.text;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 58px;
             }
         }
-        TouchArea {
-            width: 24px;
-            clicked => { AppState.status-message = ""; }
-            Symbol {
-                glyph: KitGlyphs.close();
-                size: 14px;
-                ink: #a3a3a3;
+        if AppState.report-url != "" && AppState.status-message == AppState.report-text.prompt: VerticalLayout {
+            alignment: center;
+            Button {
+                text: AppState.report-text.action;
+                kind: ButtonKind.quiet;
+                clicked => {
+                    AppState.status-message = "";
+                    AppState.open-report(AppState.report-url);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: AppGlyphs.x();
+                accessible-name: AppState.text.close;
+                clicked => { AppState.status-message = ""; }
             }
         }
     }

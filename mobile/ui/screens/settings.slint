@@ -1,11 +1,80 @@
 import { ButtonIntent, ControlWidth, KitButton, KitGlyphs, KitTextField, TextPurpose } from "@kit";
 import { AppState } from "../state.slint";
 import { AccentTile, MonoChip } from "../components.slint";
-import { Symbol } from "../icons.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { Button, ButtonKind } from "../widgets.slint";
+import { Tokens } from "../tokens.slint";
 
 export component SettingsScreen inherits VerticalLayout {
     alignment: start;
     spacing: 12px;
+
+    // A newer release on GitHub.
+    if AppState.remote-update-available: Rectangle {
+        border-radius: Tokens.radius-panel;
+        border-width: 1px;
+        border-color: Tokens.warn;
+        background: Tokens.warn-soft;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: AppState.lbl-update-title + " " + AppState.remote-update-version;
+                font-size: Tokens.text-body;
+                font-weight: 700;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: AppState.lbl-update-body;
+                font-size: Tokens.text-support;
+                color: Tokens.muted;
+                wrap: word-wrap;
+            }
+            Button {
+                text: AppState.lbl-update-cta + " " + AppState.remote-update-version;
+                icon: AppGlyphs.arrow-up();
+                kind: ButtonKind.primary;
+                clicked => { AppState.open-update-url(); }
+            }
+        }
+    }
+
+    // Account
+    Rectangle {
+        border-radius: Tokens.radius-panel;
+        border-width: 1px;
+        border-color: Tokens.line;
+        background: Tokens.card;
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: AppState.current-user;
+                    font-size: Tokens.text-body;
+                    font-weight: 700;
+                    color: Tokens.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: "DoClip " + AppState.app-version + " · " + AppState.build-display;
+                    font-size: Tokens.text-caption;
+                    color: Tokens.muted;
+                    overflow: elide;
+                }
+            }
+            Button {
+                horizontal-stretch: 0;
+                text: AppState.lbl-logout;
+                icon: AppGlyphs.log-out();
+                clicked => { AppState.logout(); }
+            }
+        }
+    }
 
     // 1. Language (i18n)
     Rectangle {

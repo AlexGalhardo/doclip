@@ -18,7 +18,7 @@ import org.json.JSONObject;
  */
 final class MiniVideoWindow {
     // Height of the bottom navigation bar in `ui/app.slint`.
-    private static final int BOTTOM_NAV_DP = 62;
+    private static final int BOTTOM_NAV_DP = 72;
     private static final int MARGIN_DP = 12;
     private static final int MAX_WIDTH_DP = 200;
     private static final int MIN_WIDTH_DP = 128;
