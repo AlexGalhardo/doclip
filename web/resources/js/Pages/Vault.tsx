@@ -28,6 +28,7 @@ import {
     MediaAsset,
     SharedProps,
     VaultFolder,
+    findById,
     formatBytes,
     formatDuration,
     getSessionDeleteEnabled,
@@ -54,9 +55,10 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
     const [formatFilter, setFormatFilter] = useState<"all" | "mp4" | "mp3">("all");
     const [search, setSearch] = useState("");
-    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(() =>
-        sessionAssetOn(assets, pathOf(url))
+    const [previewId, setPreviewId] = useState<number | null>(
+        () => sessionAssetOn(assets, pathOf(url))?.id ?? null
     );
+    const previewAsset = findById(assets, previewId);
     const [sessionDeleteEnabled, setSessionDeleteEnabledState] = useState<boolean>(
         getSessionDeleteEnabled()
     );
@@ -100,10 +102,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         if (aidParam) {
             const aid = Number(aidParam);
             if (Number.isFinite(aid)) {
-                const found = assets.find((a) => a.id === aid);
-                if (found) {
-                    setPreviewAsset(found);
-                }
+                if (assets.some((a) => a.id === aid)) setPreviewId(aid);
             }
         }
     }, [vaults, assets]);
@@ -286,7 +285,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 method: "DELETE",
             });
             if (resp.ok) {
-                if (previewAsset?.id === confirmDeleteAsset.id) setPreviewAsset(null);
+                if (previewId === confirmDeleteAsset.id) setPreviewId(null);
                 setConfirmDeleteAsset(null);
                 pushToast("success", "Asset deleted.");
                 router.reload();
@@ -494,11 +493,11 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                         ) : (
                             <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
                                 {filteredAssets.map((asset) => {
-                                    const isSelected = previewAsset?.id === asset.id;
+                                    const isSelected = previewId === asset.id;
                                     return (
                                         <div
                                             key={asset.id}
-                                            onClick={() => setPreviewAsset(asset)}
+                                            onClick={() => setPreviewId(asset.id)}
                                             className={`grid cursor-pointer grid-cols-12 items-center gap-2 px-4 py-3 text-xs transition ${
                                                 isSelected
                                                     ? "bg-black font-semibold text-white dark:bg-white dark:text-black"

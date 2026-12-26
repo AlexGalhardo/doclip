@@ -27,6 +27,7 @@ import {
     PLAYBACK_SPEEDS,
     SharedProps,
     VaultFolder,
+    findById,
     formatBytes,
     formatDuration,
     getSessionDeleteEnabled,
@@ -97,16 +98,17 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     const [canDelete, setCanDelete] = useState<boolean>(getSessionDeleteEnabled());
 
     // Playback state
-    const [activeAsset, setActiveAsset] = useState<MediaAsset | null>(
-        () => sessionAssetOn(assets, null) ?? assets[0] ?? null
+    const [activeId, setActiveId] = useState<number | null>(
+        () => sessionAssetOn(assets, null)?.id ?? assets[0]?.id ?? null
     );
+    const activeAsset = findById(assets, activeId);
     const session = usePlayerSession();
     const [followedSrc, setFollowedSrc] = useState(session.track?.src);
     // Follow the session when it moves to another track (auto-advance), before anything is painted.
     if (session.track?.src !== followedSrc) {
         setFollowedSrc(session.track?.src);
         const next = assets.find((a) => a.id === session.track?.assetId);
-        if (next) setActiveAsset(next);
+        if (next) setActiveId(next.id);
     }
     const videoStageRef = useRef<HTMLDivElement | null>(null);
     const isFullscreen = useIsFullscreen(videoStageRef);
@@ -203,10 +205,8 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
     useEffect(() => {
         if (tracks.length === 0) return;
-        if (!activeAsset || !tracks.some((item) => item.id === activeAsset.id)) {
-            setActiveAsset(tracks[0]);
-        }
-    }, [tracks, activeAsset]);
+        if (!tracks.some((item) => item.id === activeId)) setActiveId(tracks[0].id);
+    }, [tracks, activeId]);
 
     const queue = useMemo(
         () => tracks.map((item) => trackFromAsset(item, originUrl)),
@@ -228,7 +228,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     }, [media, volume]);
 
     const playTrack = (asset: MediaAsset) => {
-        setActiveAsset(asset);
+        setActiveId(asset.id);
         playMedia(trackFromAsset(asset, originUrl), queue, true);
     };
 
@@ -270,9 +270,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             pushToast("error", "Failed to delete asset.");
             return;
         }
-        if (activeAsset?.id === asset.id) {
-            setActiveAsset(null);
-        }
+        if (activeId === asset.id) setActiveId(null);
         pushToast("success", "Asset deleted.");
         router.reload();
     };
