@@ -299,3 +299,81 @@ fn deleting_a_playlist_from_disk_needs_confirmation() {
     delete(json!(true)).expect("confirmed deletion");
     assert!(!folder.exists());
 }
+
+#[test]
+fn http_transport_refuses_web_pages() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let server = start_server(boot(tmp.path()));
+    let port = server.port();
+    let request = |line: &str, headers: &str| {
+        let head = format!(
+            "{line} HTTP/1.1\r\nContent-Length: {}\r\n{headers}\r\n",
+            PING.len()
+        );
+        let response = exchange(&server, &head, PING, Duration::ZERO);
+        assert!(
+            !response.to_ascii_lowercase().contains("access-control-"),
+            "{response}"
+        );
+        response
+    };
+    let expect = |status: u16, line: &str, headers: &str| {
+        let response = request(line, headers);
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{line} {headers:?}: {response}"
+        );
+    };
+    let local = format!("Host: 127.0.0.1:{port}\r\n");
+
+    for origin in ["https://example.com", "null", "http://127.0.0.1"] {
+        expect(
+            403,
+            "POST /mcp",
+            &format!("{local}{JSON}Origin: {origin}\r\n"),
+        );
+    }
+    expect(
+        403,
+        "OPTIONS /mcp",
+        &format!("{local}Origin: https://example.com\r\n"),
+    );
+    expect(404, "OPTIONS /mcp", &local);
+
+    for host in [
+        format!("example.com:{port}"),
+        "127.0.0.1".to_string(),
+        "127.0.0.1:1".to_string(),
+    ] {
+        expect(403, "POST /mcp", &format!("Host: {host}\r\n{JSON}"));
+        expect(403, "GET /health", &format!("Host: {host}\r\n"));
+    }
+    expect(403, "POST /mcp", JSON);
+    for host in ["localhost", "[::1]"] {
+        expect(200, "POST /mcp", &format!("Host: {host}:{port}\r\n{JSON}"));
+    }
+
+    expect(415, "POST /mcp", &local);
+    expect(
+        415,
+        "POST /mcp",
+        &format!("{local}Content-Type: text/plain\r\n"),
+    );
+    expect(
+        200,
+        "POST /mcp",
+        &format!("{local}content-type: Application/JSON; charset=utf-8\r\n"),
+    );
+}
+
+#[test]
+fn http_transport_limits_the_headers() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let server = start_server(boot(tmp.path()));
+    let long = format!("{JSON}X-Long: {}\r\n", "a".repeat(32 * 1024));
+    let many = format!("{JSON}{}", "X-Many: 1\r\n".repeat(200));
+    for headers in [long, many] {
+        let response = post(&server, &headers, PING, Duration::ZERO);
+        assert!(response.starts_with("HTTP/1.1 431 "), "{response}");
+    }
+}
