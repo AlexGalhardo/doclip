@@ -1071,14 +1071,14 @@ const SCALE_BY_WIDTH: [(u32, f32); 6] = [
 /// Body text of the design, in design units.
 const DESIGN_BODY: f32 = 17.0;
 /// Narrowest clip list, in design units, before the panels around it give up width.
-const MIN_LIST: f32 = 460.0;
+const MIN_LIST: f32 = 560.0;
 const MIN_ASIDE: f32 = 300.0;
 const MIN_PLAYLISTS: f32 = 200.0;
 const COLLAPSED_SIDE: f32 = 72.0;
 /// Windows narrower than this, in design units, get the collapsed sidebar.
-const AUTO_COLLAPSE_BELOW: f32 = 1000.0;
+const AUTO_COLLAPSE_BELOW: f32 = 1100.0;
 /// A window smaller than this, in design units, gets smaller sizes than its monitor asks for.
-const MIN_VIEW_WIDTH: f32 = 1100.0;
+const MIN_VIEW_WIDTH: f32 = 1500.0;
 const MIN_VIEW_HEIGHT: f32 = 700.0;
 /// The smallest scale of the design, used on a 1280 px screen.
 const MIN_SCALE: f32 = 0.8;
@@ -2455,11 +2455,12 @@ mod tests {
         let short = DisplayProfile::for_window(3840, 600, 3840, 2160);
         assert!((short.scale - 0.857).abs() < 0.001);
 
-        let narrow = DisplayProfile::for_window(1024, 1000, 3840, 2160);
-        assert!((narrow.scale - 1024.0 / 1100.0).abs() < 0.001);
+        let narrow = DisplayProfile::for_window(1200, 1000, 3840, 2160);
+        assert!((narrow.scale - 1200.0 / 1500.0).abs() < 0.001);
         assert!(!narrow.view(100, false).side_collapsed);
-        // With the largest zoom the labels of the sidebar no longer fit.
-        assert!(narrow.view(120, false).side_collapsed);
+        // At the smallest window and the largest zoom the labels of the sidebar no longer fit.
+        let smallest = DisplayProfile::for_window(1024, 600, 1280, 720);
+        assert!(smallest.view(120, false).side_collapsed);
         assert_eq!(DisplayProfile::for_window(800, 600, 1280, 720).scale, 0.8);
     }
 
@@ -2470,9 +2471,17 @@ mod tests {
         assert!(!DisplayProfile::for_window(1280, 720, 2560, 1080).ultrawide);
         assert!(!DisplayProfile::for_window(1920, 800, 1920, 1080).ultrawide);
 
-        for (w, h) in [(1280, 720), (1920, 991), (2560, 1032)] {
+        for (w, h) in [(1920, 991), (2560, 1032)] {
             let window = DisplayProfile::for_window(w, h, 2560, 1080);
             assert_eq!(window.base_font_px, 17.0, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn a_small_window_on_a_large_monitor_keeps_the_length_column() {
+        for (w, h) in [(1280, 690), (1366, 730)] {
+            let view = DisplayProfile::for_window(w, h, 2560, 1080).view(100, false);
+            assert!(view.list >= 560.0, "{w}x{h}: {view:?}");
         }
     }
 

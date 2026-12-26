@@ -132,6 +132,47 @@ fn assert_clip_in(asset: &MediaAsset, folder: &Path, size: usize) {
 }
 
 #[test]
+fn refiling_a_clip_never_renames_its_file() {
+    let library = Library::new();
+    let games = library.vault("games", None);
+    let memes = library.vault("memes", None);
+    let id = library.clip(&games, "boss_fight", 64);
+    // A title that differs from the file name must survive a move.
+    library
+        .rt
+        .block_on(library.app.scope(async || {
+            laravel::db::query!("UPDATE assets SET title = 'Boss fight' WHERE id = {id}")
+                .update()
+                .await
+        }))
+        .expect("retitle the clip");
+
+    let clip = library.find_asset(id).expect("clip");
+    library
+        .backend
+        .refile_asset(&clip, memes.id, clip.category_id)
+        .expect("move to another playlist");
+
+    let moved = library.find_asset(id).expect("moved clip");
+    assert_eq!(moved.title, "Boss fight");
+    assert_eq!(moved.file_name, "boss_fight.mp4");
+    assert_clip_in(&moved, &Path::new(&memes.folder_path).join("video"), 64);
+
+    let category = library
+        .backend
+        .create_category("BOSSES")
+        .expect("create category");
+    library
+        .backend
+        .refile_asset(&moved, moved.vault_id, Some(category.id))
+        .expect("change the category");
+
+    let filed = library.find_asset(id).expect("filed clip");
+    assert_eq!(filed.category_id, Some(category.id));
+    assert_eq!(filed.file_path, moved.file_path);
+}
+
+#[test]
 fn renaming_a_parent_moves_its_subfolders_and_their_clips() {
     let lib = Library::new();
     let parent = lib.vault("a_b", None);

@@ -271,6 +271,34 @@ pub fn highlight(accent: AccentColor, dark: bool) -> Highlight {
     }
 }
 
+fn written_size(bytes: u64, lang: Lang, whole: bool) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let decimals = usize::from(unit > 0 && !(whole && unit < 3));
+    let mut number = format!("{value:.decimals$}");
+    if lang != Lang::En {
+        number = number.replace('.', ",");
+    }
+    format!("{number} {}", UNITS[unit])
+}
+
+/// A size with one decimal, written as the language writes numbers: `179,9 MB` in pt and es.
+#[must_use]
+pub fn size_label(bytes: u64, lang: Lang) -> String {
+    written_size(bytes, lang, false)
+}
+
+/// A size without decimals up to megabytes, for the narrow list of playlists: `571 MB`.
+#[must_use]
+pub fn short_size_label(bytes: u64, lang: Lang) -> String {
+    written_size(bytes, lang, true)
+}
+
 /// Parses a `#RRGGBB` hex string, such as the color of a category. `None` if it is malformed.
 #[must_use]
 pub fn parse_hex_color(hex: &str) -> Option<Hsla> {
@@ -299,8 +327,9 @@ pub fn labeled_field(label: &str, control: impl IntoElement, muted: Hsla) -> gpu
 #[cfg(test)]
 mod tests {
     // Not `super::*`, which would pull in GPUI's `test` attribute.
-    use super::{FONTS, Ui, parse_hex_color};
+    use super::{FONTS, Ui, parse_hex_color, short_size_label, size_label};
     use crate::domain::AccentColor;
+    use crate::i18n::Lang;
 
     #[test]
     fn the_theme_takes_its_colors_from_the_design_tokens() {
@@ -367,6 +396,18 @@ mod tests {
             })
             .collect();
         assert!(missing.is_empty(), "add to shared/i18n.rs: {missing:?}");
+    }
+
+    #[test]
+    fn sizes_are_written_as_the_language_writes_numbers() {
+        const MB: u64 = 1024 * 1024;
+        let bytes = 179 * MB + 921 * 1024;
+        assert_eq!(size_label(bytes, Lang::En), "179.9 MB");
+        assert_eq!(size_label(bytes, Lang::Pt), "179,9 MB");
+        assert_eq!(size_label(bytes, Lang::Es), "179,9 MB");
+        assert_eq!(short_size_label(571 * MB + 300 * 1024, Lang::Pt), "571 MB");
+        assert_eq!(short_size_label(1536 * MB, Lang::Pt), "1,5 GB");
+        assert_eq!(size_label(0, Lang::Pt), "0 B");
     }
 
     #[test]

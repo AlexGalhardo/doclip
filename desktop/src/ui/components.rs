@@ -324,17 +324,81 @@ impl Look {
             .children(action)
     }
 
+    /// A row of a menu. The rows of GPUI Kit are too tight beside the rest of the interface.
+    fn menu_row(self, label: SharedString, icon: Option<LucideIcon>, color: Hsla) -> Div {
+        h_flex()
+            .h(self.px(40.0))
+            .min_w(self.px(180.0))
+            .gap(self.px(10.0))
+            .pr(self.px(12.0))
+            .when_some(icon, |row, icon| {
+                row.child(Icon::new(icon).size(self.px(18.0)).text_color(color))
+            })
+            .child(self.text(text::SUPPORT, color, label).whitespace_nowrap())
+    }
+
+    fn menu_element(
+        self,
+        label: SharedString,
+        icon: Option<LucideIcon>,
+        color: Hsla,
+    ) -> PopupMenuItem {
+        let name = label.clone();
+        PopupMenuItem::element(move |_, _| self.menu_row(label.clone(), icon, color))
+            .accessibility_label(name)
+    }
+
+    fn run<T: 'static>(
+        item: PopupMenuItem,
+        view: &Entity<T>,
+        action: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> PopupMenuItem {
+        let view = view.clone();
+        item.on_click(move |_, window, cx| view.update(cx, |this, cx| action(this, window, cx)))
+    }
+
     /// `Menu`: an entry that runs a method of the view. Open the menu with `dropdown_menu`.
     pub fn menu_item<T: 'static>(
+        self,
         label: impl Into<SharedString>,
         icon: LucideIcon,
         view: &Entity<T>,
         action: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
     ) -> PopupMenuItem {
-        let view = view.clone();
-        PopupMenuItem::new(label)
-            .icon(Icon::new(icon))
-            .on_click(move |_, window, cx| view.update(cx, |this, cx| action(this, window, cx)))
+        let item = self.menu_element(label.into(), Some(icon), self.ui.text);
+        Self::run(item, view, action)
+    }
+
+    /// An entry of a menu that deletes something.
+    pub fn danger_item<T: 'static>(
+        self,
+        label: impl Into<SharedString>,
+        icon: LucideIcon,
+        view: &Entity<T>,
+        action: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> PopupMenuItem {
+        let item = self.menu_element(label.into(), Some(icon), self.ui.danger);
+        Self::run(item, view, action)
+    }
+
+    /// One of the choices of a `Select`, ticked when it is the current one.
+    pub fn choice_item<T: 'static>(
+        self,
+        label: impl Into<SharedString>,
+        current: bool,
+        view: &Entity<T>,
+        action: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> PopupMenuItem {
+        let item = self
+            .menu_element(label.into(), None, self.ui.text)
+            .checked(current);
+        Self::run(item, view, action)
+    }
+
+    /// A line of a menu that only informs.
+    pub fn note_item(self, label: impl Into<SharedString>) -> PopupMenuItem {
+        self.menu_element(label.into(), None, self.ui.muted)
+            .disabled(true)
     }
 
     /// The signature mark of a selection: the grip of the trim timeline, at the left edge.

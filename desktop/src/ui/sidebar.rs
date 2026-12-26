@@ -1,7 +1,7 @@
 //! The sidebar: seven entries and the user menu. It never scrolls.
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -144,7 +144,7 @@ fn user_menu(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> i
         .child(
             trigger.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                 let theme_view = view.clone();
-                let mut menu = menu.item(Look::menu_item(
+                let mut menu = menu.item(look.menu_item(
                     tr(lang, if dark { "theme.light" } else { "theme.dark" }),
                     if dark {
                         LucideIcon::Sun
@@ -155,7 +155,7 @@ fn user_menu(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> i
                     |this: &mut DoClipApp, window, cx| this.toggle_theme(window, cx),
                 ));
                 if signed_in {
-                    menu = menu.item(Look::menu_item(
+                    menu = menu.item(look.menu_item(
                         tr(lang, "auth.logout"),
                         LucideIcon::LogOut,
                         &view,
@@ -166,10 +166,8 @@ fn user_menu(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> i
                         },
                     ));
                 }
-                menu.separator().item(PopupMenuItem::label(format!(
-                    "DoClip {}",
-                    env!("CARGO_PKG_VERSION")
-                )))
+                menu.separator()
+                    .item(look.note_item(format!("DoClip {}", env!("CARGO_PKG_VERSION"))))
             }),
         )
 }

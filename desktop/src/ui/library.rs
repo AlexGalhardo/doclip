@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, StyledExt as _, h_flex, v_flex};
@@ -16,12 +16,12 @@ use gpui_kit::*;
 use crate::design::text;
 use crate::domain::{
     CATEGORY_COLOR_PALETTE, Category, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultFolder,
-    VaultSnapshot, format_bytes, vault_folder_to_category_name,
+    VaultSnapshot, vault_folder_to_category_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::ui::DoClipApp;
-use crate::ui::common::{PageId, parse_hex_color};
+use crate::ui::common::{PageId, parse_hex_color, short_size_label, size_label};
 use crate::ui::components::{ButtonKind, Look};
 use crate::ui::modals::{ActiveModal, ManageTab};
 use crate::ui::preview::{Stepping, render_player};
@@ -161,7 +161,7 @@ impl Columns {
         Self {
             source: width > 1080.0,
             category: width > 860.0,
-            duration: width > 700.0,
+            duration: width >= 560.0,
             quality: width > 1280.0,
         }
     }
@@ -362,17 +362,9 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = Path::new(&asset.file_name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or(&asset.title)
-            .to_string();
         let id = asset.id;
         self.halt_session_if(|a| a.id == id, cx);
-        match self
-            .backend
-            .edit_asset_full(id, &name, Some(&name), category_id, Some(vault_id))
-        {
+        match self.backend.refile_asset(asset, vault_id, category_id) {
             Ok(()) => {
                 self.reload_snapshot();
                 self.toast_success(tr(self.lang, "ui.clip.moved"), window, cx);
@@ -534,7 +526,7 @@ pub fn pick_and_upload_media(
                     let done = tr(app.lang, "ui.toast.uploaded")
                         .replace("{name}", &asset.title)
                         .replace("{playlist}", &asset.vault_name)
-                        .replace("{size}", &format_bytes(asset.size_bytes));
+                        .replace("{size}", &size_label(asset.size_bytes, app.lang));
                     app.toast_success(done, window, cx);
                     app.select_and_play_asset(asset, window, cx);
                 }
@@ -591,7 +583,7 @@ pub fn run_batch_compress_media(
                         Ok(summary) => {
                             let done = tr(app.lang, "ui.toast.compressed")
                                 .replace("{n}", &summary.compressed_count.to_string())
-                                .replace("{size}", &format_bytes(summary.saved_bytes));
+                                .replace("{size}", &size_label(summary.saved_bytes, app.lang));
                             app.toast_success(done, window, cx);
                         }
                         Err(err) => app.toast_error(err, window, cx),
@@ -674,31 +666,32 @@ pub(crate) fn render_library_header(app: &DoClipApp, cx: &mut Context<DoClipApp>
         .child(
             look.icon_button("lib-more", tr(lang, "ui.more"), LucideIcon::Ellipsis)
                 .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                    library_menu(menu, &view, lang, vault)
+                    library_menu(menu, look, &view, lang, vault)
                 }),
         )
 }
 
 fn library_menu(
     menu: PopupMenu,
+    look: Look,
     view: &Entity<DoClipApp>,
     lang: Lang,
     vault: Option<i64>,
 ) -> PopupMenu {
     let menu = menu
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.new_playlist"),
             LucideIcon::Plus,
             view,
             |this: &mut DoClipApp, window, cx| this.open_create_vault_modal(window, cx),
         ))
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.new_category"),
             LucideIcon::Tag,
             view,
             |this: &mut DoClipApp, window, cx| this.open_create_category_modal(window, cx),
         ))
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.manage"),
             LucideIcon::Settings2,
             view,
@@ -707,7 +700,7 @@ fn library_menu(
             },
         ))
         .separator()
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.compress"),
             LucideIcon::HardDrive,
             view,
@@ -716,7 +709,7 @@ fn library_menu(
             },
         ));
     match vault {
-        Some(id) => menu.item(Look::menu_item(
+        Some(id) => menu.item(look.menu_item(
             tr(lang, "ui.lib.scan_folder"),
             LucideIcon::RefreshCw,
             view,
@@ -793,7 +786,7 @@ fn render_side_column(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                 "ui.lib.clips_one",
                 "ui.lib.clips_many"
             ),
-            format_bytes(app.snapshot.total_size_bytes)
+            short_size_label(app.snapshot.total_size_bytes, lang)
         ),
     )
     .on_click(cx.listener(|this, _, window, cx| this.choose_playlist(None, window, cx)));
@@ -920,8 +913,7 @@ fn playlist_row(
         .flex_shrink_0()
         .items_center()
         .gap(look.px(12.0))
-        .pl(look.px(12.0))
-        .pr(look.px(4.0))
+        .px(look.px(12.0))
         .child(
             div()
                 .size(look.px(40.0))
@@ -994,8 +986,10 @@ fn render_playlist(
             tr(lang, "ui.lib.playlist_actions"),
             LucideIcon::Ellipsis,
         )
+        .w(look.px(28.0))
+        .h(look.px(26.0))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-            playlist_menu(menu, &view, lang, &edited, can_delete)
+            playlist_menu(menu, look, &view, lang, &edited, can_delete)
         })
         .on_open_change(move |open, _, cx| {
             let open = *open;
@@ -1018,14 +1012,18 @@ fn render_playlist(
                 "ui.lib.clips_one",
                 "ui.lib.clips_many"
             ),
-            format_bytes(vault.size_bytes)
+            short_size_label(vault.size_bytes, lang)
         ),
     )
     .on_click(cx.listener(move |this, _, window, cx| {
         this.choose_playlist(Some(id), window, cx);
     }))
     .child(
+        // Over the line of the name, so the line with the size keeps the whole width.
         inside_row()
+            .absolute()
+            .top(look.px(3.0))
+            .right(look.px(4.0))
             .when(!selected && !menu_open, |el| {
                 el.invisible().group_hover(group, |s| s.visible())
             })
@@ -1036,6 +1034,7 @@ fn render_playlist(
 
 fn playlist_menu(
     menu: PopupMenu,
+    look: Look,
     view: &Entity<DoClipApp>,
     lang: Lang,
     vault: &VaultFolder,
@@ -1045,7 +1044,7 @@ fn playlist_menu(
     let edited = vault.clone();
     let folder = vault.folder_path.clone();
     let mut menu = menu
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.edit_playlist"),
             LucideIcon::Pencil,
             view,
@@ -1053,7 +1052,7 @@ fn playlist_menu(
                 this.open_edit_vault_modal(edited.clone(), window, cx);
             },
         ))
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.change_cover"),
             LucideIcon::Image,
             view,
@@ -1062,7 +1061,7 @@ fn playlist_menu(
             },
         ));
     if !vault.cover_image_path.is_empty() {
-        menu = menu.item(Look::menu_item(
+        menu = menu.item(look.menu_item(
             tr(lang, "ui.lib.remove_cover"),
             LucideIcon::X,
             view,
@@ -1070,13 +1069,13 @@ fn playlist_menu(
         ));
     }
     menu = menu
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.scan_folder"),
             LucideIcon::RefreshCw,
             view,
             move |this: &mut DoClipApp, window, cx| this.scan_vault(id, window, cx),
         ))
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.copy_folder_path"),
             LucideIcon::Copy,
             view,
@@ -1088,7 +1087,7 @@ fn playlist_menu(
                 this.copy_text(full, "ui.clip.path_copied", window, cx);
             },
         ))
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.lib.move_or_delete"),
             LucideIcon::ArrowRight,
             view,
@@ -1098,23 +1097,20 @@ fn playlist_menu(
         ));
     if can_delete {
         let doomed = vault.clone();
-        menu = menu.separator().item(
-            Look::menu_item(
-                tr(lang, "ui.lib.delete_playlist"),
-                LucideIcon::Trash,
-                view,
-                move |this: &mut DoClipApp, _, cx| {
-                    this.active_modal = Some(ActiveModal::ConfirmDeleteVault {
-                        vault_id: doomed.id,
-                        name: doomed.name.clone(),
-                        folder_path: doomed.folder_path.clone(),
-                        also_delete_disk: false,
-                    });
-                    cx.notify();
-                },
-            )
-            .danger(),
-        );
+        menu = menu.separator().item(look.danger_item(
+            tr(lang, "ui.lib.delete_playlist"),
+            LucideIcon::Trash,
+            view,
+            move |this: &mut DoClipApp, _, cx| {
+                this.active_modal = Some(ActiveModal::ConfirmDeleteVault {
+                    vault_id: doomed.id,
+                    name: doomed.name.clone(),
+                    folder_path: doomed.folder_path.clone(),
+                    also_delete_disk: false,
+                });
+                cx.notify();
+            },
+        ));
     }
     menu
 }
@@ -1520,7 +1516,7 @@ fn render_clip_row(
                 .w(look.px(SIZE_W))
                 .flex_shrink_0()
                 .gap(look.px(6.0))
-                .child(look.text(text::SUPPORT, ui.muted, format_bytes(asset.size_bytes)))
+                .child(look.text(text::SUPPORT, ui.muted, size_label(asset.size_bytes, lang)))
                 .when(asset.compressed, |el| {
                     let tip = tr(lang, "ui.clip.compressed");
                     el.child(
@@ -1553,7 +1549,7 @@ fn render_clip_row(
         )
         .bg(ui.card)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            clip_menu(menu, &view, lang, &menu_asset, can_delete)
+            clip_menu(menu, look, &view, lang, &menu_asset, can_delete)
         })
         .on_open_change(move |open, _, cx| {
             let open = *open;
@@ -1641,6 +1637,7 @@ fn render_clip_row(
 
 fn clip_menu(
     menu: PopupMenu,
+    look: Look,
     view: &Entity<DoClipApp>,
     lang: Lang,
     asset: &MediaAsset,
@@ -1648,7 +1645,7 @@ fn clip_menu(
 ) -> PopupMenu {
     let id = asset.id;
     let renamed = asset.clone();
-    let mut menu = menu.item(Look::menu_item(
+    let mut menu = menu.item(look.menu_item(
         tr(lang, "ui.clip.rename"),
         LucideIcon::Pencil,
         view,
@@ -1657,7 +1654,7 @@ fn clip_menu(
         },
     ));
     if !is_audio(asset) {
-        menu = menu.item(Look::menu_item(
+        menu = menu.item(look.menu_item(
             tr(lang, "ui.clip.save_mp3"),
             LucideIcon::Music,
             view,
@@ -1670,13 +1667,13 @@ fn clip_menu(
     let copied = asset.file_path.clone();
     let external = shown.clone();
     menu = menu
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.clip.open_folder"),
             LucideIcon::Folder,
             view,
             move |this: &mut DoClipApp, window, cx| this.reveal(&shown, window, cx),
         ))
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.player.external"),
             LucideIcon::ExternalLink,
             view,
@@ -1686,7 +1683,7 @@ fn clip_menu(
                 }
             },
         ))
-        .item(Look::menu_item(
+        .item(look.menu_item(
             tr(lang, "ui.clip.copy_path"),
             LucideIcon::Copy,
             view,
@@ -1696,15 +1693,12 @@ fn clip_menu(
         ));
     if can_delete {
         let doomed = asset.clone();
-        menu = menu.separator().item(
-            Look::menu_item(
-                tr(lang, "ui.clip.delete"),
-                LucideIcon::Trash,
-                view,
-                move |this: &mut DoClipApp, _, cx| this.ask_to_delete_clip(&doomed, cx),
-            )
-            .danger(),
-        );
+        menu = menu.separator().item(look.danger_item(
+            tr(lang, "ui.clip.delete"),
+            LucideIcon::Trash,
+            view,
+            move |this: &mut DoClipApp, _, cx| this.ask_to_delete_clip(&doomed, cx),
+        ));
     }
     menu
 }
@@ -1793,7 +1787,7 @@ fn render_clip_panel(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipA
 
     let id = asset.id;
     let video = !is_audio(&asset);
-    let mut meta = vec![quality_label(&asset), format_bytes(asset.size_bytes)];
+    let mut meta = vec![quality_label(&asset), size_label(asset.size_bytes, lang)];
     if !asset.created_at.is_empty() {
         meta.push(tr(lang, "ui.clip.added").replace("{date}", &asset.created_at));
     }
@@ -1931,14 +1925,14 @@ fn render_clip_panel(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipA
                 .fold(menu.scrollable(true), |menu, (vid, name)| {
                     let vid = *vid;
                     let current = vid == moved.vault_id;
-                    let view = view.clone();
                     let moved = moved.clone();
-                    menu.item(PopupMenuItem::new(name.clone()).checked(current).on_click(
-                        move |_, window, cx| {
+                    menu.item(look.choice_item(
+                        name.clone(),
+                        current,
+                        &view,
+                        move |this: &mut DoClipApp, window, cx| {
                             if !current {
-                                view.update(cx, |this, cx| {
-                                    this.move_clip(&moved, vid, moved.category_id, window, cx);
-                                });
+                                this.move_clip(&moved, vid, moved.category_id, window, cx);
                             }
                         },
                     ))
@@ -1967,14 +1961,14 @@ fn render_clip_panel(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipA
                 .fold(menu.scrollable(true), |menu, (cid, name)| {
                     let cid = *cid;
                     let current = moved.category_id == Some(cid);
-                    let view = view.clone();
                     let moved = moved.clone();
-                    menu.item(PopupMenuItem::new(name.clone()).checked(current).on_click(
-                        move |_, window, cx| {
+                    menu.item(look.choice_item(
+                        name.clone(),
+                        current,
+                        &view,
+                        move |this: &mut DoClipApp, window, cx| {
                             if !current {
-                                view.update(cx, |this, cx| {
-                                    this.move_clip(&moved, moved.vault_id, Some(cid), window, cx);
-                                });
+                                this.move_clip(&moved, moved.vault_id, Some(cid), window, cx);
                             }
                         },
                     ))
@@ -2147,7 +2141,8 @@ mod tests {
             let c = Columns::fitting(width);
             [c.duration, c.category, c.source, c.quality]
         };
-        assert_eq!(columns(600.0), [false, false, false, false]);
+        assert_eq!(columns(500.0), [false, false, false, false]);
+        assert_eq!(columns(580.0), [true, false, false, false]);
         assert_eq!(columns(724.0), [true, false, false, false]);
         assert_eq!(columns(900.0), [true, true, false, false]);
         assert_eq!(columns(1250.0), [true, true, true, false]);

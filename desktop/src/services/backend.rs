@@ -549,6 +549,27 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
+    /// Puts a clip in another category or playlist and leaves its name alone.
+    pub fn refile_asset(
+        &self,
+        asset: &MediaAsset,
+        vault_id: i64,
+        category_id: Option<i64>,
+    ) -> Result<(), String> {
+        if category_id != asset.category_id {
+            // Before the move, which can add a suffix to the name of the file.
+            let stem = Path::new(&asset.file_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&asset.title);
+            self.edit_asset_full(asset.id, &asset.title, Some(stem), category_id, None)?;
+        }
+        if vault_id != asset.vault_id {
+            self.move_asset(asset.id, vault_id)?;
+        }
+        Ok(())
+    }
+
     pub fn move_asset(&self, asset_id: i64, target_vault_id: i64) -> Result<(), String> {
         self.rt
             .block_on(

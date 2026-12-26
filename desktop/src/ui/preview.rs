@@ -812,6 +812,9 @@ pub fn render_preview_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> imp
         .into_any_element()
 }
 
+/// Panels narrower than this, in design units, get the short volume control.
+const NARROW_PLAYER: f32 = 520.0;
+
 /// The clips before and after the one on the player.
 #[derive(Debug, Default)]
 pub struct Stepping {
@@ -871,8 +874,14 @@ pub(crate) fn render_player(
         format_duration(preview.position_secs()),
         format_duration(preview.active_duration()),
     );
+    // A narrow panel drops the volume number first, then the slider, then the clock.
+    let narrow = app.view().aside < NARROW_PLAYER;
+    let slider = (width >= app.look().px(360.0)).then(|| px(if narrow { 48.0 } else { 90.0 }));
+    let clock = width >= app.look().px(320.0);
 
     let left = h_flex()
+        .min_w_0()
+        .overflow_hidden()
         .items_center()
         .gap_1()
         .child(step_control(
@@ -910,16 +919,20 @@ pub(crate) fn render_player(
         ))
         .child(
             app.player_sliders
-                .volume_control(preview, lang, white, on_video, cx),
+                .volume_parts(preview, lang, white, on_video, slider, !narrow, cx),
         )
-        .child(
-            div()
-                .text_size(app.look().font(text::LABEL))
-                .text_color(white)
-                .child(time),
-        );
+        .when(clock, |row| {
+            row.child(
+                div()
+                    .text_size(app.look().font(text::LABEL))
+                    .whitespace_nowrap()
+                    .text_color(white)
+                    .child(time),
+            )
+        });
 
     let right = h_flex()
+        .flex_shrink_0()
         .items_center()
         .gap_1()
         .when(audio, |row| {
@@ -1008,7 +1021,6 @@ pub(crate) fn render_player(
                 .child(
                     h_flex()
                         .w_full()
-                        .flex_wrap()
                         .justify_between()
                         .items_center()
                         .gap_1()
