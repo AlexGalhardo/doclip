@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::auth;
+use crate::config::paths::Paths;
 use crate::domain::{
     AccentColor, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange,
     normalize_auto_logout_mins, normalize_volume_pct, normalize_zoom_pct, parse_timestamp,
@@ -50,15 +51,14 @@ static UPDATE_CHECK_CACHE: LazyLock<Mutex<Option<CachedUpdateCheck>>> =
 async fn archive_uploaded_file(uploaded: &UploadedFile) -> PathBuf {
     let uploaded = uploaded.clone();
     let received = uploaded.path().to_path_buf();
-    tokio::task::spawn_blocking(move || move_to_uploads(&uploaded))
+    let uploads_dir = store::resolve_uploads_dir(&resolve_db_path());
+    tokio::task::spawn_blocking(move || move_to_uploads(&uploaded, &uploads_dir))
         .await
         .unwrap_or(received)
 }
 
-fn move_to_uploads(uploaded: &UploadedFile) -> PathBuf {
-    let db_path = resolve_db_path();
-    let uploads_dir = store::resolve_uploads_dir(&db_path);
-    let _ = std::fs::create_dir_all(&uploads_dir);
+fn move_to_uploads(uploaded: &UploadedFile, uploads_dir: &Path) -> PathBuf {
+    let _ = std::fs::create_dir_all(uploads_dir);
     let raw_name = uploaded.client_name();
     let ext = std::path::Path::new(raw_name)
         .extension()
@@ -106,12 +106,13 @@ fn file_stem(path: &Path) -> &str {
         .unwrap_or_default()
 }
 
+/// The database of the running application, whichever way it was chosen at startup.
 pub(crate) fn resolve_db_path() -> PathBuf {
-    std::env::var("DOCLIP_DB_PATH")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(store::resolve_default_db_path)
+    laravel::config()
+        .section::<Paths>()
+        .database
+        .as_ref()
+        .map_or_else(store::resolve_default_db_path, PathBuf::from)
 }
 
 pub(crate) async fn resolve_tools() -> media::MediaTools {

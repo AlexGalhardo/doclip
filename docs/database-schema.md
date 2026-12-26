@@ -7,7 +7,7 @@ DoClip uses **SQLite** in WAL mode (`PRAGMA journal_mode = WAL; PRAGMA foreign_k
 Desktop and Web use the first of these that applies (`choose_db_path` in `shared/store.rs`):
 
 1. The path given with `--db`.
-2. `DATABASE_URL`.
+2. `DATABASE_URL`, then `DOCLIP_DB_PATH`.
 3. In a source checkout, `<workspace>/shared/doclip.sqlite` (shared across Desktop, Web, and local Mobile previews).
 4. An existing database beside the executable: `shared/doclip.sqlite`, then `doclip.sqlite`.
 5. An existing database in the user folder.
@@ -22,7 +22,7 @@ Desktop and Web use the first of these that applies (`choose_db_path` in `shared
 | Linux | `$XDG_DATA_HOME/doclip`, or `~/.local/share/doclip` |
 
 `exports/`, `uploads/` and `thumbnails/` are created beside the database (`exports/` and `uploads/` beside `shared/` when
-it is in a folder with that name). DoClip never moves an existing library. When the one beside the executable is in a
+it is in a folder with that name), whichever way the database was chosen. DoClip never moves an existing library. When the one beside the executable is in a
 read-only folder, Desktop stops with a message that names it instead of starting an empty one.
 
 ### Moving a library

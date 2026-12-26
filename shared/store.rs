@@ -92,7 +92,7 @@ const DB_FILE_NAME: &str = "doclip.sqlite";
 /// Places where the database may live. The first two are explicit choices and always win.
 #[derive(Default)]
 struct DbCandidates {
-    database_url: Option<PathBuf>,
+    from_env: Option<PathBuf>,
     project_root: Option<PathBuf>,
     exe_dir: Option<PathBuf>,
     user_data_dir: Option<PathBuf>,
@@ -109,7 +109,7 @@ fn choose_db_path(
     exists: impl Fn(&Path) -> bool,
     is_writable: impl Fn(&Path) -> bool,
 ) -> PathBuf {
-    if let Some(path) = candidates.database_url {
+    if let Some(path) = candidates.from_env {
         return path;
     }
     if let Some(root) = candidates.project_root {
@@ -208,16 +208,27 @@ fn is_writable_dir(dir: &Path) -> bool {
     created
 }
 
-fn database_url_path() -> Option<PathBuf> {
-    let env_url = std::env::var("DATABASE_URL").ok()?;
-    let trimmed = env_url.trim();
-    let cleaned = trimmed
-        .strip_prefix("sqlite://")
-        .or_else(|| trimmed.strip_prefix("sqlite:"))
-        .or_else(|| trimmed.strip_prefix("file:"))
-        .unwrap_or(trimmed);
-    let path_only = cleaned.split('?').next().unwrap_or(cleaned);
-    (!path_only.is_empty()).then(|| PathBuf::from(path_only))
+/// The database named by the environment: `DATABASE_URL` comes before `DOCLIP_DB_PATH`.
+#[must_use]
+pub fn db_path_from_env(
+    database_url: Option<&str>,
+    doclip_db_path: Option<&str>,
+) -> Option<PathBuf> {
+    let from_url = database_url.map(str::trim).and_then(|url| {
+        let cleaned = url
+            .strip_prefix("sqlite://")
+            .or_else(|| url.strip_prefix("sqlite:"))
+            .or_else(|| url.strip_prefix("file:"))
+            .unwrap_or(url);
+        cleaned.split('?').next().filter(|path| !path.is_empty())
+    });
+    from_url
+        .or_else(|| {
+            doclip_db_path
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+        })
+        .map(PathBuf::from)
 }
 
 fn exe_dir() -> Option<PathBuf> {
@@ -231,9 +242,13 @@ fn exe_dir() -> Option<PathBuf> {
 /// other cases are listed in `docs/database-schema.md`.
 #[must_use]
 pub fn resolve_default_db_path() -> PathBuf {
+    let variable = |name: &str| std::env::var(name).ok();
     choose_db_path(
         DbCandidates {
-            database_url: database_url_path(),
+            from_env: db_path_from_env(
+                variable("DATABASE_URL").as_deref(),
+                variable("DOCLIP_DB_PATH").as_deref(),
+            ),
             project_root: find_project_root()
                 .filter(|root| std::fs::create_dir_all(root.join("shared")).is_ok()),
             exe_dir: exe_dir(),
@@ -3062,8 +3077,8 @@ mod location_tests {
 
     #[test]
     fn explicit_choices_win_over_existing_libraries() {
-        let candidates = |database_url: Option<&str>| DbCandidates {
-            database_url: database_url.map(PathBuf::from),
+        let candidates = |from_env: Option<&str>| DbCandidates {
+            from_env: from_env.map(PathBuf::from),
             project_root: Some("checkout".into()),
             exe_dir: Some("app".into()),
             user_data_dir: Some("user".into()),
