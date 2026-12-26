@@ -52,6 +52,8 @@ final class LocalYtDlpEngine {
     private static final int HTTP_403_MAX_ATTEMPTS = 5;
     private static final long HTTP_403_BACKOFF_MS = 1_000L;
     private static final int STDERR_TAIL_CHARS = 16_384;
+    /** Android file names hold 255 bytes; this leaves room for suffixes like `.f137.mp4.part`. */
+    private static final int MAX_STEM_BYTES = 220;
     private static final Pattern PCT_PATTERN = Pattern.compile("DOCLIP_PCT:\\s*([0-9]+(?:\\.[0-9]+)?)%");
     private static final Pattern GENERIC_PCT_PATTERN = Pattern.compile("\\[download\\]\\s+([0-9]+(?:\\.[0-9]+)?)%");
     private static final Object INIT_LOCK = new Object();
@@ -286,7 +288,9 @@ final class LocalYtDlpEngine {
 
             // Stage 2: Download & mux directly on device with live 0..100% progress
             sink.onProgress(2, 0, "Stage 2/2: Downloading (" + remoteTitle + ") 0%...");
-            String outTemplate = new File(outDir, stem + ".%(ext)s").getAbsolutePath();
+            // yt-dlp reads the path as a template, where a literal percent sign is doubled.
+            String outTemplate = new File(outDir, stem).getAbsolutePath().replace("%", "%%")
+                    + ".%(ext)s";
 
             List<String> dlCmd = new ArrayList<>();
             dlCmd.add(pythonBin.getAbsolutePath());
@@ -543,14 +547,24 @@ final class LocalYtDlpEngine {
         return best;
     }
 
-    private static String sanitizeStem(String raw) {
+    /** Same rules as `validate_asset_name` in shared/domain.rs, so a validated name is kept. */
+    static String sanitizeStem(String raw) {
         String s = raw.replaceAll("(?i)\\.(mp4|mp3)$", "")
-                .replaceAll("[^a-zA-Z0-9_\\-\\.\\s]", "_")
-                .replaceAll("\\s+", "_")
-                .replaceAll("_+", "_")
-                .replaceAll("^[._]+|[._]+$", "");
-        if (s.length() > 128) s = s.substring(0, 128);
-        return s.length() >= 4 ? s : "clip_video";
+                .replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}\\s]+", "_")
+                .replaceAll("^[._ ]+", "");
+        s = truncateUtf8(s, MAX_STEM_BYTES).replaceAll("[._ ]+$", "");
+        return s.isEmpty() ? "clip_video" : s;
+    }
+
+    private static String truncateUtf8(String s, int maxBytes) {
+        int bytes = 0;
+        for (int i = 0; i < s.length(); ) {
+            int codePoint = s.codePointAt(i);
+            bytes += codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+            if (bytes > maxBytes) return s.substring(0, i);
+            i += Character.charCount(codePoint);
+        }
+        return s;
     }
 
     private static String firstJsonLine(String stdout) {
