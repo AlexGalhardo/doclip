@@ -3,8 +3,8 @@ use app::domain::{
     DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
 };
 use app::mobile::screens::{
-    PickerFilter, free_asset_name, free_split_base, media_meta, name_taken, output_destination,
-    picker_assets, player_clock, selected_parts_csv,
+    PickerFilter, free_asset_name, free_split_base, job_output, media_meta, name_taken,
+    output_destination, picker_assets, player_clock, selected_parts_csv,
 };
 use app::mobile::{MobileBackend, build_split_part_rows, matches_history_filter};
 
@@ -327,6 +327,16 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
     assert!(linked.is_some());
     assert_eq!(category_id, linked);
     assert!(output_destination(&snap, "/elsewhere/video/x.mp4").is_none());
+
+    let download = serde_json::json!({
+        "file_path": "C:/on/the/pc/video/trimmed.mp4",
+        "local_file_path": output.to_string_lossy(),
+    });
+    let written = job_output(&download).expect("download output");
+    assert_eq!(output_destination(&snap, written), Some((vault.id, linked)));
+    let split = serde_json::json!({ "clips": [{ "file_path": "/a/video/part.mp4" }] });
+    assert_eq!(job_output(&split), Some("/a/video/part.mp4"));
+    assert_eq!(job_output(&serde_json::json!({})), None);
 }
 
 #[test]
@@ -347,6 +357,40 @@ fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
     assert_eq!(media_meta(0, 0, 0), "0 B");
 }
 
+/// Accepts downloads without doing them, keeping the folder each one was sent to.
+#[cfg(windows)]
+#[derive(Default)]
+struct FakeDownloads {
+    folders: std::cell::RefCell<Vec<String>>,
+}
+
+#[cfg(windows)]
+impl app::mobile::PlatformBridge for FakeDownloads {
+    fn configure(&self, _: slint::Weak<app::DoClipWindow>) {}
+    fn play_video(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn pick_video(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn trim_video(&self, _: &str, _: &str, _: f64, _: f64) -> Result<(), String> {
+        Ok(())
+    }
+    fn split_video_60(&self, _: &str, _: &str, _: &str, _: f64, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn local_download(&self, _: &str, output_dir: &str) -> Result<(), String> {
+        self.folders.borrow_mut().push(output_dir.into());
+        Ok(())
+    }
+    fn update_ytdlp(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn remote_download(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 /// Drives the real callbacks on a window that is never shown. Only on Windows: the Linux CI runner
 /// has no display server, and winit allows one event loop per process, so this stays one test.
 #[cfg(windows)]
@@ -355,7 +399,7 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     use std::rc::Rc;
 
     use app::DoClipWindow;
-    use app::mobile::{PlatformBridge, PreviewBridge, wire};
+    use app::mobile::{PlatformBridge, wire};
 
     let tmp = tempfile::tempdir().expect("temp dir");
     let backend = MobileBackend::boot(tmp.path().join("callbacks.sqlite")).expect("boot");
@@ -401,8 +445,9 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     let ui_id = |id: i64| i32::try_from(id).expect("small id");
 
     let window = DoClipWindow::new().expect("hidden window");
-    let bridge: Rc<dyn PlatformBridge> = Rc::new(PreviewBridge);
-    let _timers = wire(&window, backend.clone(), &bridge);
+    let downloads = Rc::new(FakeDownloads::default());
+    let bridge: Rc<dyn PlatformBridge> = Rc::<FakeDownloads>::clone(&downloads);
+    let wired = wire(&window, backend.clone(), &bridge);
     let expect_success = |action: &str| {
         let message = window.get_status_message();
         assert!(!window.get_status_is_error(), "{action}: {message}");
@@ -450,4 +495,51 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     window.invoke_manage_delete_vault(true);
     expect_success("delete playlist");
     assert!(vault("renamed_list").is_none());
+
+    // A download is saved where it was written, not in the folder selected when it ends.
+    let target = vault("second_list").expect("second playlist");
+    window.invoke_create_category("chosen category".into());
+    expect_success("create the download category");
+    let chosen = category("CHOSEN CATEGORY").expect("chosen category");
+    window.invoke_select_vault(ui_id(target.id));
+    window.invoke_select_category(ui_id(chosen.id));
+    window.invoke_select_tab(1);
+    window.set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
+    window.set_download_name("late_download".into());
+    window.invoke_start_download();
+    expect_success("start download");
+    assert_eq!(window.get_download_stage(), 1);
+    let folder = downloads.folders.borrow()[0].clone();
+    window.invoke_select_vault(0);
+    window.invoke_select_category(0);
+
+    let finish = |name: &str| {
+        let file = std::path::Path::new(&folder).join(format!("{name}.mp4"));
+        std::fs::write(&file, [0_u8; 32]).expect("downloaded file");
+        window.set_download_stage(0);
+        let payload = serde_json::json!({
+            "title": name,
+            "file_name": format!("{name}.mp4"),
+            "local_file_path": file.to_string_lossy(),
+            "format": "mp4",
+        });
+        wired.finish_media_job(&window, "download", &payload.to_string());
+        file
+    };
+    let saved = finish("late_download");
+    expect_success("finish download");
+    let snap = backend.load_snapshot().expect("snapshot");
+    let late = snap.assets.iter().find(|a| a.title == "late_download");
+    let late = late.expect("saved download");
+    assert_eq!(late.vault_id, target.id);
+    assert_eq!(late.category_id, Some(chosen.id));
+
+    // Refused because of its name: the leftover goes away, a library file never does.
+    let leftover = finish("bad");
+    assert!(window.get_status_is_error());
+    assert!(!leftover.exists());
+    finish("late_download");
+    assert!(window.get_status_is_error());
+    assert!(saved.exists());
+    window.set_status_is_error(false);
 }

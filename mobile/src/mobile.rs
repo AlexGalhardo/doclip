@@ -656,6 +656,8 @@ pub(crate) struct UiController {
     manage_src_cat_id: i64,
     manage_dst_cat_id: i64,
     library_active_asset_id: Option<i64>,
+    /// Category chosen for the running download, which may not be the selected one when it ends.
+    download_category_id: Option<i64>,
     format_filter: String,
     history_filter: String,
     search: String,
@@ -698,6 +700,27 @@ impl UiController {
         } else {
             self.snapshot.categories.first().map(|c| c.id)
         }
+    }
+
+    /// Folder and category of a finished job, from where its file was written.
+    fn job_destination(
+        &self,
+        kind: &str,
+        payload: &serde_json::Value,
+    ) -> Option<(i64, Option<i64>)> {
+        let written = screens::job_output(payload)
+            .and_then(|path| screens::output_destination(&self.snapshot, path));
+        let (vault_id, linked) = match written {
+            Some(destination) => destination,
+            None => (self.active_target_vault()?.0, None),
+        };
+        let chosen = self.download_category_id.filter(|id| {
+            kind == "download" && self.snapshot.categories.iter().any(|c| c.id == *id)
+        });
+        Some((
+            vault_id,
+            chosen.or(linked).or_else(|| self.active_target_category()),
+        ))
     }
 
     fn update_download_dest_path(&self, ui: &DoClipWindow) {
@@ -1169,7 +1192,7 @@ pub fn run(
     db_path: PathBuf,
     bridge: Rc<dyn PlatformBridge>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let _timers = wire(
+    let _wired = wire(
         &window,
         MobileBackend::boot(db_path).map_err(std::io::Error::other)?,
         &bridge,
@@ -1180,11 +1203,19 @@ pub fn run(
     Ok(())
 }
 
-/// Periodic jobs of a wired window; they stop when this is dropped.
+/// Library behind a wired window. Its periodic jobs stop when this is dropped.
 #[must_use]
-pub struct WindowTimers {
+pub struct WiredWindow {
+    state: Rc<RefCell<UiController>>,
     _idle_logout: slint::Timer,
     _reports: slint::Timer,
+}
+
+impl WiredWindow {
+    /// Saves the output of a native job, as `onMediaJobFinished` does on Android.
+    pub fn finish_media_job(&self, ui: &DoClipWindow, kind: &str, json_payload: &str) {
+        handle_media_job_finished(&self.state, ui, kind, json_payload);
+    }
 }
 
 /// Fills the window from the library and connects its callbacks, without showing it.
@@ -1192,7 +1223,7 @@ pub fn wire(
     window: &DoClipWindow,
     backend: MobileBackend,
     bridge: &Rc<dyn PlatformBridge>,
-) -> WindowTimers {
+) -> WiredWindow {
     let snapshot = backend.load_snapshot().unwrap_or_default();
     let history = backend.list_history(150).unwrap_or_default();
     let prefs = backend.load_prefs().unwrap_or_default();
@@ -1255,6 +1286,7 @@ pub fn wire(
         manage_src_cat_id: 0,
         manage_dst_cat_id: 0,
         library_active_asset_id: None,
+        download_category_id: None,
         format_filter: "all".into(),
         history_filter: "all".into(),
         search: String::new(),
@@ -2297,13 +2329,15 @@ pub fn wire(
             } else {
                 DownloadFormat::Mp4
             };
+            let category_id = st.borrow().active_target_category();
+            st.borrow_mut().download_category_id = category_id;
             let payload = serde_json::json!({
                 "platform": platform.as_str(),
                 "url": url,
                 "custom_name": custom_name,
                 "format": format.extension(),
                 "vault_id": vault_id,
-                "category_id": st.borrow().active_target_category(),
+                "category_id": category_id,
             })
             .to_string();
 
@@ -2893,7 +2927,8 @@ pub fn wire(
     }
 
     let reports = reports::wire(window, &state.borrow().backend, bridge);
-    WindowTimers {
+    WiredWindow {
+        state,
         _idle_logout: idle_logout,
         _reports: reports,
     }
@@ -3000,8 +3035,7 @@ pub(crate) fn handle_video_picked(
     }
 }
 
-/// Called by Android JNI when trim, split60, or remote LAN download completes.
-#[cfg(target_os = "android")]
+/// Called by Android JNI when a trim, a split or a download completes.
 pub(crate) fn handle_media_job_finished(
     ctrl_rc: &Rc<RefCell<UiController>>,
     ui: &DoClipWindow,
@@ -3016,20 +3050,9 @@ pub(crate) fn handle_media_job_finished(
         "split60" | "split60_failed" => ui.set_split_busy(false),
         _ => {}
     }
-    let (vault_id, category_id) = {
-        let ctrl = ctrl_rc.borrow();
-        let output = val["file_path"]
-            .as_str()
-            .or_else(|| val["clips"][0]["file_path"].as_str());
-        let destination = output.and_then(|path| screens::output_destination(&ctrl.snapshot, path));
-        if let Some((vid, category)) = destination {
-            (vid, category.or_else(|| ctrl.active_target_category()))
-        } else {
-            let Some((vid, _)) = ctrl.active_target_vault() else {
-                return;
-            };
-            (vid, ctrl.active_target_category())
-        }
+    let destination = ctrl_rc.borrow().job_destination(kind, &val);
+    let Some((vault_id, category_id)) = destination else {
+        return;
     };
 
     match kind {
@@ -3137,6 +3160,16 @@ pub(crate) fn handle_media_job_finished(
             };
             let created = ctrl_rc.borrow().backend.create_asset(&rec);
             if let Err(err) = created {
+                // The name may have been taken meanwhile by an item that lives at this very path.
+                let in_library = ctrl_rc
+                    .borrow()
+                    .snapshot
+                    .assets
+                    .iter()
+                    .any(|a| a.file_path == rec.file_path);
+                if !in_library {
+                    let _ = std::fs::remove_file(&rec.file_path);
+                }
                 ui.set_status_is_error(true);
                 ui.set_status_message(err.into());
                 return;

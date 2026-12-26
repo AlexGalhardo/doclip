@@ -182,6 +182,16 @@ pub fn output_destination(snapshot: &VaultSnapshot, file_path: &str) -> Option<(
     Some((vault.id, category))
 }
 
+/// Path written by a finished native job: a trim reports `file_path`, a split a list of clips and
+/// a download `local_file_path`, next to the PC's own `file_path` when it came from the LAN server.
+#[must_use]
+pub fn job_output(payload: &serde_json::Value) -> Option<&str> {
+    payload["local_file_path"]
+        .as_str()
+        .or_else(|| payload["file_path"].as_str())
+        .or_else(|| payload["clips"][0]["file_path"].as_str())
+}
+
 /// 1-based numbers of the checked parts, in the format `splitVideo60Local` parses.
 #[must_use]
 pub fn selected_parts_csv(parts: &[SplitPartData]) -> String {
