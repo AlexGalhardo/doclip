@@ -78,7 +78,6 @@ interface MediaPreviewProps {
     trimRange?: TrimWindow | null;
     seekRequest?: SeekRequest | null;
     onPlaybackTime?: (currentTime: number, playing: boolean) => void;
-    onTimeCapture?: (kind: "start" | "end", currentTime: number) => void;
     onMetadataLoaded?: (meta: { duration: number; width: number; height: number }) => void;
     onUserSeek?: () => void;
     /** Lets the video grow with the window, for the editor screens. */
@@ -107,7 +106,6 @@ export function MediaPreview({
     trimRange,
     seekRequest,
     onPlaybackTime,
-    onTimeCapture,
     onMetadataLoaded,
     onUserSeek,
     tall = false,
@@ -297,7 +295,15 @@ export function MediaPreview({
         if (element) element.currentTime = time;
     };
 
-    const stageHeight = tall ? "max-h-[min(62vh,48rem)]" : "max-h-[440px]";
+    /** The player takes a 16:9 box; an editor keeps the video's own box, where the crop is drawn. */
+    const fill = bare && !interactiveCrop;
+    // In the editor the video leaves room for the timeline under it.
+    const editing = bare && interactiveCrop && !isFullscreen;
+    const stageHeight = !tall
+        ? "max-h-[440px]"
+        : bare
+          ? "max-h-[max(14rem,calc(100dvh-31rem))]"
+          : "max-h-[min(62vh,48rem)]";
     const playLabel = t(lang, playing ? "btn.pause" : "btn.play");
     const stepButton = (delta: 1 | -1, className: string) =>
         onStep && (
@@ -512,8 +518,8 @@ export function MediaPreview({
             {/* Stage */}
             <div
                 ref={stageRef}
-                className={`group relative flex items-center justify-center bg-[#000] ${
-                    bare && !isAudio && !isFullscreen ? "aspect-video w-full" : ""
+                className={`group relative flex items-center justify-center overflow-hidden bg-[#000] ${
+                    fill && !isAudio && !isFullscreen ? "aspect-video w-full" : ""
                 }`}
             >
                 {isAudio ? (
@@ -539,8 +545,8 @@ export function MediaPreview({
                     /* YouTube-style Video Stage with ALL controls directly overlaid inside the video! */
                     <div
                         className={`relative flex w-full items-center justify-center bg-[#000] ${
-                            isFullscreen || bare ? "h-full" : ""
-                        }`}
+                            isFullscreen || fill ? "h-full" : ""
+                        } ${editing ? "flex-col" : ""}`}
                     >
                         <div
                             ref={containerRef}
@@ -550,8 +556,8 @@ export function MediaPreview({
                             onClick={() => {
                                 if (!interactiveCrop || isFullscreen) togglePlayPause();
                             }}
-                            className={`relative select-none ${
-                                isFullscreen || bare
+                            className={`relative overflow-hidden select-none ${
+                                isFullscreen || fill
                                     ? "h-full w-full cursor-pointer"
                                     : `inline-block ${stageHeight} max-w-full ${
                                           interactiveCrop ? "cursor-crosshair" : "cursor-pointer"
@@ -562,7 +568,7 @@ export function MediaPreview({
                                 element={element}
                                 poster={bare && asset ? `/thumb/${asset.id}` : undefined}
                                 className={`bg-[#000] ${
-                                    isFullscreen || bare
+                                    isFullscreen || fill
                                         ? "h-full w-full object-contain"
                                         : `${stageHeight} max-w-full`
                                 }`}
@@ -578,10 +584,9 @@ export function MediaPreview({
                                     }`}
                                     style={overlayStyle}
                                 >
-                                    <span className="pointer-events-none rounded bg-black/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#fff]">
-                                        {cropOverlay.width}×{cropOverlay.height} · ({cropOverlay.x},
-                                        {cropOverlay.y})
-                                        {interactiveCrop ? " · Drag to move" : ""}
+                                    <span className="pointer-events-none rounded bg-[#000000d9] px-2 py-0.5 text-label font-semibold text-[#fff]">
+                                        {cropOverlay.width}×{cropOverlay.height}
+                                        {interactiveCrop ? ` · ${t(lang, "edit.drag_to_move")}` : ""}
                                     </span>
                                     {interactiveCrop &&
                                         [
@@ -615,7 +620,11 @@ export function MediaPreview({
                         <div
                             onClick={(e) => e.stopPropagation()}
                             onPointerDown={(e) => e.stopPropagation()}
-                            className={`@container absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pt-6 pb-2.5 text-[#fff] ${
+                            className={`@container px-3 pb-2.5 text-[#fff] ${
+                                editing
+                                    ? "relative w-full pt-2"
+                                    : "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent pt-6"
+                            } ${
                                 isFullscreen && playing
                                     ? "opacity-0 transition-opacity hover:opacity-100 has-[:focus-visible]:opacity-100"
                                     : ""
@@ -766,29 +775,6 @@ export function MediaPreview({
                 </div>
             )}
 
-            {onTimeCapture && !isAudio && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 bg-white px-4 py-2 text-black dark:border-neutral-800 dark:bg-neutral-950 dark:text-white">
-                    <span className="text-xs opacity-75">Mark exact trim timestamps:</span>
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                onTimeCapture("start", element?.currentTime ?? 0)
-                            }
-                            className="rounded-lg bg-black px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-85 dark:bg-white dark:text-black"
-                        >
-                            Mark Start
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => onTimeCapture("end", element?.currentTime ?? 0)}
-                            className="rounded-lg border border-black px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-neutral-100 dark:border-white dark:text-white dark:hover:bg-neutral-900"
-                        >
-                            Mark End
-                        </button>
-                    </div>
-                </div>
-            )}
         </div>
     );
 }

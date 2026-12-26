@@ -14,6 +14,241 @@ export const LANG_OPTIONS: { code: Lang; label: string }[] = [
 ];
 
 const DICT: Record<string, Record<Lang, string>> = {
+    "studio.change": {
+        en: "Change video",
+        pt: "Trocar vídeo",
+        es: "Cambiar video",
+    },
+    "edit.pick_intro": {
+        en: "Choose a video to start.",
+        pt: "Escolha um vídeo para começar.",
+        es: "Elige un video para empezar.",
+    },
+    "edit.intro": {
+        en: "Choose the part, adjust the framing and save a new clip. The original does not change.",
+        pt: "Escolha o trecho, ajuste o enquadramento e salve um clipe novo. O original não muda.",
+        es: "Elige el fragmento, ajusta el encuadre y guarda un clip nuevo. El original no cambia.",
+    },
+    "edit.new_clip": {
+        en: "New clip",
+        pt: "Novo clipe",
+        es: "Nuevo clip",
+    },
+    "edit.framing": {
+        en: "Framing",
+        pt: "Enquadramento",
+        es: "Encuadre",
+    },
+    "edit.mark_start": {
+        en: "Start here",
+        pt: "Começar aqui",
+        es: "Empezar aquí",
+    },
+    "edit.mark_end": {
+        en: "End here",
+        pt: "Terminar aqui",
+        es: "Terminar aquí",
+    },
+    "edit.drag_to_move": {
+        en: "drag to move",
+        pt: "arraste para mover",
+        es: "arrastra para mover",
+    },
+    "edit.save": {
+        en: "Save clip of {t}",
+        pt: "Salvar clipe de {t}",
+        es: "Guardar clip de {t}",
+    },
+    "edit.save_clip": {
+        en: "Save clip",
+        pt: "Salvar clipe",
+        es: "Guardar clip",
+    },
+    "edit.saving": {
+        en: "Saving…",
+        pt: "Salvando…",
+        es: "Guardando…",
+    },
+    "split.marked": {
+        en: "{n} of {total} selected",
+        pt: "{n} de {total} marcadas",
+        es: "{n} de {total} marcadas",
+    },
+    "split.none": {
+        en: "Uncheck all",
+        pt: "Desmarcar todas",
+        es: "Desmarcar todas",
+    },
+    "split.all": {
+        en: "Check all",
+        pt: "Marcar todas",
+        es: "Marcar todas",
+    },
+    "split.part": {
+        en: "Part {n}",
+        pt: "Parte {n}",
+        es: "Parte {n}",
+    },
+    "split.gives": {
+        en: "makes {n} parts",
+        pt: "dá {n} partes",
+        es: "da {n} partes",
+    },
+    "split.new_clips": {
+        en: "New clips",
+        pt: "Novos clipes",
+        es: "Nuevos clips",
+    },
+    "split.new_list": {
+        en: "Clips just created",
+        pt: "Clipes recém-criados",
+        es: "Clips recién creados",
+    },
+    "split.preview": {
+        en: "Watch part {n}",
+        pt: "Ver a parte {n}",
+        es: "Ver la parte {n}",
+    },
+    "split.last_short": {
+        en: "The last part has {n} seconds",
+        pt: "A última parte tem {n} segundos",
+        es: "La última parte tiene {n} segundos",
+    },
+    "split.splitting": {
+        en: "Splitting…",
+        pt: "Cortando…",
+        es: "Dividiendo…",
+    },
+    "split.too_long": {
+        en: "This video is longer than 2 hours.",
+        pt: "Este vídeo tem mais de 2 horas.",
+        es: "Este video dura más de 2 horas.",
+    },
+    "dl.intro": {
+        en: "Paste the link. DoClip recognises the site and fills in the rest.",
+        pt: "Cole o link. O DoClip reconhece o site e já preenche o resto.",
+        es: "Pega el enlace. DoClip reconoce el sitio y rellena el resto.",
+    },
+    "dl.clear": {
+        en: "Clear",
+        pt: "Limpar",
+        es: "Limpiar",
+    },
+    "dl.also": {
+        en: "Also works with {sites}, for videos up to 2 hours",
+        pt: "Também funciona com {sites}, em vídeos de até 2 horas",
+        es: "También funciona con {sites}, en videos de hasta 2 horas",
+    },
+    "dl.works": {
+        en: "Works with {sites}, for videos up to 2 hours",
+        pt: "Funciona com {sites}, em vídeos de até 2 horas",
+        es: "Funciona con {sites}, en videos de hasta 2 horas",
+    },
+    "dl.unknown": {
+        en: "Link not recognised",
+        pt: "Link não reconhecido",
+        es: "Enlace no reconocido",
+    },
+    "dl.reading": {
+        en: "Reading the link…",
+        pt: "Lendo o link…",
+        es: "Leyendo el enlace…",
+    },
+    "dl.retry": {
+        en: "Try again",
+        pt: "Tentar de novo",
+        es: "Reintentar",
+    },
+    "dl.video": {
+        en: "MP4 video",
+        pt: "Vídeo MP4",
+        es: "Video MP4",
+    },
+    "dl.audio": {
+        en: "MP3 audio",
+        pt: "Áudio MP3",
+        es: "Audio MP3",
+    },
+    "dl.download_video": {
+        en: "Download video",
+        pt: "Baixar vídeo",
+        es: "Descargar video",
+    },
+    "dl.download_audio": {
+        en: "Download audio",
+        pt: "Baixar áudio",
+        es: "Descargar audio",
+    },
+    "dl.goes_to": {
+        en: "Goes to {path}",
+        pt: "Vai para {path}",
+        es: "Va a {path}",
+    },
+    "dl.progress": {
+        en: "Downloading {percent}%",
+        pt: "Baixando {percent}%",
+        es: "Descargando {percent}%",
+    },
+    "dl.none_recent": {
+        en: "Nothing downloaded yet.",
+        pt: "Nada baixado ainda.",
+        es: "Todavía no hay descargas.",
+    },
+    "dl.play": {
+        en: "Play {name}",
+        pt: "Tocar {name}",
+        es: "Reproducir {name}",
+    },
+    "dl.no_playlists": {
+        en: "Create a playlist in the library before downloading.",
+        pt: "Crie uma playlist na biblioteca antes de baixar.",
+        es: "Crea una playlist en la biblioteca antes de descargar.",
+    },
+    "dl.show_in_library": {
+        en: "Show in the library",
+        pt: "Ver na biblioteca",
+        es: "Ver en la biblioteca",
+    },
+    "cookies.on": {
+        en: "Cookies: in use",
+        pt: "Cookies: em uso",
+        es: "Cookies: en uso",
+    },
+    "cookies.auto": {
+        en: "Cookies: automatic",
+        pt: "Cookies: automático",
+        es: "Cookies: automático",
+    },
+    "cookies.help": {
+        en: "Export your reddit.com cookies to a file, or choose a browser. They are only used for Reddit links.",
+        pt: "Exporte os cookies do reddit.com para um arquivo, ou escolha um navegador. Eles só são usados em links do Reddit.",
+        es: "Exporta las cookies de reddit.com a un archivo, o elige un navegador. Solo se usan en enlaces de Reddit.",
+    },
+    "cookies.browser": {
+        en: "Browser",
+        pt: "Navegador",
+        es: "Navegador",
+    },
+    "cookies.none": {
+        en: "None",
+        pt: "Nenhum",
+        es: "Ninguno",
+    },
+    "cookies.file": {
+        en: "Cookies file",
+        pt: "Arquivo de cookies",
+        es: "Archivo de cookies",
+    },
+    "msg.cookies_saved": {
+        en: "Cookie settings saved.",
+        pt: "Configuração de cookies salva.",
+        es: "Configuración de cookies guardada.",
+    },
+    "msg.downloaded": {
+        en: "{name} saved ({size}).",
+        pt: "{name} salvo ({size}).",
+        es: "{name} guardado ({size}).",
+    },
     "lib.clips_shown": {
         en: "{n} of {total} clips",
         pt: "{n} de {total} clipes",
@@ -724,7 +959,6 @@ const DICT: Record<string, Record<Lang, string>> = {
     "shell.collapse": { en: "Collapse the menu", pt: "Recolher o menu", es: "Contraer el menú" },
     "shell.expand": { en: "Expand the menu", pt: "Expandir o menu", es: "Expandir el menú" },
     "shell.account": { en: "Account of {name}", pt: "Conta de {name}", es: "Cuenta de {name}" },
-    "dl.platforms": { en: "Site of the link", pt: "Site do link", es: "Sitio del enlace" },
     "nav.home": { en: "Home", pt: "Início", es: "Inicio" },
     "nav.library": { en: "Library", pt: "Biblioteca", es: "Biblioteca" },
     "nav.edit_video": { en: "Edit video", pt: "Editar vídeo", es: "Editar video" },
@@ -740,21 +974,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Spotify-style playlists from exports/ folders for .mp4 videos and .mp3 audios.",
         pt: "Playlists no estilo Spotify das pastas em exports/ para vídeos .mp4 e áudios .mp3.",
         es: "Listas estilo Spotify desde carpetas de exports/ para videos .mp4 y audios .mp3.",
-    },
-    "sub.download": {
-        en: "Download videos (.mp4 or .mp3, max 2 h) directly into your Vault.",
-        pt: "Baixe vídeos (.mp4 ou .mp3, máx. 2 h) diretamente para sua pasta Vault.",
-        es: "Descarga videos (.mp4 o .mp3, máx. 2 h) en tu carpeta Vault.",
-    },
-    "sub.edit_video": {
-        en: "Trim start/end timestamps and crop visually by dragging directly on the video preview.",
-        pt: "Corte início/fim e ajuste o crop visualmente arrastando o mouse direto no preview.",
-        es: "Recorta inicio/fin y ajusta el recorte visualmente arrastrando sobre la vista previa.",
-    },
-    "sub.split60": {
-        en: "Automatic 60-second splitting for Instagram Reels (1 click, max 2 h).",
-        pt: "Corte automático em blocos de 60 segundos para Instagram Reels (1 clique, máx. 2 h).",
-        es: "Corte automático en bloques de 60 segundos para Instagram Reels (1 clic, máx. 2 h).",
     },
     "sub.history": {
         en: "Audit log of folder creations, downloads, video edits, 60s splits, MP3 extractions, renames, and deletions.",
@@ -911,19 +1130,12 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Buscar por nombre / descripción del archivo...",
     },
     "vault.created_at": { en: "Created", pt: "Criado em", es: "Creado" },
-    "dl.link_label": { en: "Video Link * (required)", pt: "Link do Vídeo * (obrigatório)", es: "Enlace del Video * (obligatorio)" },
-    "dl.name_label": { en: "File Name", pt: "Nome do Arquivo", es: "Nombre del Archivo" },
-    "dl.name_tooltip": {
-        en: "Required (4–128 chars, without extension). Used as both title and disk filename; must be unique across all folders.",
-        pt: "Obrigatório (4–128 caracteres, sem extensão). Usado como título e nome do arquivo no disco; único em todas as pastas.",
-        es: "Obligatorio (4–128 caracteres, sin extensión). Usado como título y nombre de archivo en disco; único en todas las carpetas.",
-    },
     "dl.vault_label": { en: "Destination Folder", pt: "Pasta de Destino", es: "Carpeta de Destino" },
-    "dl.dest_label": { en: "Full path where the file will be saved:", pt: "Caminho completo onde o arquivo será salvo:", es: "Ruta completa donde se guardará el archivo:" },
-    "dl.recent": { en: "Recent downloads", pt: "Últimos downloads", es: "Descargas recientes" },
-    "dl.new_title": { en: "New download", pt: "Novo download", es: "Nueva descarga" },
-    "dl.history_title": { en: "History", pt: "Histórico", es: "Historial" },
-    "dl.download": { en: "Download", pt: "Baixar", es: "Descargar" },
+    "dl.recent": {
+        en: "Recently downloaded",
+        pt: "Baixados recentemente",
+        es: "Descargados recientemente",
+    },
     "report.title": {
         en: "Automatic error reports",
         pt: "Relatório automático de erros",
@@ -1015,10 +1227,6 @@ const DICT: Record<string, Record<Lang, string>> = {
     "accent.orange": { en: "Orange", pt: "Laranja", es: "Naranja" },
     "accent.mono": { en: "Black/white", pt: "Preto/branco", es: "Negro/blanco" },
     "accent.purple": { en: "Purple", pt: "Roxo", es: "Morado" },
-    "edit.visual_crop": { en: "Visual Crop (drag with mouse over video preview)", pt: "Crop Visual (arraste o mouse direto no preview do vídeo)", es: "Recorte Visual (arrastra el ratón sobre la vista previa)" },
-    "edit.clear_crop": { en: "Clear Crop", pt: "Limpar Crop", es: "Limpiar Recorte" },
-    "edit.apply": { en: "Apply Trim & Crop and Save", pt: "Aplicar Corte & Crop e Salvar", es: "Aplicar Corte y Recorte y Guardar" },
-    "split.run": { en: "Auto-Split into 60 Seconds (1 Click)", pt: "Cortar Automaticamente em 60 Segundos (1 Clique)", es: "Dividir Automáticamente en 60 Segundos (1 Clic)" },
     "cfg.lang_title": { en: "Language (i18n)", pt: "Idioma (i18n)", es: "Idioma (i18n)" },
     "cfg.delete_title": { en: "Allow deleting items in this session?", pt: "Deletar itens nessa sessão?", es: "¿Permitir eliminar elementos en esta sesión?" },
     "cfg.upgrade_title": { en: "Application Updates (Auto-upgrade)", pt: "Atualizações do aplicativo (Auto-upgrade)", es: "Actualizaciones (Auto-upgrade)" },
@@ -1219,11 +1427,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "PREVIEW · SEMPRE ATIVO",
         es: "VISTA PREVIA · SIEMPRE ACTIVA",
     },
-    "edit.steps": {
-        en: "1. Pick the video   2. Cut and frame   3. Export",
-        pt: "1. Escolha o vídeo   2. Corte e enquadre   3. Exporte",
-        es: "1. Elige el video   2. Corta y encuadra   3. Exporta",
-    },
     "split.intro": {
         en: "Split a long video into 1-minute parts for Reels, Shorts and TikTok",
         pt: "Divida um vídeo longo em partes de 1 minuto para Reels, Shorts e TikTok",
@@ -1259,11 +1462,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Todas",
         es: "Todas",
     },
-    "picker.selected": {
-        en: "Selected",
-        pt: "Selecionado",
-        es: "Seleccionado",
-    },
     "picker.only_long": {
         en: "Only videos longer than 1 minute",
         pt: "Só vídeos com mais de 1 minuto",
@@ -1278,16 +1476,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Local file",
         pt: "Arquivo local",
         es: "Archivo local",
-    },
-    "edit.export_title": {
-        en: "Export cut",
-        pt: "Exportar corte",
-        es: "Exportar corte",
-    },
-    "edit.format": {
-        en: "Format",
-        pt: "Formato",
-        es: "Formato",
     },
     "edit.format_original": {
         en: "Original",
@@ -1310,49 +1498,24 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Fin",
     },
     "edit.cut_duration": {
-        en: "Cut duration: {t}",
-        pt: "Duração do corte: {t}",
-        es: "Duración del corte: {t}",
-    },
-    "edit.name": {
-        en: "New video name",
-        pt: "Nome do novo vídeo",
-        es: "Nombre del nuevo video",
-    },
-    "edit.folder": {
-        en: "Save to folder",
-        pt: "Salvar na pasta",
-        es: "Guardar en la carpeta",
-    },
-    "edit.category": {
-        en: "Category",
-        pt: "Categoria",
-        es: "Categoría",
-    },
-    "edit.original_kept": {
-        en: "The original is not changed.",
-        pt: "O original não é alterado.",
-        es: "El original no se modifica.",
+        en: "Part: {t}",
+        pt: "Trecho: {t}",
+        es: "Fragmento: {t}",
     },
     "edit.preview_cut": {
-        en: "Preview only the selection",
-        pt: "Pré-visualizar só o trecho",
-        es: "Previsualizar solo el tramo",
+        en: "Watch only the part",
+        pt: "Ver só o trecho",
+        es: "Ver solo el fragmento",
     },
     "edit.pause_preview": {
         en: "Pause preview",
         pt: "Pausar pré-visualização",
         es: "Pausar previsualización",
     },
-    "edit.timeline": {
-        en: "Timeline",
-        pt: "Linha do tempo",
-        es: "Línea de tiempo",
-    },
     "edit.drag_hint": {
-        en: "Drag the handles to cut",
-        pt: "Arraste as alças para cortar",
-        es: "Arrastra los tiradores para cortar",
+        en: "Drag the handles to mark the part",
+        pt: "Arraste as alças para marcar o trecho",
+        es: "Arrastra los tiradores para marcar el fragmento",
     },
     "edit.trim_start": {
         en: "Cut start",
@@ -1375,39 +1538,14 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Guardado: {name}",
     },
     "split.parts_title": {
-        en: "Generated parts",
-        pt: "Partes geradas",
-        es: "Partes generadas",
-    },
-    "split.uncheck_hint": {
-        en: "Uncheck what you don't want to generate",
-        pt: "Desmarque o que não quiser gerar",
-        es: "Desmarca lo que no quieras generar",
-    },
-    "split.view": {
-        en: "View",
-        pt: "Ver",
-        es: "Ver",
+        en: "Choose the parts",
+        pt: "Escolha as partes",
+        es: "Elige las partes",
     },
     "split.include": {
-        en: "Generate part {n}",
-        pt: "Gerar a parte {n}",
-        es: "Generar la parte {n}",
-    },
-    "split.strip_title": {
-        en: "Where the video will be split",
-        pt: "Onde o vídeo será dividido",
-        es: "Dónde se dividirá el video",
-    },
-    "split.summary_even": {
-        en: "{n} parts of 60 s",
-        pt: "{n} partes de 60 s",
-        es: "{n} partes de 60 s",
-    },
-    "split.summary": {
-        en: "{n} parts: {full} of 60 s and the last one of {last} s",
-        pt: "{n} partes: {full} de 60 s e a última com {last} s",
-        es: "{n} partes: {full} de 60 s y la última de {last} s",
+        en: "Include part {n}",
+        pt: "Incluir a parte {n}",
+        es: "Incluir la parte {n}",
     },
     "split.base_name": {
         en: "Base name",
@@ -1415,34 +1553,29 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Nombre base",
     },
     "split.generate": {
-        en: "Generate {n} clips",
-        pt: "Gerar {n} clipes",
-        es: "Generar {n} clips",
+        en: "Create {n} clips",
+        pt: "Criar {n} clipes",
+        es: "Crear {n} clips",
     },
     "split.generate_one": {
-        en: "Generate 1 clip",
-        pt: "Gerar 1 clipe",
-        es: "Generar 1 clip",
-    },
-    "split.viewing": {
-        en: "Showing part {n}",
-        pt: "Mostrando a parte {n}",
-        es: "Mostrando la parte {n}",
+        en: "Create 1 clip",
+        pt: "Criar 1 clipe",
+        es: "Crear 1 clip",
     },
     "split.full_video": {
-        en: "Play full video",
-        pt: "Ver vídeo completo",
-        es: "Ver video completo",
+        en: "Watch the whole video",
+        pt: "Ver o vídeo inteiro",
+        es: "Ver el video completo",
     },
     "split.saved": {
-        en: "{n} clips saved to the vault",
-        pt: "{n} clipes salvos no Vault",
-        es: "{n} clips guardados en el Vault",
+        en: "{n} clips saved",
+        pt: "{n} clipes salvos",
+        es: "{n} clips guardados",
     },
     "split.pick_hint": {
-        en: "Pick a video longer than 1 minute (max 2 h).",
-        pt: "Escolha um vídeo com mais de 1 minuto (máx. 2 h).",
-        es: "Elige un video de más de 1 minuto (máx. 2 h).",
+        en: "Choose a video longer than 1 minute (up to 2 hours).",
+        pt: "Escolha um vídeo com mais de 1 minuto (até 2 horas).",
+        es: "Elige un video de más de 1 minuto (hasta 2 horas).",
     },
     "history.filter_title": {
         en: "Filter",

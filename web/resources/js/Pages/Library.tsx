@@ -91,15 +91,14 @@ function LinkBar({ lang }: { lang: Lang }): React.JSX.Element {
         event.preventDefault();
         const url = link.trim();
         if (!url) {
-            router.visit("/download/youtube");
+            router.visit("/download");
             return;
         }
-        const platform = detectPlatform(url);
-        if (!platform) {
+        if (!detectPlatform(url)) {
             setError(t(lang, "lib.link_unknown"));
             return;
         }
-        router.visit(`/download/${platform}?url=${encodeURIComponent(url)}`);
+        router.visit(`/download?url=${encodeURIComponent(url)}`);
     };
 
     return (

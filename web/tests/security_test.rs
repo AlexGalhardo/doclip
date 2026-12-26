@@ -460,3 +460,25 @@ async fn accounts_that_cannot_be_read_are_an_error_and_not_a_first_run() {
     assert_eq!(application.get("/login").await.status().as_u16(), 500);
     assert_eq!(login().await.status().as_u16(), 500);
 }
+
+#[tokio::test]
+async fn the_font_and_its_licence_are_served_before_signing_in() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    for (name, content_type) in [
+        ("inter-400.woff2", "font/woff2"),
+        ("inter-600.woff2", "font/woff2"),
+        ("inter-700.woff2", "font/woff2"),
+        ("Inter-OFL.txt", "text/plain; charset=utf-8"),
+    ] {
+        application
+            .get(format!("/fonts/{name}"))
+            .await
+            .assert_ok()
+            .assert_header("content-type", content_type);
+    }
+    application
+        .get("/fonts/..%2Flogo.png")
+        .await
+        .assert_status(404);
+}

@@ -12,6 +12,16 @@ const VARIANTS: Record<ButtonVariant, string> = {
     danger: "bg-danger-soft text-danger hover:brightness-110",
 };
 
+/** The look of a button, for links that act as one. */
+export function buttonClass(variant: ButtonVariant = "secondary", size: "md" | "sm" = "md"): string {
+    return cx(
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control font-semibold whitespace-nowrap",
+        size === "md" ? "h-button px-4 text-body" : "h-9 px-3 text-support",
+        "disabled:cursor-default disabled:bg-raised disabled:text-dim disabled:hover:brightness-100",
+        VARIANTS[variant]
+    );
+}
+
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
     variant?: ButtonVariant;
     icon?: LucideIcon;
@@ -31,13 +41,7 @@ export function Button({
         <button
             type="button"
             {...rest}
-            className={cx(
-                "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control font-semibold whitespace-nowrap",
-                size === "md" ? "h-button px-4 text-body" : "h-9 px-3 text-support",
-                "disabled:cursor-default disabled:bg-raised disabled:text-dim disabled:hover:brightness-100",
-                VARIANTS[variant],
-                className
-            )}
+            className={cx(buttonClass(variant, size), className)}
         >
             {Icon && <Icon aria-hidden="true" className="size-[1.2em] shrink-0" />}
             {children}

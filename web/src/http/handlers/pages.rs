@@ -24,6 +24,26 @@ const APP_CSS: &[u8] = include_bytes!("../../../public/build/assets/app.css");
 const LOGO_SVG: &[u8] = include_bytes!("../../../public/logo.svg");
 const LOGO_PNG: &[u8] = include_bytes!("../../../public/logo.png");
 
+/// Inter (SIL Open Font License), cut to Latin, with the licence that has to travel with it.
+const FONTS: [(&str, &[u8]); 4] = [
+    (
+        "inter-400.woff2",
+        include_bytes!("../../../public/fonts/inter-400.woff2"),
+    ),
+    (
+        "inter-600.woff2",
+        include_bytes!("../../../public/fonts/inter-600.woff2"),
+    ),
+    (
+        "inter-700.woff2",
+        include_bytes!("../../../public/fonts/inter-700.woff2"),
+    ),
+    (
+        "Inter-OFL.txt",
+        include_bytes!("../../../public/fonts/Inter-OFL.txt"),
+    ),
+];
+
 fn require_auth(request: &Request) -> Option<AuthSession> {
     request.session().ok().and_then(signed_in)
 }
@@ -66,6 +86,18 @@ pub async fn logo_svg() -> Response {
 
 pub async fn logo_png() -> Response {
     static_bytes_response(LOGO_PNG, "image/png")
+}
+
+pub async fn font(Params(name): Params<String>) -> Response {
+    let Some((file, bytes)) = FONTS.iter().find(|(file, _)| *file == name) else {
+        return Response::new("Not found.").with_status(StatusCode::NOT_FOUND);
+    };
+    let content_type = if file.ends_with(".woff2") {
+        "font/woff2"
+    } else {
+        "text/plain; charset=utf-8"
+    };
+    static_bytes_response(bytes, content_type)
 }
 
 pub async fn root(request: Request) -> Response {
@@ -294,31 +326,34 @@ pub async fn library_page(request: Request) -> laravel::Result<Response> {
     .into_response())
 }
 
-pub async fn download_page(
-    Params(platform_raw): Params<String>,
-    request: Request,
-) -> laravel::Result<Response> {
+/// The former page of each site, kept for saved links: one page now tells the site from the link.
+pub async fn download_platform_page(request: Request) -> Response {
+    let target = match request.uri().query() {
+        Some(query) => format!("/download?{query}"),
+        None => "/download".to_string(),
+    };
+    Redirect::to(&target).into_response()
+}
+
+pub async fn download_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
         return Ok(Redirect::to("/login").into_response());
     }
-    let platform = platform_raw
-        .parse::<MediaPlatform>()
-        .unwrap_or(MediaPlatform::YouTube);
     let snap = library().await?;
-    let slug = platform.as_str();
     let recent_assets: Vec<_> = snap
         .assets
         .into_iter()
-        .filter(|a| a.platform.eq_ignore_ascii_case(slug))
+        .filter(|asset| {
+            MediaPlatform::download_platforms()
+                .iter()
+                .any(|platform| asset.platform.eq_ignore_ascii_case(platform.as_str()))
+        })
         .take(25)
         .collect();
 
     Ok(inertia::render(
         "Download",
         props! {
-            platform => slug,
-            platform_label => platform.display_name(),
-            placeholder => platform.url_placeholder(),
             vaults => snap.vaults,
             categories => snap.categories,
             recent_assets => recent_assets,

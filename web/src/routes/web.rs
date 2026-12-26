@@ -9,6 +9,7 @@ pub fn routes(route: &mut Router) {
     route.get("/logo.svg", pages::logo_svg);
     route.get("/logo.png", pages::logo_png);
     route.get("/favicon.ico", pages::logo_png);
+    route.get("/fonts/{name}", pages::font);
     route.middleware(RequireSession).group(|files| {
         files.get("/media/{id}", pages::stream_media);
         files.get("/thumb/{id}", pages::stream_thumb);
@@ -35,7 +36,8 @@ pub fn routes(route: &mut Router) {
 
     route.get("/vault", pages::vault_page);
     route.get("/biblioteca", pages::library_page);
-    route.get("/download/{platform}", pages::download_page);
+    route.get("/download", pages::download_page);
+    route.get("/download/{platform}", pages::download_platform_page);
     route.get("/edit-video", pages::edit_video_page);
     route.get("/split-60s", pages::split60_page);
     route.get("/historico", pages::history_page);

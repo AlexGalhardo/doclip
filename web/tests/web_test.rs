@@ -205,6 +205,48 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .await;
     bad_dl.assert_unprocessable();
 
+    // Without a named site the link tells it, and a link of no supported site is refused
+    for route in [
+        "/api/v1/downloads",
+        "/api/v1/downloads/start",
+        "/api/v1/downloads/probe",
+    ] {
+        application
+            .post(route)
+            .with_session(&session)
+            .json(json!({
+                "url": "https://example.com/watch?v=1",
+                "custom_name": "teste",
+                "format": "mp4",
+                "vault_id": valid_vault_id
+            }))
+            .await
+            .assert_unprocessable();
+    }
+    let known_site = application
+        .post("/api/v1/downloads")
+        .with_session(&session)
+        .json(json!({
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "custom_name": "   ",
+            "vault_id": valid_vault_id
+        }))
+        .await;
+    known_site.assert_unprocessable();
+    assert!(
+        !known_site.json().to_string().contains("YouTube"),
+        "the site was recognised, so only the name is refused: {}",
+        known_site.json()
+    );
+
+    // Saved links to the page of each site lead to the single download page, query and all
+    application
+        .get("/download/tiktok?url=https%3A%2F%2Fexample.com")
+        .with_session(&session)
+        .await
+        .assert_redirect()
+        .assert_header("location", "/download?url=https%3A%2F%2Fexample.com");
+
     // 6. Rejects empty custom_name (filename is mandatory)
     let missing_name = application
         .post("/api/v1/downloads")

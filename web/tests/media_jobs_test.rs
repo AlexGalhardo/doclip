@@ -327,7 +327,7 @@ async fn a_library_that_cannot_be_read_is_an_error_and_not_an_empty_library() {
         .expect("break the library");
     for page in [
         "/biblioteca",
-        "/download/youtube",
+        "/download",
         "/edit-video",
         "/split-60s",
         "/historico",

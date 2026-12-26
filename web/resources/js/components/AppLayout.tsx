@@ -266,7 +266,7 @@ export function AppLayout({
 
     const main: { id: NavId; label: string; href: string; icon: LucideIcon }[] = [
         { id: "library", label: t(lang, "nav.library"), href: "/biblioteca", icon: Library },
-        { id: "download", label: t(lang, "nav.download"), href: "/download/youtube", icon: Download },
+        { id: "download", label: t(lang, "nav.download"), href: "/download", icon: Download },
         { id: "edit", label: t(lang, "nav.edit_video"), href: "/edit-video", icon: Scissors },
         { id: "split60", label: t(lang, "nav.split60"), href: "/split-60s", icon: Timer },
         { id: "history", label: t(lang, "nav.history"), href: "/historico", icon: History },

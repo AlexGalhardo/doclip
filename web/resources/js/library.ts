@@ -48,6 +48,14 @@ export function matchingClips(
 
 export type DownloadPlatform = "youtube" | "x" | "reddit" | "instagram" | "tiktok";
 
+export const PLATFORM_NAMES: Record<DownloadPlatform, string> = {
+    youtube: "YouTube",
+    x: "X",
+    reddit: "Reddit",
+    instagram: "Instagram",
+    tiktok: "TikTok",
+};
+
 const PLATFORM_HOSTS: Record<DownloadPlatform, { exact: string[]; suffix: string[] }> = {
     youtube: {
         exact: ["youtu.be", "youtube.com", "youtube-nocookie.com"],
@@ -93,17 +101,8 @@ export function qualityOf(asset: Pick<MediaAsset, "format" | "width" | "height">
 
 /** Label key of where a clip came from, or the name of the site it was downloaded from. */
 export function originOf(platform: string): { key: string } | { name: string } {
+    if (platform in PLATFORM_NAMES) return { name: PLATFORM_NAMES[platform as DownloadPlatform] };
     switch (platform) {
-        case "youtube":
-            return { name: "YouTube" };
-        case "x":
-            return { name: "X" };
-        case "reddit":
-            return { name: "Reddit" };
-        case "instagram":
-            return { name: "Instagram" };
-        case "tiktok":
-            return { name: "TikTok" };
         case "edited":
             return { key: "origin.edit" };
         case "split60":
