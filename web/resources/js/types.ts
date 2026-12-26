@@ -287,7 +287,7 @@ export function subscribeToasts(fn: (items: ToastItem[]) => void): () => void {
     };
 }
 
-// Session-only deletion guard (always starts false on every new session / page reload).
+// Session-only deletion guard (starts false on every page load, sign-out and visit to the login page).
 let _sessionDeleteEnabled = false;
 const _sessionDeleteListeners = new Set<(enabled: boolean) => void>();
 

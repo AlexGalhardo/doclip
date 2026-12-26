@@ -20,6 +20,7 @@ import {
     USERNAME_MIN_LEN,
     evaluatePasswordStrength,
     sanitizeUsernameInput,
+    setSessionDeleteEnabled,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { useAccent } from "../accent";
@@ -80,6 +81,9 @@ export default function Login({
     const [copiedCodes, setCopiedCodes] = useState(false);
     const [localError, setLocalError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
+
+    // Also reached without a logout, when the server session expired.
+    useEffect(() => setSessionDeleteEnabled(false), []);
 
     useEffect(() => {
         if (two_factor_required) {
