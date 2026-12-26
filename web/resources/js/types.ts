@@ -50,6 +50,13 @@ export function keepSelectedId(
     return kept ?? 0;
 }
 
+export function findById<T extends { id: number }>(
+    items: readonly T[],
+    id: number | null
+): T | null {
+    return items.find((item) => item.id === id) ?? null;
+}
+
 export interface HistoryEntry {
     id: number;
     action: string;

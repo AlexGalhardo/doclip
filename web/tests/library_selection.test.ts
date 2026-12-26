@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { keepSelectedId } from "../resources/js/types";
+import { findById, keepSelectedId } from "../resources/js/types";
 
 const list = (...ids: number[]) => ids.map((id) => ({ id }));
 
@@ -16,5 +16,19 @@ describe("selection after a reload", () => {
 
     test("selects nothing in an empty list", () => {
         expect(keepSelectedId([], 2)).toBe(0);
+    });
+});
+
+describe("item shown in the detail panel", () => {
+    test("follows the current data", () => {
+        const before = [{ id: 1, title: "old" }];
+        const after = [{ id: 1, title: "new" }];
+        expect(findById(before, 1)?.title).toBe("old");
+        expect(findById(after, 1)?.title).toBe("new");
+    });
+
+    test("is empty when the item left the library", () => {
+        expect(findById(list(1), 2)).toBeNull();
+        expect(findById(list(1), null)).toBeNull();
     });
 });
