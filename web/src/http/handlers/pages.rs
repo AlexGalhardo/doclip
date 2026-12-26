@@ -405,6 +405,8 @@ pub async fn history_page(request: Request) -> laravel::Result<Response> {
         props! {
             entries => entries,
             assets => snap.assets,
+            vaults => snap.vaults,
+            categories => snap.categories,
         },
     )
     .into_response())

@@ -16,25 +16,21 @@ import {
     X,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
-import { ClipDialog, UploadDialog, saveClip } from "../components/library/ClipDialogs";
+import { UploadDialog } from "../components/library/ClipDialogs";
 import { ClipPanel } from "../components/library/ClipPanel";
 import { ClipTable } from "../components/library/ClipTable";
-import {
-    ConfirmDelete,
-    DeleteCategoryDialog,
-    DeletePlaylistDialog,
-} from "../components/library/DeleteDialogs";
+import { DeleteCategoryDialog, DeletePlaylistDialog } from "../components/library/DeleteDialogs";
 import { EditCategoryDialog, EditPlaylistDialog } from "../components/library/EditDialogs";
 import { NewCategoryDialog, NewPlaylistDialog } from "../components/library/NewDialogs";
 import { PlaylistRail } from "../components/library/PlaylistRail";
-import type { ClipActions } from "../components/library/clipMenu";
+import { useClipActions } from "../components/library/useClipActions";
 import { clipCountText, copyText } from "../components/library/text";
 import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
 import { Menu, MenuItem } from "../components/ui/Menu";
 import { Panel } from "../components/ui/Panel";
 import { Segmented } from "../components/ui/Segmented";
-import { AssetReply, CompressReply, MovedReply, apiJson, jsonBody, showError } from "../api";
+import { CompressReply, MovedReply, apiJson, jsonBody, showError } from "../api";
 import type { PendingDelete } from "../deletion";
 import { Lang, normalizeLang, t } from "../i18n";
 import {
@@ -60,9 +56,7 @@ import {
     VaultFolder,
     findById,
     formatBytes,
-    getSessionDeleteEnabled,
     pushToast,
-    subscribeSessionDelete,
     vaultLinkOf,
 } from "../types";
 
@@ -76,8 +70,6 @@ type OpenDialog =
     | { kind: "upload" }
     | { kind: "new-playlist" }
     | { kind: "new-category" }
-    | { kind: "clip"; asset: MediaAsset }
-    | { kind: "delete-clip"; asset: MediaAsset }
     // The item is fixed when the dialog opens; its data follows the library.
     | { kind: "edit-playlist" | "delete-playlist"; id: number }
     | { kind: "edit-category" | "delete-category"; id: number };
@@ -137,7 +129,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
     const [format, setFormat] = useState<FormatFilter>("all");
     const [search, setSearch] = useState("");
-    const [canDelete, setCanDelete] = useState<boolean>(getSessionDeleteEnabled());
     const [dialog, setDialog] = useState<OpenDialog | null>(null);
     const [compressing, setCompressing] = useState(false);
     const closeDialog = () => setDialog(null);
@@ -155,8 +146,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         const next = assets.find((a) => a.id === session.track?.assetId);
         if (next) setActiveId(next.id);
     }
-
-    useEffect(() => subscribeSessionDelete(setCanDelete), []);
 
     // A reload brings new props under the same URL: applying the link again would undo what the
     // user filtered or selected since then.
@@ -216,44 +205,18 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         play(clips[current < 0 ? 0 : (current + delta + clips.length) % clips.length]);
     };
 
+    const { actions, move, savingMp3, canDelete, dialogs } = useClipActions({
+        lang,
+        vaults,
+        categories,
+        play,
+        onRemoved: (asset) => setActiveId((id) => (id === asset.id ? null : id)),
+    });
+
     const playingHere = playing && clips.some((a) => a.id === session.track?.assetId);
     const playAll = () => {
         if (playingHere && session.element) togglePlay(session.element);
         else if (clips[0]) play(clips[0]);
-    };
-
-    const saveMp3 = async (asset: MediaAsset) => {
-        try {
-            const data = await apiJson<AssetReply>(`/api/v1/assets/${asset.id}/extract-mp3`, {
-                method: "POST",
-            });
-            const name = data.asset?.file_name ?? `${asset.title}.mp3`;
-            pushToast("success", t(lang, "msg.mp3_saved").replace("{name}", () => name));
-            router.reload();
-        } catch (error) {
-            showError(lang, error);
-        }
-    };
-
-    const move = async (asset: MediaAsset, vaultId: number, categoryId: number | null) => {
-        try {
-            await saveClip(asset, { title: asset.title, vaultId, categoryId });
-            pushToast("success", t(lang, "msg.clip_saved"));
-            router.reload();
-        } catch (error) {
-            showError(lang, error);
-        }
-    };
-
-    const deleteClip = async (asset: MediaAsset) => {
-        try {
-            await apiJson(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
-            if (activeId === asset.id) setActiveId(null);
-            pushToast("success", t(lang, "msg.clip_deleted"));
-            router.reload();
-        } catch (error) {
-            showError(lang, error);
-        }
     };
 
     const deletePlaylist = async ({ id, target, removeDiskFiles }: PendingDelete) => {
@@ -329,14 +292,6 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         } finally {
             setCompressing(false);
         }
-    };
-
-    const actions: ClipActions = {
-        play,
-        rename: (asset) => setDialog({ kind: "clip", asset }),
-        saveMp3: (asset) => void saveMp3(asset),
-        copyPath: (asset) => void copyText(lang, asset.file_path, t(lang, "msg.path_copied")),
-        remove: canDelete ? (asset) => setDialog({ kind: "delete-clip", asset }) : undefined,
     };
 
     const editPlaylist = (vault: VaultFolder) =>
@@ -569,6 +524,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                         vaults={vaults}
                         categories={categories}
                         actions={actions}
+                        savingMp3={savingMp3}
                         onStep={step}
                         onMoveVault={(asset, vaultId) =>
                             void move(asset, vaultId, asset.category_id)
@@ -599,25 +555,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             {dialog?.kind === "new-category" && (
                 <NewCategoryDialog lang={lang} categories={categories} onClose={closeDialog} />
             )}
-            {dialog?.kind === "clip" && (
-                <ClipDialog
-                    lang={lang}
-                    asset={dialog.asset}
-                    vaults={vaults}
-                    categories={categories}
-                    onClose={closeDialog}
-                />
-            )}
-            {dialog?.kind === "delete-clip" && (
-                <ConfirmDelete
-                    lang={lang}
-                    title={t(lang, "delete.clip_title").replace("{name}", () => dialog.asset.title)}
-                    summary={[dialog.asset.file_path, t(lang, "lib.delete_clip_summary")]}
-                    confirmLabel={t(lang, "lib.delete_clip")}
-                    onConfirm={() => deleteClip(dialog.asset)}
-                    onClose={closeDialog}
-                />
-            )}
+            {dialogs}
             {dialog?.kind === "edit-playlist" && dialogVault && (
                 <EditPlaylistDialog
                     lang={lang}

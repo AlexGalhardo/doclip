@@ -14,6 +14,346 @@ export const LANG_OPTIONS: { code: Lang; label: string }[] = [
 ];
 
 const DICT: Record<string, Record<Lang, string>> = {
+    "cfg.index": {
+        en: "Sections of the settings",
+        pt: "Seções das configurações",
+        es: "Secciones de los ajustes",
+    },
+    "cfg.account": {
+        en: "Account and security",
+        pt: "Conta e segurança",
+        es: "Cuenta y seguridad",
+    },
+    "cfg.folders": {
+        en: "Folders and tools",
+        pt: "Pastas e ferramentas",
+        es: "Carpetas y herramientas",
+    },
+    "cfg.updates": {
+        en: "Updates",
+        pt: "Atualizações",
+        es: "Actualizaciones",
+    },
+    "cfg.signed_in_as": {
+        en: "Signed in as {name}",
+        pt: "Conectado como {name}",
+        es: "Conectado como {name}",
+    },
+    "cfg.theme": {
+        en: "Theme",
+        pt: "Tema",
+        es: "Tema",
+    },
+    "cfg.theme_hint": {
+        en: "Also in the menu with your name",
+        pt: "Também dá para trocar pelo menu do seu nome",
+        es: "También está en el menú de tu nombre",
+    },
+    "cfg.dark": {
+        en: "Dark",
+        pt: "Escuro",
+        es: "Oscuro",
+    },
+    "cfg.light": {
+        en: "Light",
+        pt: "Claro",
+        es: "Claro",
+    },
+    "cfg.text_size": {
+        en: "Text size",
+        pt: "Tamanho do texto",
+        es: "Tamaño del texto",
+    },
+    "cfg.text_size_hint": {
+        en: "DoClip already fits your screen ({screen})",
+        pt: "O DoClip já se ajusta à sua tela ({screen})",
+        es: "DoClip ya se adapta a tu pantalla ({screen})",
+    },
+    "cfg.lang_hint": {
+        en: "For the whole app",
+        pt: "Vale para o app inteiro",
+        es: "Para toda la aplicación",
+    },
+    "cfg.fullscreen": {
+        en: "Full screen",
+        pt: "Tela cheia",
+        es: "Pantalla completa",
+    },
+    "cfg.fullscreen_hint": {
+        en: "DoClip takes the whole screen",
+        pt: "O DoClip ocupa a tela toda",
+        es: "DoClip ocupa toda la pantalla",
+    },
+    "cfg.2fa_on_hint": {
+        en: "On. A code from your phone is asked when you sign in",
+        pt: "Ligada. Um código do celular é pedido ao entrar",
+        es: "Activada. Al entrar se pide un código del móvil",
+    },
+    "cfg.2fa_off_hint": {
+        en: "Off. Ask for a code from your phone when signing in",
+        pt: "Desligada. Peça um código do celular ao entrar",
+        es: "Desactivada. Pide un código del móvil al entrar",
+    },
+    "cfg.2fa_copy_key": {
+        en: "Copy the key",
+        pt: "Copiar a chave",
+        es: "Copiar la clave",
+    },
+    "cfg.delete_hint": {
+        en: "Locks again when you sign out or reload",
+        pt: "Volta a ficar bloqueado ao sair ou recarregar",
+        es: "Se bloquea de nuevo al salir o recargar",
+    },
+    "cfg.clips_folder": {
+        en: "Folder of your clips",
+        pt: "Pasta dos clipes",
+        es: "Carpeta de los clips",
+    },
+    "cfg.uploads_folder": {
+        en: "Folder of sent files",
+        pt: "Pasta dos arquivos enviados",
+        es: "Carpeta de los archivos enviados",
+    },
+    "cfg.library_file": {
+        en: "Library file",
+        pt: "Arquivo da biblioteca",
+        es: "Archivo de la biblioteca",
+    },
+    "cfg.check_again": {
+        en: "Check again",
+        pt: "Verificar",
+        es: "Comprobar",
+    },
+    "cfg.tool_ready": {
+        en: "Found",
+        pt: "Encontrado",
+        es: "Encontrado",
+    },
+    "cfg.tool_missing": {
+        en: "Missing",
+        pt: "Faltando",
+        es: "Falta",
+    },
+    "cfg.tool_missing_hint": {
+        en: "Not found on this computer",
+        pt: "Não encontrado neste computador",
+        es: "No se encontró en este equipo",
+    },
+    "cfg.install": {
+        en: "Install",
+        pt: "Instalar",
+        es: "Instalar",
+    },
+    "cfg.installing": {
+        en: "Installing…",
+        pt: "Instalando…",
+        es: "Instalando…",
+    },
+    "cfg.auto_upgrade": {
+        en: "Automatic updates",
+        pt: "Atualizações automáticas",
+        es: "Actualizaciones automáticas",
+    },
+    "cfg.auto_upgrade_hint": {
+        en: "Looks for a new version when you sign in and every hour",
+        pt: "Procura uma versão nova ao entrar e a cada hora",
+        es: "Busca una versión nueva al entrar y cada hora",
+    },
+    "cfg.version": {
+        en: "Version {version}",
+        pt: "Versão {version}",
+        es: "Versión {version}",
+    },
+    "cfg.check_updates": {
+        en: "Check now",
+        pt: "Procurar",
+        es: "Buscar",
+    },
+    "report.send": {
+        en: "Send error reports",
+        pt: "Enviar relatórios de erro",
+        es: "Enviar informes de error",
+    },
+    "msg.delete_on": {
+        en: "You can delete clips until you sign out or reload.",
+        pt: "Você pode apagar clipes até sair ou recarregar.",
+        es: "Puedes eliminar clips hasta salir o recargar.",
+    },
+    "msg.delete_off": {
+        en: "Deleting is locked again.",
+        pt: "Apagar está bloqueado de novo.",
+        es: "Eliminar vuelve a estar bloqueado.",
+    },
+    "msg.fullscreen_blocked": {
+        en: "The browser did not allow full screen.",
+        pt: "O navegador não permitiu a tela cheia.",
+        es: "El navegador no permitió la pantalla completa.",
+    },
+    "msg.ytdlp_installed": {
+        en: "yt-dlp installed.",
+        pt: "yt-dlp instalado.",
+        es: "yt-dlp instalado.",
+    },
+    "msg.up_to_date": {
+        en: "You have the newest version ({version}).",
+        pt: "Você está na versão mais nova ({version}).",
+        es: "Tienes la versión más reciente ({version}).",
+    },
+    "msg.key_copied": {
+        en: "Key copied.",
+        pt: "Chave copiada.",
+        es: "Clave copiada.",
+    },
+    "history.f_organisation": {
+        en: "Organisation",
+        pt: "Organização",
+        es: "Organización",
+    },
+    "history.more": {
+        en: "More actions for {name}",
+        pt: "Mais ações para {name}",
+        es: "Más acciones para {name}",
+    },
+    "history.from_site": {
+        en: "Downloaded from {site}",
+        pt: "Baixado do {site}",
+        es: "Descargado de {site}",
+    },
+    "history.r_download": {
+        en: "Downloaded",
+        pt: "Baixado",
+        es: "Descargado",
+    },
+    "history.r_cut": {
+        en: "Cut of {time}",
+        pt: "Corte de {time}",
+        es: "Corte de {time}",
+    },
+    "history.r_edit": {
+        en: "Edited video",
+        pt: "Vídeo editado",
+        es: "Video editado",
+    },
+    "history.r_split": {
+        en: "60-second part",
+        pt: "Parte de 60 segundos",
+        es: "Parte de 60 segundos",
+    },
+    "history.r_audio": {
+        en: "MP3 audio",
+        pt: "Áudio MP3",
+        es: "Audio MP3",
+    },
+    "history.r_upload": {
+        en: "Sent from your computer",
+        pt: "Enviado do computador",
+        es: "Enviado desde el equipo",
+    },
+    "history.gone_short": {
+        en: "no longer in the library",
+        pt: "não está mais na biblioteca",
+        es: "ya no está en la biblioteca",
+    },
+    "history.e_vault_created": {
+        en: "Playlist {name} created",
+        pt: "Playlist {name} criada",
+        es: "Playlist {name} creada",
+    },
+    "history.e_vault_created_many": {
+        en: "{n} playlists created: {names}",
+        pt: "{n} playlists criadas: {names}",
+        es: "{n} playlists creadas: {names}",
+    },
+    "history.e_vault_updated": {
+        en: "Playlist {name} changed",
+        pt: "Playlist {name} alterada",
+        es: "Playlist {name} modificada",
+    },
+    "history.e_vault_deleted": {
+        en: "Playlist {name} deleted",
+        pt: "Playlist {name} apagada",
+        es: "Playlist {name} eliminada",
+    },
+    "history.e_vault_cover_updated": {
+        en: "New cover for the playlist {name}",
+        pt: "Nova capa na playlist {name}",
+        es: "Nueva portada en la playlist {name}",
+    },
+    "history.e_vault_cover_removed": {
+        en: "Cover of the playlist {name} removed",
+        pt: "Capa da playlist {name} removida",
+        es: "Portada de la playlist {name} quitada",
+    },
+    "history.e_vault_assets_moved": {
+        en: "Clips moved out of the playlist {name}",
+        pt: "Clipes saíram da playlist {name}",
+        es: "Los clips salieron de la playlist {name}",
+    },
+    "history.e_category_created": {
+        en: "Category {name} created",
+        pt: "Categoria {name} criada",
+        es: "Categoría {name} creada",
+    },
+    "history.e_category_created_many": {
+        en: "{n} categories created: {names}",
+        pt: "{n} categorias criadas: {names}",
+        es: "{n} categorías creadas: {names}",
+    },
+    "history.e_category_updated": {
+        en: "Category {name} changed",
+        pt: "Categoria {name} alterada",
+        es: "Categoría {name} modificada",
+    },
+    "history.e_category_deleted": {
+        en: "Category {name} deleted",
+        pt: "Categoria {name} apagada",
+        es: "Categoría {name} eliminada",
+    },
+    "history.e_category_assets_moved": {
+        en: "Clips moved out of the category {name}",
+        pt: "Clipes saíram da categoria {name}",
+        es: "Los clips salieron de la categoría {name}",
+    },
+    "history.e_asset_moved": {
+        en: "{name} went to the playlist {playlist}",
+        pt: "{name} foi para a playlist {playlist}",
+        es: "{name} pasó a la playlist {playlist}",
+    },
+    "history.e_asset_renamed": {
+        en: "A clip was renamed to {name}",
+        pt: "Um clipe passou a se chamar {name}",
+        es: "Un clip pasó a llamarse {name}",
+    },
+    "history.e_asset_deleted": {
+        en: "{name} deleted",
+        pt: "{name} apagado",
+        es: "{name} eliminado",
+    },
+    "history.e_media_compressed": {
+        en: "{name} made smaller",
+        pt: "{name} ficou menor",
+        es: "{name} quedó más pequeño",
+    },
+    "history.e_user_registered": {
+        en: "Account {name} created",
+        pt: "Conta {name} criada",
+        es: "Cuenta {name} creada",
+    },
+    "history.e_password_reset_backup_code": {
+        en: "Password of {name} changed with a backup code",
+        pt: "Senha de {name} trocada com um código reserva",
+        es: "Contraseña de {name} cambiada con un código de respaldo",
+    },
+    "history.e_totp_enabled": {
+        en: "Two-step sign-in turned on for {name}",
+        pt: "Verificação em duas etapas ligada para {name}",
+        es: "Verificación en dos pasos activada para {name}",
+    },
+    "history.e_totp_disabled": {
+        en: "Two-step sign-in turned off for {name}",
+        pt: "Verificação em duas etapas desligada para {name}",
+        es: "Verificación en dos pasos desactivada para {name}",
+    },
     "studio.change": {
         en: "Change video",
         pt: "Trocar vídeo",
@@ -220,9 +560,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Cookies: automático",
     },
     "cookies.help": {
-        en: "Export your reddit.com cookies to a file, or choose a browser. They are only used for Reddit links.",
-        pt: "Exporte os cookies do reddit.com para um arquivo, ou escolha um navegador. Eles só são usados em links do Reddit.",
-        es: "Exporta las cookies de reddit.com a un archivo, o elige un navegador. Solo se usan en enlaces de Reddit.",
+        en: "Reddit refuses some videos to visitors. Choose the browser where you are signed in to reddit.com, or give the file of its cookies, exported with the extension “Get cookies.txt LOCALLY”. They are only used for Reddit links.",
+        pt: "O Reddit recusa alguns vídeos a visitantes. Escolha o navegador em que você entrou no reddit.com, ou informe o arquivo de cookies, exportado com a extensão “Get cookies.txt LOCALLY”. Eles só são usados em links do Reddit.",
+        es: "Reddit niega algunos videos a los visitantes. Elige el navegador donde entraste en reddit.com, o indica el archivo de cookies, exportado con la extensión “Get cookies.txt LOCALLY”. Solo se usan en enlaces de Reddit.",
     },
     "cookies.browser": {
         en: "Browser",
@@ -980,11 +1320,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Registro completo de criação de pastas, downloads, edições, cortes de 60s, extrações MP3, renomeações e exclusões.",
         es: "Registro completo de carpetas, descargas, ediciones, cortes de 60s, extracciones MP3 y eliminaciones.",
     },
-    "sub.settings": {
-        en: "Language, session delete guard, auto-upgrade, zoom, fullscreen, default folders and tools.",
-        pt: "Idioma, proteção de exclusão, auto-atualização, zoom, tela cheia, pastas padrão e ferramentas.",
-        es: "Idioma, protección contra borrado, auto-actualización, zoom, pantalla completa y carpetas.",
-    },
     "login.username": { en: "Username", pt: "Usuário", es: "Usuario" },
     "login.password": { en: "Password", pt: "Senha", es: "Contraseña" },
     "login.submit": { en: "Sign In", pt: "Entrar", es: "Entrar" },
@@ -1024,14 +1359,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Volver al Login",
     },
     "cfg.2fa_title": {
-        en: "Two-Factor Authentication (2FA — Optional, 100% Offline)",
-        pt: "Autenticação em 2 Etapas (2FA — Opcional, 100% Offline)",
-        es: "Autenticación en 2 Pasos (2FA — Opcional, 100% Offline)",
-    },
-    "cfg.2fa_desc": {
-        en: "Optional extra security for your signed-in account (disabled by default). Works 100% offline with Google Authenticator, Aegis, or Authy.",
-        pt: "Segurança extra opcional para sua conta logada (desativada por padrão). Funciona 100% offline com Google Authenticator, Aegis ou Authy.",
-        es: "Seguridad adicional opcional para tu cuenta iniciada (desactivada por defecto). Funciona 100% sin conexión con Google Authenticator, Aegis o Authy.",
+        en: "Two-step sign-in",
+        pt: "Verificação em duas etapas",
+        es: "Verificación en dos pasos",
     },
     "cfg.2fa_enabled": {
         en: "Enabled (Google Authenticator)",
@@ -1078,7 +1408,6 @@ const DICT: Record<string, Record<Lang, string>> = {
     "btn.create_category": { en: "Create Category", pt: "Criar Categoria", es: "Crear Categoría" },
     "vault.col_folders": { en: "Folders", pt: "Pastas", es: "Carpetas" },
     "vault.col_assets": { en: "Assets", pt: "Assets", es: "Archivos" },
-    "vault.col_preview": { en: "Preview", pt: "Preview", es: "Vista Previa" },
     "cat.modal_title": { en: "Create Category", pt: "Criar Categoria", es: "Crear Categoría" },
     "cat.hint": {
         en: "UPPERCASE letters and numbers only, no special characters, max 20 categories.",
@@ -1104,10 +1433,7 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Eliminar",
     },
     "btn.copy_path": { en: "Copy Path", pt: "Copiar Caminho", es: "Copiar Ruta" },
-    "btn.open_folder": { en: "Open Folder", pt: "Abrir Pasta", es: "Abrir Carpeta" },
     "btn.copy_link": { en: "Copy Link", pt: "Copiar Link", es: "Copiar Enlace" },
-    "btn.view_in_folder": { en: "View in Folder", pt: "Ver na Pasta", es: "Ver en Carpeta" },
-    "history.source_link": { en: "Download link", pt: "Link do download", es: "Enlace de descarga" },
     "history.link_copied": { en: "Download link copied.", pt: "Link do download copiado.", es: "Enlace de descarga copiado." },
     "btn.extract_mp3": { en: "Save Audio (.mp3)", pt: "Salvar Áudio (.mp3)", es: "Guardar Audio (.mp3)" },
     "btn.play": { en: "Play", pt: "Reproduzir", es: "Reproducir" },
@@ -1211,28 +1537,36 @@ const DICT: Record<string, Record<Lang, string>> = {
     "report.status_manual": { en: "not sent", pt: "não enviado", es: "no enviado" },
     "report.status_failed": { en: "sending failed", pt: "envio falhou", es: "envío fallido" },
     "cfg.accent_title": {
-        en: "Player and highlight color",
-        pt: "Cor do player e destaques",
-        es: "Color del reproductor y destacados",
+        en: "Accent color",
+        pt: "Cor de destaque",
+        es: "Color de acento",
     },
     "cfg.accent_desc": {
-        en: "Applies to the player, the Library and the badges",
-        pt: "Vale para o player, a Biblioteca e os selos",
-        es: "Se aplica al reproductor, la Biblioteca y las insignias",
+        en: "Buttons, selection and player",
+        pt: "Botões, seleção e player",
+        es: "Botones, selección y reproductor",
     },
-    "cfg.accent_active": { en: "Active", pt: "Ativa", es: "Activo" },
     "accent.green": { en: "Green (default)", pt: "Verde (padrão)", es: "Verde (predeterminado)" },
     "accent.blue": { en: "Blue", pt: "Azul", es: "Azul" },
     "accent.red": { en: "Red", pt: "Vermelho", es: "Rojo" },
     "accent.orange": { en: "Orange", pt: "Laranja", es: "Naranja" },
     "accent.mono": { en: "Black/white", pt: "Preto/branco", es: "Negro/blanco" },
     "accent.purple": { en: "Purple", pt: "Roxo", es: "Morado" },
-    "cfg.lang_title": { en: "Language (i18n)", pt: "Idioma (i18n)", es: "Idioma (i18n)" },
-    "cfg.delete_title": { en: "Allow deleting items in this session?", pt: "Deletar itens nessa sessão?", es: "¿Permitir eliminar elementos en esta sesión?" },
-    "cfg.upgrade_title": { en: "Application Updates (Auto-upgrade)", pt: "Atualizações do aplicativo (Auto-upgrade)", es: "Actualizaciones (Auto-upgrade)" },
-    "cfg.appearance": { en: "Appearance & Display", pt: "Aparência e tela", es: "Apariencia y pantalla" },
-    "cfg.paths_title": { en: "Default Folders & Shared SQLite", pt: "Pastas Padrão e SQLite Compartilhado", es: "Carpetas Predeterminadas y SQLite Compartido" },
-    "cfg.tools_title": { en: "Media Tools", pt: "Ferramentas de Mídia", es: "Herramientas Multimedia" },
+    "cfg.lang_title": {
+        en: "Language",
+        pt: "Idioma",
+        es: "Idioma",
+    },
+    "cfg.delete_title": {
+        en: "Allow deleting clips",
+        pt: "Permitir apagar clipes",
+        es: "Permitir eliminar clips",
+    },
+    "cfg.appearance": {
+        en: "Appearance",
+        pt: "Aparência",
+        es: "Apariencia",
+    },
     "player.speed": { en: "Speed:", pt: "Velocidade:", es: "Velocidad:" },
     "player.timeline_hint": {
         en: "Click anywhere on the timeline to jump to that point",
@@ -1412,16 +1746,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Cada código pode ser usado uma vez para redefinir sua senha caso você esqueça. Guarde em local seguro.",
         es: "Cada código se puede usar una vez para restablecer tu contraseña. Guárdalos en un lugar seguro.",
     },
-    "cfg.display_profile": {
-        en: "Auto Display Profile",
-        pt: "Perfil Automático de Tela",
-        es: "Perfil Automático de Pantalla",
-    },
-    "cfg.display_profile_desc": {
-        en: "Automatically detects your monitor resolution in the background and adapts sidebar, columns, and typography.",
-        pt: "Detecta automaticamente a resolução do seu monitor em segundo plano e adapta sidebar, colunas e fontes.",
-        es: "Detecta automáticamente la resolución de tu monitor en segundo plano y adapta barra lateral, columnas y fuentes.",
-    },
     "lib.preview_always_on": {
         en: "PREVIEW · ALWAYS ON",
         pt: "PREVIEW · SEMPRE ATIVO",
@@ -1433,9 +1757,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Divide un video largo en partes de 1 minuto para Reels, Shorts y TikTok",
     },
     "history.intro": {
-        en: "Everything you downloaded, cut and edited, ready to reopen",
-        pt: "Tudo que você baixou, cortou e editou, pronto para reabrir",
-        es: "Todo lo que descargaste, cortaste y editaste, listo para reabrir",
+        en: "Everything you downloaded, cut and organised.",
+        pt: "Tudo que você baixou, cortou e organizou.",
+        es: "Todo lo que descargaste, cortaste y organizaste.",
     },
     "picker.title": {
         en: "Your library",
@@ -1583,9 +1907,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Filtrar",
     },
     "history.search": {
-        en: "Search history...",
-        pt: "Buscar no histórico...",
-        es: "Buscar en el historial...",
+        en: "Search",
+        pt: "Buscar",
+        es: "Buscar",
     },
     "history.today": {
         en: "Today",
@@ -1601,26 +1925,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Refresh",
         pt: "Atualizar",
         es: "Actualizar",
-    },
-    "history.edit_this": {
-        en: "Edit this video",
-        pt: "Editar este vídeo",
-        es: "Editar este video",
-    },
-    "history.split_this": {
-        en: "Split into 60 seconds",
-        pt: "Dividir em 60 segundos",
-        es: "Dividir en 60 segundos",
-    },
-    "history.cut60": {
-        en: "Cut 60s",
-        pt: "Cortar 60s",
-        es: "Cortar 60s",
-    },
-    "history.extract_mp3": {
-        en: "Extract MP3 audio",
-        pt: "Extrair áudio MP3",
-        es: "Extraer audio MP3",
     },
     "history.empty": {
         en: "No activity recorded yet.",
@@ -1658,69 +1962,19 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Ediciones",
     },
     "history.f_splits": {
-        en: "60s cuts",
-        pt: "Cortes 60s",
-        es: "Cortes 60s",
+        en: "60 seconds",
+        pt: "60 segundos",
+        es: "60 segundos",
     },
     "history.f_audio": {
-        en: "MP3 audio",
-        pt: "Áudios MP3",
-        es: "Audios MP3",
+        en: "Audio",
+        pt: "Áudios",
+        es: "Audios",
     },
     "history.f_uploads": {
-        en: "Uploads",
-        pt: "Uploads",
-        es: "Subidas",
-    },
-    "history.f_folders": {
-        en: "Folders",
-        pt: "Pastas",
-        es: "Carpetas",
-    },
-    "history.f_categories": {
-        en: "Categories",
-        pt: "Categorias",
-        es: "Categorías",
-    },
-    "history.f_renames": {
-        en: "Renames",
-        pt: "Renomeações",
-        es: "Cambios de nombre",
-    },
-    "history.f_moves": {
-        en: "Moves",
-        pt: "Movimentações",
-        es: "Movimientos",
-    },
-    "history.f_deletions": {
-        en: "Deletions",
-        pt: "Exclusões",
-        es: "Eliminaciones",
-    },
-    "history.k_download": {
-        en: "Download",
-        pt: "Download",
-        es: "Descarga",
-    },
-    "history.k_edit": {
-        en: "Edit",
-        pt: "Edição",
-        es: "Edición",
-    },
-    "history.k_split": {
-        en: "60s cut",
-        pt: "Corte 60s",
-        es: "Corte 60s",
-    },
-    "history.k_audio": {
-        en: "MP3 audio",
-        pt: "Áudio MP3",
-        es: "Audio MP3",
-    },
-    "history.k_upload": {
-        en: "Upload",
-        pt: "Upload",
-        es: "Subida",
+        en: "Sent files",
+        pt: "Enviados",
+        es: "Enviados",
     },
     "history.k_other": {
         en: "Activity",

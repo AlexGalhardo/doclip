@@ -1,5 +1,5 @@
 import React from "react";
-import { ChevronDown, Copy, Film, Music, Pencil, Scissors, Timer, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Film, Library, Music, Pencil, Scissors, Timer, Trash2, X } from "lucide-react";
 import { Lang, t } from "../../i18n";
 import { isAudioClip, qualityOf, shortLink } from "../../library";
 import { dayKey } from "../../studio";
@@ -72,6 +72,10 @@ export function ClipPanel({
     onMoveVault,
     onMoveCategory,
     onCopySource,
+    savingMp3 = false,
+    emptyText,
+    onShowInLibrary,
+    onClose,
 }: {
     lang: Lang;
     asset: MediaAsset | null;
@@ -83,6 +87,11 @@ export function ClipPanel({
     onMoveVault: (asset: MediaAsset, vaultId: number) => void;
     onMoveCategory: (asset: MediaAsset, categoryId: number | null) => void;
     onCopySource: (asset: MediaAsset) => void;
+    savingMp3?: boolean;
+    emptyText?: string;
+    /** For screens other than the library itself. */
+    onShowInLibrary?: (asset: MediaAsset) => void;
+    onClose?: () => void;
 }): React.JSX.Element {
     if (!asset) {
         return (
@@ -91,7 +100,7 @@ export function ClipPanel({
                 className="flex min-h-48 flex-col items-center justify-center gap-3 p-6 text-center text-support text-muted"
             >
                 <Film aria-hidden="true" className="size-8" />
-                <p>{t(lang, "lib.panel_empty")}</p>
+                <p>{emptyText ?? t(lang, "lib.panel_empty")}</p>
             </Panel>
         );
     }
@@ -121,25 +130,44 @@ export function ClipPanel({
                         label={t(lang, "lib.rename")}
                         onClick={() => actions.rename(asset)}
                     />
+                    {onClose && <IconButton icon={X} label={t(lang, "btn.close")} onClick={onClose} />}
                 </div>
 
-                {!audio && (
+                {(!audio || onShowInLibrary) && (
                     <div className="mt-4 grid grid-cols-2 gap-2.5">
-                        <Button icon={Scissors} onClick={() => editClip(asset)} className="px-2">
-                            {t(lang, "btn.edit")}
-                        </Button>
-                        <Button
-                            icon={Timer}
-                            onClick={() => splitClip(asset)}
-                            disabled={!canSplit(asset)}
-                            title={canSplit(asset) ? undefined : t(lang, "lib.cut60_short")}
-                            className="px-2"
-                        >
-                            {t(lang, "lib.cut60")}
-                        </Button>
-                        <Button icon={Music} onClick={() => actions.saveMp3(asset)} className="col-span-2 px-2">
-                            {t(lang, "lib.save_mp3")}
-                        </Button>
+                        {!audio && (
+                            <>
+                                <Button icon={Scissors} onClick={() => editClip(asset)} className="px-2">
+                                    {t(lang, "btn.edit")}
+                                </Button>
+                                <Button
+                                    icon={Timer}
+                                    onClick={() => splitClip(asset)}
+                                    disabled={!canSplit(asset)}
+                                    title={canSplit(asset) ? undefined : t(lang, "lib.cut60_short")}
+                                    className="px-2"
+                                >
+                                    {t(lang, "lib.cut60")}
+                                </Button>
+                                <Button
+                                    icon={Music}
+                                    disabled={savingMp3}
+                                    onClick={() => actions.saveMp3(asset)}
+                                    className={onShowInLibrary ? "px-2" : "col-span-2 px-2"}
+                                >
+                                    {t(lang, "lib.save_mp3")}
+                                </Button>
+                            </>
+                        )}
+                        {onShowInLibrary && (
+                            <Button
+                                icon={Library}
+                                onClick={() => onShowInLibrary(asset)}
+                                className={audio ? "col-span-2 px-2" : "px-2"}
+                            >
+                                {t(lang, "dl.show_in_library")}
+                            </Button>
+                        )}
                     </div>
                 )}
 

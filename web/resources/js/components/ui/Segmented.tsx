@@ -3,7 +3,7 @@ import { cx } from "./cx";
 
 export interface Option<T extends string> {
     value: T;
-    label: string;
+    label: React.ReactNode;
 }
 
 interface OptionGroupProps<T extends string> {
