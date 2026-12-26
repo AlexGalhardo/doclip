@@ -30,17 +30,8 @@ jobs:
 
       - name: Verify tri-target migrations & logo byte parity
         run: |
-          for rel in \
-            database/migrations/2026_12_15_000001_create_doclip_tables.rs \
-            database/migrations/2026_12_15_000002_create_activity_history.rs \
-            database/migrations/2026_12_18_000003_add_history_source_and_asset.rs \
-            database/migrations/2026_12_21_000004_add_vault_cover_image.rs \
-            database/migrations/2026_12_21_000005_add_asset_compressed.rs \
-            database/migrations/2026_12_21_000006_create_user_backup_codes.rs \
-            database/migrations/2026_12_22_000007_add_user_totp.rs; do
-            cmp -s "desktop/$rel" "web/$rel" || { echo "Divergence: desktop/$rel vs web/$rel"; exit 1; }
-            cmp -s "desktop/$rel" "mobile/$rel" || { echo "Divergence: desktop/$rel vs mobile/$rel"; exit 1; }
-          done
+          diff -r desktop/database/migrations web/database/migrations
+          diff -r desktop/database/migrations mobile/database/migrations
           cmp -s desktop/assets/logo.png mobile/assets/logo.png || { echo "Logo mismatch: desktop vs mobile"; exit 1; }
           cmp -s desktop/assets/logo.png web/public/logo.png || { echo "Logo mismatch: desktop vs web"; exit 1; }
 
@@ -82,6 +73,31 @@ jobs:
           bash -n packaging/linux/build-appimage.sh
           bash -n packaging/macos/build-dmg.sh
 
+  rust-advisories:
+    name: Rust Advisories (web, desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Install cargo-deny
+        env:
+          VERSION: 0.22.3
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          name="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
+          curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  $name.tar.gz" | sha256sum --check
+          tar -xzf "$name.tar.gz" --strip-components=1 -C "$HOME/.cargo/bin" "$name/cargo-deny"
+      # mobile/ is checked every week in security.yml: RUSTSEC-2026-0592 has no fix that slint-kit
+      # accepts yet, and it would turn every pull request red.
+      - name: Check web and desktop
+        run: |
+          for crate in web desktop; do
+            (cd "$crate" && cargo deny --locked check advisories)
+          done
+
   web-frontend:
     name: Web Frontend (TypeScript + Vite + Tailwind v4)
     runs-on: ubuntu-latest
@@ -90,10 +106,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install dependencies
         working-directory: web
-        run: bun install --frozen-lockfile || bun install
+        run: bun install --frozen-lockfile
       - name: TypeScript typecheck
         working-directory: web
-        run: bun x tsc --noEmit
+        run: bun run typecheck
+      - name: Unit tests
+        working-directory: web
+        run: bun run test
       - name: Production bundle build
         working-directory: web
         run: |
@@ -110,7 +129,7 @@ jobs:
       - name: Install dependencies & build static site
         working-directory: site
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
           test -f dist/index.html
           test -f dist/images/doclip-home.png
@@ -130,14 +149,14 @@ jobs:
       - name: Build embedded web frontend assets
         working-directory: web
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
       - name: Format, Clippy (-D warnings) & Tests
         working-directory: web
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
   desktop-windows:
     name: Desktop Windows (fmt, clippy, tests & FFmpeg E2E)
@@ -161,8 +180,8 @@ jobs:
         working-directory: desktop
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Smoke-test Windows Inno Setup installer script
         shell: pwsh
         run: |
@@ -206,8 +225,8 @@ jobs:
         working-directory: desktop
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Smoke-test Debian .deb & Linux AppImage packaging
         run: |
           mkdir -p dist-smoke
@@ -244,8 +263,8 @@ jobs:
         working-directory: desktop
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Smoke-test macOS .dmg (DoClip.app) packaging
         run: |
           mkdir -p dist-smoke
@@ -277,5 +296,12 @@ jobs:
         working-directory: mobile
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Test the Java helper that reads zip permissions
+        if: hashFiles('mobile/android/tests/ZipModesTest.java') != ''
+        working-directory: mobile/android
+        run: |
+          out=$(mktemp -d)
+          javac -d "$out" java/com/alexgalhardo/doclip/ZipModes.java tests/ZipModesTest.java
+          java -cp "$out" com.alexgalhardo.doclip.ZipModesTest

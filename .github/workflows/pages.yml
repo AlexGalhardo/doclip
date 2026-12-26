@@ -27,7 +27,7 @@ jobs:
       - name: Install dependencies & build static site
         working-directory: site
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
