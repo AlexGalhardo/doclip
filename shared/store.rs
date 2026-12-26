@@ -1455,7 +1455,21 @@ pub async fn clear_vault_cover(vault_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Refuses to go on while other vaults live inside this one: their files are in its directory.
+async fn ensure_no_subfolders(vault_name: &str) -> laravel::Result<()> {
+    let count = load_subfolders(vault_name).await?.len();
+    if count > 0 {
+        return Err(laravel::Error::msg(format!(
+            "Folder '{vault_name}' still has {count} subfolder(s). Delete them first."
+        )));
+    }
+    Ok(())
+}
+
 /// Deletes a Vault folder from SQLite (and optionally removes its directory from disk).
+///
+/// # Errors
+/// Returns an error when the folder does not exist or still has subfolders.
 pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Result<()> {
     let rows = db::query!("SELECT name, folder_path FROM vaults WHERE id = {vault_id}")
         .select()
@@ -1465,6 +1479,7 @@ pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Resu
     };
     let vname: String = row.try_get("name")?;
     let folder_path: String = row.try_get("folder_path")?;
+    ensure_no_subfolders(&vname).await?;
 
     let thumb_rows = db::query!("SELECT thumbnail_path FROM assets WHERE vault_id = {vault_id}")
         .select()
@@ -1556,6 +1571,14 @@ pub async fn delete_vault_with_transfer(
         ));
     }
     let moved = if let Some(dest_id) = target_vault_id {
+        // Checked before the transfer too, or a refused deletion would still empty the folder.
+        let rows = db::query!("SELECT name FROM vaults WHERE id = {vault_id}")
+            .select()
+            .await?;
+        if let Some(row) = rows.into_iter().next() {
+            let name: String = row.try_get("name")?;
+            ensure_no_subfolders(&name).await?;
+        }
         move_all_assets_between_vaults(vault_id, dest_id).await?
     } else {
         0
