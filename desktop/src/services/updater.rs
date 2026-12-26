@@ -262,18 +262,16 @@ pub fn check_github_latest_release_for_current()
 /// Opens the official GitHub Release download or release page URL in the OS default browser.
 pub fn open_release_upgrade_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
-    if !(trimmed.starts_with("https://github.com/")
-        || trimmed.starts_with("https://objects.githubusercontent.com/"))
+    let is_one_token = !trimmed.contains(|c: char| c == '"' || c.is_whitespace() || c.is_control());
+    if !(is_one_token
+        && (trimmed.starts_with("https://github.com/")
+            || trimmed.starts_with("https://objects.githubusercontent.com/")))
     {
         return Err("Invalid update URL.".into());
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new("cmd")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(["/C", "start", "", trimmed])
+        crate::services::backend::explorer_command("", trimmed.as_ref())
             .spawn()
             .map_err(|err| format!("Failed to open browser for update: {err}"))?;
         Ok(())
@@ -765,6 +763,17 @@ mod tests {
             trusted_update_dirs(&configured.display().to_string(), Some(&portable)),
             [configured]
         );
+    }
+
+    #[test]
+    fn a_release_url_cannot_carry_a_second_argument() {
+        for url in [
+            "http://github.com/AlexGalhardo/doclip",
+            "https://github.com/x\" /select,\"C:\\",
+            "https://github.com/x y",
+        ] {
+            assert!(open_release_upgrade_url(url).is_err(), "{url}");
+        }
     }
 
     #[test]
