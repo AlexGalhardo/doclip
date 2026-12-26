@@ -637,6 +637,34 @@ fn opt_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     opt_arg(args, key, "a string", Value::as_str)
 }
 
+/// An ignored argument is as bad as one of the wrong type: `vaultId` instead of `vault_id` would run
+/// the tool on the whole library.
+fn refuse_unknown_arguments(tool: &McpToolSpec, args: &Value) -> Result<(), String> {
+    let (Some(given), Some(accepted)) = (args.as_object(), tool.schema["properties"].as_object())
+    else {
+        return Ok(());
+    };
+    let Some(unknown) = given.keys().find(|key| !accepted.contains_key(*key)) else {
+        return Ok(());
+    };
+    let names = accepted
+        .keys()
+        .map(|key| format!("'{key}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(if names.is_empty() {
+        format!(
+            "Unknown argument '{unknown}': '{}' takes no arguments.",
+            tool.name
+        )
+    } else {
+        format!(
+            "Unknown argument '{unknown}'. '{}' accepts: {names}.",
+            tool.name
+        )
+    })
+}
+
 fn missing(key: &str) -> String {
     format!("Missing required argument '{key}'.")
 }
@@ -691,6 +719,9 @@ fn crop_from_args(
 fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Value, String> {
     if !args.is_object() && !args.is_null() {
         return Err("Tool arguments must be a JSON object.".into());
+    }
+    if let Some(tool) = tool_specs().iter().find(|tool| tool.name == name) {
+        refuse_unknown_arguments(tool, args)?;
     }
     match name {
         "list_vaults" => {
@@ -1258,7 +1289,15 @@ fn respond(
         return ("200 OK", body.to_string());
     }
 
-    if head.method != "POST" || (head.path != "/mcp" && head.path != "/") {
+    let is_endpoint = head.path == "/mcp" || head.path == "/";
+    if is_endpoint && head.method != "POST" {
+        // What the MCP transport asks for from a server without an event stream: clients try GET.
+        return (
+            "405 Method Not Allowed",
+            error_body("Use POST: this server has no event stream"),
+        );
+    }
+    if !is_endpoint {
         return (
             "404 Not Found",
             error_body("Use POST /mcp for JSON-RPC 2.0 or GET /health"),
@@ -1281,8 +1320,10 @@ fn respond(
     }
 
     let reply = match serde_json::from_slice::<Value>(&body_buf) {
-        Ok(req) => handle_jsonrpc_request(backend, &req)
-            .unwrap_or_else(|| json!({ "jsonrpc": "2.0", "result": "accepted" })),
+        Ok(req) => match handle_jsonrpc_request(backend, &req) {
+            Some(reply) => reply,
+            None => return ("202 Accepted", String::new()),
+        },
         Err(err) => json!({
             "jsonrpc": "2.0",
             "id": Value::Null,
@@ -1293,8 +1334,13 @@ fn respond(
 }
 
 fn write_http_json(stream: &mut TcpStream, status: &str, body: &str) {
+    let allow = if status.starts_with("405") {
+        "Allow: POST\r\n"
+    } else {
+        ""
+    };
     let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\n{allow}Content-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(resp.as_bytes());
