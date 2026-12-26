@@ -61,7 +61,7 @@ mod tests {
         format!("icons/{file}.svg")
     }
 
-    /// Names written as `IconName::X` in the interface, or `LucideIcon::X`.
+    /// Every variant the interface names, from the icon list of GPUI Kit or of its components.
     fn icons_used_by_the_interface() -> BTreeSet<String> {
         let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui");
         let mut names = BTreeSet::new();
