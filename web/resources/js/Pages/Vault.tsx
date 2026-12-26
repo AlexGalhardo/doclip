@@ -44,7 +44,7 @@ import {
     vaultLinkOf,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
-import { apiFetch } from "../api";
+import { CategoryReply, apiJson, showError } from "../api";
 
 interface VaultPageProps {
     vaults: VaultFolder[];
@@ -177,7 +177,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         try {
             const url = editingVault ? `/api/v1/vaults/${editingVault.id}` : "/api/v1/vaults";
             const method = editingVault ? "PUT" : "POST";
-            const resp = await apiFetch(url, {
+            await apiJson(url, {
                 method,
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -187,14 +187,11 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                     parent_vault_id: editingVault ? null : parentVaultId,
                 }),
             });
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "Failed to save folder.");
-            } else {
-                setFolderModalOpen(false);
-                pushToast("success", "Vault saved inside exports/ (video/ + audio/).");
-                router.reload();
-            }
+            setFolderModalOpen(false);
+            pushToast("success", "Vault saved inside exports/ (video/ + audio/).");
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -209,19 +206,16 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         }
         setBusy(true);
         try {
-            const resp = await apiFetch("/api/v1/categories", {
+            const data = await apiJson<CategoryReply>("/api/v1/categories", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: cleaned }),
             });
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "Failed to create category.");
-            } else {
-                setCategoryModalOpen(false);
-                pushToast("success", `Category '${data.category?.name ?? cleaned}' created.`);
-                router.reload();
-            }
+            setCategoryModalOpen(false);
+            pushToast("success", `Category '${data.category.name}' created.`);
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -232,7 +226,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         if (!editingAsset) return;
         setBusy(true);
         try {
-            const resp = await apiFetch(`/api/v1/assets/${editingAsset.id}`, {
+            await apiJson(`/api/v1/assets/${editingAsset.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -242,14 +236,11 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                     vault_id: assetVaultId,
                 }),
             });
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "Failed to update asset.");
-            } else {
-                setEditingAsset(null);
-                pushToast("success", "Asset renamed / moved cleanly.");
-                router.reload();
-            }
+            setEditingAsset(null);
+            pushToast("success", "Asset renamed / moved cleanly.");
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setBusy(false);
         }
@@ -260,30 +251,28 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         : null;
 
     const executeDeleteVault = async (vault: VaultFolder) => {
-        const resp = await apiFetch(
-            `/api/v1/vaults/${vault.id}?delete_disk=${deleteVaultDisk ? "1" : "0"}`,
-            { method: "DELETE" }
-        );
-        if (!resp.ok) {
-            const data = await resp.json().catch(() => ({}));
-            pushToast("error", data.error || "Failed to delete vault.");
-            return;
+        try {
+            await apiJson(
+                `/api/v1/vaults/${vault.id}?delete_disk=${deleteVaultDisk ? "1" : "0"}`,
+                { method: "DELETE" }
+            );
+            if (selectedVaultId === vault.id) setSelectedVaultId("all");
+            pushToast("success", "Vault deleted.");
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        if (selectedVaultId === vault.id) setSelectedVaultId("all");
-        pushToast("success", "Vault deleted.");
-        router.reload();
     };
 
     const executeDeleteAsset = async (asset: MediaAsset) => {
-        const resp = await apiFetch(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
-        if (!resp.ok) {
-            const data = await resp.json().catch(() => ({}));
-            pushToast("error", data.error || "Failed to delete asset.");
-            return;
+        try {
+            await apiJson(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
+            if (previewId === asset.id) setPreviewId(null);
+            pushToast("success", "Asset deleted.");
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        if (previewId === asset.id) setPreviewId(null);
-        pushToast("success", "Asset deleted.");
-        router.reload();
     };
 
     const level1Vaults = useMemo(

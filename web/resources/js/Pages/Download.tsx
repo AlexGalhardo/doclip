@@ -30,7 +30,7 @@ import {
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { useDisplayProfile } from "../display";
-import { apiFetch } from "../api";
+import { AssetReply, ApiError, apiJson, jsonBody, showError } from "../api";
 
 interface DownloadPageProps {
     platform: string;
@@ -45,6 +45,25 @@ type DownloadStage =
     | { kind: "idle" }
     | { kind: "stage1" }
     | { kind: "stage2"; percent: number };
+
+interface DownloadJob extends AssetReply {
+    stage: "downloading" | "done" | "error";
+    percent: number;
+    error: string | null;
+}
+
+async function waitForDownload(
+    jobId: string,
+    onProgress: (percent: number) => void
+): Promise<MediaAsset | null> {
+    for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const job = await apiJson<DownloadJob>(`/api/v1/downloads/jobs/${jobId}`);
+        if (job.stage === "done") return job.asset;
+        if (job.stage === "error") throw new ApiError("refused", job.error ?? "");
+        onProgress(job.percent);
+    }
+}
 
 export default function Download({
     platform,
@@ -88,20 +107,14 @@ export default function Download({
         setCookiesBrowser(browser);
         setCookiesFile(file);
         try {
-            const resp = await apiFetch("/api/v1/prefs", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    yt_dlp_cookies_browser: browser,
-                    yt_dlp_cookies_file: file,
-                }),
-            });
-            if (resp.ok) {
-                pushToast("success", "Cookies settings saved.");
-                router.reload({ only: ["prefs"] });
-            }
-        } catch {
-            pushToast("error", "Failed to save cookies settings.");
+            await apiJson(
+                "/api/v1/prefs",
+                jsonBody("PUT", { yt_dlp_cookies_browser: browser, yt_dlp_cookies_file: file })
+            );
+            pushToast("success", "Cookies settings saved.");
+            router.reload({ only: ["prefs"] });
+        } catch (error) {
+            showError(lang, error);
         }
     };
 
@@ -144,83 +157,46 @@ export default function Download({
         setStage({ kind: "stage1" });
 
         try {
-            const probeResp = await apiFetch("/api/v1/downloads/probe", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ platform, url }),
-            });
-            const probeData = await probeResp.json();
-            if (!probeResp.ok) {
-                pushToast("error", probeData.error || "Failed to fetch URL preview.");
-                setStage({ kind: "idle" });
-                return;
-            }
-            setRemotePreview(probeData as RemotePreviewInfo);
+            setRemotePreview(
+                await apiJson<RemotePreviewInfo>(
+                    "/api/v1/downloads/probe",
+                    jsonBody("POST", { platform, url })
+                )
+            );
             setStage({ kind: "stage2", percent: 0 });
 
-            const startResp = await apiFetch("/api/v1/downloads/start", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+            const { job_id } = await apiJson<{ job_id: string }>(
+                "/api/v1/downloads/start",
+                jsonBody("POST", {
                     platform,
                     url,
                     custom_name: customName,
                     format,
                     vault_id: vaultId,
                     category_id: categoryId || null,
-                }),
+                })
+            );
+            const asset = await waitForDownload(job_id, (percent) =>
+                setStage({ kind: "stage2", percent })
+            );
+            if (asset) {
+                setPreviewId(asset.id);
+                pushToast(
+                    "success",
+                    `Download complete (100%): ${asset.file_name} (${formatBytes(asset.size_bytes)})`
+                );
+            }
+            setUrl("");
+            setCustomName("");
+            router.reload({
+                only: ["recent_assets", "vaults"],
+                // The new clip can only be shown once it is in `recent_assets`.
+                onFinish: () => setRemotePreview(null),
             });
-            const startData = await startResp.json();
-            if (!startResp.ok) {
-                pushToast("error", startData.error || "Failed to start download.");
-                setRemotePreview(null);
-                setStage({ kind: "idle" });
-                return;
-            }
-
-            const jobId: string = startData.job_id;
-            let done = false;
-            while (!done) {
-                await new Promise((r) => setTimeout(r, 250));
-                const pollResp = await apiFetch(`/api/v1/downloads/jobs/${jobId}`);
-                const pollData = await pollResp.json();
-                if (!pollResp.ok) {
-                    pushToast("error", pollData.error || "Progress polling error.");
-                    setRemotePreview(null);
-                    setStage({ kind: "idle" });
-                    return;
-                }
-                if (pollData.stage === "downloading") {
-                    setStage({ kind: "stage2", percent: Number(pollData.percent || 0) });
-                } else if (pollData.stage === "done") {
-                    done = true;
-                    setStage({ kind: "idle" });
-                    if (pollData.asset) {
-                        setPreviewId(pollData.asset.id);
-                        pushToast(
-                            "success",
-                            `Download complete (100%): ${pollData.asset.file_name} (${formatBytes(
-                                pollData.asset.size_bytes
-                            )})`
-                        );
-                    }
-                    setUrl("");
-                    setCustomName("");
-                    router.reload({
-                        only: ["recent_assets", "vaults", "total_size_bytes"],
-                        // The new clip can only be shown once it is in `recent_assets`.
-                        onFinish: () => setRemotePreview(null),
-                    });
-                } else if (pollData.stage === "error") {
-                    done = true;
-                    setRemotePreview(null);
-                    setStage({ kind: "idle" });
-                    pushToast("error", pollData.error || "Download failed.");
-                }
-            }
-        } catch {
-            pushToast("error", "Network error communicating with backend.");
+        } catch (error) {
             setRemotePreview(null);
+            showError(lang, error);
+        } finally {
             setStage({ kind: "idle" });
         }
     };

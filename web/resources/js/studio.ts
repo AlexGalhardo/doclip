@@ -91,6 +91,25 @@ export function parseTimestamp(raw: string): number | null {
     return null;
 }
 
+/** Below this a difference is only the rounding of `formatTimestamp`. */
+const SAME_TIME_SECS = 0.001;
+
+/**
+ * The trim to send: an end that is the clip's own is left empty, so nothing is cut there. Text that
+ * is not a time goes as it is, and the server says what is wrong with it.
+ */
+export function trimFields(
+    start: string,
+    end: string,
+    duration: number
+): { start_time: string; end_time: string } {
+    const startSecs = parseTimestamp(start);
+    const endSecs = parseTimestamp(end);
+    const endsAtClipEnd =
+        endSecs !== null && duration > 0 && Math.abs(endSecs - duration) <= SAME_TIME_SECS;
+    return { start_time: startSecs === 0 ? "" : start, end_time: endsAtClipEnd ? "" : end };
+}
+
 export type TrimDrag =
     | { kind: "start" }
     | { kind: "end" }

@@ -52,7 +52,14 @@ import {
 } from "../playerSession";
 import { MediaSlot } from "../components/MediaSlot";
 import { PlayerBar, useIsFullscreen } from "../components/PlayerControls";
-import { apiFetch } from "../api";
+import {
+    AssetReply,
+    CategoryReply,
+    CompressReply,
+    CoverReply,
+    apiJson,
+    showError,
+} from "../api";
 
 interface LibraryPageProps {
     vaults: VaultFolder[];
@@ -254,26 +261,25 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     };
 
     const handleExtractMp3 = async (assetId: number) => {
-        const res = await apiFetch(`/api/v1/assets/${assetId}/extract-mp3`, { method: "POST" });
-        const data = await res.json();
-        if (!res.ok) {
-            pushToast("error", data.error || "Failed to extract .mp3 audio.");
-            return;
+        try {
+            await apiJson(`/api/v1/assets/${assetId}/extract-mp3`, { method: "POST" });
+            pushToast("success", "Audio (.mp3) saved into playlist audio/ folder.");
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        pushToast("success", "Audio (.mp3) saved into playlist audio/ folder.");
-        router.reload();
     };
 
     const handleDeleteAsset = async (asset: MediaAsset) => {
         if (!confirm(`Delete "${asset.file_name}" permanently from disk and SQLite?`)) return;
-        const res = await apiFetch(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
-        if (!res.ok) {
-            pushToast("error", "Failed to delete asset.");
-            return;
+        try {
+            await apiJson(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
+            if (activeId === asset.id) setActiveId(null);
+            pushToast("success", "Asset deleted.");
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        if (activeId === asset.id) setActiveId(null);
-        pushToast("success", "Asset deleted.");
-        router.reload();
     };
 
     const handleCreateFolder = async (e: React.FormEvent) => {
@@ -283,21 +289,20 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             pushToast("error", "Playlist folder name must use snake_case.");
             return;
         }
-        const res = await apiFetch("/api/v1/vaults", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: clean, description: newFolderDesc }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            pushToast("error", data.error || "Failed to create playlist.");
-            return;
+        try {
+            await apiJson("/api/v1/vaults", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: clean, description: newFolderDesc }),
+            });
+            setCreateFolderOpen(false);
+            setNewFolderName("");
+            setNewFolderDesc("");
+            pushToast("success", `Playlist 'exports/${clean}/' created.`);
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        setCreateFolderOpen(false);
-        setNewFolderName("");
-        setNewFolderDesc("");
-        pushToast("success", `Playlist 'exports/${clean}/' created.`);
-        router.reload();
     };
 
     const handleCreateCategory = async (e: React.FormEvent) => {
@@ -307,20 +312,19 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             pushToast("error", "Category name cannot be empty.");
             return;
         }
-        const res = await apiFetch("/api/v1/categories", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: clean }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            pushToast("error", data.error || "Failed to create category.");
-            return;
+        try {
+            const data = await apiJson<CategoryReply>("/api/v1/categories", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: clean }),
+            });
+            setCreateCatOpen(false);
+            setNewCatName("");
+            pushToast("success", `Category '${data.category.name}' created.`);
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        setCreateCatOpen(false);
-        setNewCatName("");
-        pushToast("success", `Category '${data.category?.name ?? clean}' created.`);
-        router.reload();
     };
 
     const openEditAsset = (asset: MediaAsset) => {
@@ -357,15 +361,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             if (uploadName.trim()) {
                 form.append("custom_name", uploadName.trim());
             }
-            const res = await apiFetch("/api/v1/assets/upload", {
+            const data = await apiJson<AssetReply>("/api/v1/assets/upload", {
                 method: "POST",
                 body: form,
             });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Upload failed.");
-                return;
-            }
             setUploadOpen(false);
             pushToast(
                 "success",
@@ -374,6 +373,8 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                 }.`
             );
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setUploading(false);
         }
@@ -387,25 +388,22 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         }
         setCompressing(true);
         try {
-            const res = await apiFetch("/api/v1/assets/compress", {
+            const data = await apiJson<CompressReply>("/api/v1/assets/compress", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     vault_id: selectedVaultId === "all" ? null : selectedVaultId,
                 }),
             });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Compression failed.");
-                return;
-            }
             pushToast(
                 "success",
-                `Compressed ${data.compressed_count ?? 0} item(s) · Saved ${formatBytes(
-                    data.saved_bytes ?? 0
-                )} (skipped ${data.skipped_already_compressed ?? 0} already ✓).`
+                `Compressed ${data.compressed_count} item(s) · Saved ${formatBytes(
+                    data.saved_bytes
+                )} (skipped ${data.skipped_already_compressed} already ✓).`
             );
             router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setCompressing(false);
         }
@@ -420,46 +418,44 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             pushToast("error", err);
             return;
         }
-        const form = new FormData();
-        form.append("cover", file);
-        const res = await apiFetch(`/api/v1/vaults/${selectedVault.id}/cover`, {
-            method: "POST",
-            body: form,
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            pushToast("error", data.error || "Failed to import playlist cover.");
-            return;
+        try {
+            const form = new FormData();
+            form.append("cover", file);
+            const data = await apiJson<CoverReply>(`/api/v1/vaults/${selectedVault.id}/cover`, {
+                method: "POST",
+                body: form,
+            });
+            markCoverChanged(selectedVault.id);
+            pushToast(
+                "success",
+                `Cover updated for '${selectedVault.name}' (${data.width}×${data.height}).`
+            );
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        markCoverChanged(selectedVault.id);
-        pushToast(
-            "success",
-            `Cover updated for '${selectedVault.name}' (${data.width}×${data.height}).`
-        );
-        router.reload();
     };
 
     const handleSaveEditAsset = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!editingAsset) return;
-        const res = await apiFetch(`/api/v1/assets/${editingAsset.id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                title: editAssetName,
-                file_stem: editAssetName,
-                vault_id: editAssetVaultId,
-                category_id: editAssetCatId === "" ? null : Number(editAssetCatId),
-            }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            pushToast("error", data.error || "Failed to update track.");
-            return;
+        try {
+            await apiJson(`/api/v1/assets/${editingAsset.id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title: editAssetName,
+                    file_stem: editAssetName,
+                    vault_id: editAssetVaultId,
+                    category_id: editAssetCatId === "" ? null : Number(editAssetCatId),
+                }),
+            });
+            setEditingAsset(null);
+            pushToast("success", "Track renamed/moved cleanly.");
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         }
-        setEditingAsset(null);
-        pushToast("success", "Track renamed/moved cleanly.");
-        router.reload();
     };
 
     const heroColor = selectedVault

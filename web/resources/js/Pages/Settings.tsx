@@ -31,7 +31,7 @@ import {
 } from "../types";
 import { LANG_OPTIONS, normalizeLang, t } from "../i18n";
 import { useDisplayProfile } from "../display";
-import { apiFetch } from "../api";
+import { ApiError, UpdateReply, apiJson, jsonBody, showError } from "../api";
 
 interface SettingsPageProps {
     exports_dir: string;
@@ -61,22 +61,15 @@ export default function Settings({
     useEffect(() => subscribeSessionDelete(setSessionDelete), []);
 
     const savePrefs = async (patch: Partial<AppPrefs>, message?: string) => {
-        const next = { ...prefs, ...patch };
-        setPrefs(next);
+        const before = prefs;
+        setPrefs({ ...prefs, ...patch });
         try {
-            const resp = await apiFetch("/api/v1/prefs", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(patch),
-            });
-            if (resp.ok) {
-                if (message) pushToast("success", message);
-                router.reload({ only: ["prefs"] });
-            } else {
-                pushToast("error", "Failed to save preferences.");
-            }
-        } catch {
-            pushToast("error", "Network error saving preferences.");
+            await apiJson("/api/v1/prefs", jsonBody("PUT", patch));
+            if (message) pushToast("success", message);
+            router.reload({ only: ["prefs"] });
+        } catch (error) {
+            setPrefs(before);
+            showError(lang, error);
         }
     };
 
@@ -118,14 +111,11 @@ export default function Settings({
     const handleInstallYtDlp = async () => {
         setInstallingYtDlp(true);
         try {
-            const resp = await apiFetch("/api/v1/tools/install-ytdlp", { method: "POST" });
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "Failed to download yt-dlp.");
-            } else {
-                pushToast("success", `yt-dlp installed at ${data.path}`);
-                router.reload();
-            }
+            const data = await apiJson<{ path: string }>("/api/v1/tools/install-ytdlp", { method: "POST" });
+            pushToast("success", `yt-dlp installed at ${data.path}`);
+            router.reload();
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setInstallingYtDlp(false);
         }
@@ -383,8 +373,10 @@ export default function Settings({
                             type="button"
                             onClick={async () => {
                                 try {
-                                    const res = await apiFetch("/api/v1/updates/check?force=1");
-                                    const data = await res.json();
+                                    const data = await apiJson<UpdateReply>(
+                                        "/api/v1/updates/check?force=1"
+                                    );
+                                    if (data.error) throw new ApiError("refused", data.error);
                                     if (data.update_available && data.latest) {
                                         try {
                                             sessionStorage.setItem(
@@ -405,11 +397,11 @@ export default function Settings({
                                     } else {
                                         pushToast(
                                             "success",
-                                            `Up to date (v${data.current_version ?? shared.app_version ?? "0.14.0"}).`
+                                            `Up to date (v${data.current_version}).`
                                         );
                                     }
-                                } catch {
-                                    pushToast("error", "Unable to reach GitHub Releases.");
+                                } catch (error) {
+                                    showError(lang, error);
                                 }
                             }}
                             className="rounded-xl bg-orange-500 px-4 py-2 text-sm font-bold text-white hover:bg-orange-600"

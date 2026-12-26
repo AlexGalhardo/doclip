@@ -21,7 +21,7 @@ import {
     pushToast,
 } from "../types";
 import { Lang, normalizeLang, t } from "../i18n";
-import { apiFetch } from "../api";
+import { AssetReply, apiJson, showError } from "../api";
 
 interface HistoryPageProps {
     entries: HistoryEntry[];
@@ -110,18 +110,13 @@ export default function History({ entries, assets = [] }: HistoryPageProps) {
     const extractMp3 = async (asset: MediaAsset) => {
         setExtracting(true);
         try {
-            const resp = await apiFetch(`/api/v1/assets/${asset.id}/extract-mp3`, {
+            const data = await apiJson<AssetReply>(`/api/v1/assets/${asset.id}/extract-mp3`, {
                 method: "POST",
             });
-            const data = await resp.json();
-            if (!resp.ok) {
-                pushToast("error", data.error || "Failed to extract MP3 audio.");
-            } else {
-                pushToast("success", `MP3: ${data.asset?.file_name ?? asset.title}`);
-                router.reload({ only: ["entries", "assets", "vaults", "total_size_bytes"] });
-            }
-        } catch {
-            pushToast("error", "Network error extracting MP3.");
+            pushToast("success", `MP3: ${data.asset?.file_name ?? asset.title}`);
+            router.reload({ only: ["entries", "assets", "vaults"] });
+        } catch (error) {
+            showError(lang, error);
         } finally {
             setExtracting(false);
         }
