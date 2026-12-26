@@ -1799,6 +1799,7 @@ fn render_clip_panel(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipA
     }
 
     let renamed = asset.clone();
+    let external = PathBuf::from(&asset.file_path);
     let title_row = h_flex()
         .w_full()
         .gap(look.px(8.0))
@@ -1821,6 +1822,18 @@ fn render_clip_panel(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipA
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_edit_asset_modal(renamed.clone(), window, cx);
+            })),
+        )
+        .child(
+            look.icon_button(
+                "lib-clip-external",
+                tr(lang, "ui.player.external"),
+                LucideIcon::ExternalLink,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Err(err) = open_in_native_player(&external) {
+                    this.toast_error(err, window, cx);
+                }
             })),
         );
 
