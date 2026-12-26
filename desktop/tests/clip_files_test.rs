@@ -338,3 +338,34 @@ fn unfinished_work_is_not_imported_and_old_leftovers_are_removed() {
     assert!(recent.exists());
     assert!(part.exists());
 }
+
+#[test]
+fn a_poster_is_not_a_black_frame_of_the_intro() {
+    let tools = app::media::discover_tools("", "", "");
+    let Some(ffmpeg) = &tools.ffmpeg else { return };
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let video = tmp.path().join("intro.mp4");
+    let status = Command::new(ffmpeg)
+        .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+        .arg("color=black:size=160x120:rate=25:duration=3")
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "color=white:size=160x120:rate=25:duration=17",
+        ])
+        .args(["-filter_complex", "[0][1]concat=n=2:v=1:a=0"])
+        .args(["-c:v", "mpeg4"])
+        .arg(&video)
+        .status()
+        .expect("run ffmpeg");
+    assert!(status.success());
+    let poster = tmp.path().join("poster.jpg");
+
+    assert!(app::media::generate_thumbnail(&tools, &video, &poster));
+
+    let picture = image::open(&poster).expect("open poster").to_luma8();
+    let brightness =
+        picture.pixels().map(|p| u64::from(p.0[0])).sum::<u64>() / picture.pixels().len() as u64;
+    assert!(brightness > 200, "brightness {brightness}");
+}
