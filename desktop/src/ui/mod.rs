@@ -2726,7 +2726,8 @@ impl Render for DoClipApp {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not a glob: `gpui_kit` exports its own `test` attribute, which would replace the standard one.
+    use super::{StreamEnd, after_stream_end};
 
     #[test]
     fn only_a_stream_that_showed_something_is_repeated() {
