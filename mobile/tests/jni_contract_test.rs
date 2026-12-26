@@ -266,3 +266,12 @@ fn an_apk_is_signed_with_the_debug_key_only_when_asked() {
     );
     assert!(BUILD_SCRIPT.contains("-CheckOnly"));
 }
+
+/// Without a height of its own the message bar covered the whole screen.
+#[test]
+fn the_message_bar_is_as_tall_as_its_text_and_at_most_three_lines() {
+    const TOAST: &str = include_str!("../ui/shell/toast.slint");
+    assert!(TOAST.contains("height: bar.preferred-height;"));
+    assert!(TOAST.contains("height: min(self.preferred-height, 58px);"));
+    assert!(TOAST.contains("overflow: elide;"));
+}

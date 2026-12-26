@@ -2,6 +2,7 @@ import { IconGlyph, KitGlyphs } from "@kit";
 import { AppGlyphs, Symbol } from "icons.slint";
 import { MediaCardData, FilterChipData, MediaText } from "types.slint";
 import { Tokens } from "tokens.slint";
+import { Pressable, IconButton } from "widgets.slint";
 
 // One password rule and whether it is met.
 export component Requirement inherits HorizontalLayout {
@@ -353,112 +354,99 @@ export component MiniAudioBar inherits Rectangle {
     in property <bool> playing;
     in property <float> progress;
     in property <MediaText> text;
-    in property <MediaPalette> palette;
     callback toggle();
     callback seek(float);
     callback expand();
     callback stop();
 
     height: 66px;
-    background: root.palette.surface;
 
     Rectangle {
+        x: 8px;
         y: 0px;
-        height: 1px;
-        background: root.palette.line;
+        width: parent.width - 16px;
+        height: 58px;
+        border-radius: Tokens.radius-panel;
+        border-width: 1px;
+        border-color: Tokens.line;
+        background: Tokens.raised;
     }
-
+    Rectangle {
+        x: 16px;
+        y: 8px;
+        width: 74px;
+        height: 42px;
+        border-radius: 5px;
+        background: Tokens.card;
+        Symbol {
+            width: 100%;
+            height: 100%;
+            glyph: AppGlyphs.audio-lines();
+            size: 22px;
+            ink: Tokens.muted;
+        }
+    }
+    // Drawn before the buttons, which win where they overlap.
+    seek-area := TouchArea {
+        x: 8px;
+        y: 46px;
+        width: parent.width - 16px;
+        height: 20px;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.up && self.width > 1px) {
+                root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
+            }
+        }
+    }
+    Pressable {
+        x: 8px;
+        y: 0px;
+        width: parent.width - 16px - 2 * Tokens.touch - 8px;
+        height: 48px;
+        accessible-name: root.text.expand + ", " + root.title;
+        clicked => { root.expand(); }
+    }
     VerticalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-top: 6px;
-        padding-bottom: 4px;
+        x: 102px;
+        y: 0px;
+        width: parent.width - self.x - 2 * Tokens.touch - 20px;
+        height: 56px;
+        alignment: center;
         spacing: 2px;
-
-        HorizontalLayout {
-            spacing: 10px;
-            Rectangle {
-                width: 38px;
-                height: 38px;
-                border-radius: 19px;
-                background: root.palette.accent;
-                accessible-role: button;
-                accessible-label: root.playing ? root.text.pause : root.text.play;
-                accessible-action-default => { root.toggle(); }
-                TouchArea {
-                    clicked => { root.toggle(); }
-                }
-                Symbol {
-                    glyph: root.playing ? AppGlyphs.pause() : AppGlyphs.play();
-                    size: 13px;
-                    ink: root.palette.accent-fg;
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                accessible-role: button;
-                accessible-label: root.text.expand;
-                accessible-action-default => { root.expand(); }
-                TouchArea {
-                    clicked => { root.expand(); }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 1px;
-                    Text {
-                        text: root.title;
-                        font-size: 13px;
-                        font-weight: 700;
-                        color: root.palette.fg;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: root.clock;
-                        font-size: 10px;
-                        color: root.palette.fg-muted;
-                    }
-                }
-            }
-            Rectangle {
-                width: 38px;
-                height: 38px;
-                accessible-role: button;
-                accessible-label: root.text.stop;
-                accessible-action-default => { root.stop(); }
-                TouchArea {
-                    clicked => { root.stop(); }
-                }
-                Symbol {
-                    glyph: KitGlyphs.close();
-                    size: 15px;
-                    ink: root.palette.fg-muted;
-                }
-            }
+        Text {
+            text: root.title;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.text;
+            overflow: elide;
         }
-
-        Rectangle {
-            height: 16px;
-            seek-area := TouchArea {
-                pointer-event(ev) => {
-                    if (ev.kind == PointerEventKind.up && self.width > 1px) {
-                        root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
-                    }
-                }
-            }
-            Rectangle {
-                y: 6px;
-                height: 4px;
-                border-radius: 2px;
-                background: root.palette.line;
-            }
-            Rectangle {
-                x: 0px;
-                y: 6px;
-                height: 4px;
-                border-radius: 2px;
-                width: parent.width * (seek-area.pressed && seek-area.width > 1px ? clamp(seek-area.mouse-x / seek-area.width, 0.0, 1.0) : root.progress);
-                background: root.palette.accent;
-            }
+        Text {
+            text: root.clock;
+            font-size: Tokens.text-caption;
+            color: Tokens.muted;
         }
+    }
+    IconButton {
+        x: parent.width - 2 * Tokens.touch - 12px;
+        y: 5px;
+        icon: root.playing ? AppGlyphs.pause() : AppGlyphs.play();
+        ink: Tokens.text;
+        accessible-name: root.playing ? root.text.pause : root.text.play;
+        clicked => { root.toggle(); }
+    }
+    IconButton {
+        x: parent.width - Tokens.touch - 12px;
+        y: 5px;
+        icon: AppGlyphs.x();
+        accessible-name: root.text.stop;
+        clicked => { root.stop(); }
+    }
+    Rectangle {
+        x: 8px;
+        y: 55px;
+        width: (parent.width - 16px) * (seek-area.pressed && seek-area.width > 1px ? clamp(seek-area.mouse-x / seek-area.width, 0.0, 1.0) : root.progress);
+        height: 3px;
+        border-radius: 1.5px;
+        background: Tokens.acc;
     }
 }

@@ -7,7 +7,6 @@ import { Tokens } from "tokens.slint";
 import { AppGlyphs } from "icons.slint";
 import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, MediaText, AccentOption, UiText } from "types.slint";
 import { LoginScreen } from "screens/login.slint";
-import { HomeScreen } from "screens/home.slint";
 import { DownloadScreen } from "screens/download.slint";
 import { EditScreen } from "screens/edit.slint";
 import { SplitScreen } from "screens/split.slint";
@@ -98,20 +97,18 @@ export component DoClipWindow inherits Window {
                             alignment: center;
                             spacing: 2px;
                             Text {
-                                text: AppState.active-tab == 0 ? AppState.lbl-home :
+                                text: AppState.active-tab == 0 ? AppState.lbl-library :
                                       downloading ? AppState.text.tab-download :
                                       AppState.active-tab == 6 ? AppState.text.tab-edit :
                                       AppState.active-tab == 7 ? AppState.lbl-split60 :
-                                      AppState.active-tab == 9 ? AppState.lbl-history :
-                                      AppState.active-tab == 10 ? AppState.lbl-library : AppState.lbl-settings;
+                                      AppState.active-tab == 9 ? AppState.lbl-history : AppState.lbl-settings;
                                 font-size: Tokens.text-title;
                                 font-weight: 700;
                                 color: Tokens.text;
                                 overflow: elide;
                             }
                             if AppState.active-tab != 8 && AppState.active-tab != 9: Text {
-                                text: AppState.active-tab == 0 ? AppState.total-size-label :
-                                      AppState.active-tab == 10 ? AppState.total-size-label :
+                                text: AppState.active-tab == 0 ? AppState.library-summary :
                                       downloading ? AppState.text.download-sources :
                                       AppState.active-tab == 6 ? (AppState.edit-ready ? AppState.edit-source-label : AppState.media-text.edit-subtitle) :
                                       (AppState.split-ready ? AppState.split-source-label : AppState.media-text.split-subtitle);
@@ -123,9 +120,9 @@ export component DoClipWindow inherits Window {
                         if AppState.active-tab == 0: VerticalLayout {
                             alignment: center;
                             IconButton {
-                                icon: AppGlyphs.folder-plus();
-                                accessible-name: AppState.text.new-playlist;
-                                clicked => { AppState.modal-kind = "create-vault"; }
+                                icon: AppGlyphs.ellipsis();
+                                accessible-name: AppState.text.library-options;
+                                clicked => { AppState.modal-kind = "library-options"; }
                             }
                         }
                         if AppState.active-tab == 9: VerticalLayout {
@@ -139,6 +136,7 @@ export component DoClipWindow inherits Window {
                         if can-change-source: VerticalLayout {
                             alignment: center;
                             Button {
+                                horizontal-stretch: 0;
                                 text: AppState.media-text.change;
                                 clicked => { AppState.change-source(); }
                             }
@@ -174,13 +172,15 @@ export component DoClipWindow inherits Window {
 
                         VerticalLayout {
                             alignment: start;
-                            padding: 16px;
+                            // The Library brings its own margins: its rows reach closer to the edges.
+                            padding-left: AppState.active-tab == 0 ? 0px : 16px;
+                            padding-right: AppState.active-tab == 0 ? 0px : 16px;
                             padding-top: 4px;
                             // Leaves room to scroll content out from under the floating video.
                             padding-bottom: AppState.player-mode == 2 ? 176px : 16px;
                             spacing: 12px;
 
-                            if AppState.active-tab == 0: HomeScreen {}
+                            if AppState.active-tab == 0: LibraryScreen {}
 
                             if downloading: DownloadScreen {}
 
@@ -243,8 +243,6 @@ export component DoClipWindow inherits Window {
 
                             if AppState.active-tab == 8: SettingsScreen {}
                         }
-
-                        if AppState.active-tab == 10: LibraryScreen {}
                     }
 
                     // Upload button of the library pickers
@@ -267,7 +265,6 @@ export component DoClipWindow inherits Window {
                         playing: AppState.player-playing;
                         progress: AppState.player-progress;
                         text: AppState.media-text;
-                        palette: AppState.media-palette;
                         toggle => { AppState.player-command("toggle", ""); }
                         seek(fraction) => { AppState.player-command("seek", "" + fraction); }
                         expand => { AppState.player-command("expand", ""); }
@@ -288,7 +285,7 @@ export component DoClipWindow inherits Window {
                             TabBarItem {
                                 icon: AppGlyphs.library();
                                 text: AppState.lbl-library;
-                                active: AppState.active-tab == 0 || AppState.active-tab == 10;
+                                active: AppState.active-tab == 0;
                                 clicked => { AppState.select-tab(0); }
                             }
                             TabBarItem {

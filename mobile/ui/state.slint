@@ -39,7 +39,6 @@ export global AppState {
 
     // Language (i18n: "en" default, "pt", "es")
     in-out property <string> lang: "en";
-    in-out property <string> lbl-home: "Home";
     in-out property <string> lbl-library: "Library";
     in-out property <string> lbl-edit-video: "Edit Video";
     in-out property <string> lbl-split60: "60 Seconds";
@@ -49,9 +48,6 @@ export global AppState {
     in-out property <string> lbl-user: "Username";
     in-out property <string> lbl-pass: "Password";
     in-out property <string> lbl-logout: "Logout";
-    in-out property <string> lbl-watch: "Watch";
-    in-out property <string> lbl-rename: "Rename";
-    in-out property <string> lbl-delete: "Delete";
     in-out property <string> lbl-update-title: "Update Available";
     in-out property <string> lbl-update-body: "A new DoClip release is ready on GitHub.";
     in-out property <string> lbl-update-cta: "Update to";
@@ -128,24 +124,23 @@ export global AppState {
     in-out property <bool> auto-logout-dropdown-open: false;
     in-out property <int> zoom-pct: 100;
 
-    // Modals: "", "create-vault", "create-category", "edit-asset", "confirm-delete-asset", "confirm-delete-vault", "manage-library"
+    // Open sheet: "", "add", "library-options", "clip-actions", "clip-category", "filter-category", "create-vault",
+    // "create-category", "edit-asset", "confirm-delete-asset", "confirm-delete-vault", "manage-library"
     in-out property <string> modal-kind <=> Tokens.sheet;
     in-out property <int> modal-target-id: 0;
     in-out property <string> modal-target-label: "";
     in-out property <string> edit-asset-title: "";
     in-out property <string> edit-asset-stem: "";
 
-    // Spotify-style Library & Manage Playlists/Categories Modal state
-    in-out property <string> library-hero-title: "All Playlists";
-    in-out property <string> library-hero-eyebrow: "LIBRARY · exports/";
-    in-out property <string> library-hero-stats: "0 items (0 .mp4 · 0 .mp3) · 0 B";
+    // Library and the sheet that edits playlists and categories
     in-out property <int> library-uncompressed-count: 0;
-    in-out property <bool> library-hero-has-cover: false;
-    in-out property <image> library-hero-cover;
+    in-out property <bool> selected-has-cover: false;
+    in-out property <string> library-summary: "";
+    in-out property <string> library-compress-label: "";
+    // The clip whose actions sheet is open.
+    in-out property <AssetItemData> sheet-clip;
+    in-out property <int> edit-asset-vault-id: 0;
     in-out property <int> library-active-id: 0;
-    in-out property <string> library-active-title: "";
-    in-out property <string> library-active-meta: "";
-    in-out property <bool> library-active-is-mp4: true;
     in-out property <string> manage-tab: "playlists";
     in-out property <string> manage-src-vault-label: "";
     in-out property <string> manage-dst-vault-label: "";
@@ -169,8 +164,6 @@ export global AppState {
     in-out property <string> new-category-name: "";
     in-out property <int> selected-vault-id: 0;
     in-out property <int> selected-category-id: 0;
-    in-out property <string> vault-open-dropdown: "";
-    in-out property <string> vault-folder-filter-label: "All Folders";
     in-out property <string> vault-category-filter-label: "All Categories";
 
     // Download form + target vault/category vertical dropdowns + 2-stage bar + destination path
@@ -283,9 +276,8 @@ export global AppState {
     callback import-local-video(string);
     callback play-asset(int);
     callback open-edit-asset(int);
-    callback save-edit-asset(int, string, string);
-    callback move-asset-next(int);
-    callback cycle-asset-category(int);
+    callback save-edit-asset(int, string, string, int);
+    callback set-asset-category(int, int);
     callback request-delete-asset(int);
     callback confirm-delete-asset(int);
     callback download-inputs-changed();

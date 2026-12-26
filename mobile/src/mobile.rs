@@ -17,8 +17,8 @@ use crate::auth;
 use crate::domain::validate_duration;
 use crate::domain::{
     AccentColor, AppPrefs, CreatedAccount, DEFAULT_VOLUME_PCT, DownloadFormat, HistoryEntry,
-    MediaPlatform, VaultSnapshot, format_bytes, format_duration, hex_color,
-    normalize_auto_logout_mins, normalize_zoom_pct, plan_60s_splits, sanitize_filename,
+    MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultSnapshot, format_bytes, format_duration,
+    hex_color, normalize_auto_logout_mins, normalize_zoom_pct, plan_60s_splits, sanitize_filename,
     split_part_stem, validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
@@ -760,6 +760,51 @@ impl UiController {
         ))
     }
 
+    /// A clip as the lists and the actions sheet show it. `with_poster` asks for its picture.
+    fn asset_item(&self, a: &MediaAsset, lang: Lang, with_poster: bool) -> AssetItemData {
+        let is_video = !a.format.eq_ignore_ascii_case("mp3");
+        let (has_thumb, thumb) = if with_poster && Path::new(&a.file_path).is_file() {
+            self.thumbnail(&a.file_path)
+        } else {
+            (false, slint::Image::default())
+        };
+        let size = format_bytes(a.size_bytes);
+        let mut details = Vec::new();
+        let short_side = a.width.min(a.height);
+        if short_side > 0 {
+            details.push(format!("{short_side}p"));
+        }
+        details.push(a.created_at.clone());
+        if a.compressed {
+            details.push(tr(lang, "lbl.compressed").to_string());
+        }
+        AssetItemData {
+            id: i32::try_from(a.id).unwrap_or(0),
+            title: a.title.clone().into(),
+            subtitle: a.file_name.clone().into(),
+            vault_name: a.vault_name.clone().into(),
+            category_name: a.category_name.clone().into(),
+            size_label: size.clone().into(),
+            duration_label: format_duration(a.duration_secs).into(),
+            created_at: a.created_at.clone().into(),
+            format: a.format.clone().into(),
+            compressed: a.compressed,
+            is_video,
+            has_thumb,
+            thumb,
+            vault_id: i32::try_from(a.vault_id).unwrap_or(0),
+            category_id: a
+                .category_id
+                .and_then(|id| i32::try_from(id).ok())
+                .unwrap_or(0),
+            category_color: css_color(&a.category_color),
+            can_split: is_video && a.duration_secs > SPLIT_CHUNK_SECS,
+            source_url: a.source_url.clone().into(),
+            row_line: format!("{} · {size}", a.vault_name).into(),
+            details: details.join(" · ").into(),
+        }
+    }
+
     fn update_download_dest_path(&self, ui: &DoClipWindow) {
         let raw_name = ui.app().get_download_name().to_string();
         let stem = if raw_name.trim().is_empty() {
@@ -791,7 +836,6 @@ impl UiController {
             self.clear_split_source(ui);
         }
         self.reset_picker(ui);
-        ui.app().set_vault_open_dropdown("".into());
         if ui.app().get_download_stage() == 0 {
             ui.app().set_download_url("".into());
             ui.app().set_download_name("".into());
@@ -847,7 +891,7 @@ impl UiController {
 
         let mut cat_items = vec![CategoryItemData {
             id: 0,
-            name: "Todas Categorias".into(),
+            name: tr(lang, "vault.all_categories").into(),
             selected: self.selected_category_id == 0,
         }];
         for c in &self.snapshot.categories {
@@ -860,6 +904,7 @@ impl UiController {
         ui.app()
             .set_categories(ModelRc::new(VecModel::from(cat_items)));
 
+        let active_tab = ui.app().get_active_tab();
         let q = self.search.trim().to_lowercase();
         let asset_items: Vec<AssetItemData> = self
             .snapshot
@@ -887,20 +932,9 @@ impl UiController {
                 }
                 true
             })
-            .map(|a| AssetItemData {
-                id: i32::try_from(a.id).unwrap_or(0),
-                title: a.title.clone().into(),
-                subtitle: a.file_name.clone().into(),
-                vault_name: a.vault_name.clone().into(),
-                category_name: a.category_name.clone().into(),
-                size_label: format_bytes(a.size_bytes).into(),
-                duration_label: format_duration(a.duration_secs).into(),
-                created_at: a.created_at.clone().into(),
-                format: a.format.clone().into(),
-                compressed: a.compressed,
-                is_video: !a.format.eq_ignore_ascii_case("mp3"),
-                has_thumb: false,
-                thumb: slint::Image::default(),
+            .map(|a| {
+                let visible = active_tab == 0 && !a.format.eq_ignore_ascii_case("mp3");
+                self.asset_item(a, lang, visible)
             })
             .collect();
         ui.app()
@@ -910,109 +944,61 @@ impl UiController {
             .set_selected_vault_id(i32::try_from(self.selected_vault_id).unwrap_or(0));
         ui.app()
             .set_selected_category_id(i32::try_from(self.selected_category_id).unwrap_or(0));
-        let vault_filter_label = self
-            .snapshot
-            .vaults
-            .iter()
-            .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id)
-            .map_or_else(|| tr(lang, "vault.all_folders"), |v| v.name.as_str());
-        ui.app()
-            .set_vault_folder_filter_label(vault_filter_label.into());
         let selected_vault = self
             .snapshot
             .vaults
             .iter()
             .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id);
-        let scope_assets: Vec<_> = self
+        let (count, bytes) = selected_vault.map_or(
+            (self.snapshot.assets.len(), self.snapshot.total_size_bytes),
+            |v| (v.asset_count, v.size_bytes),
+        );
+        let count_label = if count == 1 {
+            tr(lang, "mobile.clip_count_one").to_string()
+        } else {
+            tr(lang, "mobile.clip_count").replace("{}", &count.to_string())
+        };
+        ui.app()
+            .set_library_summary(format!("{count_label} · {}", format_bytes(bytes)).into());
+        ui.app().set_selected_has_cover(
+            selected_vault.is_some_and(|v| load_cover(&v.cover_image_path).0),
+        );
+        let uncompressed = self
             .snapshot
             .assets
             .iter()
-            .filter(|a| self.selected_vault_id == 0 || a.vault_id == self.selected_vault_id)
-            .collect();
-        let mp4_cnt = scope_assets
-            .iter()
-            .filter(|a| !a.format.eq_ignore_ascii_case("mp3"))
+            .filter(|a| selected_vault.is_none_or(|v| a.vault_id == v.id))
+            .filter(|a| !a.compressed)
             .count();
-        let mp3_cnt = scope_assets
-            .iter()
-            .filter(|a| a.format.eq_ignore_ascii_case("mp3"))
-            .count();
-        let scope_bytes = selected_vault.map_or(self.snapshot.total_size_bytes, |v| v.size_bytes);
-        if let Some(v) = selected_vault {
-            ui.app().set_library_hero_title(v.name.clone().into());
-            ui.app()
-                .set_library_hero_eyebrow(format!("PLAYLIST · exports/{}/", v.name).into());
-            let (has_cover, cover_img) = load_cover(&v.cover_image_path);
-            ui.app().set_library_hero_has_cover(has_cover);
-            ui.app().set_library_hero_cover(cover_img);
-        } else {
-            ui.app()
-                .set_library_hero_title(tr(lang, "lib.all_playlists").into());
-            ui.app()
-                .set_library_hero_eyebrow("LIBRARY · exports/".into());
-            ui.app().set_library_hero_has_cover(false);
-            ui.app().set_library_hero_cover(slint::Image::default());
-        }
-        ui.app().set_library_hero_stats(
-            format!(
-                "{} items ({mp4_cnt} .mp4 · {mp3_cnt} .mp3) · {}",
-                scope_assets.len(),
-                format_bytes(scope_bytes)
-            )
-            .into(),
-        );
-        let uncompressed_cnt = scope_assets.iter().filter(|a| !a.compressed).count();
         ui.app()
-            .set_library_uncompressed_count(i32::try_from(uncompressed_cnt).unwrap_or(0));
-
-        let active_lib_asset = self
-            .library_active_asset_id
-            .and_then(|aid| scope_assets.iter().copied().find(|a| a.id == aid))
-            .or_else(|| {
-                scope_assets
-                    .iter()
-                    .copied()
-                    .find(|a| !a.format.eq_ignore_ascii_case("mp3"))
-            })
-            .or_else(|| scope_assets.first().copied());
-        if let Some(a) = active_lib_asset {
-            let is_mp4 = !a.format.eq_ignore_ascii_case("mp3");
-            ui.app()
-                .set_library_active_id(i32::try_from(a.id).unwrap_or(0));
-            ui.app()
-                .set_library_active_title(a.file_name.clone().into());
-            ui.app().set_library_active_is_mp4(is_mp4);
-            ui.app().set_library_active_meta(
-                format!(
-                    "exports/{}/{}/ · {} · {} · {}",
-                    a.vault_name,
-                    if is_mp4 { "video" } else { "audio" },
-                    a.category_name,
-                    format_duration(a.duration_secs),
-                    format_bytes(a.size_bytes)
-                )
-                .into(),
-            );
+            .set_library_uncompressed_count(i32::try_from(uncompressed).unwrap_or(0));
+        let compress_label = if uncompressed == 0 {
+            tr(lang, "mobile.compress_done").to_string()
         } else {
-            ui.app().set_library_active_id(0);
-            ui.app().set_library_active_title("".into());
-            ui.app().set_library_active_meta("".into());
-            ui.app().set_library_active_is_mp4(true);
-        }
+            tr(lang, "mobile.compress").replace("{}", &uncompressed.to_string())
+        };
+        ui.app().set_library_compress_label(compress_label.into());
+
+        // Highlighted only once the user played it.
+        let playing = self
+            .library_active_asset_id
+            .filter(|id| self.snapshot.assets.iter().any(|a| a.id == *id));
+        ui.app()
+            .set_library_active_id(playing.and_then(|id| i32::try_from(id).ok()).unwrap_or(0));
 
         let src_v_label = self
             .snapshot
             .vaults
             .iter()
             .find(|v| v.id == self.manage_src_vault_id)
-            .map(|v| format!("exports/{}/ ({})", v.name, v.asset_count))
+            .map(|v| format!("{} ({})", v.name, v.asset_count))
             .unwrap_or_else(|| "Select".into());
         let dst_v_label = self
             .snapshot
             .vaults
             .iter()
             .find(|v| v.id == self.manage_dst_vault_id)
-            .map(|v| format!("exports/{}/ ({})", v.name, v.asset_count))
+            .map(|v| format!("{} ({})", v.name, v.asset_count))
             .unwrap_or_else(|| "Select".into());
         let src_c_label = self
             .snapshot
@@ -1066,7 +1052,6 @@ impl UiController {
         ui.app()
             .set_download_category_label(active_cat_label.into());
 
-        let active_tab = ui.app().get_active_tab();
         let active_platform_slug = if (1..=5).contains(&active_tab) {
             Some(tab_to_platform(active_tab).as_str())
         } else {
@@ -1079,21 +1064,7 @@ impl UiController {
                     .iter()
                     .filter(|a| a.platform.eq_ignore_ascii_case(slug))
                     .take(8)
-                    .map(|a| AssetItemData {
-                        id: i32::try_from(a.id).unwrap_or(0),
-                        title: a.title.clone().into(),
-                        subtitle: a.file_name.clone().into(),
-                        vault_name: a.vault_name.clone().into(),
-                        category_name: a.category_name.clone().into(),
-                        size_label: format_bytes(a.size_bytes).into(),
-                        duration_label: format_duration(a.duration_secs).into(),
-                        created_at: a.created_at.clone().into(),
-                        format: a.format.clone().into(),
-                        compressed: a.compressed,
-                        is_video: !a.format.eq_ignore_ascii_case("mp3"),
-                        has_thumb: false,
-                        thumb: slint::Image::default(),
-                    })
+                    .map(|a| self.asset_item(a, lang, false))
                     .collect()
             })
             .unwrap_or_default();
@@ -1115,6 +1086,17 @@ impl UiController {
             .set_format_filter(self.format_filter.clone().into());
         self.sync_media(ui);
     }
+}
+
+fn current_lang(ui: &DoClipWindow) -> Lang {
+    Lang::from_code(ui.app().get_lang().as_str())
+}
+
+/// Shows a translated success message; `value` fills the `{}` of the text.
+fn notify(ui: &DoClipWindow, key: &str, value: &str) {
+    ui.app().set_status_is_error(false);
+    ui.app()
+        .set_status_message(tr(current_lang(ui), key).replace("{}", value).into());
 }
 
 /// Saves a change of the preferences, or shows on screen why it was not saved.
@@ -1153,23 +1135,20 @@ pub fn matches_history_filter(action: &str, filter: &str) -> bool {
 
 /// What the user reads after "Compress": nothing to do, what was saved and what failed.
 #[must_use]
-pub fn compression_message(summary: &CompressionBatchSummary) -> String {
+pub fn compression_message(summary: &CompressionBatchSummary, lang: Lang) -> String {
     if summary.compressed_count == 0 && summary.failed_count == 0 {
-        return "All videos & .mp3 audios here are already compressed.".into();
+        return tr(lang, "mobile.compress_none").into();
     }
-    let done = format!(
-        "Compressed {} item(s) · Saved {} (skipped {} already done).",
-        summary.compressed_count,
-        format_bytes(summary.saved_bytes),
-        summary.skipped_already_compressed
-    );
+    let done = tr(lang, "mobile.compress_summary")
+        .replace("{done}", &summary.compressed_count.to_string())
+        .replace("{saved}", &format_bytes(summary.saved_bytes))
+        .replace("{skipped}", &summary.skipped_already_compressed.to_string());
     if summary.failed_count == 0 {
         done
     } else {
-        format!(
-            "{} item(s) could not be compressed. {done}",
-            summary.failed_count
-        )
+        let failed =
+            tr(lang, "mobile.compress_failed").replace("{}", &summary.failed_count.to_string());
+        format!("{failed} {done}")
     }
 }
 
@@ -1222,6 +1201,16 @@ fn platform_to_tab(p: MediaPlatform) -> i32 {
     }
 }
 
+/// `#rrggbb` of a category; transparent when it is not one.
+fn css_color(css: &str) -> slint::Color {
+    css.strip_prefix('#')
+        .filter(|hex| hex.len() == 6)
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .map_or_else(slint::Color::default, |rgb| {
+            slint::Color::from_argb_encoded(0xff00_0000 | rgb)
+        })
+}
+
 fn accent_option(accent: AccentColor, lang: Lang) -> AccentOption {
     let color = |rgb: u32| {
         let [_, r, g, b] = rgb.to_be_bytes();
@@ -1258,7 +1247,6 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.app().set_media_text(screens::media_text(lang));
     ui.app().set_text(text::ui_text(lang));
     ui.app().set_report_text(reports::text(lang));
-    ui.app().set_lbl_home(tr(lang, "nav.home").into());
     ui.app().set_lbl_library(tr(lang, "nav.library").into());
     ui.app()
         .set_lbl_edit_video(tr(lang, "nav.edit_video").into());
@@ -1269,9 +1257,6 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.app().set_lbl_user(tr(lang, "login.username").into());
     ui.app().set_lbl_pass(tr(lang, "login.password").into());
     ui.app().set_lbl_logout(tr(lang, "auth.logout").into());
-    ui.app().set_lbl_watch(tr(lang, "btn.watch").into());
-    ui.app().set_lbl_rename(tr(lang, "btn.rename_edit").into());
-    ui.app().set_lbl_delete(tr(lang, "btn.delete").into());
     ui.app()
         .set_lbl_update_title(tr(lang, "upd.available_title").into());
     ui.app()
@@ -2021,8 +2006,7 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             match br.copy_to_clipboard(url.as_str()) {
                 Ok(()) => {
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message("Download link copied.".into());
+                    notify(&ui, "mobile.link_copied", "");
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2054,9 +2038,7 @@ pub fn wire(
                     .find(|v| v.id == i64::from(vid))
                     .map(|v| v.name.clone())
                     .unwrap_or_else(|| "Vault".into());
-                ui.app().set_status_is_error(false);
-                ui.app()
-                    .set_status_message(format!("Showing folder: exports/{folder_name}/").into());
+                notify(&ui, "mobile.showing_playlist", &folder_name);
             });
     }
     {
@@ -2118,9 +2100,7 @@ pub fn wire(
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message(format!("Pasta '{name}' criada!").into());
+                    notify(&ui, "mobile.playlist_created", &name);
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2150,9 +2130,7 @@ pub fn wire(
                     Ok(()) => {
                         st.borrow_mut().reload();
                         st.borrow().sync_window(&ui);
-                        ui.app().set_status_is_error(false);
-                        ui.app()
-                            .set_status_message(format!("Pasta '{name}' criada!").into());
+                        notify(&ui, "mobile.playlist_created", &name);
                     }
                     Err(err) => {
                         ui.app().set_status_is_error(true);
@@ -2171,9 +2149,7 @@ pub fn wire(
                 Ok(upper) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message(format!("Category '{upper}' created!").into());
+                    notify(&ui, "mobile.category_created", &upper);
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2189,10 +2165,8 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             if !ui.app().get_session_delete_enabled() {
                 ui.app().set_status_is_error(true);
-                ui.app().set_status_message(
-                    "Exclusão desativada nesta sessão. Ative em Configurações: 'Deletar itens nessa sessão?'."
-                        .into(),
-                );
+                ui.app()
+                    .set_status_message(tr(current_lang(&ui), "mobile.delete_off").into());
                 return;
             }
             let name = st
@@ -2222,8 +2196,7 @@ pub fn wire(
                     }
                     ctrl.reload();
                     ctrl.sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message("Pasta removida.".into());
+                    notify(&ui, "mobile.playlist_deleted", "");
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2275,81 +2248,34 @@ pub fn wire(
         });
     }
 
-    // Move asset to next vault
+    // Category of a clip
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.app().on_move_asset_next(move |aid| {
+        window.app().on_set_asset_category(move |aid, cid| {
             let Some(ui) = weak.upgrade() else { return };
-            let (target_opt, target_name) = {
+            let (title, category) = {
                 let ctrl = st.borrow();
                 let asset = ctrl.snapshot.assets.iter().find(|a| a.id == i64::from(aid));
-                let Some(a) = asset else { return };
-                if ctrl.snapshot.vaults.len() < 2 {
-                    ui.app().set_status_is_error(true);
-                    ui.app()
-                        .set_status_message("Crie outra pasta (Vault) para mover vídeos.".into());
-                    return;
-                }
-                let pos = ctrl
+                let category = ctrl
                     .snapshot
-                    .vaults
+                    .categories
                     .iter()
-                    .position(|v| v.id == a.vault_id)
-                    .unwrap_or(0);
-                let next = &ctrl.snapshot.vaults[(pos + 1) % ctrl.snapshot.vaults.len()];
-                (Some(next.id), next.name.clone())
-            };
-            if let Some(tid) = target_opt {
-                let result = st.borrow().backend.move_asset(i64::from(aid), tid);
-                match result {
-                    Ok(()) => {
-                        st.borrow_mut().reload();
-                        st.borrow().sync_window(&ui);
-                        ui.app().set_status_is_error(false);
-                        ui.app()
-                            .set_status_message(format!("Movido para '{target_name}'.").into());
-                    }
-                    Err(err) => {
-                        ui.app().set_status_is_error(true);
-                        ui.app().set_status_message(err.into());
-                    }
-                }
-            }
-        });
-    }
-
-    // Cycle asset category
-    {
-        let st = Rc::clone(&state);
-        let weak = user.clone();
-        window.app().on_cycle_asset_category(move |aid| {
-            let Some(ui) = weak.upgrade() else { return };
-            let (title, next_cat) = {
-                let ctrl = st.borrow();
-                let Some(a) = ctrl.snapshot.assets.iter().find(|a| a.id == i64::from(aid)) else {
+                    .find(|c| c.id == i64::from(cid));
+                let (Some(asset), Some(category)) = (asset, category) else {
                     return;
                 };
-                if ctrl.snapshot.categories.is_empty() {
-                    return;
-                }
-                let idx = a
-                    .category_id
-                    .and_then(|cid| ctrl.snapshot.categories.iter().position(|c| c.id == cid))
-                    .map_or(0, |p| (p + 1) % ctrl.snapshot.categories.len());
-                (a.title.clone(), ctrl.snapshot.categories[idx].clone())
+                (asset.title.clone(), category.clone())
             };
             let result =
                 st.borrow()
                     .backend
-                    .update_asset(i64::from(aid), &title, Some(next_cat.id));
+                    .update_asset(i64::from(aid), &title, Some(category.id));
             match result {
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message(format!("Categoria: {}", next_cat.name).into());
+                    notify(&ui, "mobile.category_set", &category.name);
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2381,6 +2307,8 @@ pub fn wire(
                 ui.app().set_modal_target_id(aid);
                 ui.app().set_edit_asset_title(a.title.into());
                 ui.app().set_edit_asset_stem(stem.into());
+                ui.app()
+                    .set_edit_asset_vault_id(i32::try_from(a.vault_id).unwrap_or(0));
                 ui.app().set_modal_kind("edit-asset".into());
             }
         });
@@ -2388,37 +2316,51 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.app().on_save_edit_asset(move |aid, title, stem| {
-            let Some(ui) = weak.upgrade() else { return };
-            let (cat_id, vault_id) = st
-                .borrow()
-                .snapshot
-                .assets
-                .iter()
-                .find(|a| a.id == i64::from(aid))
-                .map(|a| (a.category_id, Some(a.vault_id)))
-                .unwrap_or((None, None));
-            let result = st.borrow().backend.edit_asset_full(
-                i64::from(aid),
-                title.as_str(),
-                Some(stem.as_str()),
-                cat_id,
-                vault_id,
-            );
-            match result {
-                Ok(()) => {
-                    st.borrow_mut().reload();
-                    st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message("Asset renomeado / atualizado!".into());
+        window
+            .app()
+            .on_save_edit_asset(move |aid, title, stem, vault| {
+                let Some(ui) = weak.upgrade() else { return };
+                let found = st
+                    .borrow()
+                    .snapshot
+                    .assets
+                    .iter()
+                    .find(|a| a.id == i64::from(aid))
+                    .map(|a| (a.category_id, a.vault_id));
+                let Some((cat_id, current_vault)) = found else {
+                    return;
+                };
+                // A different playlist moves the file along with the new name.
+                let vault_id = Some(i64::from(vault)).filter(|id| *id > 0);
+                let moved_to = st
+                    .borrow()
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .find(|v| Some(v.id) == vault_id && v.id != current_vault)
+                    .map(|v| v.name.clone());
+                let result = st.borrow().backend.edit_asset_full(
+                    i64::from(aid),
+                    title.as_str(),
+                    Some(stem.as_str()),
+                    cat_id,
+                    vault_id,
+                );
+                match result {
+                    Ok(()) => {
+                        st.borrow_mut().reload();
+                        st.borrow().sync_window(&ui);
+                        match &moved_to {
+                            Some(name) => notify(&ui, "mobile.moved_to", name),
+                            None => notify(&ui, "mobile.clip_saved", ""),
+                        }
+                    }
+                    Err(err) => {
+                        ui.app().set_status_is_error(true);
+                        ui.app().set_status_message(err.into());
+                    }
                 }
-                Err(err) => {
-                    ui.app().set_status_is_error(true);
-                    ui.app().set_status_message(err.into());
-                }
-            }
-        });
+            });
     }
 
     // Request & Confirm Delete asset (guarded by session_delete_enabled)
@@ -2429,10 +2371,8 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             if !ui.app().get_session_delete_enabled() {
                 ui.app().set_status_is_error(true);
-                ui.app().set_status_message(
-                    "Exclusão desativada nesta sessão. Ative em Configurações: 'Deletar itens nessa sessão?'."
-                        .into(),
-                );
+                ui.app()
+                    .set_status_message(tr(current_lang(&ui), "mobile.delete_off").into());
                 return;
             }
             let title = st
@@ -2458,8 +2398,7 @@ pub fn wire(
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message("Vídeo excluído.".into());
+                    notify(&ui, "mobile.clip_deleted", "");
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2731,9 +2670,7 @@ pub fn wire(
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message("Playlist renamed cleanly.".into());
+                    notify(&ui, "mobile.playlist_renamed", "");
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2756,10 +2693,7 @@ pub fn wire(
                 Ok(n) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message(
-                        format!("Moved {n} item(s) to destination playlist.").into(),
-                    );
+                    notify(&ui, "mobile.items_moved", &n.to_string());
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2796,15 +2730,11 @@ pub fn wire(
                     }
                     ctrl.reload();
                     ctrl.sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message(
-                        if moved > 0 {
-                            format!("Moved {moved} item(s) and deleted playlist.")
-                        } else {
-                            "Playlist deleted.".into()
-                        }
-                        .into(),
-                    );
+                    if moved > 0 {
+                        notify(&ui, "mobile.items_moved", &moved.to_string());
+                    } else {
+                        notify(&ui, "mobile.playlist_deleted", "");
+                    }
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2848,7 +2778,8 @@ pub fn wire(
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
                     ui.app().set_status_is_error(s.failed_count > 0);
-                    ui.app().set_status_message(compression_message(&s).into());
+                    ui.app()
+                        .set_status_message(compression_message(&s, current_lang(&ui)).into());
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2875,9 +2806,7 @@ pub fn wire(
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message("Playlist cover reverted to default.".into());
+                    notify(&ui, "mobile.cover_removed", "");
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2952,9 +2881,7 @@ pub fn wire(
                 Ok(saved) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message(format!("Category renamed to '{saved}'.").into());
+                    notify(&ui, "mobile.category_renamed", &saved);
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2987,10 +2914,7 @@ pub fn wire(
                 Ok(n) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message(
-                        format!("Moved {n} item(s) to destination category.").into(),
-                    );
+                    notify(&ui, "mobile.items_moved", &n.to_string());
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -3027,15 +2951,11 @@ pub fn wire(
                     }
                     ctrl.reload();
                     ctrl.sync_window(&ui);
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message(
-                        if moved > 0 {
-                            format!("Moved {moved} item(s) and deleted category.")
-                        } else {
-                            "Category deleted.".into()
-                        }
-                        .into(),
-                    );
+                    if moved > 0 {
+                        notify(&ui, "mobile.items_moved", &moved.to_string());
+                    } else {
+                        notify(&ui, "mobile.category_deleted", "");
+                    }
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);

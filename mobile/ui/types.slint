@@ -29,6 +29,15 @@ export struct AssetItemData {
     is-video: bool,
     has-thumb: bool,
     thumb: image,
+    vault-id: int,
+    category-id: int,
+    category-color: color,
+    can-split: bool,
+    source-url: string,
+    // Playlist and size, shown under the name.
+    row-line: string,
+    // Resolution, size, date and compression, shown in the actions sheet.
+    details: string,
 }
 
 export struct HistoryItemData {
@@ -154,6 +163,26 @@ export struct AccentOption {
 
 // Texts of the v2 screens, filled by `text::ui_text`.
 export struct UiText {
+    add: string,
+    add-file: string,
+    library-options: string,
+    edit-playlists: string,
+    edit-categories: string,
+    delete-playlist: string,
+    watch: string,
+    listen: string,
+    edit: string,
+    split-action: string,
+    change-category: string,
+    copy-source: string,
+    clip-actions: string,
+    all-playlists: string,
+    kind-all: string,
+    kind-videos: string,
+    kind-audios: string,
+    empty-title: string,
+    empty-body: string,
+    delete-on: string,
     back: string,
     tab-download: string,
     tab-edit: string,

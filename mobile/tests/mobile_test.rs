@@ -353,14 +353,14 @@ fn compression_failures_are_never_reported_as_already_compressed() {
         skipped_already_compressed: 3,
         ..CompressionBatchSummary::default()
     };
-    assert!(compression_message(&summary).contains("already compressed"));
+    assert!(compression_message(&summary, app::i18n::Lang::En).contains("already compressed"));
     summary.failed_count = 2;
-    let message = compression_message(&summary);
-    assert!(message.starts_with("2 item(s) could not be compressed."));
+    let message = compression_message(&summary, app::i18n::Lang::En);
+    assert!(message.starts_with("Files that could not be compressed: 2."));
     assert!(!message.contains("already compressed"));
     summary.failed_count = 0;
     summary.compressed_count = 1;
-    assert!(compression_message(&summary).starts_with("Compressed 1 item(s)"));
+    assert!(compression_message(&summary, app::i18n::Lang::En).starts_with("Files compressed: 1."));
 }
 
 #[test]
@@ -525,17 +525,56 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     expect_success("create category");
     let created = category("UI CATEGORY").expect("created category");
 
+    let row = || {
+        use slint::Model as _;
+        window
+            .app()
+            .get_assets()
+            .iter()
+            .find(|row| row.id == ui_id(asset_id))
+            .expect("row of the clip")
+    };
+    // The line under the title counts the selected playlist, or the whole library.
+    let second_id = vault("second_list").expect("second playlist").id;
+    window.app().invoke_select_vault(ui_id(second_id));
+    assert_eq!(window.app().get_library_summary(), "0 clips · 0 B");
+    window.app().invoke_select_vault(0);
+    assert_eq!(window.app().get_library_summary(), "1 clip · 64 B");
+    assert_eq!(row().row_line, "first_list · 64 B");
+    assert!(!row().can_split, "30 seconds cannot be split");
+    assert_eq!(
+        window.app().get_library_active_id(),
+        0,
+        "nothing played yet"
+    );
+    window.app().invoke_play_asset(ui_id(asset_id));
+    assert_eq!(window.app().get_library_active_id(), ui_id(asset_id));
+
     window.app().invoke_save_edit_asset(
         ui_id(asset_id),
         "renamed_clip".into(),
         "renamed_clip".into(),
+        ui_id(first.id),
     );
     expect_success("rename asset");
     assert_eq!(asset().expect("asset").title, "renamed_clip");
+    assert_eq!(asset().expect("asset").vault_id, first.id);
 
-    window.app().invoke_move_asset_next(ui_id(asset_id));
+    let second = vault("second_list").expect("second playlist");
+    window.app().invoke_save_edit_asset(
+        ui_id(asset_id),
+        "renamed_clip".into(),
+        "renamed_clip".into(),
+        ui_id(second.id),
+    );
     expect_success("move asset");
-    assert_ne!(asset().expect("asset").vault_id, first.id);
+    assert_eq!(asset().expect("asset").vault_id, second.id);
+
+    window
+        .app()
+        .invoke_set_asset_category(ui_id(asset_id), ui_id(created.id));
+    expect_success("change category");
+    assert_eq!(asset().expect("asset").category_id, Some(created.id));
 
     window.app().invoke_select_category(ui_id(created.id));
     window.app().invoke_select_vault(ui_id(first.id));

@@ -1,13 +1,212 @@
-import { KitTextField } from "@kit";
+import { ControlSize, KitTextField } from "@kit";
 import { AppState } from "../state.slint";
 import { Tokens } from "../tokens.slint";
 import { AppGlyphs, Symbol } from "../icons.slint";
-import { Button, ButtonKind, Chip, SheetAction, Switch, BottomSheet } from "../widgets.slint";
+import { Button, ButtonKind, Chip, SheetAction, Switch, BottomSheet, ClipThumb } from "../widgets.slint";
 
 // Every sheet of the app. `AppState.modal-kind` says which one is open.
 export component Modals inherits Rectangle {
     width: 100%;
     height: 100%;
+
+    // The + button of the Library.
+    if AppState.modal-kind == "add": BottomSheet {
+        title: AppState.text.add;
+        dismissed => { AppState.modal-kind = ""; }
+
+        SheetAction {
+            icon: AppGlyphs.upload();
+            text: AppState.text.add-file;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.import-local-video("vault");
+            }
+        }
+        SheetAction {
+            icon: AppGlyphs.folder-plus();
+            text: AppState.text.new-playlist;
+            clicked => { AppState.modal-kind = "create-vault"; }
+        }
+        SheetAction {
+            icon: AppGlyphs.tag();
+            text: AppState.text.new-category;
+            clicked => { AppState.modal-kind = "create-category"; }
+        }
+    }
+
+    // The … of the Library: the selected playlist, the categories and compression.
+    if AppState.modal-kind == "library-options": BottomSheet {
+        title: AppState.text.library-options;
+        dismissed => { AppState.modal-kind = ""; }
+
+        if AppState.selected-vault-id > 0: SheetAction {
+            icon: AppGlyphs.image();
+            text: AppState.text.cover-change;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.pick-playlist-cover(AppState.selected-vault-id);
+            }
+        }
+        if AppState.selected-vault-id > 0 && AppState.selected-has-cover: SheetAction {
+            icon: AppGlyphs.x();
+            text: AppState.text.cover-remove;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.clear-playlist-cover(AppState.selected-vault-id);
+            }
+        }
+        SheetAction {
+            icon: AppGlyphs.folder();
+            text: AppState.text.edit-playlists;
+            clicked => { AppState.open-manage-modal("playlists"); }
+        }
+        SheetAction {
+            icon: AppGlyphs.tag();
+            text: AppState.text.edit-categories;
+            clicked => { AppState.open-manage-modal("categories"); }
+        }
+        SheetAction {
+            icon: AppState.library-uncompressed-count > 0 ? AppGlyphs.refresh-cw() : AppGlyphs.check();
+            text: AppState.library-compress-label;
+            enabled: AppState.library-uncompressed-count > 0;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.compress-library-media();
+            }
+        }
+        if AppState.selected-vault-id > 0 && AppState.session-delete-enabled: SheetAction {
+            icon: AppGlyphs.trash();
+            text: AppState.text.delete-playlist;
+            danger: true;
+            clicked => { AppState.request-delete-vault(AppState.selected-vault-id); }
+        }
+    }
+
+    // The … of a clip.
+    if AppState.modal-kind == "clip-actions": BottomSheet {
+        dismissed => { AppState.modal-kind = ""; }
+
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: start;
+                ClipThumb { item: AppState.sheet-clip; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text {
+                    text: AppState.sheet-clip.title;
+                    font-size: Tokens.text-body;
+                    font-weight: 600;
+                    color: Tokens.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: AppState.sheet-clip.row-line;
+                    font-size: Tokens.text-support;
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: AppState.sheet-clip.details;
+                    font-size: Tokens.text-caption;
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Tokens.line;
+        }
+        SheetAction {
+            icon: AppGlyphs.play();
+            text: AppState.sheet-clip.is-video ? AppState.text.watch : AppState.text.listen;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.play-asset(AppState.sheet-clip.id);
+            }
+        }
+        if AppState.sheet-clip.is-video: SheetAction {
+            icon: AppGlyphs.scissors();
+            text: AppState.text.edit;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.open-history-asset(AppState.sheet-clip.id, 6);
+            }
+        }
+        if AppState.sheet-clip.can-split: SheetAction {
+            icon: AppGlyphs.timer();
+            text: AppState.text.split-action;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.open-history-asset(AppState.sheet-clip.id, 7);
+            }
+        }
+        SheetAction {
+            icon: AppGlyphs.pencil();
+            text: AppState.text.rename-move;
+            clicked => { AppState.open-edit-asset(AppState.sheet-clip.id); }
+        }
+        SheetAction {
+            icon: AppGlyphs.tag();
+            text: AppState.text.change-category;
+            value: AppState.sheet-clip.category-name;
+            value-dot: AppState.sheet-clip.category-color;
+            clicked => { AppState.modal-kind = "clip-category"; }
+        }
+        if AppState.sheet-clip.source-url != "": SheetAction {
+            icon: AppGlyphs.copy();
+            text: AppState.text.copy-source;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.copy-history-link(AppState.sheet-clip.source-url);
+            }
+        }
+        if AppState.session-delete-enabled: Rectangle {
+            height: 1px;
+            background: Tokens.line;
+        }
+        if AppState.session-delete-enabled: SheetAction {
+            icon: AppGlyphs.trash();
+            text: AppState.text.delete;
+            danger: true;
+            clicked => { AppState.request-delete-asset(AppState.sheet-clip.id); }
+        }
+    }
+
+    if AppState.modal-kind == "clip-category": BottomSheet {
+        title: AppState.text.change-category;
+        dismissed => { AppState.modal-kind = ""; }
+
+        for category in AppState.categories: VerticalLayout {
+            if category.id > 0: SheetAction {
+                icon: AppGlyphs.tag();
+                text: category.name;
+                checked: category.id == AppState.sheet-clip.category-id;
+                clicked => {
+                    AppState.modal-kind = "";
+                    AppState.set-asset-category(AppState.sheet-clip.id, category.id);
+                }
+            }
+        }
+    }
+
+    if AppState.modal-kind == "filter-category": BottomSheet {
+        title: AppState.text.category;
+        dismissed => { AppState.modal-kind = ""; }
+
+        for category in AppState.categories: SheetAction {
+            icon: AppGlyphs.tag();
+            text: category.name;
+            checked: category.selected;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.select-category(category.id);
+            }
+        }
+    }
 
     // New playlist, optionally inside the selected one.
     if AppState.modal-kind == "create-vault": BottomSheet {
@@ -16,7 +215,7 @@ export component Modals inherits Rectangle {
 
         KitTextField {
             theme: AppState.theme;
-            height: Tokens.touch + 26px;
+            control-size: ControlSize.comfortable;
             label: AppState.text.name;
             description: AppState.text.playlist-hint;
             text <=> AppState.new-vault-name;
@@ -62,6 +261,7 @@ export component Modals inherits Rectangle {
 
         KitTextField {
             theme: AppState.theme;
+            control-size: ControlSize.comfortable;
             label: AppState.text.name;
             description: AppState.text.category-hint;
             text <=> AppState.new-category-name;
@@ -92,9 +292,24 @@ export component Modals inherits Rectangle {
 
         KitTextField {
             theme: AppState.theme;
+            control-size: ControlSize.comfortable;
             label: AppState.text.name;
             description: AppState.text.name-hint;
             text <=> AppState.edit-asset-stem;
+        }
+        Text {
+            text: AppState.text.playlist;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.muted;
+        }
+        for playlist in AppState.vaults: VerticalLayout {
+            if playlist.id > 0: SheetAction {
+                icon: AppGlyphs.folder();
+                text: playlist.name;
+                checked: playlist.id == AppState.edit-asset-vault-id;
+                clicked => { AppState.edit-asset-vault-id = playlist.id; }
+            }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -107,7 +322,7 @@ export component Modals inherits Rectangle {
                 text: AppState.text.save;
                 kind: ButtonKind.primary;
                 clicked => {
-                    AppState.save-edit-asset(AppState.modal-target-id, AppState.edit-asset-stem, AppState.edit-asset-stem);
+                    AppState.save-edit-asset(AppState.modal-target-id, AppState.edit-asset-stem, AppState.edit-asset-stem, AppState.edit-asset-vault-id);
                     AppState.modal-kind = "";
                 }
             }
@@ -218,6 +433,7 @@ export component Modals inherits Rectangle {
             }
             KitTextField {
                 theme: AppState.theme;
+                control-size: ControlSize.comfortable;
                 label: AppState.text.name;
                 description: AppState.text.playlist-hint;
                 text <=> AppState.manage-vault-name;
@@ -308,6 +524,7 @@ export component Modals inherits Rectangle {
             }
             KitTextField {
                 theme: AppState.theme;
+                control-size: ControlSize.comfortable;
                 label: AppState.text.name;
                 description: AppState.text.category-hint;
                 text <=> AppState.manage-cat-name;

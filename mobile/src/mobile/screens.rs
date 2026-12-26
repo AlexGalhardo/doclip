@@ -315,7 +315,7 @@ impl PickedVideo {
 
 impl UiController {
     /// Cached poster of a video, asking the platform for it the first time.
-    fn thumbnail(&self, path: &str) -> (bool, Image) {
+    pub(super) fn thumbnail(&self, path: &str) -> (bool, Image) {
         if let Some(image) = self.media.thumbs.get(path) {
             return (true, image.clone());
         }
@@ -988,6 +988,20 @@ pub(crate) fn handle_thumbnail(
         .filter(|a| a.file_path == video_path)
         .filter_map(|a| i32::try_from(a.id).ok())
         .collect();
+    let rows = ui.app().get_assets();
+    for (row, mut item) in rows.iter().enumerate() {
+        if ids.contains(&item.id) {
+            item.has_thumb = true;
+            item.thumb = image.clone();
+            rows.set_row_data(row, item);
+        }
+    }
+    let mut sheet = ui.app().get_sheet_clip();
+    if ids.contains(&sheet.id) {
+        sheet.has_thumb = true;
+        sheet.thumb = image.clone();
+        ui.app().set_sheet_clip(sheet);
+    }
     let cards = ui.app().get_picker_cards();
     for (row, mut card) in cards.iter().enumerate() {
         if ids.contains(&card.id) {

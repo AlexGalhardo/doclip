@@ -40,13 +40,19 @@ export component Toast inherits Rectangle {
             alignment: center;
             padding-top: 6px;
             padding-bottom: 6px;
-            Text {
-                text: AppState.status-message;
-                font-size: Tokens.text-support;
-                color: Tokens.text;
-                wrap: word-wrap;
-                overflow: elide;
-                max-height: 58px;
+            // A layout would give a wrapped text all its lines: the height is bounded here, and the
+            // text is cut with an ellipsis after the third one.
+            Rectangle {
+                height: label.height;
+                label := Text {
+                    width: 100%;
+                    height: min(self.preferred-height, 58px);
+                    text: AppState.status-message;
+                    font-size: Tokens.text-support;
+                    color: Tokens.text;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
             }
         }
         if AppState.report-url != "" && AppState.status-message == AppState.report-text.prompt: VerticalLayout {
