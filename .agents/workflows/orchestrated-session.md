@@ -18,7 +18,7 @@ Only the orchestrator pushes, opens or changes a PR, and prepares a release. The
 ## Steps
 
 1. **Resume:** read `plans/README.md` when it exists (it may be only on a local branch) and `git worktree list`. Look at uncommitted work before giving a folder to another agent.
-2. **Brief one agent:** plan, folder, files in scope, what was already discarded, checks to run and the report format. One agent at a time; ask the owner before running agents in parallel or creating worktrees.
+2. **Brief the agents:** plan, folder, files in scope, what was already discarded, checks to run and the report format. Up to three work in parallel, one for each app (`desktop/`, `web/`, `mobile/`), each in its own worktree. Other uses of worktrees or more agents need the owner's yes.
 3. **Review the delivery:** a report is a claim, not evidence. Read the whole diff, look for changes outside the plan, and run the checks yourself (`scripts/verify.sh <app>`).
 4. **Correct:** the orchestrator fixes what the review finds. A delivery that is wrong as a whole goes back to the same agent with the reasons.
 5. **Integrate:** cherry-pick the reviewed commits onto the release branch, run the checks of the three apps there, then push and wait for CI.
@@ -30,7 +30,7 @@ Only the orchestrator pushes, opens or changes a PR, and prepares a release. The
 - Follow the plan and its STOP conditions. Report problems outside its scope instead of fixing them.
 - Make micro-commits as in `.agents/rules/changelog.md`, with the hooks on. No push, no new dependency, no subagents.
 - Do not edit `plans/`, `CHANGELOG.md`, `STATUS.md` or version numbers.
-- Run one cargo command at a time and leave no process running.
+- Run one cargo command at a time, with the same `CARGO_TARGET_DIR` for every agent, so that cargo's lock makes the builds take turns. Leave no process running.
 - Report each step with the result that was really seen, and say what failed or was skipped.
 
 ## Private plans
