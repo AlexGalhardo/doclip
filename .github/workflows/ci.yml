@@ -90,7 +90,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install dependencies
         working-directory: web
-        run: bun install --frozen-lockfile || bun install
+        run: bun install --frozen-lockfile
       - name: TypeScript typecheck
         working-directory: web
         run: bun run typecheck
@@ -113,7 +113,7 @@ jobs:
       - name: Install dependencies & build static site
         working-directory: site
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
           test -f dist/index.html
           test -f dist/images/doclip-home.png
@@ -133,14 +133,14 @@ jobs:
       - name: Build embedded web frontend assets
         working-directory: web
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
       - name: Format, Clippy (-D warnings) & Tests
         working-directory: web
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
   desktop-windows:
     name: Desktop Windows (fmt, clippy, tests & FFmpeg E2E)
@@ -164,8 +164,8 @@ jobs:
         working-directory: desktop
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Smoke-test Windows Inno Setup installer script
         shell: pwsh
         run: |
@@ -209,8 +209,8 @@ jobs:
         working-directory: desktop
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Smoke-test Debian .deb & Linux AppImage packaging
         run: |
           mkdir -p dist-smoke
@@ -247,8 +247,8 @@ jobs:
         working-directory: desktop
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Smoke-test macOS .dmg (DoClip.app) packaging
         run: |
           mkdir -p dist-smoke
@@ -280,5 +280,5 @@ jobs:
         working-directory: mobile
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked

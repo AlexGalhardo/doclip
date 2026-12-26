@@ -33,14 +33,14 @@ jobs:
       - name: Build Web frontend
         working-directory: web
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
       - name: Build doclip-web (Windows x64)
         working-directory: web
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Build doclip-desktop (Windows x64)
         working-directory: desktop
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Package Windows portable binaries & Inno Setup installer
         shell: pwsh
         env:
@@ -97,14 +97,14 @@ jobs:
       - name: Build Web frontend
         working-directory: web
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
       - name: Build doclip-web (Linux x64)
         working-directory: web
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Build doclip-desktop (Linux x64)
         working-directory: desktop
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Package Linux Debian .deb, AppImage & tar.gz archive
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -144,14 +144,14 @@ jobs:
       - name: Build Web frontend
         working-directory: web
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install --frozen-lockfile
           bun run build
       - name: Build doclip-web (macOS arm64)
         working-directory: web
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Build doclip-desktop (macOS arm64)
         working-directory: desktop
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Package macOS .dmg (DoClip.app) & tar.gz archive
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
