@@ -1583,6 +1583,7 @@ pub fn wire(
                 }
                 ui.set_logged_in(false);
                 ui.set_current_user("".into());
+                ui.set_session_delete_enabled(false);
                 ui.set_totp_enabled(false);
                 ui.set_totp_setup_open(false);
                 ui.set_auth_mode("login".into());
