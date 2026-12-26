@@ -9,8 +9,8 @@ streaming are treated seriously.
 
 | Version | Supported |
 | :--- | :---: |
-| Latest `1.x` minor | ✅ |
-| Older `1.x` minors | ❌ |
+| Latest release | ✅ |
+| Older releases | ❌ |
 
 Please upgrade to the latest release before reporting an issue.
 
