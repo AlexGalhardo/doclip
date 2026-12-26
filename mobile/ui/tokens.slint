@@ -1,0 +1,140 @@
+// Design tokens of `shared/design.rs` (`design/v2`). `tests/design_test.rs` fails when they drift.
+import { KitTheme, KitThemes } from "@kit";
+import { AccentOption } from "types.slint";
+
+export global Tokens {
+    in-out property <bool> dark: true;
+    // The accent the user picked, filled by Rust from `AccentColor` in `shared/domain.rs`.
+    in-out property <AccentOption> accent-option: {
+        code: "green",
+        dark: #1db954,
+        dark-on: #000000,
+        dark-soft: #0d2616,
+        dark-outline: #104222,
+        light: #15803d,
+        light-on: #ffffff,
+        light-soft: #eff6f1,
+        light-outline: #b9d9c5,
+    };
+
+    out property <color> bg: root.dark ? #0b0d10 : #f4f6f8;
+    out property <color> side: root.dark ? #101317 : #ffffff;
+    out property <color> card: root.dark ? #14181d : #ffffff;
+    out property <color> raised: root.dark ? #1f252d : #e9edf2;
+    out property <color> line: root.dark ? #272e37 : #dbe0e7;
+    out property <color> field: root.dark ? #667080 : #848e9c;
+    out property <color> text: root.dark ? #f4f6f8 : #14181d;
+    out property <color> muted: root.dark ? #a3adba : #525c6a;
+    out property <color> dim: root.dark ? #8590a0 : #5f6a78;
+    out property <color> danger: root.dark ? #ff7b7b : #c21c1c;
+    out property <color> danger-soft: root.dark ? #331a1c : #fdecec;
+    out property <color> warn: root.dark ? #f5b942 : #8a5300;
+    out property <color> warn-soft: root.dark ? #30260f : #fdf1d8;
+    out property <color> ok: root.dark ? #4ade80 : #136c34;
+    out property <color> ok-soft: root.dark ? #12301f : #e3f3e8;
+    out property <color> info: root.dark ? #7ab8ff : #1d5fbf;
+    out property <color> info-soft: root.dark ? #14263a : #e5effc;
+    out property <color> scrim: root.dark ? #000000b3 : #14181d99;
+
+    out property <color> acc: root.dark ? root.accent-option.dark : root.accent-option.light;
+    out property <color> on-acc: root.dark ? root.accent-option.dark-on : root.accent-option.light-on;
+    out property <color> soft: root.dark ? root.accent-option.dark-soft : root.accent-option.light-soft;
+    out property <color> outline: root.dark ? root.accent-option.dark-outline : root.accent-option.light-outline;
+
+    out property <length> touch: 48px;
+    out property <length> radius-control: 6px;
+    out property <length> radius-panel: 8px;
+    out property <length> radius-sheet: 16px;
+    out property <length> text-caption: 12px;
+    out property <length> text-support: 14px;
+    out property <length> text-body: 16px;
+    out property <length> text-section: 18px;
+    out property <length> text-title: 24px;
+
+    // The same colors for the Slint Kit controls (text fields).
+    property <KitTheme> base: root.dark ? KitThemes.dark : KitThemes.light;
+    out property <KitTheme> kit: {
+        canvas: root.bg,
+        surface: root.bg,
+        surface-raised: root.card,
+        surface-inset: root.bg,
+        text-primary: root.text,
+        text-secondary: root.muted,
+        placeholder: root.dim,
+        accent: root.acc,
+        on-accent: root.on-acc,
+        accent-hover: root.acc,
+        accent-pressed: root.acc,
+        accent-subtle: root.soft,
+        selection: root.soft,
+        on-selection: root.text,
+        danger: root.danger,
+        on-danger: root.bg,
+        danger-hover: root.danger,
+        danger-pressed: root.danger,
+        danger-subtle: root.danger-soft,
+        success: root.ok,
+        on-success: root.bg,
+        success-hover: root.ok,
+        success-pressed: root.ok,
+        success-subtle: root.ok-soft,
+        warning: root.warn,
+        on-warning: root.bg,
+        warning-hover: root.warn,
+        warning-pressed: root.warn,
+        warning-subtle: root.warn-soft,
+        information: root.info,
+        on-information: root.bg,
+        information-hover: root.info,
+        information-pressed: root.info,
+        information-subtle: root.info-soft,
+        // The kit draws the border of a field with `border-subtle`, which must stay visible.
+        border-subtle: root.field,
+        border-strong: root.field,
+        control-fill: root.raised,
+        control-border: root.field,
+        choice-fill: root.acc,
+        on-choice-fill: root.on-acc,
+        hover: root.raised,
+        pressed: root.line,
+        disabled-fill: root.raised,
+        disabled-text: root.dim,
+        scrim: root.scrim,
+        shape: root.base.shape,
+        elevation: root.base.elevation,
+        focus: {
+            style: root.base.focus.style,
+            width: 2px,
+            offset: 2px,
+            color: root.acc,
+            invalid-color: root.danger,
+        },
+        typography: {
+            family: root.base.typography.family,
+            family-monospace: root.base.typography.family-monospace,
+            weight-regular: 400,
+            weight-medium: 500,
+            weight-semibold: 600,
+            weight-bold: 700,
+            size-caption: root.text-caption,
+            size-control: root.text-body,
+            size-body: root.text-body,
+            size-subtitle: root.text-section,
+            size-title: root.base.typography.size-title,
+            size-display: root.base.typography.size-display,
+            line-height-control: 22px,
+        },
+        spacing: {
+            unit: root.base.spacing.unit,
+            compact: root.base.spacing.compact,
+            medium: root.base.spacing.medium,
+            comfortable: { height: root.touch, padding-inline: 16px, padding-block: 8px },
+        },
+        motion: root.base.motion,
+        icons: root.base.icons,
+        geometry: root.base.geometry,
+        reduced-motion: root.base.reduced-motion,
+        text-scale: root.base.text-scale,
+        direction: root.base.direction,
+    };
+}

@@ -1,5 +1,6 @@
-import { KitTheme, KitThemes } from "@kit";
+import { KitTheme } from "@kit";
 import { MediaPalette } from "components.slint";
+import { Tokens } from "tokens.slint";
 import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, MediaText, AccentOption } from "types.slint";
 
 // State and actions of the whole app, shared by the screens and by Rust (`DoClipWindow::app`).
@@ -9,41 +10,30 @@ export global AppState {
     in-out property <float> safe-inset-top: 0;
     in-out property <float> safe-inset-bottom: 0;
 
-    in-out property <bool> dark-mode: true;
-    out property <KitTheme> theme: root.dark-mode ? KitThemes.dark : KitThemes.light;
-
-    // DoClip Theme: Pure Black in Dark mode; soft, airy gray-toned palette in Light mode
-    out property <color> bg-canvas: root.dark-mode ? #000000 : #f8f9fb;
-    out property <color> bg-surface: root.dark-mode ? #0a0a0a : #ffffff;
-    out property <color> bg-surface-2: root.dark-mode ? #121212 : #f1f4f8;
-    out property <color> bg-nav: root.dark-mode ? #050505 : #ffffff;
-    out property <color> border-subtle: root.dark-mode ? #1f1f1f : #eceff4;
-    out property <color> border-line: root.dark-mode ? #262626 : #e2e6ec;
-    out property <color> border-strong: root.dark-mode ? #333333 : #cbd5e1;
-    out property <color> accent-mono: root.dark-mode ? #ffffff : #1e293b;
-    out property <color> accent-fg: root.dark-mode ? #000000 : #ffffff;
+    // Colors and sizes live in `Tokens`; these names are what the screens read.
+    in-out property <bool> dark-mode <=> Tokens.dark;
+    out property <KitTheme> theme: Tokens.kit;
+    out property <color> bg-canvas: Tokens.bg;
+    out property <color> bg-surface: Tokens.card;
+    out property <color> bg-surface-2: Tokens.raised;
+    out property <color> bg-nav: Tokens.side;
+    out property <color> border-subtle: Tokens.line;
+    out property <color> border-line: Tokens.line;
+    out property <color> border-strong: Tokens.field;
+    out property <color> accent-mono: Tokens.acc;
+    out property <color> accent-fg: Tokens.on-acc;
     in-out property <[AccentOption]> accent-options;
-    in-out property <AccentOption> accent: {
-        code: "green",
-        dark: #1db954,
-        dark-on: #000000,
-        dark-soft: #0d2616,
-        dark-outline: #103f22,
-        light: #15803d,
-        light-on: #ffffff,
-        light-soft: #eff6f1,
-        light-outline: #b9d9c5,
-    };
+    in-out property <AccentOption> accent <=> Tokens.accent-option;
     callback set-accent(string);
     in-out property <string> lbl-accent-title: "Player and highlight color";
     in-out property <string> lbl-accent-desc: "Applies to the player, the Library and the badges";
-    out property <color> highlight: root.dark-mode ? root.accent.dark : root.accent.light;
-    out property <color> highlight-fg: root.dark-mode ? root.accent.dark-on : root.accent.light-on;
-    out property <color> highlight-soft: root.dark-mode ? root.accent.dark-soft : root.accent.light-soft;
-    out property <color> highlight-border: root.dark-mode ? root.accent.dark-outline : root.accent.light-outline;
-    out property <color> fg-text: root.dark-mode ? #ffffff : #1e293b;
-    out property <color> fg-sec: root.dark-mode ? #a3a3a3 : #475569;
-    out property <color> fg-muted: root.dark-mode ? #737373 : #64748b;
+    out property <color> highlight: Tokens.acc;
+    out property <color> highlight-fg: Tokens.on-acc;
+    out property <color> highlight-soft: Tokens.soft;
+    out property <color> highlight-border: Tokens.outline;
+    out property <color> fg-text: Tokens.text;
+    out property <color> fg-sec: Tokens.muted;
+    out property <color> fg-muted: Tokens.muted;
 
     // Language (i18n: "en" default, "pt", "es")
     in-out property <string> lang: "en";

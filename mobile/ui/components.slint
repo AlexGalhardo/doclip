@@ -1,6 +1,7 @@
 import { IconGlyph, KitGlyphs } from "@kit";
 import { AppGlyphs, Symbol } from "icons.slint";
 import { MediaCardData, FilterChipData, MediaText } from "types.slint";
+import { Tokens } from "tokens.slint";
 
 // One password rule and whether it is met.
 export component Requirement inherits HorizontalLayout {
@@ -79,20 +80,12 @@ export component MonoChip inherits Rectangle {
     in property <length> chip-height: 32px;
     in property <length> chip-radius: 9px;
     in property <length> chip-font-size: 11px;
-    property <color> ink: root.danger ? #ffffff :
-                          root.active ? (root.dark-mode ? #000000 : #ffffff) :
-                          (root.dark-mode ? #ffffff : #1e293b);
+    property <color> ink: root.danger ? Tokens.danger : root.active ? Tokens.on-acc : Tokens.text;
     callback clicked();
 
     height: root.chip-height;
     border-radius: root.chip-radius;
-    border-width: 1px;
-    border-color: root.danger ? #dc2626 :
-                  root.active ? (root.dark-mode ? #ffffff : #1e293b) :
-                  (root.dark-mode ? #333333 : #e2e6ec);
-    background: root.danger ? #dc2626 :
-                root.active ? (root.dark-mode ? #ffffff : #1e293b) :
-                (root.dark-mode ? #121212 : #ffffff);
+    background: root.danger ? Tokens.danger-soft : root.active ? Tokens.acc : Tokens.raised;
 
     TouchArea {
         clicked => { root.clicked(); }
