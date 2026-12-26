@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { router, usePage } from "@inertiajs/react";
+import { Link, router, usePage } from "@inertiajs/react";
 import {
     Download as DownloadIcon,
     Link2,
@@ -13,6 +13,7 @@ import {
     Info,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
+import { cx } from "../components/ui/cx";
 import { MediaPreview } from "../components/MediaPreview";
 import { pathOf } from "../playerQueue";
 import { sessionAssetOn } from "../playerSession";
@@ -31,6 +32,14 @@ import {
 import { normalizeLang, t } from "../i18n";
 import { useDisplayProfile } from "../display";
 import { AssetReply, ApiError, apiJson, jsonBody, showError } from "../api";
+
+const PLATFORMS = [
+    { code: "youtube", label: "YouTube" },
+    { code: "x", label: "X.com" },
+    { code: "reddit", label: "Reddit" },
+    { code: "instagram", label: "Instagram" },
+    { code: "tiktok", label: "TikTok" },
+] as const;
 
 interface DownloadPageProps {
     platform: string;
@@ -97,11 +106,12 @@ export default function Download({
     useEffect(() => {
         setPreviewId(sessionAssetOn(recent_assets, pathOf(pageUrl))?.id ?? null);
         setRemotePreview(null);
-        setUrl("");
+        // A link pasted in the library arrives in the address.
+        setUrl(new URLSearchParams(pageUrl.split("?")[1] ?? "").get("url") ?? "");
         setCustomName("");
         setStage({ kind: "idle" });
         setShowCookies(platform === "reddit");
-    }, [platform]);
+    }, [platform, pageUrl]);
 
     const saveCookiesPrefs = async (browser: string, file: string) => {
         setCookiesBrowser(browser);
@@ -533,11 +543,28 @@ export default function Download({
 
     return (
         <AppLayout
-            active={platform}
+            active="download"
             title={`${platform_label} Downloader`}
             subtitle={t(lang, "sub.download")}
             headerActions={headerActions}
         >
+            <nav aria-label={t(lang, "dl.platforms")} className="mb-4 flex flex-wrap gap-2">
+                {PLATFORMS.map((item) => (
+                    <Link
+                        key={item.code}
+                        href={`/download/${item.code}`}
+                        aria-current={platform === item.code ? "page" : undefined}
+                        className={cx(
+                            "inline-flex h-9 items-center rounded-full border px-4 text-support",
+                            platform === item.code
+                                ? "border-accent bg-accent-soft font-semibold text-accent"
+                                : "border-line text-muted hover:text-fg"
+                        )}
+                    >
+                        {item.label}
+                    </Link>
+                ))}
+            </nav>
             {ultrawide ? (
                 <form
                     onSubmit={handleDownload}

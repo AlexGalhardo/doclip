@@ -4,6 +4,9 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+    /* The root size follows the monitor; no text goes under 12 px. */
+    --text-xs: max(0.75rem, 12px);
+    --text-sm: max(0.875rem, 12px);
     --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     /* v0.13.0: subtle, architectural corner radii (cards ~6px, controls ~4px) instead of heavily rounded shapes */
     --radius-xs: 0.125rem;
@@ -15,11 +18,126 @@
     --radius-3xl: 0.5rem;
 }
 
+/* ============================================================================
+ * Design tokens, a copy of `shared/design.rs` (a test compares the two)
+ *
+ * Utilities: bg-canvas, bg-side, bg-surface (panels), bg-raised, border-line, border-field,
+ * text-fg, text-muted, text-dim, the status colors and their `-soft` backgrounds, and the accent
+ * the user picked (accent, on-accent, accent-soft).
+ * ============================================================================ */
+html {
+    --bg: #0b0d10;
+    --side: #101317;
+    --card: #14181d;
+    --raised: #1f252d;
+    --line: #272e37;
+    --field: #667080;
+    --text: #f4f6f8;
+    --muted: #a3adba;
+    --dim: #8590a0;
+    --danger: #ff7b7b;
+    --danger-soft: #331a1c;
+    --warn: #f5b942;
+    --warn-soft: #30260f;
+    --ok: #4ade80;
+    --ok-soft: #12301f;
+    --info: #7ab8ff;
+    --info-soft: #14263a;
+    --scrim: rgb(0 0 0 / 0.7);
+}
+
+html:not(.dark) {
+    --bg: #f4f6f8;
+    --side: #ffffff;
+    --card: #ffffff;
+    --raised: #e9edf2;
+    --line: #dbe0e7;
+    --field: #848e9c;
+    --text: #14181d;
+    --muted: #525c6a;
+    --dim: #5f6a78;
+    --danger: #c21c1c;
+    --danger-soft: #fdecec;
+    --warn: #8a5300;
+    --warn-soft: #fdf1d8;
+    --ok: #136c34;
+    --ok-soft: #e3f3e8;
+    --info: #1d5fbf;
+    --info-soft: #e5effc;
+    --scrim: rgb(20 24 29 / 0.6);
+}
+
+@theme inline {
+    --color-canvas: var(--bg);
+    --color-side: var(--side);
+    --color-surface: var(--card);
+    --color-raised: var(--raised);
+    --color-line: var(--line);
+    --color-field: var(--field);
+    --color-fg: var(--text);
+    --color-muted: var(--muted);
+    --color-dim: var(--dim);
+    --color-danger: var(--danger);
+    --color-danger-soft: var(--danger-soft);
+    --color-warn: var(--warn);
+    --color-warn-soft: var(--warn-soft);
+    --color-ok: var(--ok);
+    --color-ok-soft: var(--ok-soft);
+    --color-info: var(--info);
+    --color-info-soft: var(--info-soft);
+    --color-scrim: var(--scrim);
+    --color-accent: var(--accent);
+    --color-on-accent: var(--accent-foreground);
+    --color-accent-soft: var(--accent-soft);
+
+    --radius-control: 0.375rem;
+    --radius-panel: 0.5rem;
+
+    /* The root size follows the monitor, so each size stops at the 12 px floor. */
+    --text-title: max(1.75rem, 12px);
+    --text-section: max(1.3125rem, 12px);
+    --text-body: max(1.0625rem, 12px);
+    --text-support: max(0.9375rem, 12px);
+    --text-label: max(0.875rem, 12px);
+    --text-floor: max(0.75rem, 12px);
+
+    --spacing-button: 2.75rem;
+    --spacing-field: 3rem;
+}
+
 @layer base {
     html,
     body,
     #app {
         height: 100%;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    dialog:modal {
+        overscroll-behavior: contain;
+    }
+
+    /* `::backdrop` is not a scroll container by default, so it would ignore the line above. */
+    dialog::backdrop {
+        overflow: hidden;
+        overscroll-behavior: contain;
+    }
+
+    /* Next to the button that opened it, flipping at the edges. Elsewhere it stays centered. */
+    @supports (position-area: block-end) {
+        [data-menu] {
+            position-area: block-end span-inline-start;
+            position-try-fallbacks:
+                flip-block,
+                flip-inline,
+                flip-block flip-inline;
+            inset: auto;
+            margin: 0.25rem 0;
+        }
     }
 
     /* Below this the three-column layouts overlap, so desktop browsers scroll instead of
@@ -41,6 +159,7 @@
 html {
     --accent: #1db954;
     --accent-foreground: #000000;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, #0a0a0a);
     --accent-on-dark: #1db954;
 
     --color-emerald-50: color-mix(in srgb, var(--accent) 7%, white);
@@ -59,42 +178,15 @@ html {
 html:not(.dark) {
     --accent: #15803d;
     --accent-foreground: #ffffff;
+    --accent-soft: color-mix(in srgb, var(--accent) 7%, white);
 }
 
 input[type="range"].player-range {
     accent-color: var(--accent);
 }
 
-/* Sidebar update button: one smooth pulse every 1.2 s, well under three flashes per second. */
-.update-pulse {
-    color: #ffffff;
-    background-color: #f97316;
-    border: 2px solid #f97316;
-    animation: update-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes update-pulse {
-    0%,
-    100% {
-        background-color: #f97316;
-        border-color: #f97316;
-        box-shadow: 0 0 0 0 rgb(249 115 22 / 0.6);
-    }
-
-    50% {
-        background-color: #9a3412;
-        border-color: #fdba74;
-        box-shadow: 0 0 0 4px rgb(249 115 22 / 0);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .update-pulse {
-        animation: none;
-    }
-}
-
-.bg-black input[type="range"].player-range {
+.bg-black input[type="range"].player-range,
+.on-video input[type="range"].player-range {
     accent-color: var(--accent-on-dark);
 }
 
@@ -136,12 +228,13 @@ html .accent-text {
  * DoClip Pure Monochrome Theme (Black & White across Dark and Light modes)
  * ============================================================================ */
 
-/* DARK MODE: Pure black (#000000) background + pure white (#ffffff) text */
-html.dark,
-html.dark body {
-    background-color: #000000 !important;
-    color: #ffffff !important;
+html,
+body {
+    background-color: var(--bg);
+    color: var(--text);
 }
+
+/* DARK MODE: the old screens still use pure white text */
 
 html.dark .bg-slate-950,
 html.dark .bg-slate-950\/90,
@@ -242,29 +335,24 @@ html.dark .bg-emerald-500 {
 }
 
 /* LIGHT MODE: Soft, airy gray-toned palette with subtle borders and balanced hierarchy */
-html:not(.dark),
-html:not(.dark) body {
-    background-color: #f8f9fb !important;
-    color: #1e293b !important;
-}
 
-html:not(.dark) aside {
+html:not(.dark) aside:not([data-ui]) {
     background-color: #f3f5f8 !important;
     color: #1e293b !important;
 }
 
-html:not(.dark) header {
+html:not(.dark) header:not([data-ui]) {
     background-color: #ffffff !important;
     color: #1e293b !important;
 }
 
-html:not(.dark) main {
+html:not(.dark) main:not([data-ui]) {
     background-color: #f8f9fb !important;
     color: #1e293b !important;
 }
 
-html:not(.dark) section,
-html:not(.dark) form {
+html:not(.dark) section:not([data-ui]),
+html:not(.dark) form:not([data-ui]) {
     background-color: #ffffff !important;
     color: #1e293b !important;
 }
@@ -423,15 +511,15 @@ html:not(.dark) .bg-emerald-600 * {
     color: var(--accent-foreground) !important;
 }
 
-html:not(.dark) input,
-html:not(.dark) select,
-html:not(.dark) textarea {
+html:not(.dark) input:not([data-ui]),
+html:not(.dark) select:not([data-ui]),
+html:not(.dark) textarea:not([data-ui]) {
     background-color: #ffffff !important;
     border-color: #d5dbe3 !important;
     color: #1e293b !important;
 }
 
-html:not(.dark) input::placeholder,
-html:not(.dark) textarea::placeholder {
+html:not(.dark) input:not([data-ui])::placeholder,
+html:not(.dark) textarea:not([data-ui])::placeholder {
     color: #94a3b8 !important;
 }

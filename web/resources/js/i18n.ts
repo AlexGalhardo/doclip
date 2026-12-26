@@ -14,6 +14,527 @@ export const LANG_OPTIONS: { code: Lang; label: string }[] = [
 ];
 
 const DICT: Record<string, Record<Lang, string>> = {
+    "btn.download": {
+        en: "Download",
+        pt: "Baixar",
+        es: "Descargar",
+    },
+    "lib.send_file": {
+        en: "Upload file",
+        pt: "Enviar arquivo",
+        es: "Subir archivo",
+    },
+    "lib.more": {
+        en: "More actions",
+        pt: "Mais ações",
+        es: "Más acciones",
+    },
+    "lib.link_label": {
+        en: "Video link",
+        pt: "Link do vídeo",
+        es: "Enlace del video",
+    },
+    "lib.link_hint": {
+        en: "Paste a link from YouTube, X, Reddit, Instagram or TikTok",
+        pt: "Cole um link do YouTube, X, Reddit, Instagram ou TikTok",
+        es: "Pega un enlace de YouTube, X, Reddit, Instagram o TikTok",
+    },
+    "lib.link_unknown": {
+        en: "Use a full link from YouTube, X, Reddit, Instagram or TikTok, starting with https://.",
+        pt: "Use um link completo do YouTube, X, Reddit, Instagram ou TikTok, começando com https://.",
+        es: "Usa un enlace completo de YouTube, X, Reddit, Instagram o TikTok, que empiece por https://.",
+    },
+    "lib.all": {
+        en: "All",
+        pt: "Todas",
+        es: "Todas",
+    },
+    "lib.all_title": {
+        en: "All playlists",
+        pt: "Todas as playlists",
+        es: "Todas las playlists",
+    },
+    "lib.clips_one": {
+        en: "1 clip",
+        pt: "1 clipe",
+        es: "1 clip",
+    },
+    "lib.clips_many": {
+        en: "{n} clips",
+        pt: "{n} clipes",
+        es: "{n} clips",
+    },
+    "lib.videos_one": {
+        en: "1 video",
+        pt: "1 vídeo",
+        es: "1 video",
+    },
+    "lib.videos_many": {
+        en: "{n} videos",
+        pt: "{n} vídeos",
+        es: "{n} videos",
+    },
+    "lib.audios_one": {
+        en: "1 audio",
+        pt: "1 áudio",
+        es: "1 audio",
+    },
+    "lib.audios_many": {
+        en: "{n} audios",
+        pt: "{n} áudios",
+        es: "{n} audios",
+    },
+    "lib.new_playlist": {
+        en: "New playlist",
+        pt: "Nova playlist",
+        es: "Nueva playlist",
+    },
+    "lib.playlist_actions": {
+        en: "Actions for the playlist {name}",
+        pt: "Ações da playlist {name}",
+        es: "Acciones de la playlist {name}",
+    },
+    "lib.categories": {
+        en: "Categories",
+        pt: "Categorias",
+        es: "Categorías",
+    },
+    "lib.new_category": {
+        en: "New category",
+        pt: "Nova categoria",
+        es: "Nueva categoría",
+    },
+    "lib.category_actions": {
+        en: "Actions for the category {name}",
+        pt: "Ações da categoria {name}",
+        es: "Acciones de la categoría {name}",
+    },
+    "lib.edit_playlist": {
+        en: "Edit playlist",
+        pt: "Editar playlist",
+        es: "Editar playlist",
+    },
+    "lib.edit_category": {
+        en: "Edit category",
+        pt: "Editar categoria",
+        es: "Editar categoría",
+    },
+    "lib.delete_playlist": {
+        en: "Delete playlist",
+        pt: "Apagar playlist",
+        es: "Eliminar playlist",
+    },
+    "lib.copy_folder": {
+        en: "Copy folder path",
+        pt: "Copiar o caminho da pasta",
+        es: "Copiar la ruta de la carpeta",
+    },
+    "lib.free_space": {
+        en: "{n} clip(s) can take less space",
+        pt: "Libere espaço em {n} clipe(s)",
+        es: "Libera espacio en {n} clip(s)",
+    },
+    "lib.compress": {
+        en: "Compress",
+        pt: "Comprimir",
+        es: "Comprimir",
+    },
+    "lib.compressing": {
+        en: "Compressing…",
+        pt: "Comprimindo…",
+        es: "Comprimiendo…",
+    },
+    "lib.all_compressed": {
+        en: "Every clip here is compressed",
+        pt: "Todos os clipes daqui estão comprimidos",
+        es: "Todos los clips de aquí están comprimidos",
+    },
+    "lib.play_all": {
+        en: "Play all",
+        pt: "Tocar tudo",
+        es: "Reproducir todo",
+    },
+    "lib.search": {
+        en: "Search by name",
+        pt: "Buscar por nome",
+        es: "Buscar por nombre",
+    },
+    "lib.format": {
+        en: "Format",
+        pt: "Formato",
+        es: "Formato",
+    },
+    "lib.f_all": {
+        en: "All",
+        pt: "Tudo",
+        es: "Todo",
+    },
+    "lib.f_video": {
+        en: "Videos",
+        pt: "Vídeos",
+        es: "Videos",
+    },
+    "lib.f_audio": {
+        en: "Audios",
+        pt: "Áudios",
+        es: "Audios",
+    },
+    "lib.clips": {
+        en: "Clips",
+        pt: "Clipes",
+        es: "Clips",
+    },
+    "lib.col_name": {
+        en: "Name",
+        pt: "Nome",
+        es: "Nombre",
+    },
+    "lib.col_origin": {
+        en: "Source",
+        pt: "Origem",
+        es: "Origen",
+    },
+    "lib.col_category": {
+        en: "Category",
+        pt: "Categoria",
+        es: "Categoría",
+    },
+    "lib.col_duration": {
+        en: "Length",
+        pt: "Duração",
+        es: "Duración",
+    },
+    "lib.col_size": {
+        en: "Size",
+        pt: "Tamanho",
+        es: "Tamaño",
+    },
+    "lib.col_quality": {
+        en: "Quality",
+        pt: "Qualidade",
+        es: "Calidad",
+    },
+    "lib.col_actions": {
+        en: "Actions",
+        pt: "Ações",
+        es: "Acciones",
+    },
+    "lib.empty": {
+        en: "There are no clips here yet.",
+        pt: "Ainda não há clipes aqui.",
+        es: "Todavía no hay clips aquí.",
+    },
+    "lib.no_match": {
+        en: "No clip matches this search and these filters.",
+        pt: "Nenhum clipe combina com a busca e os filtros.",
+        es: "Ningún clip coincide con la búsqueda y los filtros.",
+    },
+    "lib.clear_filters": {
+        en: "Clear filters",
+        pt: "Limpar filtros",
+        es: "Quitar filtros",
+    },
+    "lib.filtered_category": {
+        en: "Category: {name}",
+        pt: "Categoria: {name}",
+        es: "Categoría: {name}",
+    },
+    "lib.all_categories": {
+        en: "Show every category",
+        pt: "Mostrar todas as categorias",
+        es: "Mostrar todas las categorías",
+    },
+    "lib.row_actions": {
+        en: "Actions for {name}",
+        pt: "Ações de {name}",
+        es: "Acciones de {name}",
+    },
+    "lib.edit_video": {
+        en: "Edit video",
+        pt: "Editar vídeo",
+        es: "Editar video",
+    },
+    "lib.cut60": {
+        en: "Cut into 60 s",
+        pt: "Cortar em 60 s",
+        es: "Cortar en 60 s",
+    },
+    "lib.cut60_short": {
+        en: "Only for videos longer than 60 seconds",
+        pt: "Só para vídeos com mais de 60 segundos",
+        es: "Solo para videos de más de 60 segundos",
+    },
+    "lib.save_mp3": {
+        en: "Save MP3",
+        pt: "Salvar MP3",
+        es: "Guardar MP3",
+    },
+    "lib.rename": {
+        en: "Rename or move",
+        pt: "Renomear ou mover",
+        es: "Renombrar o mover",
+    },
+    "lib.copy_path": {
+        en: "Copy file path",
+        pt: "Copiar o caminho do arquivo",
+        es: "Copiar la ruta del archivo",
+    },
+    "lib.delete_clip": {
+        en: "Delete clip",
+        pt: "Apagar clipe",
+        es: "Eliminar clip",
+    },
+    "lib.delete_clip_summary": {
+        en: "The file is deleted from the computer. This cannot be undone.",
+        pt: "O arquivo é apagado do computador. Não é possível desfazer.",
+        es: "El archivo se borra del ordenador. No se puede deshacer.",
+    },
+    "lib.clip_details": {
+        en: "Selected clip",
+        pt: "Clipe selecionado",
+        es: "Clip seleccionado",
+    },
+    "lib.panel_empty": {
+        en: "Choose a clip to watch it here.",
+        pt: "Escolha um clipe para ver aqui.",
+        es: "Elige un clip para verlo aquí.",
+    },
+    "lib.added_today": {
+        en: "added today at {time}",
+        pt: "adicionado hoje às {time}",
+        es: "añadido hoy a las {time}",
+    },
+    "lib.added_yesterday": {
+        en: "added yesterday at {time}",
+        pt: "adicionado ontem às {time}",
+        es: "añadido ayer a las {time}",
+    },
+    "lib.added_on": {
+        en: "added on {date}",
+        pt: "adicionado em {date}",
+        es: "añadido el {date}",
+    },
+    "lib.playlist": {
+        en: "Playlist",
+        pt: "Playlist",
+        es: "Playlist",
+    },
+    "lib.category": {
+        en: "Category",
+        pt: "Categoria",
+        es: "Categoría",
+    },
+    "lib.source": {
+        en: "Source",
+        pt: "Origem",
+        es: "Origen",
+    },
+    "lib.file": {
+        en: "File",
+        pt: "Arquivo",
+        es: "Archivo",
+    },
+    "lib.change_playlist": {
+        en: "Move to another playlist",
+        pt: "Mover para outra playlist",
+        es: "Mover a otra playlist",
+    },
+    "lib.change_category": {
+        en: "Change the category",
+        pt: "Trocar a categoria",
+        es: "Cambiar la categoría",
+    },
+    "lib.no_category": {
+        en: "No category",
+        pt: "Sem categoria",
+        es: "Sin categoría",
+    },
+    "lib.copy_source": {
+        en: "Copy the link",
+        pt: "Copiar o link",
+        es: "Copiar el enlace",
+    },
+    "origin.upload": {
+        en: "Uploaded",
+        pt: "Enviado",
+        es: "Subido",
+    },
+    "origin.edit": {
+        en: "Trim",
+        pt: "Corte",
+        es: "Recorte",
+    },
+    "origin.split": {
+        en: "60 s cut",
+        pt: "Corte 60 s",
+        es: "Corte 60 s",
+    },
+    "upload.file": {
+        en: "Video or audio file",
+        pt: "Arquivo de vídeo ou áudio",
+        es: "Archivo de video o audio",
+    },
+    "upload.file_hint": {
+        en: "Up to 2 hours. It is compressed when saved.",
+        pt: "Até 2 horas. Ele é comprimido ao salvar.",
+        es: "Hasta 2 horas. Se comprime al guardar.",
+    },
+    "upload.pick": {
+        en: "Choose a video or audio file first.",
+        pt: "Escolha antes um arquivo de vídeo ou áudio.",
+        es: "Elige antes un archivo de video o audio.",
+    },
+    "upload.submit": {
+        en: "Add to library",
+        pt: "Adicionar à biblioteca",
+        es: "Añadir a la biblioteca",
+    },
+    "upload.busy": {
+        en: "Uploading and compressing…",
+        pt: "Enviando e comprimindo…",
+        es: "Subiendo y comprimiendo…",
+    },
+    "upload.no_playlist": {
+        en: "No playlist (goes to \"outros\")",
+        pt: "Sem playlist (vai para \"outros\")",
+        es: "Sin playlist (va a \"outros\")",
+    },
+    "form.name": {
+        en: "Name",
+        pt: "Nome",
+        es: "Nombre",
+    },
+    "form.name_optional": {
+        en: "Name (optional)",
+        pt: "Nome (opcional)",
+        es: "Nombre (opcional)",
+    },
+    "form.name_hint": {
+        en: "4 to 128 characters. The file on your computer gets the same name.",
+        pt: "De 4 a 128 caracteres. O arquivo no computador recebe o mesmo nome.",
+        es: "De 4 a 128 caracteres. El archivo del ordenador recibe el mismo nombre.",
+    },
+    "form.description_optional": {
+        en: "Description (optional)",
+        pt: "Descrição (opcional)",
+        es: "Descripción (opcional)",
+    },
+    "playlist.parent": {
+        en: "Inside",
+        pt: "Dentro de",
+        es: "Dentro de",
+    },
+    "playlist.top": {
+        en: "No other playlist",
+        pt: "Nenhuma outra playlist",
+        es: "Ninguna otra playlist",
+    },
+    "playlist.folder": {
+        en: "Folder on your computer: {path}",
+        pt: "Pasta no computador: {path}",
+        es: "Carpeta en el ordenador: {path}",
+    },
+    "playlist.name_hint": {
+        en: "Lower-case letters, numbers and _",
+        pt: "Letras minúsculas, números e _",
+        es: "Letras minúsculas, números y _",
+    },
+    "playlist.name_needed": {
+        en: "Use letters or numbers in the name.",
+        pt: "Use letras ou números no nome.",
+        es: "Usa letras o números en el nombre.",
+    },
+    "playlist.create": {
+        en: "Create playlist",
+        pt: "Criar playlist",
+        es: "Crear playlist",
+    },
+    "category.title": {
+        en: "New category ({n}/{max})",
+        pt: "Nova categoria ({n}/{max})",
+        es: "Nueva categoría ({n}/{max})",
+    },
+    "category.name_needed": {
+        en: "Type a name for the category.",
+        pt: "Digite um nome para a categoria.",
+        es: "Escribe un nombre para la categoría.",
+    },
+    "category.create": {
+        en: "Create category",
+        pt: "Criar categoria",
+        es: "Crear categoría",
+    },
+    "category.limit": {
+        en: "You already have {max} categories, which is the limit.",
+        pt: "Você já tem {max} categorias, o limite.",
+        es: "Ya tienes {max} categorías, el límite.",
+    },
+    "btn.save_short": {
+        en: "Save",
+        pt: "Salvar",
+        es: "Guardar",
+    },
+    "msg.path_copied": {
+        en: "Path copied.",
+        pt: "Caminho copiado.",
+        es: "Ruta copiada.",
+    },
+    "msg.clipboard": {
+        en: "The browser did not allow copying.",
+        pt: "O navegador não permitiu copiar.",
+        es: "El navegador no permitió copiar.",
+    },
+    "msg.mp3_saved": {
+        en: "Audio saved as {name}.",
+        pt: "Áudio salvo como {name}.",
+        es: "Audio guardado como {name}.",
+    },
+    "msg.clip_deleted": {
+        en: "Clip deleted.",
+        pt: "Clipe apagado.",
+        es: "Clip eliminado.",
+    },
+    "msg.clip_saved": {
+        en: "Clip updated.",
+        pt: "Clipe atualizado.",
+        es: "Clip actualizado.",
+    },
+    "msg.playlist_created": {
+        en: "Playlist {name} created.",
+        pt: "Playlist {name} criada.",
+        es: "Playlist {name} creada.",
+    },
+    "msg.category_created": {
+        en: "Category {name} created.",
+        pt: "Categoria {name} criada.",
+        es: "Categoría {name} creada.",
+    },
+    "msg.uploaded": {
+        en: "{name} added to the library.",
+        pt: "{name} adicionado à biblioteca.",
+        es: "{name} añadido a la biblioteca.",
+    },
+    "msg.compressed": {
+        en: "{n} clip(s) compressed, {size} saved.",
+        pt: "{n} clipe(s) comprimido(s), {size} a menos.",
+        es: "{n} clip(s) comprimido(s), {size} menos.",
+    },
+    "player.speed_cycle": {
+        en: "Change playback speed (0.5x to 2x)",
+        pt: "Mudar a velocidade (0,5x a 2x)",
+        es: "Cambiar la velocidad (0,5x a 2x)",
+    },
+    "player.restart": { en: "Restart", pt: "Voltar ao início", es: "Volver al inicio" },
+    "player.playing": { en: "Playing", pt: "Tocando", es: "Reproduciendo" },
+    "player.paused": { en: "Paused", pt: "Pausado", es: "En pausa" },
+    "nav.download": { en: "Download", pt: "Baixar", es: "Descargar" },
+    "shell.menu": { en: "Main menu", pt: "Menu principal", es: "Menú principal" },
+    "shell.open_menu": { en: "Open the menu", pt: "Abrir o menu", es: "Abrir el menú" },
+    "shell.close_menu": { en: "Close the menu", pt: "Fechar o menu", es: "Cerrar el menú" },
+    "shell.collapse": { en: "Collapse the menu", pt: "Recolher o menu", es: "Contraer el menú" },
+    "shell.expand": { en: "Expand the menu", pt: "Expandir o menu", es: "Expandir el menú" },
+    "shell.account": { en: "Account of {name}", pt: "Conta de {name}", es: "Cuenta de {name}" },
+    "dl.platforms": { en: "Site of the link", pt: "Site do link", es: "Sitio del enlace" },
     "nav.home": { en: "Home", pt: "Início", es: "Inicio" },
     "nav.library": { en: "Library", pt: "Biblioteca", es: "Biblioteca" },
     "nav.edit_video": { en: "Edit Video", pt: "Editar Vídeo", es: "Editar Video" },

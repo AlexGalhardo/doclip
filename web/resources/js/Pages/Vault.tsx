@@ -320,7 +320,7 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
 
     return (
         <AppLayout
-            active="vault"
+            active="library"
             title={t(lang, "nav.home")}
             subtitle={t(lang, "sub.home")}
             headerActions={headerActions}

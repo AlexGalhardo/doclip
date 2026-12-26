@@ -15,7 +15,8 @@ export function useAccent(shared: SharedProps): void {
             "--accent-foreground",
             dark ? swatch.dark_foreground : swatch.light_foreground
         );
+        root.setProperty("--accent-soft", dark ? swatch.dark_soft : swatch.light_soft);
         // Video surfaces stay black in both themes.
         root.setProperty("--accent-on-dark", swatch.dark);
-    }, [dark, swatch?.dark, swatch?.light, swatch?.dark_foreground, swatch?.light_foreground]);
+    }, [dark, swatch]);
 }

@@ -94,8 +94,10 @@ export interface AccentSwatch {
     code: AccentCode;
     dark: string;
     dark_foreground: string;
+    dark_soft: string;
     light: string;
     light_foreground: string;
+    light_soft: string;
 }
 
 export interface AppPrefs {

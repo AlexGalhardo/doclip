@@ -80,11 +80,16 @@ export function errorText(lang: Lang, error: unknown): string | null {
     }
 }
 
-/** Ends a failed action with one message. A bug of ours is also sent to the error reports. */
-export function showError(lang: Lang, error: unknown): void {
-    const text = errorText(lang, error);
-    if (text) pushToast("error", text);
+/** `errorText` of a failed action. A bug of ours is also sent to the error reports. */
+export function failureText(lang: Lang, error: unknown): string | null {
     if (!(error instanceof ApiError)) reportError(error);
+    return errorText(lang, error);
+}
+
+/** Ends a failed action with one message. */
+export function showError(lang: Lang, error: unknown): void {
+    const text = failureText(lang, error);
+    if (text) pushToast("error", text);
 }
 
 export interface AssetReply {
@@ -108,7 +113,12 @@ export interface CoverReply {
 export interface UpdateReply {
     update_available: boolean;
     current_version: string;
-    latest: { tag_name: string } | null;
+    latest: {
+        tag_name: string;
+        version?: string;
+        html_url?: string;
+        download_url?: string;
+    } | null;
     /** Why GitHub could not be asked. The status is still 200. */
     error?: string;
 }

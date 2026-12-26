@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 
 /**
- * Adaptive desktop display tier, mirrored 1:1 from `shared/domain.rs` (`DisplayTier::from_width`).
- * Derived automatically (in the background) from the live browser viewport so the UI stays
- * harmonious on all of the 10 most used PC monitor resolutions worldwide.
+ * Adaptive display profile. The tiers mirror `shared/domain.rs` (`DisplayTier::from_width`); the
+ * sizes follow the approved layout, so the app looks the same on every monitor.
  */
 export type DisplayTier = "compact" | "standard" | "fullhd" | "qhd" | "uw4k";
 
@@ -15,13 +14,13 @@ export interface DisplayProfile {
     ultrawide: boolean;
     /** Root font size in px (before the user's Settings zoom is applied). */
     baseFontPx: number;
-    /** Expanded sidebar width in px (~20% slimmer than the old 256px `w-64`). */
+    /** Expanded sidebar width in px. */
     sidebarPx: number;
     /** Collapsed sidebar width in px. */
     sidebarMinPx: number;
-    /** Main content horizontal padding in px. */
+    /** Main content padding in px. */
     pagePadPx: number;
-    /** Max content width in px. */
+    /** Max content width in px of the screens that do not fill the window. */
     contentMaxPx: number;
 }
 
@@ -35,36 +34,60 @@ export function tierFromWidth(width: number): DisplayTier {
 
 export const ULTRAWIDE_MIN_ASPECT = 2.3;
 export const ULTRAWIDE_MIN_WIDTH = 1600;
-/** Ultrawide desks sit farther from the eye, so 100% zoom there equals 120% elsewhere. */
-const ULTRAWIDE_TYPE_SCALE = 1.2;
-/** Expanded sidebar on ultrawide monitors, at 100% zoom. */
-const ULTRAWIDE_SIDEBAR_PX = 290;
 
 export function isUltrawide(width: number, height: number): boolean {
     return height > 0 && width / height >= ULTRAWIDE_MIN_ASPECT;
 }
 
 /**
- * The ultrawide decision follows the monitor, not the browser viewport, whose height shrinks with
- * toolbars and would turn a 16:9 screen into a "21:9" one.
+ * How large a pixel of the approved layout is on each monitor (`MONITORS` in
+ * `design/v2/build_screens.py`). The monitor height tells 2560x1440 from 2560x1080, as the window
+ * height shrinks with the browser's toolbars.
  */
+export function designScale(width: number, screenHeight: number): number {
+    if (width >= 3600) return 1.6;
+    if (width >= 3000) return 1.12;
+    if (width >= 2400) return screenHeight > 1200 ? 1.08 : 1;
+    if (width >= 1800) return 0.92;
+    if (width >= 1580) return 0.87;
+    if (width >= 1400) return 0.85;
+    if (width >= 1340) return 0.82;
+    return 0.8;
+}
+
+/** The sidebar is narrow when the window holds less than this in layout pixels. */
+const NARROW_LAYOUT_PX = 1700;
+
+const CONTENT_MAX_PX: Record<DisplayTier, number> = {
+    compact: 1360,
+    standard: 1520,
+    fullhd: 1720,
+    qhd: 2100,
+    uw4k: 2600,
+};
+
 export function displayProfileFor(
     width: number,
     height: number,
     screenWidth: number = width,
     screenHeight: number = height
 ): DisplayProfile {
-    const profile = tieredProfile(width, height);
-    if (!isUltrawide(screenWidth, screenHeight) || profile.width < ULTRAWIDE_MIN_WIDTH) {
-        return profile;
-    }
+    const w = Math.max(width, 320);
+    const h = Math.max(height, 480);
+    const tier = tierFromWidth(w);
+    const scale = designScale(w, screenHeight);
+    const narrow = w / scale < NARROW_LAYOUT_PX;
+    const ultrawide = isUltrawide(screenWidth, screenHeight) && w >= ULTRAWIDE_MIN_WIDTH;
     return {
-        ...profile,
-        ultrawide: true,
-        baseFontPx: profile.baseFontPx * ULTRAWIDE_TYPE_SCALE,
-        sidebarPx: ULTRAWIDE_SIDEBAR_PX,
-        sidebarMinPx: profile.sidebarMinPx * ULTRAWIDE_TYPE_SCALE,
-        contentMaxPx: profile.contentMaxPx * ULTRAWIDE_TYPE_SCALE,
+        width: w,
+        height: h,
+        tier,
+        ultrawide,
+        baseFontPx: 16 * scale,
+        sidebarPx: (narrow ? 212 : 236) * scale,
+        sidebarMinPx: 72 * scale,
+        pagePadPx: (narrow ? 16 : 20) * scale,
+        contentMaxPx: ultrawide ? CONTENT_MAX_PX[tier] * 1.2 : CONTENT_MAX_PX[tier],
     };
 }
 
@@ -75,74 +98,6 @@ export function sidebarWidth(
     zoomPct: number
 ): number {
     return ((collapsed ? profile.sidebarMinPx : profile.sidebarPx) * zoomPct) / 100;
-}
-
-function tieredProfile(width: number, height: number): DisplayProfile {
-    const w = Math.max(width, 320);
-    const h = Math.max(height, 480);
-    const tier = tierFromWidth(w);
-    switch (tier) {
-        case "compact":
-            return {
-                width: w,
-                height: h,
-                tier,
-                ultrawide: false,
-                baseFontPx: w <= 1290 || h <= 730 ? 14 : 14.5,
-                sidebarPx: 180,
-                sidebarMinPx: 60,
-                pagePadPx: 14,
-                contentMaxPx: 1360,
-            };
-        case "standard":
-            return {
-                width: w,
-                height: h,
-                tier,
-                ultrawide: false,
-                baseFontPx: 15.5,
-                sidebarPx: 204,
-                sidebarMinPx: 68,
-                pagePadPx: 20,
-                contentMaxPx: 1520,
-            };
-        case "fullhd":
-            return {
-                width: w,
-                height: h,
-                tier,
-                ultrawide: false,
-                baseFontPx: 16,
-                sidebarPx: 208,
-                sidebarMinPx: 72,
-                pagePadPx: 24,
-                contentMaxPx: 1720,
-            };
-        case "qhd":
-            return {
-                width: w,
-                height: h,
-                tier,
-                ultrawide: false,
-                baseFontPx: 17.5,
-                sidebarPx: 224,
-                sidebarMinPx: 76,
-                pagePadPx: 28,
-                contentMaxPx: 2100,
-            };
-        default:
-            return {
-                width: w,
-                height: h,
-                tier,
-                ultrawide: false,
-                baseFontPx: 19,
-                sidebarPx: 240,
-                sidebarMinPx: 82,
-                pagePadPx: 32,
-                contentMaxPx: 2600,
-            };
-    }
 }
 
 function currentProfile(): DisplayProfile {
@@ -168,7 +123,8 @@ export function useDisplayProfile(): DisplayProfile {
                 setProfile((prev) =>
                     prev.width === next.width &&
                     prev.height === next.height &&
-                    prev.ultrawide === next.ultrawide
+                    prev.ultrawide === next.ultrawide &&
+                    prev.baseFontPx === next.baseFontPx
                         ? prev
                         : next
                 );
