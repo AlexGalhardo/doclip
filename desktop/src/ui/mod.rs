@@ -438,21 +438,17 @@ impl DoClipApp {
     }
 
     pub(crate) fn persist_prefs(&self) {
-        let mut prefs = self.backend.load_prefs().unwrap_or_default();
-        prefs.theme = if self.dark {
-            "dark".into()
-        } else {
-            "light".into()
-        };
-        prefs.lang = self.lang.code().to_string();
-        prefs.accent = self.accent;
-        prefs.side_min = self.side_min;
-        prefs.zoom_pct = normalize_zoom_pct(self.zoom_pct);
-        prefs.fullscreen = self.fullscreen;
-        prefs.auto_upgrade = self.auto_upgrade;
-        prefs.auto_logout_mins = normalize_auto_logout_mins(self.auto_logout_mins);
-        prefs.volume_pct = u8::try_from(self.preview.volume_pct).unwrap_or(100);
-        let _ = self.backend.save_prefs(&prefs);
+        let _ = self.backend.update_prefs(|prefs| {
+            prefs.theme = if self.dark { "dark" } else { "light" }.into();
+            prefs.lang = self.lang.code().to_string();
+            prefs.accent = self.accent;
+            prefs.side_min = self.side_min;
+            prefs.zoom_pct = normalize_zoom_pct(self.zoom_pct);
+            prefs.fullscreen = self.fullscreen;
+            prefs.auto_upgrade = self.auto_upgrade;
+            prefs.auto_logout_mins = normalize_auto_logout_mins(self.auto_logout_mins);
+            prefs.volume_pct = u8::try_from(self.preview.volume_pct).unwrap_or(100);
+        });
     }
 
     // Task 1: Top-right floating Toast Notifications (no fixed inline alerts!)
@@ -624,12 +620,13 @@ impl DoClipApp {
             };
             let _ = this.update_in(cx, |app, window, cx| {
                 let path_str = path.display().to_string();
-                let mut prefs = app.backend.load_prefs().unwrap_or_default();
-                prefs.yt_dlp_cookies_file = path_str.clone();
-                prefs.yt_dlp_cookies_browser.clear();
-                let _ = app.backend.save_prefs(&prefs);
-                app.tools = app.backend.discover_tools();
-                app.toast_success(format!("Cookies file configured: {path_str}"), window, cx);
+                app.save_cookies(
+                    "",
+                    &path_str,
+                    format!("Cookies file configured: {path_str}"),
+                    window,
+                    cx,
+                );
             });
         })
         .detach();
@@ -641,25 +638,38 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut prefs = self.backend.load_prefs().unwrap_or_default();
-        prefs.yt_dlp_cookies_browser = browser.to_string();
-        prefs.yt_dlp_cookies_file.clear();
-        let _ = self.backend.save_prefs(&prefs);
-        self.tools = self.backend.discover_tools();
-        self.toast_success(
+        self.save_cookies(
+            browser,
+            "",
             format!("Browser cookies enabled for yt-dlp: {browser}"),
             window,
             cx,
         );
     }
 
+    fn save_cookies(
+        &mut self,
+        browser: &str,
+        file: &str,
+        done: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let saved = self.backend.update_prefs(|prefs| {
+            prefs.yt_dlp_cookies_browser = browser.to_string();
+            prefs.yt_dlp_cookies_file = file.to_string();
+        });
+        match saved {
+            Ok(_) => {
+                self.tools = self.backend.discover_tools();
+                self.toast_success(done, window, cx);
+            }
+            Err(err) => self.toast_error(err, window, cx),
+        }
+    }
+
     pub fn clear_cookies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut prefs = self.backend.load_prefs().unwrap_or_default();
-        prefs.yt_dlp_cookies_browser.clear();
-        prefs.yt_dlp_cookies_file.clear();
-        let _ = self.backend.save_prefs(&prefs);
-        self.tools = self.backend.discover_tools();
-        self.toast_success("Cookies cleared.", window, cx);
+        self.save_cookies("", "", "Cookies cleared.".into(), window, cx);
     }
 
     pub fn toggle_session_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {

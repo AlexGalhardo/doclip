@@ -41,6 +41,32 @@ export interface MediaAsset {
     updated_at: string;
 }
 
+/** `selectedId` while it is still in `items`, otherwise the first one (`0` for an empty list). */
+export function keepSelectedId(
+    items: readonly { id: number }[],
+    selectedId: number | null
+): number {
+    const kept = items.some((item) => item.id === selectedId) ? selectedId : items[0]?.id;
+    return kept ?? 0;
+}
+
+export function findById<T extends { id: number }>(
+    items: readonly T[],
+    id: number | null
+): T | null {
+    return items.find((item) => item.id === id) ?? null;
+}
+
+/** Folder and clip of a `/vault?vault_id=<id>&asset_id=<id>` link opened from History. */
+export function vaultLinkOf(url: string): { vaultId: number | null; assetId: number | null } {
+    const params = new URLSearchParams(url.split("?")[1] ?? "");
+    const idOf = (name: string): number | null => {
+        const id = Number(params.get(name));
+        return Number.isInteger(id) && id > 0 ? id : null;
+    };
+    return { vaultId: idOf("vault_id"), assetId: idOf("asset_id") };
+}
+
 export interface HistoryEntry {
     id: number;
     action: string;
@@ -140,10 +166,18 @@ export const PLAYLIST_COVER_MIN_DIM = 256;
 export const PLAYLIST_COVER_MAX_DIM = 4096;
 export const PLAYLIST_COVER_MAX_ASPECT_RATIO = 1.5;
 
+const _coverUploads = new Map<number, number>();
+
+/** Call after uploading a cover, so that `vaultCoverUrl` stops pointing at the previous image. */
+export function markCoverChanged(vaultId: number): void {
+    _coverUploads.set(vaultId, (_coverUploads.get(vaultId) ?? 0) + 1);
+}
+
 export function vaultCoverUrl(vault: VaultFolder): string | null {
     if (!vault.cover_image_path) return null;
     const v = encodeURIComponent(vault.updated_at || vault.cover_image_path);
-    return `/vault-cover/${vault.id}?v=${v}`;
+    // `updated_at` only has minute precision: two uploads in the same minute look the same.
+    return `/vault-cover/${vault.id}?v=${v}&n=${_coverUploads.get(vault.id) ?? 0}`;
 }
 
 export async function validateCoverImageFile(file: File): Promise<string | null> {
@@ -261,7 +295,7 @@ export function subscribeToasts(fn: (items: ToastItem[]) => void): () => void {
     };
 }
 
-// Session-only deletion guard (always starts false on every new session / page reload).
+// Session-only deletion guard (starts false on every page load, sign-out and visit to the login page).
 let _sessionDeleteEnabled = false;
 const _sessionDeleteListeners = new Set<(enabled: boolean) => void>();
 

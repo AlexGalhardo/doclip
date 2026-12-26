@@ -2,11 +2,14 @@ use app::auth;
 use app::domain::{
     DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
 };
+use app::media::CompressionBatchSummary;
 use app::mobile::screens::{
-    PickerFilter, free_asset_name, free_split_base, media_meta, name_taken, output_destination,
-    picker_assets, player_clock, selected_parts_csv,
+    PickerFilter, free_asset_name, free_split_base, job_output, media_meta, name_taken,
+    output_destination, picker_assets, player_clock, selected_parts_csv,
 };
-use app::mobile::{MobileBackend, build_split_part_rows, matches_history_filter};
+use app::mobile::{
+    MobileBackend, build_split_part_rows, compression_message, matches_history_filter,
+};
 
 #[test]
 fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
@@ -306,6 +309,14 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
     assert_eq!(free_asset_name(&snap.assets, "short cat"), "short_cat_edit");
     assert_eq!(free_split_base(&snap.assets, "long_match"), "long_match_2");
     assert_eq!(free_split_base(&snap.assets, "short_cat"), "short_cat");
+
+    let error = backend
+        .compress_uncompressed_assets_with(None, &app::media::MediaTools::default())
+        .expect_err("nothing can be compressed without FFmpeg");
+    assert!(error.contains("FFmpeg"));
+    let untouched = backend.load_snapshot().expect("snapshot").assets;
+    assert!(!untouched.is_empty() && untouched.iter().all(|a| !a.compressed));
+
     add("short_cat_edit", "mp4", 10.0);
     let snap_after = backend.load_snapshot().expect("snapshot");
     assert_eq!(
@@ -327,6 +338,29 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
     assert!(linked.is_some());
     assert_eq!(category_id, linked);
     assert!(output_destination(&snap, "/elsewhere/video/x.mp4").is_none());
+
+    let download = serde_json::json!({ "local_file_path": output.to_string_lossy() });
+    let written = job_output(&download).expect("download output");
+    assert_eq!(output_destination(&snap, written), Some((vault.id, linked)));
+    let split = serde_json::json!({ "clips": [{ "file_path": "/a/video/part.mp4" }] });
+    assert_eq!(job_output(&split), Some("/a/video/part.mp4"));
+    assert_eq!(job_output(&serde_json::json!({})), None);
+}
+
+#[test]
+fn compression_failures_are_never_reported_as_already_compressed() {
+    let mut summary = CompressionBatchSummary {
+        skipped_already_compressed: 3,
+        ..CompressionBatchSummary::default()
+    };
+    assert!(compression_message(&summary).contains("already compressed"));
+    summary.failed_count = 2;
+    let message = compression_message(&summary);
+    assert!(message.starts_with("2 item(s) could not be compressed."));
+    assert!(!message.contains("already compressed"));
+    summary.failed_count = 0;
+    summary.compressed_count = 1;
+    assert!(compression_message(&summary).starts_with("Compressed 1 item(s)"));
 }
 
 #[test]
@@ -345,4 +379,249 @@ fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
 
     assert_eq!(media_meta(1080, 1920, 0), "1080p · 0 B");
     assert_eq!(media_meta(0, 0, 0), "0 B");
+}
+
+#[test]
+fn leftover_picked_copies_are_swept_but_library_and_recent_files_stay() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let backend = MobileBackend::boot(tmp.path().join("sweep.sqlite")).expect("boot");
+    backend.create_vault("sweep_list").expect("create vault");
+    let vault = backend.load_snapshot().expect("snapshot").vaults.remove(0);
+    let uploads = tmp.path().join("uploads");
+    std::fs::create_dir_all(&uploads).expect("uploads folder");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let write = |name: &str, age: Option<std::time::SystemTime>| {
+        let path = uploads.join(name);
+        let file = std::fs::File::create(&path).expect("picked copy");
+        if let Some(time) = age {
+            file.set_modified(time).expect("modification time");
+        }
+        path
+    };
+    let leftover = write("pick_1.mp4", Some(hour_ago));
+    let imported = write("pick_2.mp4", Some(hour_ago));
+    let recent = write("pick_3.mp4", None);
+    let other = write("cover_4.img", Some(hour_ago));
+    backend
+        .create_asset(&app::store::NewAssetRecord {
+            vault_id: vault.id,
+            category_id: None,
+            title: "imported_clip".into(),
+            file_name: "imported_clip.mp4".into(),
+            file_path: "/data/user/0/app/files/uploads/pick_2.mp4".into(),
+            format: "mp4".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 30.0,
+            width: 0,
+            height: 0,
+            size_bytes: 1,
+            thumbnail_path: String::new(),
+        })
+        .expect("create asset");
+
+    backend.discard_picked_copies();
+
+    assert!(!leftover.exists());
+    assert!(imported.exists() && recent.exists() && other.exists());
+}
+
+/// Accepts downloads without doing them, keeping the folder each one was sent to.
+#[cfg(windows)]
+#[derive(Default)]
+struct FakeDownloads {
+    folders: std::cell::RefCell<Vec<String>>,
+}
+
+#[cfg(windows)]
+impl app::mobile::PlatformBridge for FakeDownloads {
+    fn configure(&self, _: slint::Weak<app::DoClipWindow>) {}
+    fn play_video(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn pick_video(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn trim_video(&self, _: &str, _: &str, _: f64, _: f64) -> Result<(), String> {
+        Ok(())
+    }
+    fn split_video_60(&self, _: &str, _: &str, _: &str, _: f64, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn local_download(&self, _: &str, output_dir: &str) -> Result<(), String> {
+        self.folders.borrow_mut().push(output_dir.into());
+        Ok(())
+    }
+    fn update_ytdlp(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Drives the real callbacks on a window that is never shown. Only on Windows: the Linux CI runner
+/// has no display server, and winit allows one event loop per process, so this stays one test.
+#[cfg(windows)]
+#[test]
+fn library_callbacks_apply_the_change_and_keep_the_app_open() {
+    use std::rc::Rc;
+
+    use app::DoClipWindow;
+    use app::mobile::{PlatformBridge, wire};
+
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let backend = MobileBackend::boot(tmp.path().join("callbacks.sqlite")).expect("boot");
+    backend.create_vault("first_list").expect("first playlist");
+    backend
+        .create_vault("second_list")
+        .expect("second playlist");
+    let vault = |name: &str| {
+        let snap = backend.load_snapshot().expect("snapshot");
+        snap.vaults.into_iter().find(|v| v.name == name)
+    };
+    let category = |name: &str| {
+        let snap = backend.load_snapshot().expect("snapshot");
+        snap.categories.into_iter().find(|c| c.name == name)
+    };
+    let first = vault("first_list").expect("first playlist");
+    let video = std::path::Path::new(&first.folder_path)
+        .join("video")
+        .join("callback_clip.mp4");
+    std::fs::create_dir_all(video.parent().expect("video folder")).expect("video folder");
+    std::fs::write(&video, [0_u8; 64]).expect("video file");
+    let asset_id = backend
+        .create_asset(&app::store::NewAssetRecord {
+            vault_id: first.id,
+            category_id: None,
+            title: "callback_clip".into(),
+            file_name: "callback_clip.mp4".into(),
+            file_path: video.to_string_lossy().to_string(),
+            format: "mp4".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 30.0,
+            width: 0,
+            height: 0,
+            size_bytes: 64,
+            thumbnail_path: String::new(),
+        })
+        .expect("create asset");
+    let asset = || {
+        let snap = backend.load_snapshot().expect("snapshot");
+        snap.assets.into_iter().find(|a| a.id == asset_id)
+    };
+    let ui_id = |id: i64| i32::try_from(id).expect("small id");
+
+    let window = DoClipWindow::new().expect("hidden window");
+    let downloads = Rc::new(FakeDownloads::default());
+    let bridge: Rc<dyn PlatformBridge> = Rc::<FakeDownloads>::clone(&downloads);
+    let wired = wire(&window, backend.clone(), &bridge);
+    let expect_success = |action: &str| {
+        let message = window.get_status_message();
+        assert!(!window.get_status_is_error(), "{action}: {message}");
+        assert!(!message.is_empty(), "{action} reports nothing");
+        window.set_status_message("".into());
+    };
+
+    window.invoke_create_category("ui category".into());
+    expect_success("create category");
+    let created = category("UI CATEGORY").expect("created category");
+
+    window.invoke_save_edit_asset(
+        ui_id(asset_id),
+        "renamed_clip".into(),
+        "renamed_clip".into(),
+    );
+    expect_success("rename asset");
+    assert_eq!(asset().expect("asset").title, "renamed_clip");
+
+    window.invoke_move_asset_next(ui_id(asset_id));
+    expect_success("move asset");
+    assert_ne!(asset().expect("asset").vault_id, first.id);
+
+    window.invoke_select_category(ui_id(created.id));
+    window.invoke_select_vault(ui_id(first.id));
+    window.invoke_open_manage_modal("folders".into());
+    window.invoke_manage_rename_vault("renamed_list".into());
+    expect_success("rename playlist");
+    assert_eq!(vault("renamed_list").expect("renamed").id, first.id);
+    window.invoke_manage_move_vault_items();
+    expect_success("move playlist items");
+    window.invoke_clear_playlist_cover(ui_id(first.id));
+    expect_success("clear cover");
+
+    window.invoke_manage_rename_cat("ui renamed".into());
+    expect_success("rename category");
+    assert_eq!(category("UI RENAMED").expect("renamed").id, created.id);
+    window.invoke_manage_move_cat_items();
+    expect_success("move category items");
+
+    window.invoke_toggle_session_delete();
+    window.invoke_manage_delete_cat(true);
+    expect_success("delete category");
+    assert!(category("UI RENAMED").is_none());
+    window.invoke_manage_delete_vault(true);
+    expect_success("delete playlist");
+    assert!(vault("renamed_list").is_none());
+
+    // A download is saved where it was written, not in the folder selected when it ends.
+    let target = vault("second_list").expect("second playlist");
+    window.invoke_create_category("chosen category".into());
+    expect_success("create the download category");
+    let chosen = category("CHOSEN CATEGORY").expect("chosen category");
+    window.invoke_select_vault(ui_id(target.id));
+    window.invoke_select_category(ui_id(chosen.id));
+    window.invoke_select_tab(1);
+    window.set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
+    window.set_download_name("late_download".into());
+    window.invoke_start_download();
+    expect_success("start download");
+    assert_eq!(window.get_download_stage(), 1);
+    window.invoke_start_download();
+    assert!(window.get_status_is_error(), "a second download must wait");
+    assert_eq!(downloads.folders.borrow().len(), 1);
+    window.set_status_is_error(false);
+    let folder = downloads.folders.borrow()[0].clone();
+    window.invoke_select_vault(0);
+    window.invoke_select_category(0);
+
+    let finish = |name: &str| {
+        let file = std::path::Path::new(&folder).join(format!("{name}.mp4"));
+        std::fs::write(&file, [0_u8; 32]).expect("downloaded file");
+        window.set_download_stage(0);
+        let payload = serde_json::json!({
+            "title": name,
+            "file_name": format!("{name}.mp4"),
+            "local_file_path": file.to_string_lossy(),
+            "format": "mp4",
+        });
+        wired.finish_media_job(&window, "download", &payload.to_string());
+        file
+    };
+    let saved = finish("late_download");
+    expect_success("finish download");
+    let snap = backend.load_snapshot().expect("snapshot");
+    let late = snap.assets.iter().find(|a| a.title == "late_download");
+    let late = late.expect("saved download");
+    assert_eq!(late.vault_id, target.id);
+    assert_eq!(late.category_id, Some(chosen.id));
+
+    // Refused because of its name: the leftover goes away, a library file never does.
+    let leftover = finish("bad");
+    assert!(window.get_status_is_error());
+    assert!(!leftover.exists());
+    finish("late_download");
+    assert!(window.get_status_is_error());
+    assert!(saved.exists());
+
+    window.set_status_is_error(false);
+    window.invoke_confirm_delete_asset(ui_id(late.id));
+    expect_success("delete asset");
+    assert!(!saved.exists());
+    window.invoke_confirm_delete_asset(ui_id(late.id));
+    assert!(window.get_status_is_error(), "a failed deletion is shown");
+    assert!(!window.get_status_message().is_empty());
+
+    // Deletion was turned on above; the next session starts protected again.
+    assert!(window.get_session_delete_enabled());
+    window.invoke_logout();
+    assert!(!window.get_session_delete_enabled());
 }

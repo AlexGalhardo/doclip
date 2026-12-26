@@ -5,7 +5,10 @@ const BRIDGE: &str = include_str!("../src/android.rs");
 const MANIFEST: &str = include_str!("../android/AndroidManifest.xml");
 const MINI_WINDOW: &str =
     include_str!("../android/java/com/alexgalhardo/doclip/MiniVideoWindow.java");
+const SIGN_SCRIPT: &str = include_str!("../scripts/sign-apk.ps1");
+const BUILD_SCRIPT: &str = include_str!("../build-apk.bat");
 const THUMBNAILS: &str = include_str!("../android/java/com/alexgalhardo/doclip/Thumbnails.java");
+const ENGINE: &str = include_str!("../android/java/com/alexgalhardo/doclip/LocalYtDlpEngine.java");
 const UI: &str = include_str!("../ui/app.slint");
 const SCREENS: &str = include_str!("../src/mobile/screens.rs");
 const CRASH_REPORT: &str = include_str!("../android/java/com/alexgalhardo/doclip/CrashReport.java");
@@ -129,4 +132,114 @@ fn java_crashes_are_written_where_rust_reads_them() {
         );
     }
     assert!(ACTIVITY.contains("CrashReport.install("));
+}
+
+#[test]
+fn the_download_engine_uses_the_zip_reader_covered_by_the_jvm_test() {
+    assert!(ENGINE.contains("ZipModes.read("));
+    assert!(!ENGINE.contains("readZipCentralUnixModes"));
+}
+
+/// Body of the method that cuts without re-encoding.
+fn mux_segment() -> &'static str {
+    ACTIVITY
+        .split_once("double muxSegment(")
+        .and_then(|(_, rest)| rest.split_once("extractor.release();"))
+        .map(|(body, _)| body)
+        .expect("muxSegment in DoClipActivity")
+}
+
+#[test]
+fn cuts_are_rebased_to_the_keyframe_instead_of_the_requested_time() {
+    let body = mux_segment();
+    assert!(body.contains("seekToSegmentStart(extractor, videoTrack, startUs)"));
+    assert!(body.contains("pts >= baseUs"));
+    assert!(!body.contains("pts >= startUs"));
+
+    // The last seek decides where the audio starts: at the keyframe, not at the requested time.
+    let seek = ACTIVITY
+        .split_once("private static long seekToSegmentStart(")
+        .and_then(|(_, rest)| rest.split_once("return baseUs;"))
+        .map(|(body, _)| body)
+        .expect("seekToSegmentStart in DoClipActivity");
+    let last_seek = seek.rfind("extractor.seekTo(").expect("a seek");
+    assert!(seek[last_seek..].starts_with("extractor.seekTo(baseUs + 1, "));
+}
+
+#[test]
+fn cuts_keep_the_rotation_of_the_source() {
+    let body = mux_segment();
+    let hint = body
+        .find("muxer.setOrientationHint(")
+        .expect("orientation hint");
+    let start = body.find("muxer.start()").expect("muxer start");
+    assert!(hint < start, "MediaMuxer rejects it once started");
+}
+
+#[test]
+fn imports_are_classified_by_content_and_only_mp3_audio_is_accepted() {
+    let (_, import) = ACTIVITY
+        .split_once("private void copyAndProbeVideo(")
+        .expect("import method");
+    let refusal = import
+        .find(r#"!hasVideo && !(toLibrary && "audio/mpeg".equals(mime))"#)
+        .expect("refusal of other audio");
+    let delivery = import.find("onVideoPicked(").expect("delivery to Rust");
+    assert!(refusal < delivery);
+}
+
+/// The Android font shows an empty box for many symbols, so icons are drawn, never written.
+#[test]
+fn no_icon_is_written_as_a_text_character() {
+    const PUNCTUATION: &str = "·×–—…";
+    for (number, line) in UI.lines().enumerate() {
+        if let Some(symbol) = line
+            .chars()
+            .find(|c| !c.is_ascii() && !c.is_alphabetic() && !PUNCTUATION.contains(*c))
+        {
+            panic!("ui/app.slint:{}: draw {symbol:?} as a glyph", number + 1);
+        }
+    }
+}
+
+#[test]
+fn posters_skip_the_opening_frame_and_fall_back_to_it() {
+    assert!(THUMBNAILS.contains("POSTER_MIN_US = 1_000_000L;"));
+    assert!(THUMBNAILS.contains("POSTER_MAX_US = 30_000_000L;"));
+    assert!(THUMBNAILS.contains(": posterTimeUs(durationUs);"));
+    assert!(THUMBNAILS.contains("save(retriever, 0, width, cached)"));
+}
+
+#[test]
+fn a_yt_dlp_update_must_run_before_it_replaces_the_working_copy() {
+    let (_, update) = ENGINE
+        .split_once("static void updateYtDlp(")
+        .expect("update method");
+    let check = update.find("ver.exitCode != 0").expect("exit code check");
+    let install = update.find("installYtDlp(").expect("installation");
+    assert!(check < install);
+}
+
+#[test]
+fn the_published_app_is_not_debuggable_and_never_uses_plain_http() {
+    assert!(MANIFEST.contains("android:debuggable=\"false\""));
+    assert!(MANIFEST.contains("android:usesCleartextTraffic=\"false\""));
+    assert!(BUILD_SCRIPT.contains("cargo apk2 build --release "));
+}
+
+#[test]
+fn an_apk_is_signed_with_the_debug_key_only_when_asked() {
+    let (before_opt_in, rest) = SIGN_SCRIPT
+        .split_once("DOCLIP_ALLOW_DEBUG_SIGNING -ne")
+        .expect("explicit opt-in");
+    let (test_branch, release_branch) =
+        rest.split_once("} else {").expect("release signing branch");
+    assert!(test_branch.contains("debug.keystore"));
+    assert!(!before_opt_in.contains("debug.keystore"));
+    assert!(!release_branch.contains("debug.keystore"));
+    assert!(!SIGN_SCRIPT.contains("pass:"), "passwords go by env:NAME");
+    assert!(
+        SIGN_SCRIPT.contains("e41990129c32f7b4ef49abb12ff9175703bfdca0e28c81d4ffedaf3d62efac5b")
+    );
+    assert!(BUILD_SCRIPT.contains("-CheckOnly"));
 }

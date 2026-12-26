@@ -4,12 +4,14 @@ DoClip distributes compiled binaries (`.exe` and `.apk`) exclusively through **G
 
 ## Build & Publish Command
 
+From the root of the repository:
+
 ```powershell
 # Build all 3 targets locally (Web + Desktop + Mobile APK)
-cmd /c "C:\dev\vault\build-all-release.bat"
+cmd /c build-all-release.bat
 
 # Build all 3 targets and publish directly to GitHub Releases
-cmd /c "C:\dev\vault\build-all-release.bat --publish"
+cmd /c "build-all-release.bat --publish"
 ```
 
 Environment variables supported by `build-all-release.bat`:
@@ -18,6 +20,29 @@ Environment variables supported by `build-all-release.bat`:
 - `DOCLIP_BUILD_STAMP`: Optional override stamp (`dd-MM-yyyy_HH-mm`)
 - `DOCLIP_RELEASE_TITLE`: Defaults to the tag
 - `DOCLIP_RELEASE_NOTES_FILE`: Optional override; by default the notes are the tag's `CHANGELOG.md` section
+
+## Android signing
+
+`mobile/build-apk.bat` builds the APK with the `release` profile and `mobile/scripts/sign-apk.ps1` signs it. Without a key the build stops before compiling. Set these in the shell that runs the build, never in a file of this repository:
+
+| Variable | Value |
+| :--- | :--- |
+| `DOCLIP_ANDROID_KEYSTORE` | Path of the keystore, outside the repository |
+| `DOCLIP_ANDROID_KS_PASS` | Password of the keystore, as plain text (no `pass:` prefix) |
+| `DOCLIP_ANDROID_KEY_ALIAS` | Name of the key inside the keystore |
+| `DOCLIP_ANDROID_KEY_PASS` | Password of the key; only when it differs from the keystore's |
+
+Every published APK carries the same certificate, the one of v0.16.0. The script compares it after signing and fails when it differs. Its SHA-256 is:
+
+```text
+e41990129c32f7b4ef49abb12ff9175703bfdca0e28c81d4ffedaf3d62efac5b
+```
+
+Android only installs an update signed with the certificate of the installed app. **If the key is lost, nobody can ever update again**: each user would have to uninstall, which deletes the library. The owner must keep a backup of the keystore and its passwords outside this computer.
+
+For a local test, `DOCLIP_ALLOW_DEBUG_SIGNING=1` signs with this computer's debug key and skips the certificate check. That APK must not be published.
+
+To read the certificate of an APK: `apksigner verify --print-certs <apk>`.
 
 ## Release notes
 

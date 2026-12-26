@@ -13,6 +13,7 @@ use ring::rand::{SecureRandom as _, SystemRandom};
 use serde::Deserialize;
 
 use crate::domain::{GITHUB_REPO, SemVer};
+use crate::media::system_tool;
 
 /// Linux and macOS keep sending the user to the release page.
 pub const IN_APP_UPDATE_SUPPORTED: bool = cfg!(windows);
@@ -200,20 +201,6 @@ pub fn detect_install_kind(exe: &Path) -> InstallKind {
     } else {
         InstallKind::Portable
     }
-}
-
-/// Windows resolves a bare program name in the application folder first, which for a portable
-/// build is usually Downloads, so system tools are addressed by their full path.
-pub(crate) fn system_tool(relative: &str, name: &str) -> PathBuf {
-    if cfg!(windows)
-        && let Some(root) = std::env::var_os("SystemRoot")
-    {
-        let path = PathBuf::from(root).join("System32").join(relative);
-        if path.is_file() {
-            return path;
-        }
-    }
-    PathBuf::from(name)
 }
 
 fn hidden_command(program: PathBuf) -> Command {
@@ -1075,7 +1062,7 @@ mod tests {
             "--db".into(),
             r"C:\a folder\it's.sqlite".into(),
         ];
-        let wscript = system_tool("wscript.exe", "wscript.exe");
+        let wscript = system_tool("wscript.exe", "wscript");
         let missing = dir.path().join("never-installed.exe");
         let mut exited = hidden_command(system_tool("cmd.exe", "cmd"))
             .args(["/C", "exit"])

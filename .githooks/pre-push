@@ -21,18 +21,12 @@ for dir in desktop mobile web shared docs .agents; do
 done
 
 # 2. Verifica que migracoes e logo estao sincronizados entre os 3 alvos
-d="desktop/database/migrations/2026_12_15_000001_create_doclip_tables.rs"
-m="mobile/database/migrations/2026_12_15_000001_create_doclip_tables.rs"
-w="web/database/migrations/2026_12_15_000001_create_doclip_tables.rs"
-
-if [ -f "$d" ] && [ -f "$m" ] && ! cmp -s "$d" "$m"; then
-    echo "[pre-push] ERRO: Divergencia detectada entre $d e $m."
-    exit 1
-fi
-if [ -f "$d" ] && [ -f "$w" ] && ! cmp -s "$d" "$w"; then
-    echo "[pre-push] ERRO: Divergencia detectada entre $d e $w."
-    exit 1
-fi
+for target in web mobile; do
+    if ! diff -r desktop/database/migrations "$target/database/migrations"; then
+        echo "[pre-push] ERRO: Migracoes divergentes entre desktop/ e $target/."
+        exit 1
+    fi
+done
 if [ -f "desktop/assets/logo.png" ] && [ -f "mobile/assets/logo.png" ] && ! cmp -s "desktop/assets/logo.png" "mobile/assets/logo.png"; then
     echo "[pre-push] ERRO: Divergencia detectada em assets/logo.png."
     exit 1

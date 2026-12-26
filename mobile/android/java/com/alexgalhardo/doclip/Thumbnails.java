@@ -23,6 +23,8 @@ final class Thumbnails {
     private static final int STRIP_WIDTH_PX = 160;
     // Mirrors `STRIP_FRAMES` in `src/mobile.rs`.
     private static final int STRIP_FRAMES = 8;
+    private static final long POSTER_MIN_US = 1_000_000L;
+    private static final long POSTER_MAX_US = 30_000_000L;
 
     private final File cacheDir;
     private final Sink sink;
@@ -49,7 +51,7 @@ final class Thumbnails {
         boolean strip = "strip".equals(kind);
         int count = strip ? STRIP_FRAMES : 1;
         String key = Integer.toHexString(videoPath.hashCode()) + "_" + video.length() + "_"
-                + video.lastModified() + "_" + (strip ? "s" : "g");
+                + video.lastModified() + "_" + (strip ? "s" : "p");
         cacheDir.mkdirs();
 
         MediaMetadataRetriever retriever = null;
@@ -67,10 +69,11 @@ final class Thumbnails {
                     }
                     long timeUs = strip
                             ? durationUs * (2L * i + 1) / (2L * count)
-                            : Math.min(1_000_000L, durationUs / 10);
-                    if (!save(retriever, timeUs, strip ? STRIP_WIDTH_PX : GRID_WIDTH_PX, cached)) {
-                        continue;
-                    }
+                            : posterTimeUs(durationUs);
+                    int width = strip ? STRIP_WIDTH_PX : GRID_WIDTH_PX;
+                    boolean saved = save(retriever, timeUs, width, cached)
+                            || (!strip && save(retriever, 0, width, cached));
+                    if (!saved) continue;
                 }
                 sink.onFrame(kind, videoPath, i, cached.getAbsolutePath());
             }
@@ -86,6 +89,11 @@ final class Thumbnails {
                 }
             }
         }
+    }
+
+    /** Past the opening, which is black in most films, without reading far into a long video. */
+    private static long posterTimeUs(long durationUs) {
+        return Math.max(POSTER_MIN_US, Math.min(POSTER_MAX_US, durationUs / 10));
     }
 
     private static boolean save(

@@ -1,6 +1,7 @@
 package com.alexgalhardo.doclip;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.MediaMetadataRetriever;
 import android.system.Os;
 
@@ -15,11 +16,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -54,6 +52,8 @@ final class LocalYtDlpEngine {
     private static final int HTTP_403_MAX_ATTEMPTS = 5;
     private static final long HTTP_403_BACKOFF_MS = 1_000L;
     private static final int STDERR_TAIL_CHARS = 16_384;
+    /** Android file names hold 255 bytes; this leaves room for suffixes like `.f137.mp4.part`. */
+    private static final int MAX_STEM_BYTES = 220;
     private static final Pattern PCT_PATTERN = Pattern.compile("DOCLIP_PCT:\\s*([0-9]+(?:\\.[0-9]+)?)%");
     private static final Pattern GENERIC_PCT_PATTERN = Pattern.compile("\\[download\\]\\s+([0-9]+(?:\\.[0-9]+)?)%");
     private static final Object INIT_LOCK = new Object();
@@ -90,7 +90,7 @@ final class LocalYtDlpEngine {
             File pythonZip = new File(binDir, "libpython.zip.so");
             if (!pythonBin.isFile() || !pythonZip.isFile()) {
                 throw new IOException(
-                        "Embedded yt-dlp runtime not bundled in this APK. Build via mobile/build-apk.bat or set a PC LAN Server URL in Settings.");
+                        "Embedded yt-dlp runtime not bundled in this APK. Build via mobile/build-apk.bat.");
             }
 
             File pyDir = pythonDir(context);
@@ -123,14 +123,60 @@ final class LocalYtDlpEngine {
             }
 
             File ytdlp = ytdlpFile(context);
-            if (!ytdlp.isFile() || ytdlp.length() < 100_000L) {
+            String installed = readSmallFile(ytdlpStampFile(context));
+            String expected = bundledYtDlpStamp(context);
+            boolean current = expected.equals(installed)
+                    || updatedYtDlpStamp(context).equals(installed);
+            if (!ytdlp.isFile() || !current) {
                 if (sink != null) {
                     sink.onProgress(1, 15, "Extracting built-in yt-dlp engine...");
                 }
-                File parent = ytdlp.getParentFile();
-                if (parent != null) parent.mkdirs();
-                extractBundledYtDlp(context, ytdlp);
+                ytdlp.getParentFile().mkdirs();
+                File tmp = new File(ytdlp.getParentFile(), "yt-dlp.bundled.tmp");
+                extractBundledYtDlp(context, tmp);
+                installYtDlp(context, tmp, expected);
             }
+        }
+    }
+
+    private static File ytdlpStampFile(Context context) {
+        return new File(ytdlpFile(context).getParentFile(), ".doclip_stamp");
+    }
+
+    private static String bundledYtDlpStamp(Context context) throws IOException {
+        long length;
+        try (InputStream in = context.getAssets().open("ytdlp")) {
+            // For an asset stream this is the whole uncompressed size.
+            length = in.available();
+        } catch (IOException missing) {
+            length = 0;
+        }
+        return appVersionCode(context) + ":" + length;
+    }
+
+    /** Marks a copy installed by {@link #updateYtDlp}, kept until the app itself is updated. */
+    private static String updatedYtDlpStamp(Context context) throws IOException {
+        return appVersionCode(context) + ":updated";
+    }
+
+    // getLongVersionCode() needs API 28 and the app supports 26.
+    @SuppressWarnings("deprecation")
+    private static int appVersionCode(Context context) throws IOException {
+        try {
+            return context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionCode;
+        } catch (PackageManager.NameNotFoundException ex) {
+            throw new IOException("Could not read the app version.", ex);
+        }
+    }
+
+    /** Swaps in a complete file, so an interrupted copy never becomes the engine. */
+    private static void installYtDlp(Context context, File complete, String stamp) throws IOException {
+        synchronized (INIT_LOCK) {
+            if (!complete.renameTo(ytdlpFile(context))) {
+                throw new IOException("Failed to replace yt-dlp zipapp.");
+            }
+            writeSmallFile(ytdlpStampFile(context), stamp);
         }
     }
 
@@ -242,7 +288,9 @@ final class LocalYtDlpEngine {
 
             // Stage 2: Download & mux directly on device with live 0..100% progress
             sink.onProgress(2, 0, "Stage 2/2: Downloading (" + remoteTitle + ") 0%...");
-            String outTemplate = new File(outDir, stem + ".%(ext)s").getAbsolutePath();
+            // yt-dlp reads the path as a template, where a literal percent sign is doubled.
+            String outTemplate = new File(outDir, stem).getAbsolutePath().replace("%", "%%")
+                    + ".%(ext)s";
 
             List<String> dlCmd = new ArrayList<>();
             dlCmd.add(pythonBin.getAbsolutePath());
@@ -346,7 +394,7 @@ final class LocalYtDlpEngine {
 
             sink.onProgress(0, 100, "");
             sink.onDownloadComplete(payload.toString());
-        } catch (Exception ex) {
+        } catch (Exception | OutOfMemoryError | LinkageError ex) {
             sink.onProgress(0, 0, "");
             sink.onStatus("On-device yt-dlp error: " + ex.getMessage(), true);
         }
@@ -355,31 +403,29 @@ final class LocalYtDlpEngine {
     static void updateYtDlp(Context context, ProgressSink sink) {
         try {
             ensureInitialized(context, null);
-            File target = ytdlpFile(context);
-            File parent = target.getParentFile();
-            if (parent != null) parent.mkdirs();
-            File tmp = new File(parent, "yt-dlp.tmp");
+            File tmp = new File(ytdlpFile(context).getParentFile(), "yt-dlp.tmp");
             downloadFileOverHttps(YTDLP_LATEST_URL, tmp);
             if (tmp.length() < 500_000L) {
                 tmp.delete();
                 throw new IOException("Downloaded yt-dlp file is unexpectedly small.");
             }
-            if (target.exists()) target.delete();
-            if (!tmp.renameTo(target)) {
-                throw new IOException("Failed to replace yt-dlp zipapp.");
-            }
-
+            // Run before it replaces the working copy, which a broken download must not take away.
             File binDir = new File(context.getApplicationInfo().nativeLibraryDir);
             File pythonBin = new File(binDir, "libpython.so");
             List<String> verCmd = new ArrayList<>();
             verCmd.add(pythonBin.getAbsolutePath());
-            verCmd.add(target.getAbsolutePath());
+            verCmd.add(tmp.getAbsolutePath());
             verCmd.add("--version");
             CommandResult ver = runCommand(verCmd, buildRuntimeEnv(context), null);
             String version = ver.stdout.trim();
-            if (version.isEmpty()) version = "latest";
+            if (ver.exitCode != 0 || version.isEmpty()) {
+                tmp.delete();
+                throw new IOException("the new version does not run on this device, so the previous one was kept. "
+                        + compactError(ver.stderr, ver.stdout, ""));
+            }
+            installYtDlp(context, tmp, updatedYtDlpStamp(context));
             sink.onStatus("Built-in yt-dlp updated to " + version + "!", false);
-        } catch (Exception ex) {
+        } catch (Exception | OutOfMemoryError | LinkageError ex) {
             sink.onStatus("Failed to update built-in yt-dlp: " + ex.getMessage(), true);
         }
     }
@@ -502,14 +548,24 @@ final class LocalYtDlpEngine {
         return best;
     }
 
-    private static String sanitizeStem(String raw) {
+    /** Same rules as `validate_asset_name` in shared/domain.rs, so a validated name is kept. */
+    static String sanitizeStem(String raw) {
         String s = raw.replaceAll("(?i)\\.(mp4|mp3)$", "")
-                .replaceAll("[^a-zA-Z0-9_\\-\\.\\s]", "_")
-                .replaceAll("\\s+", "_")
-                .replaceAll("_+", "_")
-                .replaceAll("^[._]+|[._]+$", "");
-        if (s.length() > 128) s = s.substring(0, 128);
-        return s.length() >= 4 ? s : "clip_video";
+                .replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}\\s]+", "_")
+                .replaceAll("^[._ ]+", "");
+        s = truncateUtf8(s, MAX_STEM_BYTES).replaceAll("[._ ]+$", "");
+        return s.isEmpty() ? "clip_video" : s;
+    }
+
+    private static String truncateUtf8(String s, int maxBytes) {
+        int bytes = 0;
+        for (int i = 0; i < s.length(); ) {
+            int codePoint = s.codePointAt(i);
+            bytes += codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+            if (bytes > maxBytes) return s.substring(0, i);
+            i += Character.charCount(codePoint);
+        }
+        return s;
     }
 
     private static String firstJsonLine(String stdout) {
@@ -560,7 +616,7 @@ final class LocalYtDlpEngine {
      * version symlinks inside libpython.zip.so and libffmpeg.zip.so.
      */
     private static void unzipWithSymlinks(File zipFile, File targetDir) throws IOException {
-        Map<String, Integer> unixModes = readZipCentralUnixModes(zipFile);
+        Map<String, Integer> unixModes = ZipModes.read(zipFile);
         String canonicalBase = targetDir.getCanonicalPath() + File.separator;
 
         try (ZipFile zf = new ZipFile(zipFile)) {
@@ -613,53 +669,6 @@ final class LocalYtDlpEngine {
                 }
             }
         }
-    }
-
-    private static Map<String, Integer> readZipCentralUnixModes(File file) throws IOException {
-        Map<String, Integer> modes = new HashMap<>();
-        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
-            long len = raf.length();
-            int scanLen = (int) Math.min(len, 65_557L);
-            byte[] tail = new byte[scanLen];
-            raf.seek(len - scanLen);
-            raf.readFully(tail);
-
-            int eocdPos = -1;
-            for (int i = scanLen - 22; i >= 0; i--) {
-                if (tail[i] == 0x50 && tail[i + 1] == 0x4B
-                        && tail[i + 2] == 0x05 && tail[i + 3] == 0x06) {
-                    eocdPos = i;
-                    break;
-                }
-            }
-            if (eocdPos < 0) return modes;
-
-            ByteBuffer eocd = ByteBuffer.wrap(tail, eocdPos, 22).order(ByteOrder.LITTLE_ENDIAN);
-            int totalEntries = eocd.getShort(10) & 0xFFFF;
-            long cdSize = eocd.getInt(12) & 0xFFFFFFFFL;
-            long cdOffset = eocd.getInt(16) & 0xFFFFFFFFL;
-
-            byte[] cd = new byte[(int) cdSize];
-            raf.seek(cdOffset);
-            raf.readFully(cd);
-
-            ByteBuffer buf = ByteBuffer.wrap(cd).order(ByteOrder.LITTLE_ENDIAN);
-            int pos = 0;
-            for (int i = 0; i < totalEntries && pos + 46 <= cd.length; i++) {
-                if (buf.getInt(pos) != 0x02014b50) break;
-                int nameLen = buf.getShort(pos + 28) & 0xFFFF;
-                int extraLen = buf.getShort(pos + 30) & 0xFFFF;
-                int commentLen = buf.getShort(pos + 32) & 0xFFFF;
-                int extAttr = buf.getInt(pos + 38);
-                int unixMode = (extAttr >>> 16) & 0xFFFF;
-                String name = new String(cd, pos + 46, nameLen, StandardCharsets.UTF_8);
-                if (unixMode != 0) {
-                    modes.put(name, unixMode);
-                }
-                pos += 46 + nameLen + extraLen + commentLen;
-            }
-        }
-        return modes;
     }
 
     private static String readEntryString(ZipFile zf, ZipEntry entry) throws IOException {

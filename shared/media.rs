@@ -1,15 +1,16 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::io::{BufRead as _, BufReader};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    CropRect, DownloadFormat, MediaPlatform, SplitSegment, TrimRange, detect_upload_format,
-    plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name, validate_duration,
+    CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, SplitSegment, TrimRange,
+    detect_upload_format, plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name,
+    validate_duration,
 };
 
 #[cfg(windows)]
@@ -117,6 +118,22 @@ pub struct Split60Request {
     pub parts: Option<Vec<usize>>,
 }
 
+impl Split60Request {
+    /// The name given for the parts, or the source file's own name when it was left empty.
+    #[must_use]
+    pub fn base_name_or_source(&self) -> &str {
+        let typed = self.base_name.trim();
+        if typed.is_empty() {
+            self.input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("reels")
+        } else {
+            typed
+        }
+    }
+}
+
 fn new_hidden_command(program: &Path) -> Command {
     #[cfg(windows)]
     {
@@ -128,6 +145,57 @@ fn new_hidden_command(program: &Path) -> Command {
     {
         Command::new(program)
     }
+}
+
+/// `%SystemRoot%`, where Windows keeps its own programs.
+#[must_use]
+pub fn windows_dir() -> PathBuf {
+    std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+}
+
+/// Path of a program that comes with the system: `relative` to `System32` on Windows, `name`
+/// elsewhere. Windows resolves a bare name in the application folder first, which for a portable
+/// build is usually Downloads, so system tools are addressed by their full path.
+#[must_use]
+pub fn system_tool(relative: &str, name: &str) -> PathBuf {
+    if !cfg!(windows) {
+        return PathBuf::from(name);
+    }
+    let path = windows_dir().join("System32").join(relative);
+    if path.is_file() {
+        return path;
+    }
+    // Older Windows 10 builds have no `curl.exe` of their own.
+    find_on_path(name).unwrap_or(path)
+}
+
+/// Path of a program the user installed, looked up in `PATH` but never in the application folder or
+/// the current one, even when `PATH` lists them.
+#[must_use]
+pub fn find_on_path(name: &str) -> Option<PathBuf> {
+    let app_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let skipped: Vec<PathBuf> = [app_dir, std::env::current_dir().ok()]
+        .into_iter()
+        .flatten()
+        .collect();
+    let path = std::env::var_os("PATH")?;
+    find_in_dirs(std::env::split_paths(&path), name, &skipped)
+}
+
+fn find_in_dirs(
+    dirs: impl IntoIterator<Item = PathBuf>,
+    name: &str,
+    skipped: &[PathBuf],
+) -> Option<PathBuf> {
+    let file_name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let real = |dir: &Path| std::fs::canonicalize(dir).ok();
+    let skipped: Vec<PathBuf> = skipped.iter().filter_map(|dir| real(dir)).collect();
+    dirs.into_iter()
+        .filter(|dir| dir.is_absolute() && real(dir).is_some_and(|dir| !skipped.contains(&dir)))
+        .map(|dir| dir.join(&file_name))
+        .find(|candidate| candidate.is_file())
 }
 
 /// Returns the user-local `%LOCALAPPDATA%\DoClip\bin` directory for managed tools.
@@ -328,11 +396,9 @@ fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
         );
         dirs.push(local_path.join("Microsoft").join("WinGet").join("Links"));
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(parent) = exe.parent()
-    {
-        dirs.push(parent.to_path_buf());
-        dirs.push(parent.join("bin"));
+    if cfg!(target_os = "macos") {
+        // Apps opened from Finder do not get the shell's PATH, which is where Homebrew adds itself.
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     }
     dirs
 }
@@ -382,47 +448,73 @@ fn resolve_binary(preferred: &str, names: &[&str], extra_dirs: &[PathBuf]) -> Op
     None
 }
 
+const YTDLP_RELEASE_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+
 /// Downloads the official `yt-dlp` release binary for Windows, Linux, or macOS into the managed bin directory.
+/// The binary already there is only replaced by one that matches the SHA-256 published with it.
 ///
 /// # Errors
-/// Returns a Portuguese error message when the download or write fails.
+/// Returns a Portuguese error message when the download, the check or the write fails.
 pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
-    let bin_dir = managed_bin_dir();
-    std::fs::create_dir_all(&bin_dir)
+    install_yt_dlp_into(&managed_bin_dir())
+}
+
+fn install_yt_dlp_into(bin_dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(bin_dir)
         .map_err(|err| format!("Erro ao criar pasta {}: {err}", bin_dir.display()))?;
 
-    #[cfg(windows)]
-    let (file_name, url, curl_bin) = (
-        "yt-dlp.exe",
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-        "curl.exe",
-    );
-    #[cfg(target_os = "macos")]
-    let (file_name, url, curl_bin) = (
-        "yt-dlp",
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
-        "curl",
-    );
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let (file_name, url, curl_bin) = (
-        "yt-dlp",
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
-        "curl",
-    );
-
+    let (file_name, asset) = if cfg!(windows) {
+        ("yt-dlp.exe", "yt-dlp.exe")
+    } else if cfg!(target_os = "macos") {
+        ("yt-dlp", "yt-dlp_macos")
+    } else {
+        ("yt-dlp", "yt-dlp_linux")
+    };
     let target = bin_dir.join(file_name);
+    let staged = bin_dir.join(format!(".{file_name}.{}.part", std::process::id()));
 
-    let status = new_hidden_command(Path::new(curl_bin))
-        .args(["-fSL", "--retry", "2", "-o"])
-        .arg(&target)
-        .arg(url)
-        .status()
-        .map_err(|err| format!("Falha ao executar {curl_bin} para baixar yt-dlp: {err}"))?;
+    let installed = download_verified_yt_dlp(asset, &staged).and_then(|()| {
+        std::fs::rename(&staged, &target)
+            .map_err(|err| format!("Não foi possível substituir o yt-dlp instalado: {err}"))
+    });
+    if let Err(err) = installed {
+        let _ = std::fs::remove_file(&staged);
+        return Err(err);
+    }
+    Ok(target)
+}
 
-    if !status.success() || !target.is_file() {
-        let _ = std::fs::remove_file(&target);
+fn download_verified_yt_dlp(asset: &str, dest: &Path) -> Result<(), String> {
+    let fetch = |file: &str, output: &Path| -> Result<Vec<u8>, String> {
+        let out = new_hidden_command(&system_tool("curl.exe", "curl"))
+            .args(["-fsSL", "--retry", "2"])
+            .args(["--proto", "=https", "--proto-redir", "=https", "-o"])
+            .arg(output)
+            .arg(format!("{YTDLP_RELEASE_URL}/{file}"))
+            .output()
+            .map_err(|err| format!("Falha ao executar curl para baixar yt-dlp: {err}"))?;
+        if !out.status.success() {
+            return Err(
+                "Não foi possível baixar yt-dlp automaticamente. Verifique a conexão com a internet."
+                    .into(),
+            );
+        }
+        Ok(out.stdout)
+    };
+    let sums = fetch("SHA2-256SUMS", Path::new("-"))?;
+    let expected = published_sha256(&String::from_utf8_lossy(&sums), asset)
+        .ok_or_else(|| format!("O yt-dlp não publicou a soma SHA-256 de {asset}."))?;
+    fetch(asset, dest)?;
+
+    let content = std::fs::read(dest).map_err(|err| format!("Erro ao ler o yt-dlp: {err}"))?;
+    let actual: String = ring::digest::digest(&ring::digest::SHA256, &content)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if actual != expected {
         return Err(
-            "Não foi possível baixar yt-dlp automaticamente. Verifique a conexão com a internet."
+            "O yt-dlp baixado não confere com a soma SHA-256 publicada. A versão instalada foi mantida."
                 .into(),
         );
     }
@@ -430,14 +522,20 @@ pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        if let Ok(meta) = std::fs::metadata(&target) {
-            let mut perms = meta.permissions();
-            perms.set_mode(0o755);
-            let _ = std::fs::set_permissions(&target, perms);
-        }
+        std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755))
+            .map_err(|err| format!("Erro ao tornar o yt-dlp executável: {err}"))?;
     }
+    Ok(())
+}
 
-    Ok(target)
+/// The lower-case SHA-256 of `file_name` in the text of a `SHA2-256SUMS` file.
+fn published_sha256(sums: &str, file_name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (hash, name) = line.split_once(char::is_whitespace)?;
+        let is_sha256 = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+        (is_sha256 && name.trim().trim_start_matches('*') == file_name)
+            .then(|| hash.to_ascii_lowercase())
+    })
 }
 
 #[derive(Deserialize)]
@@ -549,6 +647,27 @@ struct YtDlpJson {
     thumbnail: Option<String>,
     #[serde(default)]
     uploader: Option<String>,
+    #[serde(default)]
+    is_live: Option<bool>,
+    #[serde(default)]
+    live_status: Option<String>,
+}
+
+/// Refuses streams that are live or scheduled: they have no end, so a download would only stop
+/// when the disk is full. A missing duration is no sign of one, as some Reddit and X clips lack it.
+fn ensure_not_live(probe: &YtDlpJson) -> Result<(), String> {
+    let live = probe.is_live == Some(true)
+        || matches!(
+            probe.live_status.as_deref(),
+            Some("is_live" | "is_upcoming")
+        );
+    if live {
+        return Err(
+            "Transmissão ao vivo ou agendada não tem duração definida e excede o limite de 2 horas. Tente de novo quando a gravação estiver disponível."
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 /// Probes remote video metadata via `yt-dlp --dump-json` and enforces the 2-hour ceiling.
@@ -581,7 +700,8 @@ pub fn probe_remote_url_with_thumb(
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
-        cmd.args(["--dump-json", "--no-playlist", "--no-warnings", url])
+        cmd.args(YTDLP_UTF8_OUTPUT)
+            .args(["--dump-json", "--no-playlist", "--no-warnings", "--", url])
             .output()
             .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))
     };
@@ -615,6 +735,7 @@ pub fn probe_remote_url_with_thumb(
     let parsed: YtDlpJson = serde_json::from_str(&first_line)
         .map_err(|err| format!("Metadados inválidos retornados pelo downloader: {err}"))?;
 
+    ensure_not_live(&parsed)?;
     let duration_secs = parsed.duration.unwrap_or(0.0);
     if duration_secs > 0.0 {
         validate_duration(duration_secs)?;
@@ -640,6 +761,31 @@ pub fn probe_remote_url_with_thumb(
     })
 }
 
+const PREVIEW_PREFIX: &str = "remote_preview_";
+
+/// Work files older than this belong to an operation that ended long ago.
+const WORK_FILE_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Deletes the files of `dir` whose name starts with `prefix` and that are too old to be in use.
+fn remove_old_files(dir: &Path, prefix: &str, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let matches = entry.file_name().to_string_lossy().starts_with(prefix);
+        let expired = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|modified| {
+                now.duration_since(modified)
+                    .is_ok_and(|age| age > WORK_FILE_MAX_AGE)
+            });
+        if matches && expired {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn download_preview_thumbnail(
     url: &str,
     thumb_dir: &Path,
@@ -647,24 +793,23 @@ fn download_preview_thumbnail(
 ) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(thumb_dir);
     let ts = chrono::Local::now().timestamp_millis();
-    let raw_file = thumb_dir.join(format!("remote_preview_{ts}.img"));
-    let jpg_file = thumb_dir.join(format!("remote_preview_{ts}.jpg"));
+    let raw_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.img"));
+    let jpg_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.jpg"));
 
-    #[cfg(windows)]
-    let curl_bin = Path::new("curl.exe");
-    #[cfg(not(windows))]
-    let curl_bin = Path::new("curl");
-
-    let ok = new_hidden_command(curl_bin)
-        .args(["-fSL", "--max-time", "12", "-o"])
+    let ok = new_hidden_command(&system_tool("curl.exe", "curl"))
+        .args(["-fSL", "--max-time", "12"])
+        .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
+        .arg("-o")
         .arg(&raw_file)
-        .arg(url)
+        .args(["--", url])
         .status()
         .is_ok_and(|s| s.success());
     if !ok || !raw_file.is_file() {
         let _ = std::fs::remove_file(&raw_file);
         return None;
     }
+    // Every probe leaves one preview behind, and the UI only needs the latest ones.
+    remove_old_files(thumb_dir, PREVIEW_PREFIX, SystemTime::now());
 
     // Convert any webp/png/jpg thumbnail to clean JPEG via ffmpeg so GPUI & browsers always load it.
     if let Some(ff) = ffmpeg {
@@ -703,6 +848,40 @@ pub fn parse_ytdlp_percent(line: &str) -> Option<f32> {
         .map(|v| v.clamp(0.0, 100.0))
 }
 
+/// Without this, yt-dlp on Windows writes to a pipe in the system code page.
+const YTDLP_UTF8_OUTPUT: [&str; 2] = ["--encoding", "utf-8"];
+
+/// Part of the progress bar given to the download; the rest belongs to the re-encode that follows.
+const DOWNLOAD_PROGRESS_SHARE: f32 = 0.9;
+
+/// Reports every percentage `yt-dlp` prints, always reading to the end: a pipe closed early makes
+/// it abort the download, so a line that is not valid UTF-8 must not stop the loop.
+fn read_ytdlp_progress(mut output: impl BufRead, mut on_pct: impl FnMut(f32)) {
+    let mut line = Vec::new();
+    while output
+        .read_until(b'\n', &mut line)
+        .is_ok_and(|read| read > 0)
+    {
+        if let Some(pct) = parse_ytdlp_percent(&String::from_utf8_lossy(&line)) {
+            on_pct(pct);
+        }
+        line.clear();
+    }
+}
+
+/// Muxing can make a file slightly longer than the duration the site announced, so a video of
+/// exactly 2 hours must not be thrown away after it was downloaded.
+const DURATION_ROUNDING_SECS: f64 = 2.0;
+
+fn validate_downloaded_duration(duration_secs: f64) -> Result<(), String> {
+    if duration_secs > MAX_DURATION_SECS
+        && duration_secs <= MAX_DURATION_SECS + DURATION_ROUNDING_SECS
+    {
+        return Ok(());
+    }
+    validate_duration(duration_secs)
+}
+
 /// Generates a unique destination file path inside `dir` without overwriting existing clips.
 #[must_use]
 pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
@@ -718,6 +897,34 @@ pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
         }
     }
     dir.join(format!("{base}_{}.{}", std::process::id(), ext))
+}
+
+/// Removes the media file and the poster of an operation whose result was not saved in the library.
+pub fn discard_output(output: &ProcessedMedia) {
+    let _ = std::fs::remove_file(&output.file_path);
+    if !output.thumbnail_path.as_os_str().is_empty() {
+        let _ = std::fs::remove_file(&output.thumbnail_path);
+    }
+}
+
+/// Probes a file that was just generated, removing it when it cannot be read.
+fn probe_output(tools: &MediaTools, path: &Path) -> Result<MediaProbe, String> {
+    probe_local_media(tools, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
+}
+
+/// Path for the poster of a new clip. It does not contain the title: a clip keeps its poster when it
+/// is renamed, so the next clip with that title would overwrite it.
+#[must_use]
+pub fn new_poster_path(thumb_dir: &Path) -> PathBuf {
+    static NEXT_POSTER: AtomicU64 = AtomicU64::new(0);
+
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let count = NEXT_POSTER.fetch_add(1, Ordering::Relaxed);
+    thumb_dir.join(format!("poster_{nanos}_{count}.jpg"))
 }
 
 /// Generates a JPEG poster thumbnail for a video file using `ffmpeg`.
@@ -825,9 +1032,11 @@ where
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
-        cmd.args([
+        cmd.args(YTDLP_UTF8_OUTPUT).args([
             "--no-playlist",
             "--no-warnings",
+            "--match-filter",
+            "!is_live",
             "--newline",
             "--progress-template",
             "download:DOCLIP_PCT:%(progress._percent_str)s",
@@ -850,7 +1059,7 @@ where
         }
         cmd.arg("-o")
             .arg(&template)
-            .arg(&url)
+            .args(["--", &url])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
@@ -861,12 +1070,9 @@ where
         on_pct(0.0);
 
         if let Some(stdout) = child.stdout.take() {
-            let reader = BufReader::new(stdout);
-            for line in reader.lines().map_while(Result::ok) {
-                if let Some(pct) = parse_ytdlp_percent(&line) {
-                    on_pct(pct);
-                }
-            }
+            read_ytdlp_progress(BufReader::new(stdout), |pct| {
+                on_pct(pct * DOWNLOAD_PROGRESS_SHARE);
+            });
         }
 
         child
@@ -905,8 +1111,6 @@ where
         return Err(format_ytdlp_error(&stderr, &url));
     }
 
-    on_progress(100.0);
-
     let final_path = if dest_path.is_file() {
         dest_path
     } else {
@@ -916,14 +1120,14 @@ where
         })?
     };
 
-    let probe = probe_local_media(tools, &final_path)?;
+    let probe = probe_output(tools, &final_path)?;
     let duration_secs = if probe.duration_secs > 0.0 {
         probe.duration_secs
     } else {
         remote.duration_secs
     };
     if duration_secs > 0.0
-        && let Err(err) = validate_duration(duration_secs)
+        && let Err(err) = validate_downloaded_duration(duration_secs)
     {
         let _ = std::fs::remove_file(&final_path);
         return Err(err);
@@ -940,7 +1144,7 @@ where
         .to_string();
 
     let thumb_path = if req.format == DownloadFormat::Mp4 {
-        let candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+        let candidate = new_poster_path(&req.thumb_dir);
         if generate_thumbnail(tools, &final_path, &candidate) {
             candidate
         } else {
@@ -949,6 +1153,7 @@ where
     } else {
         PathBuf::new()
     };
+    on_progress(100.0);
 
     Ok(ProcessedMedia {
         title: stem,
@@ -1119,13 +1324,13 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         return Err(format!("Falha ao editar vídeo: {snippet}"));
     }
 
-    let out_probe = probe_local_media(tools, &dest_path)?;
+    let out_probe = probe_output(tools, &dest_path)?;
     let stem = dest_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("editado")
         .to_string();
-    let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+    let thumb_candidate = new_poster_path(&req.thumb_dir);
     let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
         thumb_candidate
     } else {
@@ -1181,6 +1386,25 @@ pub fn select_split_segments(
         return Err("Selecione pelo menos uma parte para gerar.".into());
     }
     Ok(selected)
+}
+
+/// Names of the parts [`split_video_60s`] generates for a video of `duration_secs`, so that they can
+/// be checked before anything is encoded.
+///
+/// # Errors
+/// Returns an error when the video cannot be split, the selection is invalid, or a part name would
+/// not be a valid asset name (too long, for example).
+pub fn planned_split_stems(
+    base: &str,
+    duration_secs: f64,
+    parts: Option<&[usize]>,
+) -> Result<Vec<String>, String> {
+    let planned = plan_60s_splits(duration_secs)?;
+    let base = validate_asset_name(base)?;
+    select_split_segments(&planned, parts)?
+        .iter()
+        .map(|seg| validate_asset_name(&split_part_stem(&base, seg.index, planned.len())))
+        .collect()
 }
 
 /// Number of thumbnails in a timeline filmstrip, fixed so that long videos stay cheap.
@@ -1291,6 +1515,11 @@ pub fn split_video_60s(
     let src_probe = probe_local_media(tools, &req.input_path)?;
     let planned = plan_60s_splits(src_probe.duration_secs)?;
     let segments = select_split_segments(&planned, req.parts.as_deref())?;
+    let part_stems = planned_split_stems(
+        req.base_name_or_source(),
+        src_probe.duration_secs,
+        req.parts.as_deref(),
+    )?;
 
     let target_dir = crate::domain::vault_media_subdir(&req.output_dir, "mp4");
     std::fs::create_dir_all(&target_dir)
@@ -1298,23 +1527,11 @@ pub fn split_video_60s(
     std::fs::create_dir_all(&req.thumb_dir)
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
 
-    let base_stem = if req.base_name.trim().is_empty() {
-        let orig = req
-            .input_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("reels");
-        validate_asset_name(orig)?
-    } else {
-        validate_asset_name(&req.base_name)?
-    };
-
     let video_args = select_video_encoder_args(ffmpeg);
     let mut outputs = Vec::with_capacity(segments.len());
     let mut generate = || -> Result<(), String> {
-        for seg in &segments {
-            let part_title = split_part_stem(&base_stem, seg.index, planned.len());
-            let dest_path = unique_output_path(&target_dir, &part_title, "mp4");
+        for (seg, part_stem) in segments.iter().zip(&part_stems) {
+            let dest_path = unique_output_path(&target_dir, part_stem, "mp4");
 
             let output = new_hidden_command(ffmpeg)
                 .args([
@@ -1339,13 +1556,13 @@ pub fn split_video_60s(
                 return Err(format!("Erro ao gerar parte {}: {snippet}", seg.index));
             }
 
-            let probe = probe_local_media(tools, &dest_path)?;
+            let probe = probe_output(tools, &dest_path)?;
             let stem = dest_path
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("parte")
                 .to_string();
-            let thumb_candidate = req.thumb_dir.join(format!("{stem}.jpg"));
+            let thumb_candidate = new_poster_path(&req.thumb_dir);
             let thumbnail_path = if generate_thumbnail(tools, &dest_path, &thumb_candidate) {
                 thumb_candidate
             } else {
@@ -1378,10 +1595,7 @@ pub fn split_video_60s(
     };
     if let Err(err) = generate() {
         // Nothing is recorded in the library on failure, so the finished parts would be orphans.
-        for done in outputs {
-            let _ = std::fs::remove_file(&done.file_path);
-            let _ = std::fs::remove_file(&done.thumbnail_path);
-        }
+        outputs.iter().for_each(discard_output);
         return Err(err);
     }
 
@@ -1444,7 +1658,7 @@ pub fn extract_audio_mp3(
         return Err(format!("Falha ao extrair MP3: {snippet}"));
     }
 
-    let probe = probe_local_media(tools, &dest_path)?;
+    let probe = probe_output(tools, &dest_path)?;
     let file_name = dest_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -1463,6 +1677,117 @@ pub fn extract_audio_mp3(
         thumbnail_path: PathBuf::new(),
         compressed: true,
     })
+}
+
+/// Start of the name of the file a compression writes before it replaces the original.
+const COMPRESSION_FILE_PREFIX: &str = ".doclip_cmp_";
+
+/// Whether a file found in a vault folder is unfinished work and not a clip: a hidden file, or one of
+/// the parts `yt-dlp` downloads before joining them (`name.f137.mp4`, `name.temp.mp4`).
+#[must_use]
+pub fn is_work_file(file_name: &str) -> bool {
+    if file_name.starts_with('.') {
+        return true;
+    }
+    let Some(tag) = Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| Path::new(stem).extension())
+        .and_then(|tag| tag.to_str())
+    else {
+        return false;
+    };
+    // The tag is `f` and the format id. One digit is left out: `monaco.f1.mp4` is a clip.
+    let is_format_id = |id: &str| {
+        let digits = id.bytes().take_while(u8::is_ascii_digit).count();
+        digits >= 2
+            || ["hls-", "dash-", "http-"]
+                .iter()
+                .any(|kind| id.starts_with(kind))
+    };
+    tag == "temp" || tag.strip_prefix('f').is_some_and(is_format_id)
+}
+
+/// Deletes what compressions interrupted more than a day ago left in `dir`.
+pub fn remove_stale_compressions(dir: &Path) {
+    remove_old_files(dir, COMPRESSION_FILE_PREFIX, SystemTime::now());
+}
+
+fn encode_compressed_copy(
+    ffmpeg: &Path,
+    source: &Path,
+    dest: &Path,
+    format: DownloadFormat,
+) -> Result<(), String> {
+    let mut cmd = new_hidden_command(ffmpeg);
+    cmd.args(["-y", "-i"]).arg(source);
+    match format {
+        DownloadFormat::Mp4 => {
+            let enc = select_video_encoder_args(ffmpeg);
+            cmd.args(["-vf", "scale='min(1920,iw)':-2"])
+                .args(&enc)
+                .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
+        }
+        DownloadFormat::Mp3 => {
+            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
+        }
+    }
+    let output = cmd
+        .arg(dest)
+        .output()
+        .map_err(|err| format!("Failed to execute FFmpeg compression: {err}"))?;
+    if !output.status.success() || !dest.is_file() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let snippet = stderr.lines().last().unwrap_or("FFmpeg error").trim();
+        return Err(format!("Compression failed: {snippet}"));
+    }
+    Ok(())
+}
+
+/// Within 1 second or 1 percent, whichever is larger.
+fn durations_match(source_secs: f64, result_secs: f64) -> bool {
+    (source_secs - result_secs).abs() <= (source_secs * 0.01).max(1.0)
+}
+
+/// Refuses a compressed copy that lost part of the original. Without `ffprobe`, or for a source of
+/// unknown duration, there is nothing to compare.
+fn ensure_same_duration(
+    tools: &MediaTools,
+    source: &Path,
+    result: &Path,
+    format: DownloadFormat,
+) -> Result<(), String> {
+    let source_secs = probe_local_media(tools, source)?.duration_secs;
+    let result_secs = probe_local_media(tools, result)?.duration_secs;
+    if source_secs <= 0.0 || durations_match(source_secs, result_secs) {
+        return Ok(());
+    }
+    // The duration of a VBR MP3 without a Xing header is a guess from its first frames.
+    if format == DownloadFormat::Mp3
+        && audio_packets_end(tools, source)
+            .is_some_and(|measured_secs| durations_match(measured_secs, result_secs))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "The compressed version has {result_secs:.1}s instead of {source_secs:.1}s, so it was discarded. The original was kept."
+    ))
+}
+
+/// Instant where the last audio packet ends. It reads the whole file, unlike a normal probe.
+fn audio_packets_end(tools: &MediaTools, path: &Path) -> Option<f64> {
+    let output = new_hidden_command(tools.ffprobe.as_deref()?)
+        .args(["-v", "error", "-select_streams", "a:0"])
+        .args(["-show_entries", "packet=pts_time,duration_time"])
+        .args(["-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .ok()?;
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let (start, duration) = listing
+        .lines()
+        .rfind(|line| !line.trim().is_empty())?
+        .split_once(',')?;
+    Some(start.trim().parse::<f64>().ok()? + duration.trim().parse::<f64>().unwrap_or(0.0))
 }
 
 /// Compresses an existing `.mp4` video or `.mp3` audio file in-place using FFmpeg.
@@ -1484,45 +1809,31 @@ pub fn compress_media_in_place(
     let original_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let ts = chrono::Local::now().timestamp_millis();
-    let tmp_path = parent.join(format!(".doclip_cmp_{ts}.{}", format.extension()));
+    let tmp_path = parent.join(format!(
+        "{COMPRESSION_FILE_PREFIX}{ts}.{}",
+        format.extension()
+    ));
 
-    let mut cmd = new_hidden_command(ffmpeg);
-    cmd.args(["-y", "-i"]).arg(path);
-    match format {
-        DownloadFormat::Mp4 => {
-            let enc = select_video_encoder_args(ffmpeg);
-            cmd.args(["-vf", "scale='min(1920,iw)':-2"])
-                .args(&enc)
-                .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
+    let outcome = encode_compressed_copy(ffmpeg, path, &tmp_path, format).and_then(|()| {
+        let tmp_bytes = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
+        if tmp_bytes == 0 || tmp_bytes >= original_bytes {
+            return Ok(None);
         }
-        DownloadFormat::Mp3 => {
-            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
-        }
-    }
-    cmd.arg(&tmp_path);
-
-    let output = cmd
-        .output()
-        .map_err(|err| format!("Failed to execute FFmpeg compression: {err}"))?;
-    if !output.status.success() || !tmp_path.is_file() {
+        ensure_same_duration(tools, path, &tmp_path, format)?;
+        // Never copied over the original: a crash half way would leave the only copy broken.
+        crate::store::retry_while_locked(|| std::fs::rename(&tmp_path, path)).map_err(|err| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            format!(
+                "Could not replace '{name}' with its compressed version, the file is in use ({err}). The original was kept."
+            )
+        })?;
+        Ok(Some(tmp_bytes))
+    });
+    if !matches!(outcome, Ok(Some(_))) {
         let _ = std::fs::remove_file(&tmp_path);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let snippet = stderr.lines().last().unwrap_or("FFmpeg error").trim();
-        return Err(format!("Compression failed: {snippet}"));
     }
-
-    let tmp_bytes = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
-    let (final_bytes, saved_bytes, replaced) = if tmp_bytes > 0 && tmp_bytes < original_bytes {
-        if std::fs::rename(&tmp_path, path).is_err() {
-            std::fs::copy(&tmp_path, path)
-                .map_err(|err| format!("Failed to replace file with compressed version: {err}"))?;
-            let _ = std::fs::remove_file(&tmp_path);
-        }
-        (tmp_bytes, original_bytes.saturating_sub(tmp_bytes), true)
-    } else {
-        let _ = std::fs::remove_file(&tmp_path);
-        (original_bytes, 0, false)
-    };
+    let compressed_bytes = outcome?;
+    let final_bytes = compressed_bytes.unwrap_or(original_bytes);
 
     let probe = probe_local_media(tools, path).unwrap_or(MediaProbe {
         duration_secs: 0.0,
@@ -1533,10 +1844,29 @@ pub fn compress_media_in_place(
     Ok(CompressResult {
         original_bytes,
         final_bytes,
-        saved_bytes,
+        saved_bytes: original_bytes.saturating_sub(final_bytes),
         width: probe.width,
         height: probe.height,
-        replaced,
+        replaced: compressed_bytes.is_some(),
+    })
+}
+
+/// Name an import gets from what the user typed, or from the source file when nothing was typed.
+/// Unlike other operations it repairs a name that is too short or too long instead of refusing it.
+#[must_use]
+pub fn import_stem(custom_name: Option<&str>, source_path: &Path) -> String {
+    let raw_name = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| source_path.file_stem().and_then(|s| s.to_str()))
+        .unwrap_or("uploaded_clip");
+    validate_asset_name(raw_name).unwrap_or_else(|_| {
+        let fallback = sanitize_filename(raw_name, "clip");
+        if fallback.chars().count() < 4 {
+            format!("clip_{fallback}")
+        } else {
+            fallback
+        }
     })
 }
 
@@ -1562,20 +1892,7 @@ pub fn import_local_media_to_vault(
         validate_duration(src_probe.duration_secs)?;
     }
 
-    let raw_name = custom_name
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .or_else(|| source_path.file_stem().and_then(|s| s.to_str()))
-        .unwrap_or("uploaded_clip");
-    let stem = validate_asset_name(raw_name).unwrap_or_else(|_| {
-        let fallback = sanitize_filename(raw_name, "clip");
-        if fallback.chars().count() < 4 {
-            format!("clip_{fallback}")
-        } else {
-            fallback
-        }
-    });
-
+    let stem = import_stem(custom_name, source_path);
     let target_dir = crate::domain::vault_media_subdir(output_dir, format.extension());
     std::fs::create_dir_all(&target_dir)
         .map_err(|err| format!("Failed to prepare playlist folder: {err}"))?;
@@ -1649,7 +1966,7 @@ pub fn import_local_media_to_vault(
     let out_probe = probe_local_media(tools, &dest_path).unwrap_or(src_probe);
     let thumbnail_path = if format == DownloadFormat::Mp4 {
         let _ = std::fs::create_dir_all(thumb_dir);
-        let candidate = thumb_dir.join(format!("{final_stem}.jpg"));
+        let candidate = new_poster_path(thumb_dir);
         if generate_thumbnail(tools, &dest_path, &candidate) {
             candidate
         } else {
@@ -1722,6 +2039,104 @@ mod tests {
     use super::*;
 
     #[test]
+    fn programs_are_not_taken_from_the_app_folder_or_a_relative_one() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let file_name = format!("gh{}", std::env::consts::EXE_SUFFIX);
+        let app_dir = root.path().join("Downloads");
+        let tools = root.path().join("tools");
+        for dir in [&app_dir, &tools] {
+            std::fs::create_dir_all(dir).expect("create dir");
+            std::fs::write(dir.join(&file_name), b"").expect("write program");
+        }
+        let skipped = [app_dir.clone()];
+
+        assert_eq!(
+            find_in_dirs([app_dir.clone(), tools.clone()], "gh", &skipped),
+            Some(tools.join(&file_name))
+        );
+        assert_eq!(
+            find_in_dirs([app_dir.join("..").join("Downloads")], "gh", &skipped),
+            None
+        );
+        assert_eq!(find_in_dirs([PathBuf::from(".")], "Cargo", &[]), None);
+    }
+
+    #[test]
+    fn finds_the_published_hash_of_the_right_file() {
+        let hash = "AB".repeat(32);
+        let sums = format!(
+            "{}  yt-dlp\n{hash}  yt-dlp.exe\n{}  yt-dlp.exe.sig\nshort  yt-dlp_linux\n",
+            "1".repeat(64),
+            "2".repeat(64)
+        );
+
+        assert_eq!(published_sha256(&sums, "yt-dlp.exe"), Some("ab".repeat(32)));
+        assert_eq!(published_sha256(&sums, "yt-dlp_macos"), None);
+        assert_eq!(published_sha256(&sums, "yt-dlp_linux"), None);
+        assert_eq!(published_sha256("", "yt-dlp.exe"), None);
+    }
+
+    #[test]
+    #[ignore = "requires live internet access"]
+    fn installs_the_verified_yt_dlp_over_an_old_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let old = dir
+            .path()
+            .join(format!("yt-dlp{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&old, b"old").expect("write old binary");
+
+        let installed = install_yt_dlp_into(dir.path()).expect("install");
+
+        assert_eq!(installed, old);
+        let version = new_hidden_command(&installed)
+            .arg("--version")
+            .output()
+            .expect("run yt-dlp");
+        assert!(version.status.success());
+        assert_eq!(std::fs::read_dir(dir.path()).expect("read dir").count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_tools_have_a_full_path() {
+        let cmd = system_tool("cmd.exe", "cmd");
+        assert!(cmd.is_absolute() && cmd.is_file(), "{cmd:?}");
+        // One that is missing must fail to start, not be searched by its bare name.
+        assert!(system_tool("doclip-none.exe", "doclip-none").is_absolute());
+    }
+
+    #[test]
+    fn unfinished_downloads_and_compressions_are_not_clips() {
+        for work in [
+            ".doclip_cmp_1.mp4",
+            "a.f137.mp4",
+            "a.f251-drc.mp3",
+            "a.fhls-1080.mp4",
+            "a.temp.mp4",
+        ] {
+            assert!(is_work_file(work), "{work}");
+        }
+        for clip in [
+            "a.mp4",
+            "f137.mp4",
+            "temp.mp4",
+            "monaco.f1.mp4",
+            "john.frank.mp4",
+        ] {
+            assert!(!is_work_file(clip), "{clip}");
+        }
+    }
+
+    #[test]
+    fn a_compressed_copy_may_differ_by_a_second_or_one_percent() {
+        assert!(durations_match(10.0, 9.0));
+        assert!(!durations_match(10.0, 8.9));
+        assert!(durations_match(7200.0, 7130.0));
+        assert!(!durations_match(7200.0, 7100.0));
+        assert!(!durations_match(60.0, 0.0));
+    }
+
+    #[test]
     fn split_generates_every_part_unless_some_are_picked() {
         let plan = plan_60s_splits(145.0).expect("2m25s splits");
 
@@ -1742,6 +2157,22 @@ mod tests {
         assert!(select_split_segments(&plan, Some(&[])).is_err());
         assert!(select_split_segments(&plan, Some(&[4])).is_err());
         assert!(select_split_segments(&plan, Some(&[0, 1])).is_err());
+    }
+
+    #[test]
+    fn split_names_are_known_before_encoding() {
+        assert_eq!(
+            planned_split_stems("clip", 145.0, Some(&[1, 3])),
+            Ok(vec!["clip_parte01".into(), "clip_parte03".into()])
+        );
+        assert_eq!(
+            planned_split_stems("clip", 145.0, None).map(|names| names.len()),
+            Ok(3)
+        );
+        assert!(planned_split_stems("clip", 30.0, None).is_err());
+        // 120 characters are a valid name, but not once "_parte01" is added to 121.
+        assert!(planned_split_stems(&"a".repeat(120), 145.0, None).is_ok());
+        assert!(planned_split_stems(&"a".repeat(121), 145.0, None).is_err());
     }
 
     #[test]
@@ -1776,6 +2207,60 @@ mod tests {
             Some(67.8)
         );
         assert_eq!(parse_ytdlp_percent("[Merger] Merging formats"), None);
+    }
+
+    #[test]
+    fn progress_keeps_going_past_a_line_that_is_not_utf8() {
+        let output = b"DOCLIP_PCT: 10.0%\n[download] Destination: Jos\xE9\\a\xE7\xE3o.mp4\r\nDOCLIP_PCT: 55.5%\r\nDOCLIP_PCT:100.0%";
+        let mut seen = Vec::new();
+
+        read_ytdlp_progress(&output[..], |pct| seen.push(pct));
+
+        assert_eq!(seen, [10.0, 55.5, 100.0]);
+    }
+
+    #[test]
+    fn live_streams_are_refused_and_a_missing_duration_is_not() {
+        let check = |json: &str| {
+            ensure_not_live(&serde_json::from_str::<YtDlpJson>(json).expect("probe json"))
+        };
+
+        assert!(check(r#"{"title":"radio","is_live":true}"#).is_err());
+        assert!(check(r#"{"title":"radio","live_status":"is_live"}"#).is_err());
+        assert!(check(r#"{"title":"show","is_live":false,"live_status":"is_upcoming"}"#).is_err());
+        assert!(check(r#"{"title":"clip"}"#).is_ok());
+        assert!(check(r#"{"title":"clip","is_live":null,"live_status":null}"#).is_ok());
+        assert!(check(r#"{"title":"vod","is_live":false,"live_status":"was_live"}"#).is_ok());
+    }
+
+    #[test]
+    fn a_two_hour_video_survives_container_rounding() {
+        assert!(validate_downloaded_duration(7200.0).is_ok());
+        assert!(validate_downloaded_duration(7202.0).is_ok());
+        assert!(validate_downloaded_duration(7202.1).is_err());
+        assert!(validate_downloaded_duration(0.0).is_err());
+    }
+
+    #[test]
+    fn pruning_removes_only_old_previews() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let now = SystemTime::now();
+        let add = |name: &str, age: Duration| {
+            let path = dir.path().join(name);
+            let file = std::fs::File::create(&path).expect("create file");
+            file.set_modified(now - age).expect("set modified time");
+            path
+        };
+        let hour = Duration::from_secs(60 * 60);
+        let old_preview = add("remote_preview_1.jpg", hour * 25);
+        let recent_preview = add("remote_preview_2.jpg", hour * 23);
+        let old_thumbnail = add("my_clip.jpg", hour * 500);
+
+        remove_old_files(dir.path(), PREVIEW_PREFIX, now);
+
+        assert!(!old_preview.exists());
+        assert!(recent_preview.exists());
+        assert!(old_thumbnail.exists());
     }
 
     #[test]

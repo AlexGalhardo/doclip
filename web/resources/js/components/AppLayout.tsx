@@ -31,6 +31,7 @@ import {
     ToastItem,
     dismissToast,
     pushToast,
+    setSessionDeleteEnabled,
     subscribeToasts,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
@@ -38,6 +39,13 @@ import { sidebarWidth, useDisplayProfile } from "../display";
 import { useAccent } from "../accent";
 import { closeSession, isSessionPlaying, miniKind, usePlayerSession } from "../playerSession";
 import { apiFetch } from "../api";
+
+function signOut(): void {
+    closeSession();
+    // The page is not reloaded, so whoever signs in next would inherit the permission to delete.
+    setSessionDeleteEnabled(false);
+    router.post("/logout");
+}
 
 interface AppLayoutProps {
     active: string;
@@ -193,8 +201,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
             if (isSessionPlaying()) touch();
             if (!triggered && Date.now() - lastActive >= timeoutMs) {
                 triggered = true;
-                closeSession();
-                router.post("/logout");
+                signOut();
             }
         }, 15_000);
 
@@ -223,11 +230,6 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
     const updateLabel = remoteUpdate ? `${t(lang, "upd.cta_to")} ${remoteUpdate.version}` : "";
     // Rows follow the window height, so the sidebar fits without ever scrolling.
     const footerRow = "h-[clamp(26px,4.6vh,2.25rem)] shrink-0";
-
-    const handleLogout = () => {
-        closeSession();
-        router.post("/logout");
-    };
 
     const toggleTheme = async () => {
         const nextTheme = dark ? "light" : "dark";
@@ -425,7 +427,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                             </div>
                             <button
                                 type="button"
-                                onClick={handleLogout}
+                                onClick={signOut}
                                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2 py-0.5 text-slate-200 transition hover:bg-rose-600 hover:text-white"
                             >
                                 <LogOut className="h-3 w-3" />
@@ -436,7 +438,7 @@ export function AppLayout({ active, title, subtitle, headerActions, children }: 
                     {shared.auth && sideMin && (
                         <button
                             type="button"
-                            onClick={handleLogout}
+                            onClick={signOut}
                             title={t(lang, "auth.logout")}
                             className={`flex w-full items-center justify-center rounded-xl border border-slate-700 text-slate-200 transition hover:bg-rose-600 hover:text-white ${footerRow}`}
                         >

@@ -1,5 +1,5 @@
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read as _, Write as _};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -108,13 +108,14 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "delete_vault",
-            description: "Delete a playlist/folder, optionally transferring all items to another playlist first.",
+            description: "Delete a playlist/folder, optionally transferring all items to another playlist first. A folder that still has subfolders is refused: delete them first.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "vault_id": { "type": "integer", "description": "Playlist/Vault ID to delete" },
                     "transfer_to_vault_id": { "type": "integer", "description": "Optional destination Vault ID to move items into before deleting" },
-                    "remove_disk_files": { "type": "boolean", "default": false, "description": "Also delete folder files on disk (defaults to false for safety)" }
+                    "remove_disk_files": { "type": "boolean", "default": false, "description": "Also delete the folder from disk with every file in it (defaults to false for safety, requires confirm: true)" },
+                    "confirm": { "type": "boolean", "description": "Must be true to confirm permanent deletion when remove_disk_files is true" }
                 },
                 "required": ["vault_id"]
             }),
@@ -281,9 +282,9 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                     "output_name": { "type": "string", "description": "Unique output name (4-128 chars)" },
                     "vault_id": { "type": "integer" },
                     "category_id": { "type": "integer" },
-                    "start_secs": { "type": "number" },
-                    "end_secs": { "type": "number" },
-                    "crop_x": { "type": "integer" },
+                    "start_secs": { "type": "number", "description": "Trim start in seconds (defaults to the beginning when only end_secs is given)" },
+                    "end_secs": { "type": "number", "description": "Trim end in seconds (defaults to the end of the video when only start_secs is given)" },
+                    "crop_x": { "type": "integer", "description": "Crop rectangle in pixels: pass crop_x, crop_y, crop_w and crop_h together" },
                     "crop_y": { "type": "integer" },
                     "crop_w": { "type": "integer" },
                     "crop_h": { "type": "integer" }
@@ -313,8 +314,8 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                 "properties": {
                     "asset_id": { "type": "integer" },
                     "new_name": { "type": "string" },
-                    "vault_id": { "type": "integer" },
-                    "category_id": { "type": "integer" }
+                    "vault_id": { "type": "integer", "description": "Destination playlist/Vault ID (omit to keep the current one)" },
+                    "category_id": { "type": ["integer", "null"], "description": "New Category ID (omit to keep the current category, null to clear it)" }
                 },
                 "required": ["asset_id", "new_name"]
             }),
@@ -585,8 +586,143 @@ pub fn handle_jsonrpc_request(backend: &DesktopBackend, req: &Value) -> Option<V
     }
 }
 
+/// Reads an optional tool argument. Absent and `null` mean "not given"; any other type is an error,
+/// because treating it as "not given" makes a call wider than what was asked (a transfer is skipped,
+/// a filter by playlist becomes the whole library).
+fn opt_arg<'a, T>(
+    args: &'a Value,
+    key: &str,
+    expected: &str,
+    read: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<Option<T>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => read(value)
+            .map(Some)
+            .ok_or_else(|| format!("Argument '{key}' must be {expected}.")),
+    }
+}
+
+/// Some clients send every number as a float, so `5.0` is the integer 5.
+fn integer(value: &Value) -> Option<i64> {
+    /// Above this an `f64` can no longer hold every integer.
+    const MAX_EXACT: f64 = 9_007_199_254_740_992.0;
+    value.as_i64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|number| number.fract() == 0.0 && number.abs() <= MAX_EXACT)
+            .map(|number| number as i64)
+    })
+}
+
+fn opt_i64(args: &Value, key: &str) -> Result<Option<i64>, String> {
+    opt_arg(args, key, "an integer", integer)
+}
+
+fn opt_u32(args: &Value, key: &str) -> Result<Option<u32>, String> {
+    opt_arg(args, key, "a non-negative integer", |value| {
+        integer(value).and_then(|number| u32::try_from(number).ok())
+    })
+}
+
+fn opt_f64(args: &Value, key: &str) -> Result<Option<f64>, String> {
+    opt_arg(args, key, "a number", Value::as_f64)
+}
+
+fn opt_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
+    opt_arg(args, key, "true or false", Value::as_bool)
+}
+
+fn opt_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
+    opt_arg(args, key, "a string", Value::as_str)
+}
+
+/// An ignored argument is as bad as one of the wrong type: `vaultId` instead of `vault_id` would run
+/// the tool on the whole library.
+fn refuse_unknown_arguments(tool: &McpToolSpec, args: &Value) -> Result<(), String> {
+    let (Some(given), Some(accepted)) = (args.as_object(), tool.schema["properties"].as_object())
+    else {
+        return Ok(());
+    };
+    let Some(unknown) = given.keys().find(|key| !accepted.contains_key(*key)) else {
+        return Ok(());
+    };
+    let names = accepted
+        .keys()
+        .map(|key| format!("'{key}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(if names.is_empty() {
+        format!(
+            "Unknown argument '{unknown}': '{}' takes no arguments.",
+            tool.name
+        )
+    } else {
+        format!(
+            "Unknown argument '{unknown}'. '{}' accepts: {names}.",
+            tool.name
+        )
+    })
+}
+
+fn missing(key: &str) -> String {
+    format!("Missing required argument '{key}'.")
+}
+
+fn req_i64(args: &Value, key: &str) -> Result<i64, String> {
+    opt_i64(args, key)?.ok_or_else(|| missing(key))
+}
+
+fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    opt_str(args, key)?.ok_or_else(|| missing(key))
+}
+
+/// A missing `start_secs` is the beginning of the video and a missing `end_secs` is its end.
+fn trim_from_args(args: &Value, source_duration_secs: f64) -> Result<Option<TrimRange>, String> {
+    match (opt_f64(args, "start_secs")?, opt_f64(args, "end_secs")?) {
+        (None, None) => Ok(None),
+        (start, end) => TrimRange::try_new(
+            start.unwrap_or(0.0),
+            end.unwrap_or(source_duration_secs),
+            source_duration_secs,
+        )
+        .map(Some),
+    }
+}
+
+fn crop_from_args(
+    args: &Value,
+    source_width: u32,
+    source_height: u32,
+) -> Result<Option<CropRect>, String> {
+    match (
+        opt_u32(args, "crop_x")?,
+        opt_u32(args, "crop_y")?,
+        opt_u32(args, "crop_w")?,
+        opt_u32(args, "crop_h")?,
+    ) {
+        (None, None, None, None) => Ok(None),
+        (Some(x), Some(y), Some(width), Some(height)) => CropRect::try_new(
+            x,
+            y,
+            width,
+            height,
+            (source_width > 0).then_some(source_width),
+            (source_height > 0).then_some(source_height),
+        )
+        .map(Some),
+        _ => Err("A crop needs all of 'crop_x', 'crop_y', 'crop_w' and 'crop_h'.".into()),
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Value, String> {
+    if !args.is_object() && !args.is_null() {
+        return Err("Tool arguments must be a JSON object.".into());
+    }
+    if let Some(tool) = tool_specs().iter().find(|tool| tool.name == name) {
+        refuse_unknown_arguments(tool, args)?;
+    }
     match name {
         "list_vaults" => {
             let snap = backend.load_snapshot()?;
@@ -598,37 +734,22 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "create_vault" => {
-            let vname = args
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing required argument 'name'".to_string())?;
-            let parent_id = args.get("parent_vault_id").and_then(Value::as_i64);
-            let desc = args
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let vname = req_str(args, "name")?;
+            let parent_id = opt_i64(args, "parent_vault_id")?;
+            let desc = opt_str(args, "description")?.unwrap_or("");
             let created = backend.create_vault_in_parent(vname, parent_id, desc)?;
             Ok(json!({ "vault": created }))
         }
         "rename_vault" => {
-            let vault_id = args
-                .get("vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'vault_id'".to_string())?;
-            let new_name = args
-                .get("new_name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing required argument 'new_name'".to_string())?;
+            let vault_id = req_i64(args, "vault_id")?;
+            let new_name = req_str(args, "new_name")?;
             let snap = backend.load_snapshot()?;
             let existing = snap
                 .vaults
                 .into_iter()
                 .find(|v| v.id == vault_id)
                 .ok_or_else(|| format!("Playlist/Vault #{vault_id} not found."))?;
-            let desc = args
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or(&existing.description);
+            let desc = opt_str(args, "description")?.unwrap_or(&existing.description);
             backend.update_vault(vault_id, new_name, None, desc)?;
             let updated = backend
                 .load_snapshot()?
@@ -638,14 +759,8 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "ok": true, "vault": updated }))
         }
         "move_all_assets_between_vaults" => {
-            let source_id = args
-                .get("source_vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'source_vault_id'".to_string())?;
-            let target_id = args
-                .get("target_vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'target_vault_id'".to_string())?;
+            let source_id = req_i64(args, "source_vault_id")?;
+            let target_id = req_i64(args, "target_vault_id")?;
             let moved = backend.move_all_assets_between_vaults(source_id, target_id)?;
             Ok(json!({
                 "ok": true,
@@ -655,15 +770,15 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "delete_vault" => {
-            let vault_id = args
-                .get("vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'vault_id'".to_string())?;
-            let transfer_to = args.get("transfer_to_vault_id").and_then(Value::as_i64);
-            let remove_disk = args
-                .get("remove_disk_files")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let vault_id = req_i64(args, "vault_id")?;
+            let transfer_to = opt_i64(args, "transfer_to_vault_id")?;
+            let remove_disk = opt_bool(args, "remove_disk_files")?.unwrap_or(false);
+            if remove_disk && !opt_bool(args, "confirm")?.unwrap_or(false) {
+                return Err(
+                    "Deletion blocked: pass confirm: true to permanently delete the playlist folder from disk."
+                        .into(),
+                );
+            }
             let mode = if remove_disk {
                 VaultDeleteMode::AlsoRemoveDiskFiles
             } else {
@@ -678,22 +793,13 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "set_playlist_cover" => {
-            let vault_id = args
-                .get("vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'vault_id'".to_string())?;
-            let image_path = args
-                .get("image_path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing required argument 'image_path'".to_string())?;
+            let vault_id = req_i64(args, "vault_id")?;
+            let image_path = req_str(args, "image_path")?;
             let saved = backend.set_vault_cover_from_file(vault_id, Path::new(image_path))?;
             Ok(json!({ "ok": true, "vault_id": vault_id, "cover_image_path": saved }))
         }
         "clear_playlist_cover" => {
-            let vault_id = args
-                .get("vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'vault_id'".to_string())?;
+            let vault_id = req_i64(args, "vault_id")?;
             backend.clear_vault_cover(vault_id)?;
             Ok(json!({ "ok": true, "vault_id": vault_id }))
         }
@@ -702,31 +808,19 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "count": snap.categories.len(), "categories": snap.categories }))
         }
         "create_category" => {
-            let cname = args
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing required argument 'name'".to_string())?;
+            let cname = req_str(args, "name")?;
             let created = backend.create_category(cname)?;
             Ok(json!({ "category": created }))
         }
         "rename_category" => {
-            let category_id = args
-                .get("category_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'category_id'".to_string())?;
-            let new_name = args
-                .get("new_name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing required argument 'new_name'".to_string())?;
+            let category_id = req_i64(args, "category_id")?;
+            let new_name = req_str(args, "new_name")?;
             let updated = backend.update_category(category_id, new_name)?;
             Ok(json!({ "ok": true, "category": updated }))
         }
         "move_all_assets_between_categories" => {
-            let source_id = args
-                .get("source_category_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'source_category_id'".to_string())?;
-            let target_id = args.get("target_category_id").and_then(Value::as_i64);
+            let source_id = req_i64(args, "source_category_id")?;
+            let target_id = opt_i64(args, "target_category_id")?;
             let moved = backend.move_all_assets_between_categories(source_id, target_id)?;
             Ok(json!({
                 "ok": true,
@@ -736,11 +830,8 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "delete_category" => {
-            let category_id = args
-                .get("category_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'category_id'".to_string())?;
-            let transfer_to = args.get("transfer_to_category_id").and_then(Value::as_i64);
+            let category_id = req_i64(args, "category_id")?;
+            let transfer_to = opt_i64(args, "transfer_to_category_id")?;
             let reassigned = backend.delete_category(category_id, transfer_to)?;
             Ok(json!({
                 "ok": true,
@@ -750,16 +841,11 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
         }
         "list_assets" => {
             let snap = backend.load_snapshot()?;
-            let q = args
-                .get("query")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            let vid = args.get("vault_id").and_then(Value::as_i64);
-            let cid = args.get("category_id").and_then(Value::as_i64);
-            let fmt = args.get("format").and_then(Value::as_str);
-            let compressed = args.get("compressed").and_then(Value::as_bool);
+            let q = opt_str(args, "query")?.unwrap_or("").trim().to_lowercase();
+            let vid = opt_i64(args, "vault_id")?;
+            let cid = opt_i64(args, "category_id")?;
+            let fmt = opt_str(args, "format")?;
+            let compressed = opt_bool(args, "compressed")?;
 
             let filtered: Vec<_> = snap
                 .assets
@@ -794,13 +880,10 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "count": filtered.len(), "assets": filtered }))
         }
         "upload_local_media" => {
-            let file_path = args
-                .get("file_path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing required argument 'file_path'".to_string())?;
-            let custom_name = args.get("custom_name").and_then(Value::as_str);
-            let vault_id = args.get("vault_id").and_then(Value::as_i64);
-            let category_id = args.get("category_id").and_then(Value::as_i64);
+            let file_path = req_str(args, "file_path")?;
+            let custom_name = opt_str(args, "custom_name")?;
+            let vault_id = opt_i64(args, "vault_id")?;
+            let category_id = opt_i64(args, "category_id")?;
             let asset = backend.import_local_media(
                 Path::new(file_path),
                 custom_name,
@@ -810,7 +893,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "asset": asset }))
         }
         "compress_media" => {
-            let vault_id = args.get("vault_id").and_then(Value::as_i64);
+            let vault_id = opt_i64(args, "vault_id")?;
             let summary = backend.compress_uncompressed_assets(vault_id)?;
             Ok(json!({
                 "compressed_count": summary.compressed_count,
@@ -821,15 +904,9 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "probe_media_url" => {
-            let platform_str = args
-                .get("platform")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'platform'".to_string())?;
+            let platform_str = req_str(args, "platform")?;
             let platform: MediaPlatform = platform_str.parse()?;
-            let url = args
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'url'".to_string())?;
+            let url = req_str(args, "url")?;
             let info = backend.probe_remote_url(platform, url)?;
             Ok(json!({
                 "title": info.title,
@@ -844,29 +921,13 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "download_media" => {
-            let platform_str = args
-                .get("platform")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'platform'".to_string())?;
+            let platform_str = req_str(args, "platform")?;
             let platform: MediaPlatform = platform_str.parse()?;
-            let url = args
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'url'".to_string())?;
-            let custom_name = args
-                .get("custom_name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'custom_name'".to_string())?;
-            let format: DownloadFormat = args
-                .get("format")
-                .and_then(Value::as_str)
-                .unwrap_or("mp4")
-                .parse()?;
-            let vault_id = args
-                .get("vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing 'vault_id'".to_string())?;
-            let category_id = args.get("category_id").and_then(Value::as_i64);
+            let url = req_str(args, "url")?;
+            let custom_name = req_str(args, "custom_name")?;
+            let format: DownloadFormat = opt_str(args, "format")?.unwrap_or("mp4").parse()?;
+            let vault_id = req_i64(args, "vault_id")?;
+            let category_id = opt_i64(args, "category_id")?;
             let asset = backend.download_media(
                 platform,
                 url,
@@ -878,27 +939,15 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "asset": asset }))
         }
         "extract_audio_mp3" => {
-            let asset_id = args
-                .get("asset_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing 'asset_id'".to_string())?;
+            let asset_id = req_i64(args, "asset_id")?;
             let audio = backend.extract_asset_audio_mp3(asset_id)?;
             Ok(json!({ "asset": audio }))
         }
         "edit_video" => {
-            let asset_id = args
-                .get("asset_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing 'asset_id'".to_string())?;
-            let output_name = args
-                .get("output_name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'output_name'".to_string())?;
-            let vault_id = args
-                .get("vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing 'vault_id'".to_string())?;
-            let category_id = args.get("category_id").and_then(Value::as_i64);
+            let asset_id = req_i64(args, "asset_id")?;
+            let output_name = req_str(args, "output_name")?;
+            let vault_id = req_i64(args, "vault_id")?;
+            let category_id = opt_i64(args, "category_id")?;
 
             let snap = backend.load_snapshot()?;
             let src = snap
@@ -906,29 +955,8 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 .into_iter()
                 .find(|a| a.id == asset_id)
                 .ok_or_else(|| format!("Asset #{asset_id} not found."))?;
-            let trim = match (
-                args.get("start_secs").and_then(Value::as_f64),
-                args.get("end_secs").and_then(Value::as_f64),
-            ) {
-                (Some(s), Some(e)) => Some(TrimRange::try_new(s, e, src.duration_secs)?),
-                _ => None,
-            };
-            let crop = match (
-                args.get("crop_x").and_then(Value::as_u64),
-                args.get("crop_y").and_then(Value::as_u64),
-                args.get("crop_w").and_then(Value::as_u64),
-                args.get("crop_h").and_then(Value::as_u64),
-            ) {
-                (Some(x), Some(y), Some(w), Some(h)) => Some(CropRect::try_new(
-                    u32::try_from(x).unwrap_or(0),
-                    u32::try_from(y).unwrap_or(0),
-                    u32::try_from(w).unwrap_or(0),
-                    u32::try_from(h).unwrap_or(0),
-                    (src.width > 0).then_some(src.width),
-                    (src.height > 0).then_some(src.height),
-                )?),
-                _ => None,
-            };
+            let trim = trim_from_args(args, src.duration_secs)?;
+            let crop = crop_from_args(args, src.width, src.height)?;
             let edited = backend.edit_video(
                 PathBuf::from(src.file_path),
                 output_name.to_string(),
@@ -940,19 +968,10 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "asset": edited }))
         }
         "split_video_60s" => {
-            let asset_id = args
-                .get("asset_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing 'asset_id'".to_string())?;
-            let base_name = args
-                .get("base_name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'base_name'".to_string())?;
-            let vault_id = args
-                .get("vault_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing 'vault_id'".to_string())?;
-            let category_id = args.get("category_id").and_then(Value::as_i64);
+            let asset_id = req_i64(args, "asset_id")?;
+            let base_name = req_str(args, "base_name")?;
+            let vault_id = req_i64(args, "vault_id")?;
+            let category_id = opt_i64(args, "category_id")?;
             let snap = backend.load_snapshot()?;
             let src = snap
                 .assets
@@ -969,28 +988,27 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "count": parts.len(), "parts": parts }))
         }
         "rename_or_move_asset" => {
-            let asset_id = args
-                .get("asset_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing 'asset_id'".to_string())?;
-            let new_name = args
-                .get("new_name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing 'new_name'".to_string())?;
-            let vault_id = args.get("vault_id").and_then(Value::as_i64);
-            let category_id = args.get("category_id").and_then(Value::as_i64);
+            let asset_id = req_i64(args, "asset_id")?;
+            let new_name = req_str(args, "new_name")?;
+            let vault_id = opt_i64(args, "vault_id")?;
+            let category_id = match args.get("category_id") {
+                Some(_) => opt_i64(args, "category_id")?,
+                None => {
+                    backend
+                        .load_snapshot()?
+                        .assets
+                        .into_iter()
+                        .find(|a| a.id == asset_id)
+                        .ok_or_else(|| format!("Asset #{asset_id} not found."))?
+                        .category_id
+                }
+            };
             backend.edit_asset_full(asset_id, new_name, Some(new_name), category_id, vault_id)?;
             Ok(json!({ "ok": true, "asset_id": asset_id, "new_name": new_name }))
         }
         "delete_asset" => {
-            let asset_id = args
-                .get("asset_id")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| "Missing required argument 'asset_id'".to_string())?;
-            let confirmed = args
-                .get("confirm")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let asset_id = req_i64(args, "asset_id")?;
+            let confirmed = opt_bool(args, "confirm")?.unwrap_or(false);
             if !confirmed {
                 return Err(
                     "Deletion blocked: pass confirm: true to permanently delete an asset.".into(),
@@ -1000,19 +1018,16 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             Ok(json!({ "ok": true, "deleted_asset_id": asset_id }))
         }
         "get_history" => {
-            let limit = args
-                .get("limit")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(50);
-            let action = args.get("action").and_then(Value::as_str);
+            let limit = opt_u32(args, "limit")?
+                .map_or(50, |limit| usize::try_from(limit).unwrap_or(usize::MAX));
+            let action = opt_str(args, "action")?;
             let entries = backend.list_history(limit, action)?;
             Ok(json!({ "count": entries.len(), "history": entries }))
         }
         "get_settings" => build_settings_payload(backend),
         "update_settings" => {
             let mut prefs = backend.load_prefs()?;
-            if let Some(lang) = args.get("lang").and_then(Value::as_str) {
+            if let Some(lang) = opt_str(args, "lang")? {
                 match lang {
                     "en" | "pt" | "es" => prefs.lang = lang.to_string(),
                     other => {
@@ -1022,7 +1037,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                     }
                 }
             }
-            if let Some(theme) = args.get("theme").and_then(Value::as_str) {
+            if let Some(theme) = opt_str(args, "theme")? {
                 match theme {
                     "dark" | "light" => prefs.theme = theme.to_string(),
                     other => {
@@ -1032,31 +1047,23 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                     }
                 }
             }
-            if let Some(zoom) = args
-                .get("zoom_pct")
-                .and_then(Value::as_u64)
-                .and_then(|v| u16::try_from(v).ok())
-            {
-                prefs.zoom_pct = normalize_zoom_pct(zoom);
+            if let Some(zoom) = opt_u32(args, "zoom_pct")? {
+                prefs.zoom_pct = normalize_zoom_pct(u16::try_from(zoom).unwrap_or(u16::MAX));
             }
-            if let Some(auto_upgrade) = args.get("auto_upgrade").and_then(Value::as_bool) {
+            if let Some(auto_upgrade) = opt_bool(args, "auto_upgrade")? {
                 prefs.auto_upgrade = auto_upgrade;
             }
-            if let Some(mins) = args
-                .get("auto_logout_mins")
-                .and_then(Value::as_u64)
-                .and_then(|v| u32::try_from(v).ok())
-            {
+            if let Some(mins) = opt_u32(args, "auto_logout_mins")? {
                 prefs.auto_logout_mins = normalize_auto_logout_mins(mins);
             }
-            if let Some(code) = args.get("accent").and_then(Value::as_str) {
+            if let Some(code) = opt_str(args, "accent")? {
                 prefs.accent = AccentColor::parse(code).ok_or_else(|| {
                     format!(
                         "Unsupported accent '{code}'. Use 'green', 'blue', 'red', 'orange', 'mono', or 'purple'."
                     )
                 })?;
             }
-            if let Some(error_reports) = args.get("error_reports").and_then(Value::as_bool) {
+            if let Some(error_reports) = opt_bool(args, "error_reports")? {
                 prefs.error_reports = error_reports;
             }
             backend.save_prefs(&prefs)?;
@@ -1153,35 +1160,124 @@ impl Drop for McpHttpServer {
     }
 }
 
-fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut reader = BufReader::new(match stream.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    });
+/// Limits for the request line plus headers. Real MCP clients send well under 2 KiB.
+const MAX_HEAD_BYTES: u64 = 16 * 1024;
+const MAX_HEADERS: usize = 100;
+/// How much of a refused request is read and thrown away before closing the connection.
+const MAX_DISCARDED_BYTES: u64 = 1024 * 1024;
 
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
+fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
+    // On Windows an accepted socket inherits the listener's non-blocking mode, which cancels the
+    // read timeout and fails every request whose body arrives after the headers.
+    if stream.set_nonblocking(false).is_err() {
         return;
     }
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    let method = parts.first().copied().unwrap_or("");
-    let path = parts.get(1).copied().unwrap_or("/");
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let (Ok(address), Ok(read_half)) = (stream.local_addr(), stream.try_clone()) else {
+        return;
+    };
+    let mut reader = BufReader::new(read_half);
+    let (status, body) = respond(&mut reader, address.port(), backend);
+    write_http_json(&mut stream, status, &body);
+    // Closing with unread input resets the connection, and the client would lose the reply.
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = std::io::copy(&mut reader.take(MAX_DISCARDED_BYTES), &mut std::io::sink());
+}
 
-    let mut content_length: usize = 0;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
-            break;
+struct RequestHead {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+}
+
+impl RequestHead {
+    /// Reads the request line and headers, or returns the HTTP status that refuses them.
+    fn read(reader: impl BufRead) -> Result<Self, &'static str> {
+        const MALFORMED: &str = "400 Bad Request";
+        const TOO_LARGE: &str = "431 Request Header Fields Too Large";
+
+        let mut reader = reader.take(MAX_HEAD_BYTES);
+        let mut next_line = || {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(_) if line.ends_with('\n') => Ok(line),
+                Ok(_) if reader.limit() == 0 => Err(TOO_LARGE),
+                _ => Err(MALFORMED),
+            }
+        };
+
+        let request_line = next_line()?;
+        let mut parts = request_line.split_whitespace();
+        let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
+            return Err(MALFORMED);
+        };
+        let mut headers = Vec::new();
+        loop {
+            let line = next_line()?;
+            if line.trim().is_empty() {
+                break;
+            }
+            if headers.len() == MAX_HEADERS {
+                return Err(TOO_LARGE);
+            }
+            let (name, value) = line.split_once(':').ok_or(MALFORMED)?;
+            headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
-        if let Some((k, v)) = header.split_once(':')
-            && k.trim().eq_ignore_ascii_case("content-length")
-        {
-            content_length = v.trim().parse().unwrap_or(0);
-        }
+        Ok(Self {
+            method: method.to_string(),
+            path: path.to_string(),
+            headers,
+        })
     }
 
-    if method == "GET" && path == "/health" {
+    /// `name` in lower case.
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// Browsers send `Origin` with every cross-site POST. A page that points its own domain at
+    /// 127.0.0.1 (DNS rebinding) is same-site for the browser, but still sends its domain as `Host`.
+    fn is_from_local_program(&self, port: u16) -> bool {
+        let is_local_host = self.header("host").is_some_and(|host| {
+            ["127.0.0.1", "localhost", "[::1]"]
+                .iter()
+                .any(|name| host.eq_ignore_ascii_case(&format!("{name}:{port}")))
+        });
+        is_local_host && self.header("origin").is_none()
+    }
+
+    fn has_json_body(&self) -> bool {
+        self.header("content-type")
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
+    }
+}
+
+fn error_body(message: &str) -> String {
+    json!({ "error": message }).to_string()
+}
+
+/// Reads one HTTP request and returns the status line and JSON body of its reply.
+fn respond(
+    reader: &mut impl BufRead,
+    port: u16,
+    backend: &DesktopBackend,
+) -> (&'static str, String) {
+    let head = match RequestHead::read(&mut *reader) {
+        Ok(head) => head,
+        Err(status) => return (status, error_body("Invalid request headers")),
+    };
+    if !head.is_from_local_program(port) {
+        return (
+            "403 Forbidden",
+            error_body("Only programs on this computer can use this server, not web pages"),
+        );
+    }
+
+    if head.method == "GET" && head.path == "/health" {
         let body = json!({
             "status": "ok",
             "server": "doclip-mcp",
@@ -1189,55 +1285,78 @@ fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "tools": tool_specs().len(),
             "resources": MCP_RESOURCES.len()
-        })
-        .to_string();
-        write_http_json(&mut stream, "200 OK", &body);
-        return;
+        });
+        return ("200 OK", body.to_string());
     }
 
-    if method == "OPTIONS" {
-        let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: POST, GET, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\n\r\n";
-        let _ = stream.write_all(resp.as_bytes());
-        return;
-    }
-
-    if method != "POST" || (path != "/mcp" && path != "/") {
-        write_http_json(
-            &mut stream,
+    if head.method != "POST" || (head.path != "/mcp" && head.path != "/") {
+        return (
             "404 Not Found",
-            r#"{"error":"Use POST /mcp for JSON-RPC 2.0 or GET /health"}"#,
+            error_body("Use POST /mcp for JSON-RPC 2.0 or GET /health"),
         );
-        return;
+    }
+    if !head.has_json_body() {
+        return (
+            "415 Unsupported Media Type",
+            error_body("Send the request with Content-Type: application/json"),
+        );
     }
 
+    let content_length: usize = head
+        .header("content-length")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     let mut body_buf = vec![0u8; content_length.min(4 * 1024 * 1024)];
-    if content_length > 0 && reader.read_exact(&mut body_buf).is_err() {
-        write_http_json(
-            &mut stream,
-            "400 Bad Request",
-            r#"{"error":"Incomplete body"}"#,
-        );
-        return;
+    if reader.read_exact(&mut body_buf).is_err() {
+        return ("400 Bad Request", error_body("Incomplete body"));
     }
 
-    let body_str = String::from_utf8_lossy(&body_buf);
-    let reply = match serde_json::from_str::<Value>(&body_str) {
-        Ok(req) => handle_jsonrpc_request(backend, &req)
-            .unwrap_or_else(|| json!({ "jsonrpc": "2.0", "result": "accepted" })),
+    let reply = match serde_json::from_slice::<Value>(&body_buf) {
+        Ok(req) => match handle_jsonrpc_request(backend, &req) {
+            Some(reply) => reply,
+            None => return ("202 Accepted", String::new()),
+        },
         Err(err) => json!({
             "jsonrpc": "2.0",
             "id": Value::Null,
             "error": { "code": -32700, "message": format!("Invalid JSON: {err}") }
         }),
     };
-    write_http_json(&mut stream, "200 OK", &reply.to_string());
+    ("200 OK", reply.to_string())
 }
 
 fn write_http_json(stream: &mut TcpStream, status: &str, body: &str) {
     let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(resp.as_bytes());
     let _ = stream.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trim_with_one_end_uses_the_limit_of_the_video_for_the_other() {
+        let trim = |args: Value| {
+            trim_from_args(&args, 30.0).map(|range| range.map(|r| (r.start_secs, r.end_secs)))
+        };
+        assert_eq!(trim(json!({ "start_secs": 5 })), Ok(Some((5.0, 30.0))));
+        assert_eq!(trim(json!({ "end_secs": 10.5 })), Ok(Some((0.0, 10.5))));
+        assert_eq!(trim(json!({})), Ok(None));
+        assert!(trim(json!({ "start_secs": 40 })).is_err());
+        assert!(trim(json!({ "start_secs": "5" })).is_err());
+    }
+
+    #[test]
+    fn a_crop_needs_its_four_values() {
+        let crop = |args: Value| crop_from_args(&args, 1280, 720);
+        let full = json!({ "crop_x": 0, "crop_y": 0, "crop_w": 640, "crop_h": 360 });
+        assert!(matches!(crop(full), Ok(Some(_))));
+        assert_eq!(crop(json!({})), Ok(None));
+        assert!(crop(json!({ "crop_x": 0, "crop_w": 640, "crop_h": 360 })).is_err());
+        assert!(crop(json!({ "crop_x": -1, "crop_y": 0, "crop_w": 640, "crop_h": 360 })).is_err());
+    }
 }

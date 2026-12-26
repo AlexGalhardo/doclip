@@ -13,6 +13,10 @@ use crate::telemetry::{self, Credential, GitHubTransport, ReportTarget, Reporter
 static WINDOW: Mutex<Option<Weak<DoClipWindow>>> = Mutex::new(None);
 
 thread_local! {
+    #[expect(
+        clippy::missing_const_for_thread_local,
+        reason = "it is const; the lint misreads what the macro expands to on Android"
+    )]
     static CONTROLLER: RefCell<Option<Rc<RefCell<crate::mobile::UiController>>>> = const { RefCell::new(None) };
 }
 
@@ -172,15 +176,6 @@ impl PlatformBridge for AndroidBridge {
         self.call("updateLocalYtDlp", &[])
     }
 
-    fn remote_download(
-        &self,
-        server_url: &str,
-        request_json: &str,
-        output_dir: &str,
-    ) -> Result<(), String> {
-        self.call("remoteDownload", &[server_url, request_json, output_dir])
-    }
-
     fn check_pending_share(&self) {
         let _ = self.call("checkPendingSharedLink", &[]);
     }
@@ -230,24 +225,19 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onVideoPicked
     let Ok(name) = env.get_string(&name).map(String::from) else {
         return;
     };
-    let w = u32::try_from(width).unwrap_or(0);
-    let h = u32::try_from(height).unwrap_or(0);
-    let sz = u64::try_from(size_bytes).unwrap_or(0);
+    let file = mobile::PickedFile {
+        path,
+        name,
+        duration_secs,
+        width: u32::try_from(width).unwrap_or(0),
+        height: u32::try_from(height).unwrap_or(0),
+        size_bytes: u64::try_from(size_bytes).unwrap_or(0),
+    };
 
     on_window(move |ui| {
         CONTROLLER.with(|cell| {
             if let Some(ctrl) = cell.borrow().as_ref() {
-                mobile::handle_video_picked(
-                    ctrl,
-                    &ui,
-                    &purpose,
-                    path,
-                    name,
-                    duration_secs,
-                    w,
-                    h,
-                    sz,
-                );
+                mobile::handle_video_picked(ctrl, &ui, &purpose, file);
             }
         });
     });

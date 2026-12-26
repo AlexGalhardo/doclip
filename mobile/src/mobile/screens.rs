@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
-use slint::{ComponentHandle as _, Image, Model as _, ModelRc, SharedString, VecModel};
+use slint::{Image, Model as _, ModelRc, SharedString, VecModel};
 
-use super::{PickedVideo, PlatformBridge, UiController, build_split_part_rows};
+use super::{ActiveWindow, PickedVideo, PlatformBridge, UiController, build_split_part_rows};
 use crate::domain::{
     HistoryEntry, MAX_ASSET_NAME_LEN, MediaAsset, SPLIT_CHUNK_SECS, TrimRange, VaultSnapshot,
     format_bytes, format_duration, parse_timestamp, plan_60s_splits, sanitize_filename,
@@ -180,6 +180,16 @@ pub fn output_destination(snapshot: &VaultSnapshot, file_path: &str) -> Option<(
         .find(|c| c.name == category_name)
         .map(|c| c.id);
     Some((vault.id, category))
+}
+
+/// Path written by a finished native job: a trim reports `file_path`, a split a list of clips and
+/// a download `local_file_path`.
+#[must_use]
+pub fn job_output(payload: &serde_json::Value) -> Option<&str> {
+    payload["local_file_path"]
+        .as_str()
+        .or_else(|| payload["file_path"].as_str())
+        .or_else(|| payload["clips"][0]["file_path"].as_str())
 }
 
 /// 1-based numbers of the checked parts, in the format `splitVideo60Local` parses.
@@ -702,12 +712,13 @@ fn start_split(ctrl: &UiController, bridge: &dyn PlatformBridge, ui: &DoClipWind
 /// Connects the callbacks of the redesigned screens and of the mini player.
 pub(super) fn wire(
     window: &DoClipWindow,
+    user: &ActiveWindow,
     state: &Rc<RefCell<UiController>>,
     bridge: &Rc<dyn PlatformBridge>,
 ) {
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_pick_library_video(move |asset_id| {
             let Some(ui) = weak.upgrade() else { return };
             let tab = ui.get_active_tab();
@@ -716,7 +727,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_open_history_asset(move |asset_id, tab| {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -738,7 +749,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_media_search_changed(move |query| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().media.search = query.to_string();
@@ -747,7 +758,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_select_media_filter(move |id| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().media.filter = PickerFilter::from_chip_id(id);
@@ -756,7 +767,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_change_source(move || {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().leave_source(&ui);
@@ -764,7 +775,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_select_target_vault(move |vault_id| {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
@@ -780,7 +791,7 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_preview_source(move |fullscreen| {
             let Some(ui) = weak.upgrade() else { return };
             let ctrl = st.borrow();
@@ -803,7 +814,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_edit_trim_changed(move |start_frac, end_frac| {
             let Some(ui) = weak.upgrade() else { return };
             let duration = st
@@ -820,7 +831,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_edit_range_typed(move || {
             let Some(ui) = weak.upgrade() else { return };
             let ctrl = st.borrow();
@@ -841,7 +852,7 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_start_edit(move || {
             let Some(ui) = weak.upgrade() else { return };
             start_edit(&st.borrow(), br.as_ref(), &ui);
@@ -849,7 +860,7 @@ pub(super) fn wire(
     }
     {
         let st = Rc::clone(state);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_split_name_edited(move || {
             let Some(ui) = weak.upgrade() else { return };
             if let Some(source) = &st.borrow().split_source {
@@ -858,7 +869,7 @@ pub(super) fn wire(
         });
     }
     {
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_toggle_split_part(move |index| {
             let Some(ui) = weak.upgrade() else { return };
             let parts = ui.get_split_parts();
@@ -873,7 +884,7 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_start_split60(move || {
             let Some(ui) = weak.upgrade() else { return };
             start_split(&st.borrow(), br.as_ref(), &ui);
@@ -881,11 +892,10 @@ pub(super) fn wire(
     }
     {
         let br = Rc::clone(bridge);
-        let weak = window.as_weak();
+        let weak = user.clone();
         window.on_player_command(move |command, value| {
-            if let Err(err) = br.player_command(&command, &value)
-                && let Some(ui) = weak.upgrade()
-            {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Err(err) = br.player_command(&command, &value) {
                 show_error(&ui, err);
             }
         });

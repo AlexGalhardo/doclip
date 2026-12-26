@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::domain::GITHUB_REPO;
-use crate::media::MediaTools;
+use crate::media::{MediaTools, find_on_path, system_tool};
 
 pub const ISSUE_LABEL: &str = "auto-report";
 const MAX_SENDS_PER_DAY: usize = 5;
@@ -94,7 +94,7 @@ const EXTRACTOR_TAGS: [&str; 6] = [
 ];
 
 /// Failures caused by input, account state or the network. They are not bugs.
-const EXPECTED_ERRORS: [&str; 67] = [
+const EXPECTED_ERRORS: [&str; 73] = [
     "já existe",
     "áudio não podem ser cortados",
     "passa da duração do vídeo",
@@ -107,6 +107,11 @@ const EXPECTED_ERRORS: [&str; 67] = [
     "exceeds maximum",
     "private video",
     "video unavailable",
+    "live event will begin",
+    "premieres in",
+    "has not yet started",
+    "not started yet",
+    "not currently live",
     "sign in",
     "login required",
     "requires authentication",
@@ -133,6 +138,7 @@ const EXPECTED_ERRORS: [&str; 67] = [
     "no space left",
     "not enough space",
     "disk is full",
+    "the file is in use",
     "os error 112",
     "cancelad",
     "arquivo não encontrado:",
@@ -935,7 +941,7 @@ impl GitHubTransport for ProcessTransport {
     ) -> Result<String, String> {
         let (mut cmd, stdin) = match credential {
             Credential::Token(token) => {
-                let mut cmd = hidden_command("curl");
+                let mut cmd = hidden_command(system_tool("curl.exe", "curl"));
                 cmd.args(["-sS", "--fail-with-body", "--max-time", "30", "-X", method])
                     .args(["-H", "@-"])
                     .args(["-H", "Accept: application/vnd.github+json"])
@@ -949,7 +955,7 @@ impl GitHubTransport for ProcessTransport {
                 (cmd, format!("Authorization: Bearer {token}\n"))
             }
             Credential::OwnerCli => {
-                let mut cmd = hidden_command("gh");
+                let mut cmd = hidden_command(find_on_path("gh").ok_or("gh is not installed")?);
                 cmd.args(["api", "--method", method, path]);
                 if body.is_some() {
                     cmd.args(["--input", "-"]);
@@ -1621,6 +1627,18 @@ mod tests {
     fn expected_user_errors_are_not_reported_but_a_persistent_403_is() {
         assert!(!crash("ERROR: [youtube] x: Private video").is_reportable());
         assert!(!crash("Um arquivo com esse nome já existe").is_reportable());
+        assert!(
+            !crash("Could not replace 'a.mp4', the file is in use (os error 32)").is_reportable()
+        );
+        for scheduled in [
+            "ERROR: [youtube] x: This live event will begin in 7 hours.",
+            "ERROR: [youtube] x: Premieres in 2 days",
+            "ERROR: [twitter:broadcast] x: This live broadcast has not yet started",
+            "ERROR: [twitter:spaces] x: Twitter Space not started yet",
+            "ERROR: [tiktok:live] x: The channel is not currently live",
+        ] {
+            assert!(!crash(scheduled).is_reportable(), "{scheduled}");
+        }
         assert!(!crash("fragment 1403 timed out").is_reportable());
         assert!(crash("HTTP 403 Forbidden em 5 tentativas; use um cookies.txt").is_reportable());
         assert!(crash("ffmpeg exited with status 1").is_reportable());

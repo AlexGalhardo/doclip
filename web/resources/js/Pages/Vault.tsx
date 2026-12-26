@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
     FolderPlus,
@@ -18,7 +18,12 @@ import {
     X,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
-import { ManageLibraryModal } from "../components/ManageLibraryModal";
+import {
+    ConfirmDeleteDialog,
+    ManageLibraryModal,
+    deleteSummary,
+    playlistDeletion,
+} from "../components/ManageLibraryModal";
 import { MediaPreview } from "../components/MediaPreview";
 import { pathOf } from "../playerQueue";
 import { sessionAssetOn } from "../playerSession";
@@ -28,6 +33,7 @@ import {
     MediaAsset,
     SharedProps,
     VaultFolder,
+    findById,
     formatBytes,
     formatDuration,
     getSessionDeleteEnabled,
@@ -35,6 +41,7 @@ import {
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
     subscribeSessionDelete,
+    vaultLinkOf,
 } from "../types";
 import { normalizeLang, t } from "../i18n";
 import { apiFetch } from "../api";
@@ -54,9 +61,10 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
     const [formatFilter, setFormatFilter] = useState<"all" | "mp4" | "mp3">("all");
     const [search, setSearch] = useState("");
-    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(() =>
-        sessionAssetOn(assets, pathOf(url))
+    const [previewId, setPreviewId] = useState<number | null>(
+        () => sessionAssetOn(assets, pathOf(url))?.id ?? null
     );
+    const previewAsset = findById(assets, previewId);
     const [sessionDeleteEnabled, setSessionDeleteEnabledState] = useState<boolean>(
         getSessionDeleteEnabled()
     );
@@ -83,30 +91,21 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
 
     useEffect(() => subscribeSessionDelete(setSessionDeleteEnabledState), []);
 
-    // Deep-link support from History ("View in Folder"): /vault?vault_id=<id>&asset_id=<id>
+    // A reload brings new props under the same URL: applying the link again would undo what the
+    // user filtered or selected since then.
+    const appliedLink = useRef<string | null>(null);
     useEffect(() => {
-        const params = new URLSearchParams(window.location.search);
-        const vidParam = params.get("vault_id");
-        const aidParam = params.get("asset_id");
-        if (vidParam) {
-            const vid = Number(vidParam);
-            if (Number.isFinite(vid) && vaults.some((v) => v.id === vid)) {
-                setSelectedVaultId(vid);
-                setSelectedCategoryId("all");
-                setFormatFilter("all");
-                setSearch("");
-            }
+        if (appliedLink.current === url) return;
+        appliedLink.current = url;
+        const { vaultId, assetId } = vaultLinkOf(url);
+        if (vaultId !== null && vaults.some((v) => v.id === vaultId)) {
+            setSelectedVaultId(vaultId);
+            setSelectedCategoryId("all");
+            setFormatFilter("all");
+            setSearch("");
         }
-        if (aidParam) {
-            const aid = Number(aidParam);
-            if (Number.isFinite(aid)) {
-                const found = assets.find((a) => a.id === aid);
-                if (found) {
-                    setPreviewAsset(found);
-                }
-            }
-        }
-    }, [vaults, assets]);
+        if (assetId !== null && assets.some((a) => a.id === assetId)) setPreviewId(assetId);
+    }, [url, vaults, assets]);
 
     const filteredAssets = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -256,47 +255,35 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
         }
     };
 
-    const executeDeleteVault = async () => {
-        if (!confirmDeleteVault) return;
-        setBusy(true);
-        try {
-            const resp = await apiFetch(
-                `/api/v1/vaults/${confirmDeleteVault.id}?delete_disk=${deleteVaultDisk ? "1" : "0"}`,
-                { method: "DELETE" }
-            );
-            if (!resp.ok) {
-                const data = await resp.json().catch(() => ({}));
-                pushToast("error", data.error || "Failed to delete vault.");
-            } else {
-                if (selectedVaultId === confirmDeleteVault.id) setSelectedVaultId("all");
-                setConfirmDeleteVault(null);
-                pushToast("success", "Vault deleted.");
-                router.reload();
-            }
-        } finally {
-            setBusy(false);
+    const vaultDeletion = confirmDeleteVault
+        ? playlistDeletion(confirmDeleteVault, vaults, null, deleteVaultDisk)
+        : null;
+
+    const executeDeleteVault = async (vault: VaultFolder) => {
+        const resp = await apiFetch(
+            `/api/v1/vaults/${vault.id}?delete_disk=${deleteVaultDisk ? "1" : "0"}`,
+            { method: "DELETE" }
+        );
+        if (!resp.ok) {
+            const data = await resp.json().catch(() => ({}));
+            pushToast("error", data.error || "Failed to delete vault.");
+            return;
         }
+        if (selectedVaultId === vault.id) setSelectedVaultId("all");
+        pushToast("success", "Vault deleted.");
+        router.reload();
     };
 
-    const executeDeleteAsset = async () => {
-        if (!confirmDeleteAsset) return;
-        setBusy(true);
-        try {
-            const resp = await apiFetch(`/api/v1/assets/${confirmDeleteAsset.id}`, {
-                method: "DELETE",
-            });
-            if (resp.ok) {
-                if (previewAsset?.id === confirmDeleteAsset.id) setPreviewAsset(null);
-                setConfirmDeleteAsset(null);
-                pushToast("success", "Asset deleted.");
-                router.reload();
-            } else {
-                const data = await resp.json().catch(() => ({}));
-                pushToast("error", data.error || "Failed to delete asset.");
-            }
-        } finally {
-            setBusy(false);
+    const executeDeleteAsset = async (asset: MediaAsset) => {
+        const resp = await apiFetch(`/api/v1/assets/${asset.id}`, { method: "DELETE" });
+        if (!resp.ok) {
+            const data = await resp.json().catch(() => ({}));
+            pushToast("error", data.error || "Failed to delete asset.");
+            return;
         }
+        if (previewId === asset.id) setPreviewId(null);
+        pushToast("success", "Asset deleted.");
+        router.reload();
     };
 
     const level1Vaults = useMemo(
@@ -494,11 +481,11 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                         ) : (
                             <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
                                 {filteredAssets.map((asset) => {
-                                    const isSelected = previewAsset?.id === asset.id;
+                                    const isSelected = previewId === asset.id;
                                     return (
                                         <div
                                             key={asset.id}
-                                            onClick={() => setPreviewAsset(asset)}
+                                            onClick={() => setPreviewId(asset.id)}
                                             className={`grid cursor-pointer grid-cols-12 items-center gap-2 px-4 py-3 text-xs transition ${
                                                 isSelected
                                                     ? "bg-black font-semibold text-white dark:bg-white dark:text-black"
@@ -853,13 +840,16 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                 </div>
             )}
 
-            {/* Modal: Confirm Delete Vault */}
-            {confirmDeleteVault && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md space-y-4 rounded-2xl border border-rose-500/40 bg-slate-900 p-6 shadow-2xl">
-                        <h3 className="text-lg font-bold text-white">
-                            {t(lang, "btn.confirm_delete")}: {confirmDeleteVault.name}
-                        </h3>
+            {vaultDeletion && confirmDeleteVault && (
+                <ConfirmDeleteDialog
+                    name={vaultDeletion.name}
+                    summary={deleteSummary(lang, vaultDeletion)}
+                    blocked={vaultDeletion.subfolders.length > 0}
+                    lang={lang}
+                    onConfirm={() => executeDeleteVault(confirmDeleteVault)}
+                    onClose={() => setConfirmDeleteVault(null)}
+                >
+                    {vaultDeletion.subfolders.length === 0 && (
                         <label className="flex items-center gap-2 text-xs text-slate-300">
                             <input
                                 type="checkbox"
@@ -868,54 +858,18 @@ export default function Vault({ vaults, assets, categories }: VaultPageProps) {
                             />
                             Also delete files on disk ({confirmDeleteVault.folder_path})
                         </label>
-                        <div className="flex justify-end gap-2 pt-2">
-                            <button
-                                type="button"
-                                onClick={() => setConfirmDeleteVault(null)}
-                                className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
-                            >
-                                {t(lang, "btn.cancel")}
-                            </button>
-                            <button
-                                type="button"
-                                disabled={busy}
-                                onClick={executeDeleteVault}
-                                className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-                            >
-                                {t(lang, "btn.confirm_delete")}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                    )}
+                </ConfirmDeleteDialog>
             )}
 
-            {/* Modal: Confirm Delete Asset */}
             {confirmDeleteAsset && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md space-y-4 rounded-2xl border border-rose-500/40 bg-slate-900 p-6 shadow-2xl">
-                        <h3 className="text-lg font-bold text-white">
-                            {t(lang, "btn.confirm_delete")}: {confirmDeleteAsset.title}
-                        </h3>
-                        <p className="text-xs text-slate-400">{confirmDeleteAsset.file_path}</p>
-                        <div className="flex justify-end gap-2 pt-2">
-                            <button
-                                type="button"
-                                onClick={() => setConfirmDeleteAsset(null)}
-                                className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
-                            >
-                                {t(lang, "btn.cancel")}
-                            </button>
-                            <button
-                                type="button"
-                                disabled={busy}
-                                onClick={executeDeleteAsset}
-                                className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-                            >
-                                {t(lang, "btn.confirm_delete")}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                <ConfirmDeleteDialog
+                    name={confirmDeleteAsset.title}
+                    summary={[confirmDeleteAsset.file_path]}
+                    lang={lang}
+                    onConfirm={() => executeDeleteAsset(confirmDeleteAsset)}
+                    onClose={() => setConfirmDeleteAsset(null)}
+                />
             )}
             <ManageLibraryModal
                 open={manageModalOpen}

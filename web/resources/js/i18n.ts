@@ -363,6 +363,46 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Exclusão bloqueada nesta sessão. Ative 'Deletar itens nessa sessão?' em Configurações para liberar os botões de exclusão.",
         es: "Eliminación bloqueada en esta sesión. Activa '¿Permitir eliminar elementos en esta sesión?' en Configuración.",
     },
+    "lib.del_playlist_move": {
+        en: "{n} clip(s) move to exports/{target}/ first, then the playlist is deleted.",
+        pt: "{n} clipe(s) vão antes para exports/{target}/ e só então a playlist é excluída.",
+        es: "{n} clip(s) pasan antes a exports/{target}/ y después se elimina la playlist.",
+    },
+    "lib.del_playlist_clips": {
+        en: "{n} clip(s) leave the library together with the playlist.",
+        pt: "{n} clipe(s) saem da biblioteca junto com a playlist.",
+        es: "{n} clip(s) salen de la biblioteca junto con la playlist.",
+    },
+    "lib.del_disk_yes": {
+        en: "The folder and every file left in it are deleted from disk. This cannot be undone.",
+        pt: "A pasta e todos os arquivos que restarem nela são apagados do disco. Não é possível desfazer.",
+        es: "La carpeta y todos los archivos que queden en ella se borran del disco. No se puede deshacer.",
+    },
+    "lib.del_disk_no": {
+        en: "The folder and its files stay on disk.",
+        pt: "A pasta e os arquivos dela continuam no disco.",
+        es: "La carpeta y sus archivos siguen en el disco.",
+    },
+    "lib.del_has_subfolders": {
+        en: "This playlist still has subfolders: {names}. Delete them first.",
+        pt: "Esta playlist ainda tem subpastas: {names}. Exclua-as primeiro.",
+        es: "Esta playlist todavía tiene subcarpetas: {names}. Elimínalas primero.",
+    },
+    "lib.del_category_move": {
+        en: "{n} clip(s) change to the category {target}.",
+        pt: "{n} clipe(s) passam para a categoria {target}.",
+        es: "{n} clip(s) pasan a la categoría {target}.",
+    },
+    "lib.del_category_uncategorize": {
+        en: "{n} clip(s) stay in the library without a category.",
+        pt: "{n} clipe(s) continuam na biblioteca, sem categoria.",
+        es: "{n} clip(s) siguen en la biblioteca, sin categoría.",
+    },
+    "lib.del_no_files": {
+        en: "No file is deleted from disk.",
+        pt: "Nenhum arquivo é apagado do disco.",
+        es: "No se borra ningún archivo del disco.",
+    },
     "lib.cover_import": {
         en: "Import Cover",
         pt: "Importar Capa",

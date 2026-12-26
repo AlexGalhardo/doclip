@@ -22,6 +22,7 @@ import {
     RemotePreviewInfo,
     SharedProps,
     VaultFolder,
+    findById,
     formatBytes,
     formatDuration,
     pushToast,
@@ -65,7 +66,8 @@ export default function Download({
     const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
     const [stage, setStage] = useState<DownloadStage>({ kind: "idle" });
     const [remotePreview, setRemotePreview] = useState<RemotePreviewInfo | null>(null);
-    const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
+    const [previewId, setPreviewId] = useState<number | null>(null);
+    const previewAsset = findById(recent_assets, previewId);
     const [cookiesFile, setCookiesFile] = useState<string>(shared.prefs?.yt_dlp_cookies_file ?? "");
     const [cookiesBrowser, setCookiesBrowser] = useState<string>(
         shared.prefs?.yt_dlp_cookies_browser ?? ""
@@ -74,7 +76,7 @@ export default function Download({
 
     // Reset video preview and form context whenever switching sidebar platform links.
     useEffect(() => {
-        setPreviewAsset(sessionAssetOn(recent_assets, pathOf(pageUrl)));
+        setPreviewId(sessionAssetOn(recent_assets, pathOf(pageUrl))?.id ?? null);
         setRemotePreview(null);
         setUrl("");
         setCustomName("");
@@ -192,10 +194,9 @@ export default function Download({
                     setStage({ kind: "stage2", percent: Number(pollData.percent || 0) });
                 } else if (pollData.stage === "done") {
                     done = true;
-                    setRemotePreview(null);
                     setStage({ kind: "idle" });
                     if (pollData.asset) {
-                        setPreviewAsset(pollData.asset);
+                        setPreviewId(pollData.asset.id);
                         pushToast(
                             "success",
                             `Download complete (100%): ${pollData.asset.file_name} (${formatBytes(
@@ -205,7 +206,11 @@ export default function Download({
                     }
                     setUrl("");
                     setCustomName("");
-                    router.reload({ only: ["recent_assets", "vaults", "total_size_bytes"] });
+                    router.reload({
+                        only: ["recent_assets", "vaults", "total_size_bytes"],
+                        // The new clip can only be shown once it is in `recent_assets`.
+                        onFinish: () => setRemotePreview(null),
+                    });
                 } else if (pollData.stage === "error") {
                     done = true;
                     setRemotePreview(null);
@@ -503,14 +508,14 @@ export default function Download({
             ) : (
                 <div className="space-y-2">
                     {recent_assets.map((item) => {
-                        const selected = previewAsset?.id === item.id;
+                        const selected = previewId === item.id;
                         return (
                             <button
                                 key={item.id}
                                 type="button"
                                 onClick={() => {
                                     setRemotePreview(null);
-                                    setPreviewAsset(item);
+                                    setPreviewId(item.id);
                                 }}
                                 className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
                                     selected

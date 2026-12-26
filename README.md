@@ -16,7 +16,10 @@
 
 Free, private, and offline for **Windows, macOS, Linux, and Android**.
 
-**[Website](https://alexgalhardo.github.io/doclip)** · **[Download Latest Release](https://github.com/AlexGalhardo/doclip/releases/latest)** · **[Changelog](CHANGELOG.md)** · **[Documentation](docs/)**
+**[Website](https://alexgalhardo.github.io/doclip)**<br/>
+**[Download Latest Release](https://github.com/AlexGalhardo/doclip/releases/latest)**<br/>
+**[Changelog](CHANGELOG.md)**<br/>
+**[Documentation](docs/)**
 
 <br/>
 
@@ -54,13 +57,23 @@ Drag directly on the video to reframe for vertical Reels or square posts, pick s
   <img src="site/public/images/doclip-editor.png" alt="DoClip visual crop and trim screen" width="100%">
 </p>
 
-## Split into 60-second Reels and carry on Android
+## Split into 60-second Reels
 
-Turn longer videos into numbered 60-second parts automatically, and access the same simple workflow on your Android phone.
+Turn longer videos into numbered 60-second parts automatically, ready for Reels, Shorts, and TikTok.
 
 <p align="center">
-  <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip 60-second Reels splitter and Android app" width="100%">
+  <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip splitting a video into numbered 60-second Reels parts" width="100%">
 </p>
+
+## Take your library on Android
+
+Browse your playlists, watch at up to 2x speed, and trim clips on your phone, with everything stored on the device.
+
+<p align="center">
+  <img src="site/public/images/doclip-android.png" alt="DoClip on Android: playlist library, video player, and trim screen" width="100%">
+</p>
+
+<p align="center"><sub>Screenshots use open movies by <a href="https://studio.blender.org/films/">Blender Studio</a>, licensed under CC BY.</sub></p>
 
 ## Works with your AI assistant
 
@@ -72,8 +85,20 @@ claude mcp add doclip -- doclip-desktop --mcp
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) · [Database](docs/database-schema.md) · [Domain Rules](docs/domain-doclip.md) · [Media Tools](docs/media-tools.md) · [MCP Server](docs/mcp-server.md) · [Design System](design/) · [Release Workflow](docs/release-workflow.md) · [Testing](docs/testing-and-debugging.md)
+- [Architecture](docs/architecture.md)
+- [Database](docs/database-schema.md)
+- [Domain Rules](docs/domain-doclip.md)
+- [Media Tools](docs/media-tools.md)
+- [MCP Server](docs/mcp-server.md)
+- [Design System](design/)
+- [Release Workflow](docs/release-workflow.md)
+- [Testing](docs/testing-and-debugging.md)
 
 ## Contributing & License
 
-Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). Licensed under the [MIT License](LICENSE.md).
+Contributions are welcome. Start here:
+
+- [Contributing guide](CONTRIBUTING.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md)
+- [MIT License](LICENSE.md)

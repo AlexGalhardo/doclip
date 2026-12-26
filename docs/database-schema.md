@@ -4,9 +4,37 @@ DoClip uses **SQLite** in WAL mode (`PRAGMA journal_mode = WAL; PRAGMA foreign_k
 
 ## Default Location
 
-- `<workspace>/shared/doclip.sqlite` (shared across Desktop, Web, and local Mobile previews).
-- Standalone executables placed outside the repository resolve `doclip.sqlite` beside the executable.
-- Can be overridden via `DATABASE_URL` or `DOCLIP_DB_PATH`.
+Desktop and Web use the first of these that applies (`choose_db_path` in `shared/store.rs`):
+
+1. The path given with `--db`.
+2. `DATABASE_URL`, then `DOCLIP_DB_PATH`.
+3. In a source checkout, `<workspace>/shared/doclip.sqlite` (shared across Desktop, Web, and local Mobile previews).
+4. An existing database beside the executable: `shared/doclip.sqlite`, then `doclip.sqlite`.
+5. An existing database in the user folder.
+6. For a new library, on Windows: beside the executable when that folder is writable (portable copy) and not under
+   Program Files.
+7. For a new library otherwise: the user folder.
+
+| System | User folder |
+| :--- | :--- |
+| Windows | `%LOCALAPPDATA%\DoClip` |
+| macOS | `~/Library/Application Support/DoClip` |
+| Linux | `$XDG_DATA_HOME/doclip`, or `~/.local/share/doclip` |
+
+`exports/`, `uploads/` and `thumbnails/` are created beside the database (`exports/` and `uploads/` beside `shared/` when
+it is in a folder with that name), whichever way the database was chosen. DoClip never moves an existing library. When the one beside the executable is in a
+read-only folder, Desktop stops with a message that names it instead of starting an empty one.
+
+### Moving a library
+
+Close DoClip and move the whole folder: `doclip.sqlite` (with `-wal` and `-shm` when they exist), `exports/`, `uploads/` and
+`thumbnails/` together. Rows hold full paths, and at startup `relink_moved_library` rewrites the ones whose file is missing
+in the old place and present beside the database. It works each time the library changes folder or drive letter, never moves
+or deletes a file, and leaves a clip that is in neither place as it is. A copy keeps using the original files while they
+exist.
+
+On macOS, versions up to 0.16.0 kept the library inside `DoClip.app`. It is still used, but replacing the app deletes it.
+Before updating, move those files out of `DoClip.app/Contents/MacOS` to the user folder above.
 
 ## Migration Synchronization
 

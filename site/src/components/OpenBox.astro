@@ -1,0 +1,599 @@
+---
+interface Props {
+    base: string;
+}
+
+const { base } = Astro.props;
+
+const contents = [
+    {
+        item: 'screens',
+        tone: '#00d4ff',
+        title: 'One app, every screen',
+        body: 'Windows, macOS, Linux, and Android, plus a version that opens in your browser.',
+    },
+    {
+        item: 'disc',
+        tone: '#ff4da6',
+        title: 'Just the sound',
+        body: 'Pull the MP3 out of any saved video in one click. DoClip never saves the same one twice.',
+    },
+    {
+        item: 'folder',
+        tone: '#ffb300',
+        title: 'Files that stay yours',
+        body: 'Everything lives in normal folders on your device. Copy them, back them up, take them with you.',
+    },
+    {
+        item: 'reel',
+        tone: '#22ff66',
+        title: 'Two hours per video',
+        body: 'Download, import, trim, and split anything from a five-second meme to a full recording.',
+    },
+    {
+        item: 'lock',
+        tone: '#ff6400',
+        title: 'No accidental deletes',
+        body: 'Delete buttons stay hidden until you turn them on, and the history remembers every save, rename, and move.',
+    },
+    {
+        item: 'theme',
+        tone: '#a78bfa',
+        title: 'Your look, your language',
+        body: 'Light or dark, six accent colors, in English, Portuguese, or Spanish.',
+    },
+];
+---
+
+<section id="features" class="unbox" data-unbox>
+    <header class="unbox-head">
+        <h2 class="unbox-title ink-primary">Everything is already in the box.</h2>
+        <p class="unbox-lead ink-muted">Free, private, and running on your own device from the first minute.</p>
+    </header>
+
+    <div class="unbox-grid">
+        <div class="tabletop" data-tilt aria-hidden="true">
+            <div class="floor"></div>
+            <div class="world">
+                <div class="face bottom"></div>
+                <div class="face back"></div>
+                <div class="wall wall-back"><span class="flap"></span></div>
+
+                <div class="item screens monitor">
+                    <img src={`${base}images/doclip-library.png`} alt="" width="1440" height="900" loading="lazy" />
+                </div>
+                <div class="item screens phone">
+                    <img src={`${base}images/doclip-android-library.webp`} alt="" width="540" height="1200" loading="lazy" />
+                </div>
+                <div class="item disc"><span>MP3</span></div>
+                <div class="item folder"><i></i><b></b></div>
+                <div class="item reel"><span>2:00:00</span></div>
+                <div class="item lock">
+                    <svg viewBox="0 0 64 80">
+                        <path class="shackle" d="M16 38V24a16 16 0 0 1 32 0v14" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" />
+                        <rect x="6" y="34" width="52" height="42" rx="10" fill="#ff6400" />
+                        <circle cx="32" cy="52" r="5" fill="#000" />
+                        <rect x="29.500" y="53" width="5" height="12" rx="2.500" fill="#000" />
+                    </svg>
+                </div>
+                <div class="item theme"><b>A</b><b>Ã</b></div>
+
+                <div class="face left"></div>
+                <div class="face right"></div>
+                <div class="wall wall-left"><span class="flap"></span></div>
+                <div class="wall wall-right"><span class="flap"></span></div>
+                <div class="face front">
+                    <img src={`${base}logo.png`} alt="" width="72" height="72" loading="lazy" />
+                    <strong>DoClip</strong>
+                </div>
+                <div class="wall wall-front"><span class="flap"></span></div>
+            </div>
+        </div>
+
+        <ul class="unpacked">
+            {contents.map((entry) => (
+                <li data-for={entry.item} style={`--tone:${entry.tone}`}>
+                    <h3 class="ink-primary">{entry.title}</h3>
+                    <p class="ink-muted">{entry.body}</p>
+                </li>
+            ))}
+        </ul>
+    </div>
+
+    <button type="button" class="unbox-toggle" data-unbox-toggle>Pack it up</button>
+</section>
+
+<style>
+    .unbox {
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        --spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+        overflow: clip;
+        padding: 6rem 1.25rem;
+        background: var(--bg-canvas);
+    }
+    .unbox-head,
+    .unbox-grid {
+        max-width: 80rem;
+        margin-inline: auto;
+    }
+    .unbox-title {
+        margin: 0;
+        max-width: 13ch;
+        font-size: clamp(2.5rem, 6.4vw, 5.25rem);
+        line-height: 0.98;
+        letter-spacing: -0.045em;
+        font-weight: 700;
+        text-wrap: balance;
+    }
+    .unbox-lead {
+        margin: 1.25rem 0 0;
+        max-width: 44ch;
+        font-size: 1.25rem;
+        line-height: 1.5;
+    }
+    .unbox-grid {
+        display: grid;
+        gap: 2rem;
+    }
+
+    /* The box, in px so every face lines up; the scene scales as a whole */
+    .tabletop {
+        --s: 0.56;
+        position: relative;
+        height: calc(700px * var(--s));
+        perspective: 1500px;
+    }
+    .world,
+    .floor {
+        position: absolute;
+        left: 50%;
+        bottom: 60px;
+        width: 320px;
+        height: 170px;
+        margin-left: -160px;
+    }
+    .world {
+        --rx: calc(-24deg + var(--my, 0) * -14deg);
+        --ry: calc(-30deg + var(--mx, 0) * 28deg);
+        transform-style: preserve-3d;
+        transform-origin: 50% 100%;
+        transform: scale(var(--s)) rotateX(var(--rx)) rotateY(var(--ry));
+        transition: transform 500ms var(--ease);
+    }
+    .floor {
+        bottom: 30px;
+        height: 90px;
+        border-radius: 50%;
+        background: rgb(0 0 0 / 0.35);
+        filter: blur(28px);
+        transform: scale(var(--s)) scaleX(1.35);
+    }
+    :global(html[data-theme='dark']) .floor {
+        background: rgb(255 100 0 / 0.28);
+    }
+
+    .face {
+        position: absolute;
+        backface-visibility: visible;
+    }
+    .front,
+    .back {
+        inset: 0;
+        background: #ff6400;
+    }
+    .front {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        transform: translateZ(120px);
+        color: #000;
+        font-size: 2.5rem;
+        letter-spacing: -0.045em;
+    }
+    .front img {
+        width: 58px;
+        height: 58px;
+        filter: brightness(0);
+    }
+    .back {
+        background: #8f3700;
+        transform: translateZ(-120px);
+    }
+    .left,
+    .right {
+        top: 0;
+        left: 40px;
+        width: 240px;
+        height: 170px;
+    }
+    .left {
+        background: #a84100;
+        transform: rotateY(-90deg) translateZ(160px);
+    }
+    .right {
+        background: #d95300;
+        transform: rotateY(90deg) translateZ(160px);
+    }
+    .bottom {
+        top: -35px;
+        left: 0;
+        width: 320px;
+        height: 240px;
+        background: #5c2300;
+        transform: rotateX(-90deg) translateZ(85px);
+    }
+
+    /* Flaps stand on the top edge of a wall and fold over it */
+    .wall {
+        position: absolute;
+        bottom: 100%;
+        height: 120px;
+        transform-style: preserve-3d;
+        pointer-events: none;
+    }
+    .wall-front,
+    .wall-back {
+        left: 0;
+        width: 320px;
+    }
+    .wall-left,
+    .wall-right {
+        left: 40px;
+        width: 240px;
+    }
+    .wall-front {
+        transform: translateZ(120px);
+    }
+    .wall-back {
+        transform: rotateY(180deg) translateZ(120px);
+    }
+    .wall-left {
+        transform: rotateY(-90deg) translateZ(160px);
+    }
+    .wall-right {
+        transform: rotateY(90deg) translateZ(160px);
+    }
+    .flap {
+        position: absolute;
+        inset: 0;
+        background: #ff7d29;
+        transform-origin: bottom;
+        transform: rotateX(90deg);
+        transition: transform 800ms var(--ease);
+    }
+    .wall-left .flap,
+    .wall-right .flap {
+        background: #e65a00;
+    }
+    [data-open] .flap {
+        transform: rotateX(-118deg);
+    }
+    [data-open] .wall-back .flap {
+        transform: rotateX(-38deg);
+    }
+    [data-open] :is(.wall-left, .wall-right) .flap {
+        transition-delay: 140ms;
+    }
+
+    /* Contents: each one faces the camera whatever the box does */
+    .item {
+        --x: 0px;
+        --y: 0px;
+        --z: 0px;
+        --tilt: 0deg;
+        --lift: 0px;
+        --grow: 1;
+        position: absolute;
+        left: 50%;
+        bottom: 20px;
+        width: var(--iw);
+        height: var(--ih);
+        margin-left: calc(var(--iw) / -2);
+        opacity: 0;
+        transform: translate3d(0, 30px, 0) rotateY(calc(var(--ry) * -1)) rotateX(calc(var(--rx) * -1)) scale(0.2);
+        transition:
+            transform 700ms var(--ease),
+            opacity 200ms 200ms;
+    }
+    [data-open] .item {
+        opacity: 1;
+        transform: translate3d(var(--x), calc(var(--y) - var(--lift)), var(--z)) rotateY(calc(var(--ry) * -1))
+            rotateX(calc(var(--rx) * -1)) rotateZ(var(--tilt)) scale(var(--grow));
+        transition:
+            transform 1000ms var(--spring) var(--delay, 300ms),
+            opacity 200ms var(--delay, 300ms);
+    }
+    [data-settled] .item {
+        --delay: 0ms;
+        transition-duration: 450ms, 200ms;
+    }
+
+    .monitor {
+        --iw: 300px;
+        --ih: 188px;
+        --x: -6px;
+        --y: -318px;
+        --z: -90px;
+        --tilt: -4deg;
+        --delay: 300ms;
+    }
+    .phone {
+        --iw: 104px;
+        --ih: 231px;
+        --x: 158px;
+        --y: -226px;
+        --z: 10px;
+        --tilt: 9deg;
+        --delay: 380ms;
+    }
+    .monitor img,
+    .phone img {
+        width: 100%;
+        height: 100%;
+        border: 5px solid #1a1a1a;
+        border-radius: 12px;
+        object-fit: cover;
+        object-position: top;
+    }
+    .phone img {
+        border-radius: 18px;
+    }
+
+    .disc {
+        --iw: 128px;
+        --ih: 128px;
+        --x: -214px;
+        --y: -196px;
+        --z: 30px;
+        --delay: 460ms;
+    }
+    .disc span {
+        display: grid;
+        place-items: center;
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        background:
+            radial-gradient(circle, #ff4da6 0 30%, transparent 30.5%),
+            conic-gradient(#111, #4a4a4a 12%, #111 25%, #111 50%, #4a4a4a 62%, #111 75%);
+        color: #000;
+        font-size: 0.8125rem;
+        font-weight: 700;
+    }
+
+    .folder {
+        --iw: 130px;
+        --ih: 98px;
+        --x: 46px;
+        --y: -176px;
+        --z: 84px;
+        --tilt: -7deg;
+        --delay: 620ms;
+        transform-style: preserve-3d;
+    }
+    .folder i,
+    .folder b {
+        position: absolute;
+        border-radius: 8px;
+    }
+    .folder i {
+        inset: 0;
+        background: #d18f00;
+        clip-path: polygon(0 0, 42% 0, 50% 14%, 100% 14%, 100% 100%, 0 100%);
+    }
+    .folder b {
+        inset: 26% 0 0;
+        background: #ffb300;
+        transform-origin: bottom;
+        transition: transform 400ms var(--ease);
+    }
+
+    .reel {
+        --iw: 236px;
+        --ih: 50px;
+        --x: -116px;
+        --y: -142px;
+        --z: 110px;
+        --tilt: 7deg;
+        --delay: 540ms;
+    }
+    .reel span {
+        display: grid;
+        place-items: center;
+        width: 100%;
+        height: 100%;
+        border-radius: 6px;
+        background:
+            repeating-linear-gradient(90deg, #22ff66 0 9px, transparent 9px 18px) 5px 5px / calc(100% - 10px) 7px no-repeat,
+            repeating-linear-gradient(90deg, #22ff66 0 9px, transparent 9px 18px) 5px calc(100% - 5px) / calc(100% - 10px) 7px no-repeat,
+            #0b2914;
+        color: #22ff66;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .lock {
+        --iw: 78px;
+        --ih: 98px;
+        --x: 250px;
+        --y: -196px;
+        --z: 40px;
+        --tilt: -10deg;
+        --delay: 700ms;
+    }
+    .shackle {
+        stroke: #8a8a8a;
+        transition: transform 350ms var(--ease);
+    }
+    .lock svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+    }
+
+    .theme {
+        --iw: 104px;
+        --ih: 78px;
+        --x: -222px;
+        --y: -368px;
+        --z: 0px;
+        --tilt: 8deg;
+        --delay: 780ms;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        border: 3px solid #a78bfa;
+        border-radius: 14px;
+        overflow: hidden;
+    }
+    .theme b {
+        display: grid;
+        place-items: center;
+        background: #fff;
+        color: #000;
+        font-size: 1.75rem;
+    }
+    .theme b + b {
+        background: #000;
+        color: #fff;
+    }
+
+    /* Pointing at a line of the list picks the matching thing up */
+    [data-settled]:has([data-for='screens']:hover) .screens,
+    [data-settled]:has([data-for='disc']:hover) .disc,
+    [data-settled]:has([data-for='folder']:hover) .folder,
+    [data-settled]:has([data-for='reel']:hover) .reel,
+    [data-settled]:has([data-for='lock']:hover) .lock,
+    [data-settled]:has([data-for='theme']:hover) .theme {
+        --lift: 26px;
+        --grow: 1.22;
+        --tilt: 0deg;
+    }
+    .unbox:has([data-for='folder']:hover) .folder b {
+        transform: scaleY(0.82) skewX(-10deg);
+    }
+    .unbox:has([data-for='lock']:hover) .shackle {
+        transform: translateY(8px);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .unbox:has([data-for='disc']:hover) .disc span {
+            animation: spin 1.8s linear infinite;
+        }
+    }
+    @keyframes spin {
+        to {
+            transform: rotate(1turn);
+        }
+    }
+
+    .unpacked {
+        display: grid;
+        gap: 0 3rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .unpacked li {
+        padding: 1.1rem 0;
+    }
+    .unpacked h3 {
+        display: inline;
+        margin: 0;
+        font-size: 1.375rem;
+        line-height: 1.25;
+        letter-spacing: -0.025em;
+        font-weight: 700;
+        background: linear-gradient(var(--tone), var(--tone)) 0 100% / 1.75rem 4px no-repeat;
+        padding-bottom: 0.3rem;
+        transition: background-size 450ms var(--ease);
+    }
+    .unpacked li:hover h3 {
+        background-size: 100% 4px;
+    }
+    .unpacked p {
+        margin: 0.75rem 0 0;
+        max-width: 44ch;
+        line-height: 1.55;
+    }
+
+    .unbox-toggle {
+        display: block;
+        margin: 2rem auto 0;
+        padding: 0.7rem 1.25rem;
+        border: 2px solid var(--text-primary);
+        border-radius: 99px;
+        background: none;
+        color: var(--text-primary);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+            background-color 200ms,
+            color 200ms;
+    }
+    .unbox-toggle:hover {
+        background: var(--text-primary);
+        color: var(--bg-canvas);
+    }
+    .unbox-toggle:focus-visible {
+        outline: 3px solid #ff6400;
+        outline-offset: 3px;
+    }
+
+    @media (min-width: 40rem) {
+        .tabletop {
+            --s: 1;
+        }
+        .unpacked {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+    @media (min-width: 64rem) {
+        .unbox {
+            padding-block: 8rem;
+        }
+        .unbox-grid {
+            grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+            align-items: center;
+            gap: 3rem;
+        }
+        .unpacked {
+            grid-template-columns: 1fr;
+        }
+        .tabletop {
+            --s: 0.92;
+        }
+        .unbox-toggle {
+            margin: 0 0 0 15rem;
+        }
+    }
+</style>
+
+<script>
+    const unbox = document.querySelector<HTMLElement>('[data-unbox]');
+    const toggle = unbox?.querySelector<HTMLButtonElement>('[data-unbox-toggle]');
+    const table = unbox?.querySelector<HTMLElement>('.tabletop');
+    if (unbox && toggle && table) {
+        let settle: number | undefined;
+        const setOpen = (open: boolean) => {
+            window.clearTimeout(settle);
+            unbox.toggleAttribute('data-open', open);
+            unbox.removeAttribute('data-settled');
+            toggle.textContent = open ? 'Pack it up' : 'Open the box';
+            // Entrance delays must not slow the hover responses down afterwards.
+            if (open) settle = window.setTimeout(() => unbox.setAttribute('data-settled', ''), 1900);
+        };
+        toggle.textContent = 'Open the box';
+        toggle.addEventListener('click', () => setOpen(!unbox.hasAttribute('data-open')));
+
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (!entry.isIntersecting) return;
+                setOpen(true);
+                observer.disconnect();
+            },
+            { threshold: 0.55 }
+        );
+        observer.observe(table);
+    }
+</script>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { router } from "@inertiajs/react";
 import { ArrowRightLeft, FolderKanban, ImagePlus, Tag, Trash2, X } from "lucide-react";
 import {
@@ -7,6 +7,8 @@ import {
     MediaAsset,
     VaultFolder,
     formatBytes,
+    keepSelectedId,
+    markCoverChanged,
     pushToast,
     sanitizeCategoryInput,
     sanitizeVaultFolderName,
@@ -33,8 +35,46 @@ interface ManageLibraryModalProps {
     onAfterCategoryDeleted?: (deletedId: number, fallbackId: number | null) => void;
 }
 
-export function ManageLibraryModal({
-    open,
+/** What the confirmation shows is what gets deleted: nothing here is read again from the form. */
+export interface PendingDelete {
+    kind: "playlist" | "category";
+    id: number;
+    name: string;
+    clipCount: number;
+    target: { id: number; name: string } | null;
+    removeDiskFiles: boolean;
+    /** The server refuses to delete a playlist that still has any. */
+    subfolders: string[];
+}
+
+export function playlistDeletion(
+    vault: VaultFolder,
+    vaults: readonly VaultFolder[],
+    target: VaultFolder | null,
+    removeDiskFiles: boolean
+): PendingDelete {
+    const prefix = `${vault.name}/`;
+    return {
+        kind: "playlist",
+        id: vault.id,
+        name: vault.name,
+        clipCount: vault.asset_count,
+        target,
+        removeDiskFiles,
+        subfolders: vaults.filter((v) => v.name.startsWith(prefix)).map((v) => v.name),
+    };
+}
+
+function leafName(vault: VaultFolder): string {
+    return vault.name.split("/").pop() ?? vault.name;
+}
+
+export function ManageLibraryModal({ open, ...props }: ManageLibraryModalProps) {
+    // Mounted per opening, so the initial selection is only read then and never after a reload.
+    return open ? <ManageLibraryDialog {...props} /> : null;
+}
+
+function ManageLibraryDialog({
     initialTab = "playlists",
     initialVaultId = null,
     initialCategoryId = null,
@@ -46,49 +86,30 @@ export function ManageLibraryModal({
     onClose,
     onAfterVaultDeleted,
     onAfterCategoryDeleted,
-}: ManageLibraryModalProps) {
+}: Omit<ManageLibraryModalProps, "open">) {
     const [tab, setTab] = useState<ManageModalTab>(initialTab);
     const [busy, setBusy] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
     // Playlist state
-    const [srcVaultId, setSrcVaultId] = useState<number>(initialVaultId ?? vaults[0]?.id ?? 0);
-    const [dstVaultId, setDstVaultId] = useState<number>(0);
-    const [vaultNameInput, setVaultNameInput] = useState("");
-    const [vaultDescInput, setVaultDescInput] = useState("");
+    const [srcVaultId, setSrcVaultId] = useState(() => keepSelectedId(vaults, initialVaultId));
+    const [dstVaultPick, setDstVaultId] = useState(0);
+    const [vaultNameInput, setVaultNameInput] = useState(() => {
+        const vault = vaults.find((v) => v.id === srcVaultId);
+        return vault ? leafName(vault) : "";
+    });
+    const [vaultDescInput, setVaultDescInput] = useState(
+        () => vaults.find((v) => v.id === srcVaultId)?.description ?? ""
+    );
     const [alsoDeleteDisk, setAlsoDeleteDisk] = useState(false);
     const coverInputRef = useRef<HTMLInputElement | null>(null);
 
     // Category state
-    const [srcCatId, setSrcCatId] = useState<number>(initialCategoryId ?? categories[0]?.id ?? 0);
-    const [dstCatId, setDstCatId] = useState<number>(0);
-    const [catNameInput, setCatNameInput] = useState("");
-
-    useEffect(() => {
-        if (!open) return;
-        setTab(initialTab);
-        const pickedVid =
-            (initialVaultId && vaults.some((v) => v.id === initialVaultId)
-                ? initialVaultId
-                : vaults[0]?.id) ?? 0;
-        setSrcVaultId(pickedVid);
-        const pickedVault = vaults.find((v) => v.id === pickedVid);
-        if (pickedVault) {
-            const leaf = pickedVault.name.split("/").pop() ?? pickedVault.name;
-            setVaultNameInput(leaf);
-            setVaultDescInput(pickedVault.description);
-        }
-        setDstVaultId(vaults.find((v) => v.id !== pickedVid)?.id ?? 0);
-        setAlsoDeleteDisk(false);
-
-        const pickedCid =
-            (initialCategoryId && categories.some((c) => c.id === initialCategoryId)
-                ? initialCategoryId
-                : categories[0]?.id) ?? 0;
-        setSrcCatId(pickedCid);
-        const pickedCat = categories.find((c) => c.id === pickedCid);
-        setCatNameInput(pickedCat?.name ?? "");
-        setDstCatId(categories.find((c) => c.id !== pickedCid)?.id ?? 0);
-    }, [open, initialTab, initialVaultId, initialCategoryId, vaults, categories]);
+    const [srcCatId, setSrcCatId] = useState(() => keepSelectedId(categories, initialCategoryId));
+    const [dstCatPick, setDstCatId] = useState(0);
+    const [catNameInput, setCatNameInput] = useState(
+        () => categories.find((c) => c.id === srcCatId)?.name ?? ""
+    );
 
     const currentVault = useMemo(
         () => vaults.find((v) => v.id === srcVaultId) ?? null,
@@ -98,6 +119,7 @@ export function ManageLibraryModal({
         () => vaults.filter((v) => v.id !== srcVaultId),
         [vaults, srcVaultId]
     );
+    const dstVaultId = keepSelectedId(otherVaults, dstVaultPick);
     const currentCat = useMemo(
         () => categories.find((c) => c.id === srcCatId) ?? null,
         [categories, srcCatId]
@@ -106,29 +128,31 @@ export function ManageLibraryModal({
         () => categories.filter((c) => c.id !== srcCatId),
         [categories, srcCatId]
     );
+    const dstCatId = keepSelectedId(otherCats, dstCatPick);
     const currentCatCount = useMemo(
         () => assets.filter((a) => a.category_id === srcCatId).length,
         [assets, srcCatId]
     );
 
-    if (!open) return null;
-
     const selectVault = (vid: number) => {
         setSrcVaultId(vid);
         const found = vaults.find((v) => v.id === vid);
-        if (found) {
-            setVaultNameInput(found.name.split("/").pop() ?? found.name);
-            setVaultDescInput(found.description);
-        }
-        setDstVaultId(vaults.find((v) => v.id !== vid)?.id ?? 0);
+        setVaultNameInput(found ? leafName(found) : "");
+        setVaultDescInput(found?.description ?? "");
+        setAlsoDeleteDisk(false);
     };
 
     const selectCategory = (cid: number) => {
         setSrcCatId(cid);
         const found = categories.find((c) => c.id === cid);
         setCatNameInput(found?.name ?? "");
-        setDstCatId(categories.find((c) => c.id !== cid)?.id ?? 0);
     };
+
+    // Another selection is only made once a reload shows that the selected item is gone.
+    const keptVaultId = keepSelectedId(vaults, srcVaultId);
+    if (keptVaultId !== srcVaultId) selectVault(keptVaultId);
+    const keptCatId = keepSelectedId(categories, srcCatId);
+    if (keptCatId !== srcCatId) selectCategory(keptCatId);
 
     const handleImportCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -152,6 +176,7 @@ export function ManageLibraryModal({
                 pushToast("error", data.error || "Failed to upload cover image.");
                 return;
             }
+            markCoverChanged(currentVault.id);
             pushToast(
                 "success",
                 `Cover imported (${data.width}×${data.height} .${data.format}) for '${currentVault.name}'.`
@@ -230,37 +255,30 @@ export function ManageLibraryModal({
         }
     };
 
-    const handleDeleteVault = async (transferFirst: boolean) => {
+    const askDeleteVault = (target: VaultFolder | null) => {
         if (!currentVault) return;
-        if (transferFirst && !dstVaultId) {
-            pushToast("warning", "Select a destination playlist before transferring.");
+        setPendingDelete(playlistDeletion(currentVault, vaults, target, alsoDeleteDisk));
+    };
+
+    const deleteVault = async ({ id, target, removeDiskFiles }: PendingDelete) => {
+        const params = new URLSearchParams();
+        if (removeDiskFiles) params.set("delete_disk", "true");
+        if (target) params.set("target_vault_id", String(target.id));
+        const res = await apiFetch(`/api/v1/vaults/${id}?${params.toString()}`, {
+            method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            pushToast("error", data.error || "Failed to delete playlist.");
             return;
         }
-        setBusy(true);
-        try {
-            const params = new URLSearchParams();
-            if (alsoDeleteDisk) params.set("delete_disk", "true");
-            if (transferFirst && dstVaultId) params.set("target_vault_id", String(dstVaultId));
-            const res = await apiFetch(`/api/v1/vaults/${currentVault.id}?${params.toString()}`, {
-                method: "DELETE",
-            });
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to delete playlist.");
-                return;
-            }
-            pushToast(
-                "success",
-                transferFirst
-                    ? `Moved ${data.moved ?? 0} item(s) and deleted playlist.`
-                    : "Playlist deleted."
-            );
-            onAfterVaultDeleted?.(currentVault.id, transferFirst ? dstVaultId : null);
-            onClose();
-            router.reload();
-        } finally {
-            setBusy(false);
-        }
+        pushToast(
+            "success",
+            target ? `Moved ${data.moved ?? 0} item(s) and deleted playlist.` : "Playlist deleted."
+        );
+        onAfterVaultDeleted?.(id, target?.id ?? null);
+        onClose();
+        router.reload();
     };
 
     const handleRenameCategory = async () => {
@@ -313,37 +331,37 @@ export function ManageLibraryModal({
         }
     };
 
-    const handleDeleteCategory = async (transferFirst: boolean) => {
+    const askDeleteCategory = (target: Category | null) => {
         if (!currentCat) return;
-        if (transferFirst && !dstCatId) {
-            pushToast("warning", "Select a destination category first.");
+        setPendingDelete({
+            kind: "category",
+            id: currentCat.id,
+            name: currentCat.name,
+            clipCount: currentCatCount,
+            target,
+            removeDiskFiles: false,
+            subfolders: [],
+        });
+    };
+
+    const deleteCategory = async ({ id, target }: PendingDelete) => {
+        const params = new URLSearchParams();
+        if (target) params.set("target_category_id", String(target.id));
+        const res = await apiFetch(`/api/v1/categories/${id}?${params.toString()}`, {
+            method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            pushToast("error", data.error || "Failed to delete category.");
             return;
         }
-        setBusy(true);
-        try {
-            const params = new URLSearchParams();
-            if (transferFirst && dstCatId) params.set("target_category_id", String(dstCatId));
-            const res = await apiFetch(
-                `/api/v1/categories/${currentCat.id}?${params.toString()}`,
-                { method: "DELETE" }
-            );
-            const data = await res.json();
-            if (!res.ok) {
-                pushToast("error", data.error || "Failed to delete category.");
-                return;
-            }
-            pushToast(
-                "success",
-                transferFirst
-                    ? `Moved ${data.moved ?? 0} item(s) and deleted category.`
-                    : "Category deleted."
-            );
-            onAfterCategoryDeleted?.(currentCat.id, transferFirst ? dstCatId : null);
-            onClose();
-            router.reload();
-        } finally {
-            setBusy(false);
-        }
+        pushToast(
+            "success",
+            target ? `Moved ${data.moved ?? 0} item(s) and deleted category.` : "Category deleted."
+        );
+        onAfterCategoryDeleted?.(id, target?.id ?? null);
+        onClose();
+        router.reload();
     };
 
     return (
@@ -565,7 +583,12 @@ export function ManageLibraryModal({
                                         <button
                                             type="button"
                                             disabled={busy}
-                                            onClick={() => handleDeleteVault(true)}
+                                            onClick={() =>
+                                                askDeleteVault(
+                                                    otherVaults.find((v) => v.id === dstVaultId) ??
+                                                        null
+                                                )
+                                            }
                                             className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-500 disabled:opacity-50"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
@@ -576,7 +599,7 @@ export function ManageLibraryModal({
                                     <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={() => handleDeleteVault(false)}
+                                        onClick={() => askDeleteVault(null)}
                                         className="rounded-full border border-rose-500 px-4 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:text-rose-400"
                                     >
                                         {t(lang, "btn.delete")}
@@ -682,7 +705,11 @@ export function ManageLibraryModal({
                                         <button
                                             type="button"
                                             disabled={busy}
-                                            onClick={() => handleDeleteCategory(true)}
+                                            onClick={() =>
+                                                askDeleteCategory(
+                                                    otherCats.find((c) => c.id === dstCatId) ?? null
+                                                )
+                                            }
                                             className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-500 disabled:opacity-50"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
@@ -692,7 +719,7 @@ export function ManageLibraryModal({
                                     <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={() => handleDeleteCategory(false)}
+                                        onClick={() => askDeleteCategory(null)}
                                         className="rounded-full border border-rose-500 px-4 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:text-rose-400"
                                     >
                                         {t(lang, "btn.delete")}
@@ -703,6 +730,127 @@ export function ManageLibraryModal({
                     </div>
                 )}
             </div>
+            {pendingDelete && (
+                <ConfirmDeleteDialog
+                    name={pendingDelete.name}
+                    summary={deleteSummary(lang, pendingDelete)}
+                    blocked={pendingDelete.subfolders.length > 0}
+                    lang={lang}
+                    onConfirm={() =>
+                        pendingDelete.kind === "playlist"
+                            ? deleteVault(pendingDelete)
+                            : deleteCategory(pendingDelete)
+                    }
+                    onClose={() => setPendingDelete(null)}
+                />
+            )}
         </div>
+    );
+}
+
+export function deleteSummary(lang: Lang, pending: PendingDelete): string[] {
+    const { kind, target, removeDiskFiles, subfolders } = pending;
+    const lines: string[] = [];
+    if (subfolders.length > 0) {
+        lines.push(t(lang, "lib.del_has_subfolders"));
+    } else if (kind === "category") {
+        lines.push(
+            target ? t(lang, "lib.del_category_move") : t(lang, "lib.del_category_uncategorize"),
+            t(lang, "lib.del_no_files")
+        );
+    } else {
+        lines.push(target ? t(lang, "lib.del_playlist_move") : t(lang, "lib.del_playlist_clips"));
+        lines.push(removeDiskFiles ? t(lang, "lib.del_disk_yes") : t(lang, "lib.del_disk_no"));
+    }
+    return lines.map((line) =>
+        line
+            .replace("{n}", String(pending.clipCount))
+            .replace("{target}", () => target?.name ?? "")
+            .replace("{names}", () => subfolders.join(", "))
+    );
+}
+
+interface ConfirmDeleteDialogProps {
+    name: string;
+    summary: readonly string[];
+    /** The summary says why it cannot be deleted. */
+    blocked?: boolean;
+    lang: Lang;
+    onConfirm: () => Promise<void>;
+    onClose: () => void;
+    /** Extra choices, shown between the summary and the buttons. */
+    children?: React.ReactNode;
+}
+
+export function ConfirmDeleteDialog({
+    name,
+    summary,
+    blocked = false,
+    lang,
+    onConfirm,
+    onClose,
+    children,
+}: ConfirmDeleteDialogProps) {
+    const dialogRef = useRef<HTMLDialogElement | null>(null);
+    const cancelRef = useRef<HTMLButtonElement | null>(null);
+    const [deleting, setDeleting] = useState(false);
+
+    // A dialog removed while open does not give the focus back to the button that opened it.
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        dialog?.showModal();
+        cancelRef.current?.focus();
+        return () => dialog?.close();
+    }, []);
+
+    const confirm = async () => {
+        setDeleting(true);
+        try {
+            await onConfirm();
+        } finally {
+            onClose();
+        }
+    };
+
+    return (
+        <dialog
+            ref={dialogRef}
+            aria-labelledby="confirm-delete-title"
+            aria-describedby="confirm-delete-summary"
+            onCancel={(e) => {
+                if (deleting) e.preventDefault();
+            }}
+            onClose={onClose}
+            className="m-auto w-full max-w-md space-y-4 overscroll-contain break-words rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/70"
+        >
+            <h1 id="confirm-delete-title" className="text-lg font-bold text-white">
+                {t(lang, "btn.confirm_delete")}: {name}
+            </h1>
+            <div id="confirm-delete-summary" className="space-y-1.5 text-xs text-slate-300">
+                {summary.map((line) => (
+                    <p key={line}>{line}</p>
+                ))}
+            </div>
+            {children}
+            <div className="flex justify-end gap-2 pt-2">
+                <button
+                    ref={cancelRef}
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => dialogRef.current?.close()}
+                    className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+                >
+                    {t(lang, "btn.cancel")}
+                </button>
+                <button
+                    type="button"
+                    disabled={deleting || blocked}
+                    onClick={() => void confirm()}
+                    className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                >
+                    {t(lang, "btn.confirm_delete")}
+                </button>
+            </div>
+        </dialog>
     );
 }

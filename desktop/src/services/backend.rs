@@ -7,10 +7,12 @@ use laravel::testing::MakesConsoleRequests as _;
 
 use crate::domain::{
     AppPrefs, Category, CropRect, DownloadFormat, HistoryEntry, MediaAsset, MediaPlatform,
-    TrimRange, UserAccount, VaultFolder, VaultSnapshot, validate_duration,
+    TrimRange, UserAccount, VaultFolder, VaultSnapshot, detect_upload_format, validate_duration,
+    vault_media_subdir,
 };
 use crate::media::{
-    self, DownloadRequest, EditRequest, MediaProbe, MediaTools, RemoteProbe, Split60Request,
+    self, DownloadRequest, EditRequest, MediaProbe, MediaTools, ProcessedMedia, RemoteProbe,
+    Split60Request,
 };
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::telemetry;
@@ -146,6 +148,51 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
+    /// Registers a finished file in the library, or removes it when that fails.
+    fn save_output(
+        &self,
+        output: &ProcessedMedia,
+        vault_id: i64,
+        category_id: Option<i64>,
+        platform: &str,
+        source_url: String,
+    ) -> Result<i64, String> {
+        let record = NewAssetRecord {
+            vault_id,
+            category_id,
+            title: output.title.clone(),
+            file_name: output.file_name.clone(),
+            file_path: output.file_path.to_string_lossy().into_owned(),
+            format: output.format.extension().to_string(),
+            platform: platform.to_string(),
+            source_url,
+            duration_secs: output.duration_secs,
+            width: output.width,
+            height: output.height,
+            size_bytes: output.size_bytes,
+            thumbnail_path: output.thumbnail_path.to_string_lossy().into_owned(),
+        };
+        watch_db(self.rt.block_on(
+            self.app.scope(async || {
+                store::create_asset_with_compressed(&record, output.compressed).await
+            }),
+        ))
+        .inspect_err(|_| self.discard_unsaved(output))
+    }
+
+    /// A folder scan can register a file between its encoding and its saving, and then it is not
+    /// ours to delete. When the library cannot tell, the file stays.
+    fn discard_unsaved(&self, output: &ProcessedMedia) {
+        let path = output.file_path.to_string_lossy();
+        let registered = self.rt.block_on(
+            self.app
+                .scope(async || store::is_file_registered(&path).await),
+        );
+        if matches!(registered, Ok(false)) {
+            media::discard_output(output);
+        }
+    }
+
     /// Stage 1 of two-stage download: fetches remote metadata & preview thumbnail and validates <= 2 h.
     pub fn probe_remote_url(
         &self,
@@ -211,24 +258,13 @@ impl DesktopBackend {
             ],
             media::download_from_platform_with_progress(&tools, &req, prefetched, on_progress),
         )?;
-        let rec = NewAssetRecord {
+        let id = self.save_output(
+            &processed,
             vault_id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: platform.as_str().to_string(),
-            source_url: url.to_string(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            platform.as_str(),
+            url.to_string(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -357,6 +393,14 @@ impl DesktopBackend {
         watch_db(
             self.rt
                 .block_on(self.app.scope(async || store::save_prefs(prefs).await)),
+        )
+    }
+
+    /// Changes some preferences, keeping the others as they are saved.
+    pub fn update_prefs(&self, change: impl FnOnce(&mut AppPrefs)) -> Result<AppPrefs, String> {
+        watch_db(
+            self.rt
+                .block_on(self.app.scope(async || store::update_prefs(change).await)),
         )
     }
 
@@ -533,6 +577,23 @@ impl DesktopBackend {
             .map_err(|err| err.to_string())
     }
 
+    /// Deletes what compressions interrupted by a crash or a shutdown left in the library.
+    pub fn remove_stale_compressions(&self) {
+        for vault in self
+            .load_snapshot()
+            .map_or_else(|_| Vec::new(), |snap| snap.vaults)
+        {
+            let folder = Path::new(&vault.folder_path);
+            for dir in [
+                folder.to_path_buf(),
+                folder.join("video"),
+                folder.join("audio"),
+            ] {
+                media::remove_stale_compressions(&dir);
+            }
+        }
+    }
+
     /// Scans a Vault's physical directory on disk and imports any untracked `.mp4`/`.mp3` files <= 2 h.
     pub fn scan_vault_folder(
         &self,
@@ -561,7 +622,7 @@ impl DesktopBackend {
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if !path.is_file() {
+                if !path.is_file() || media::is_work_file(&entry.file_name().to_string_lossy()) {
                     continue;
                 }
                 let ext = path
@@ -594,7 +655,7 @@ impl DesktopBackend {
                     .unwrap_or("asset")
                     .to_string();
                 let thumb_path = if ext == "mp4" {
-                    let candidate = self.thumb_dir.join(format!("{stem}.jpg"));
+                    let candidate = media::new_poster_path(&self.thumb_dir);
                     if media::generate_thumbnail(&tools, &path, &candidate) {
                         candidate.to_string_lossy().to_string()
                     } else {
@@ -625,6 +686,9 @@ impl DesktopBackend {
                     .is_ok()
                 {
                     imported += 1;
+                } else if !rec.thumbnail_path.is_empty() {
+                    // The scanned file stays, but this poster was made for a row that does not exist.
+                    let _ = std::fs::remove_file(&rec.thumbnail_path);
                 }
             }
         }
@@ -669,24 +733,12 @@ impl DesktopBackend {
                 &clean_audio_stem,
             ),
         )?;
-        let record = NewAssetRecord {
-            vault_id: vault.id,
-            category_id: asset.category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: "mp3".into(),
-            platform: asset.platform,
-            source_url: format!("extracted:{asset_id}"),
-            duration_secs: processed.duration_secs,
-            width: 0,
-            height: 0,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: String::new(),
-        };
-        let id = watch_db(
-            self.rt
-                .block_on(self.app.scope(async || store::create_asset(&record).await)),
+        let id = self.save_output(
+            &processed,
+            vault.id,
+            asset.category_id,
+            &asset.platform,
+            format!("extracted:{asset_id}"),
         )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
@@ -735,24 +787,13 @@ impl DesktopBackend {
             ],
             media::download_from_platform(&tools, &req),
         )?;
-        let rec = NewAssetRecord {
+        let id = self.save_output(
+            &processed,
             vault_id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: platform.as_str().to_string(),
-            source_url: url.to_string(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            platform.as_str(),
+            url.to_string(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -806,24 +847,13 @@ impl DesktopBackend {
             &[],
             media::edit_video(&tools, &req),
         )?;
-        let rec = NewAssetRecord {
+        let id = self.save_output(
+            &processed,
             vault_id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: MediaPlatform::Edited.as_str().to_string(),
-            source_url: String::new(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            MediaPlatform::Edited.as_str(),
+            String::new(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -852,6 +882,25 @@ impl DesktopBackend {
             thumb_dir: self.thumb_dir.clone(),
             parts,
         };
+        let part_names = telemetry::watch_media(
+            "split",
+            &tools,
+            &[&req.base_name, file_stem(&req.input_path)],
+            &[],
+            media::probe_local_media(&tools, &req.input_path).and_then(|probe| {
+                media::planned_split_stems(
+                    req.base_name_or_source(),
+                    probe.duration_secs,
+                    req.parts.as_deref(),
+                )
+            }),
+        )?;
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::assert_unique_asset_names(&part_names).await),
+            )
+            .map_err(|err| err.to_string())?;
         let (_, outputs) = telemetry::watch_media(
             "split",
             &tools,
@@ -860,26 +909,21 @@ impl DesktopBackend {
             media::split_video_60s(&tools, &req),
         )?;
         let mut saved = Vec::with_capacity(outputs.len());
-        for processed in outputs {
-            let rec = NewAssetRecord {
-                vault_id,
-                category_id,
-                title: processed.title,
-                file_name: processed.file_name,
-                file_path: processed.file_path.to_string_lossy().to_string(),
-                format: processed.format.extension().to_string(),
-                platform: MediaPlatform::Split60.as_str().to_string(),
-                source_url: String::new(),
-                duration_secs: processed.duration_secs,
-                width: processed.width,
-                height: processed.height,
-                size_bytes: processed.size_bytes,
-                thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-            };
-            let id = watch_db(
-                self.rt
-                    .block_on(self.app.scope(async || store::create_asset(&rec).await)),
-            )?;
+        let mut pending = outputs.into_iter();
+        while let Some(processed) = pending.next() {
+            let id = self
+                .save_output(
+                    &processed,
+                    vault_id,
+                    category_id,
+                    MediaPlatform::Split60.as_str(),
+                    String::new(),
+                )
+                .inspect_err(|_| {
+                    for unsaved in pending.by_ref() {
+                        self.discard_unsaved(&unsaved);
+                    }
+                })?;
             if let Ok(Some(asset)) = self
                 .rt
                 .block_on(self.app.scope(async || store::find_asset(id).await))
@@ -908,39 +952,56 @@ impl DesktopBackend {
                 }))
                 .map_err(|err| err.to_string())?;
 
+        let typed_name = custom_name.map(str::trim).filter(|name| !name.is_empty());
+        let ext = detect_upload_format(source_path)?.extension();
+        let target_dir = vault_media_subdir(Path::new(&vault.folder_path), ext);
+        let wanted = media::import_stem(typed_name, source_path);
+        // A name the user typed is not changed behind their back, one taken from the file may be.
+        let name =
+            if typed_name.is_some() {
+                let name = self
+                    .rt
+                    .block_on(
+                        self.app
+                            .scope(async || store::assert_unique_asset_name(&wanted, None).await),
+                    )
+                    .map_err(|err| err.to_string())?;
+                if target_dir.join(format!("{name}.{ext}")).exists() {
+                    return Err(format!(
+                        "File '{name}.{ext}' already exists. Choose a unique name."
+                    ));
+                }
+                name
+            } else {
+                self.rt
+                    .block_on(self.app.scope(async || {
+                        store::first_free_asset_name(&wanted, &target_dir, ext).await
+                    }))
+                    .map_err(|err| err.to_string())?
+            };
+
         let tools = self.discover_tools();
         let processed = telemetry::watch_media(
             "upload",
             &tools,
-            &[custom_name.unwrap_or_default(), file_stem(source_path)],
+            &[&name, file_stem(source_path)],
             &[],
             media::import_local_media_to_vault(
                 &tools,
                 source_path,
-                custom_name,
+                Some(&name),
                 Path::new(&vault.folder_path),
                 &self.thumb_dir,
             ),
         )?;
 
-        let rec = NewAssetRecord {
-            vault_id: vault.id,
+        let id = self.save_output(
+            &processed,
+            vault.id,
             category_id,
-            title: processed.title,
-            file_name: processed.file_name,
-            file_path: processed.file_path.to_string_lossy().to_string(),
-            format: processed.format.extension().to_string(),
-            platform: "local".into(),
-            source_url: String::new(),
-            duration_secs: processed.duration_secs,
-            width: processed.width,
-            height: processed.height,
-            size_bytes: processed.size_bytes,
-            thumbnail_path: processed.thumbnail_path.to_string_lossy().to_string(),
-        };
-        let id = watch_db(self.rt.block_on(self.app.scope(async || {
-            store::create_asset_with_compressed(&rec, processed.compressed).await
-        })))?;
+            MediaPlatform::Local.as_str(),
+            String::new(),
+        )?;
         self.rt
             .block_on(self.app.scope(async || store::find_asset(id).await))
             .map_err(|err| err.to_string())?
@@ -1113,6 +1174,27 @@ fn file_stem(path: &Path) -> &str {
         .unwrap_or_default()
 }
 
+/// Builds the call that makes Explorer open `target`, a path or a URL, with its default program.
+///
+/// The quotes are written here because Explorer splits its command line at commas, and
+/// [`Command::arg`] only adds them when there is a space. A path cannot contain a quote itself.
+#[cfg(windows)]
+pub(crate) fn explorer_command(option: &str, target: &std::ffi::OsStr) -> Command {
+    let mut argument = std::ffi::OsString::from(option);
+    argument.push("\"");
+    argument.push(target);
+    argument.push("\"");
+    let mut cmd = Command::new(media::windows_dir().join("explorer.exe"));
+    cmd.raw_arg(argument);
+    cmd
+}
+
+/// Explorer does not understand `/` in a path, which a `--db C:/...` argument brings in.
+#[cfg(windows)]
+fn native_separators(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
 /// Opens a media file in the OS native player for full-video playback with synchronized audio.
 pub fn open_in_native_player(path: &Path) -> Result<(), String> {
     if !path.is_file() {
@@ -1120,10 +1202,8 @@ pub fn open_in_native_player(path: &Path) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        let mut cmd = Command::new("cmd");
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.args(["/C", "start", "", &path.to_string_lossy()]);
-        cmd.spawn()
+        explorer_command("", native_separators(path).as_os_str())
+            .spawn()
             .map_err(|err| format!("Falha ao abrir player de vídeo: {err}"))?;
         Ok(())
     }
@@ -1149,13 +1229,9 @@ pub fn open_in_native_player(path: &Path) -> Result<(), String> {
 pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let mut cmd = Command::new("explorer.exe");
-        if path.is_file() {
-            cmd.arg(format!("/select,{}", path.display()));
-        } else {
-            cmd.arg(path);
-        }
-        cmd.spawn()
+        let option = if path.is_file() { "/select," } else { "" };
+        explorer_command(option, native_separators(path).as_os_str())
+            .spawn()
             .map_err(|err| format!("Falha ao abrir Explorer: {err}"))?;
         Ok(())
     }
@@ -1183,5 +1259,32 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
             .spawn()
             .map_err(|err| format!("Falha ao abrir gerenciador de arquivos: {err}"))?;
         Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explorer_gets_hostile_names_as_one_quoted_argument() {
+        for name in [
+            r"C:\clips\a & calc.mp4",
+            r"C:\clips\%TEMP%^|x.mp4",
+            r"C:\clips\one,two.mp4",
+        ] {
+            let cmd = explorer_command("", name.as_ref());
+            let args: Vec<_> = cmd.get_args().collect();
+            assert_eq!(args, [format!("\"{name}\"").as_str()]);
+            assert!(Path::new(cmd.get_program()).is_absolute());
+
+            let select = explorer_command("/select,", name.as_ref());
+            let args: Vec<_> = select.get_args().collect();
+            assert_eq!(args, [format!("/select,\"{name}\"").as_str()]);
+        }
+        assert_eq!(
+            native_separators(Path::new("C:/clips/a.mp4")).as_os_str(),
+            r"C:\clips\a.mp4"
+        );
     }
 }

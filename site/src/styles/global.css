@@ -100,6 +100,7 @@ body {
     line-height: 1.0;
     letter-spacing: -0.04em;
     font-weight: 700;
+    text-wrap: balance;
 }
 
 .type-heading {
@@ -123,20 +124,6 @@ body {
     font-variant-numeric: tabular-nums;
 }
 
-/* Header */
-.site-header {
-    background-color: transparent;
-    border-bottom: 1px solid transparent;
-    transition-property: background-color, border-color;
-    transition-duration: 200ms;
-    transition-timing-function: var(--ease-out-expo);
-}
-
-.site-header[data-scrolled="true"] {
-    background-color: var(--bg-header-scrolled);
-    backdrop-filter: blur(14px);
-    border-bottom-color: var(--border-hairline);
-}
 
 .nav-link {
     display: inline-flex;
@@ -150,46 +137,14 @@ body {
     transition-timing-function: var(--ease-out-expo);
 }
 
+.footer-link {
+    padding-block: 0.5rem;
+    font-size: 1rem;
+}
+
 .nav-link:hover {
     color: var(--text-primary);
     transform: translateY(-1px);
-}
-
-.theme-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 0.5rem;
-    border: 1px solid var(--border-hairline);
-    background-color: var(--bg-surface);
-    color: var(--text-primary);
-    cursor: pointer;
-    transition-property: background-color, border-color, color, transform;
-    transition-duration: 180ms;
-    transition-timing-function: var(--ease-out-expo);
-}
-
-.theme-toggle:hover {
-    border-color: var(--cta-bg);
-    transform: translateY(-1px);
-}
-
-.theme-toggle .icon-sun {
-    display: none;
-}
-
-.theme-toggle .icon-moon {
-    display: block;
-}
-
-html[data-theme="dark"] .theme-toggle .icon-sun {
-    display: block;
-}
-
-html[data-theme="dark"] .theme-toggle .icon-moon {
-    display: none;
 }
 
 /* Neon Multi-OS Hero Download Buttons */
@@ -405,6 +360,23 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     transition-timing-function: var(--ease-out-expo);
 }
 
+/* The product window starts leaning back and stands up as it scrolls into view */
+@supports ((animation-timeline: view()) and (animation-range: 0% 100%)) {
+    @media (prefers-reduced-motion: no-preference) {
+        .stage-rise {
+            animation: stage-rise auto linear both;
+            animation-timeline: view();
+            animation-range: entry 0% cover 45%;
+        }
+    }
+}
+
+@keyframes stage-rise {
+    from {
+        transform: perspective(1400px) rotateX(38deg) scale(0.9);
+    }
+}
+
 /* Image Zoom Lightbox Modal */
 .lightbox-backdrop {
     position: fixed;
@@ -511,39 +483,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     animation-delay: 240ms;
 }
 
-html.js-reveal [data-reveal] {
-    opacity: 0;
-    transform: translateY(20px);
-    transition-property: opacity, transform;
-    transition-duration: 540ms;
-    transition-timing-function: var(--ease-out-expo);
-}
-
-html.js-reveal [data-reveal="visible"] {
-    opacity: 1;
-    transform: translateY(0);
-}
-
-.workflow-step {
-    transition-property: transform;
-    transition-duration: 200ms;
-    transition-timing-function: var(--ease-out-expo);
-}
-
-.workflow-step:hover {
-    transform: translateX(4px);
-}
-
-.feature-cell {
-    transition-property: transform;
-    transition-duration: 200ms;
-    transition-timing-function: var(--ease-out-expo);
-}
-
-.feature-cell:hover {
-    transform: translateY(-2px);
-}
-
 .os-panel-animate {
     animation: heroRise 280ms var(--ease-out-expo) both;
 }
@@ -551,11 +490,6 @@ html.js-reveal [data-reveal="visible"] {
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;
-    }
-
-    html.js-reveal [data-reveal] {
-        opacity: 1;
-        transform: none;
     }
 
     *,

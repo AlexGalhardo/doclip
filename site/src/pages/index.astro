@@ -1,4 +1,9 @@
 ---
+import AgentSection from '../components/AgentSection.astro';
+import ClipJourney from '../components/ClipJourney.astro';
+import ClipWall from '../components/ClipWall.astro';
+import OpenBox from '../components/OpenBox.astro';
+import SiteHeader from '../components/SiteHeader.astro';
 import Layout from '../layouts/Layout.astro';
 
 const rawBase = import.meta.env.BASE_URL;
@@ -40,10 +45,17 @@ const showcaseTabs = [
     },
     {
         id: 'reels',
-        label: '60s Reels & Android',
+        label: '60s Reels',
         image: `${base}images/doclip-reels-mobile.png`,
-        alt: 'DoClip 60-second Reels splitter next to the Android mobile app showing Library playlists',
-        caption: 'Split videos from 1 minute to 2 hours into numbered 60-second parts for Reels, and browse the same playlists on Android.',
+        alt: 'DoClip splitting a video into numbered 60-second Reels parts with a preview player',
+        caption: 'Split videos from 1 minute to 2 hours into numbered 60-second parts for Reels, Shorts, and TikTok.',
+    },
+    {
+        id: 'android',
+        label: 'Android',
+        image: `${base}images/doclip-android.png`,
+        alt: 'DoClip on three Android phones: the playlist library, the video player, and the trim screen',
+        caption: 'Carry your library on your phone: browse the same kind of playlists, watch at up to 2x speed, and trim clips without a computer.',
     },
 ];
 
@@ -77,178 +89,19 @@ const osDownloads = [
         href: `${releaseDownloadBase}/doclip-android-arm64.apk`,
     },
 ];
-
-const workflowSteps = [
-    {
-        num: '1',
-        title: 'Save clips from five platforms',
-        body: 'Paste a link from YouTube, X.com, Reddit, Instagram, or TikTok. Check the preview first, pick MP4 or MP3, and save videos up to 2 hours long.',
-    },
-    {
-        num: '2',
-        title: 'Browse your folders like playlists',
-        body: 'Open Library to see every folder as a playlist, filter MP4 videos and MP3 audios, and watch any MP4 clip right in the side video preview.',
-    },
-    {
-        num: '3',
-        title: 'Rename, move, or merge folders anytime',
-        body: 'Rename any playlist or category, move every clip to another folder in one click, or transfer files out before deleting an old folder.',
-    },
-    {
-        num: '4',
-        title: 'Watch and listen side by side',
-        body: 'Click any saved file to play it next to your list. Jump 5 seconds back or forward, mute, change speed from 0.5x to 2x, or reveal the file in your folder.',
-    },
-    {
-        num: '5',
-        title: 'Crop and trim right on the preview',
-        body: 'Drag a 9:16 vertical or 1:1 square box over the video, set start and end times, and save the result as a new clip.',
-    },
-    {
-        num: '6',
-        title: 'Split 60-second Reels and pull MP3 audio',
-        body: 'Turn any video from 1 minute to 2 hours into numbered 60-second parts in one click, or save a standalone MP3 track from any video without duplicates.',
-    },
-];
-
-const capabilities = [
-    {
-        title: 'Desktop, web, and Android',
-        body: 'Install on Windows, macOS, Linux, or Android, or open the local web app in your browser.',
-    },
-    {
-        title: 'Videos up to 2 hours',
-        body: 'Downloads, uploads, trims, and 60-second splits work with videos of up to 2 hours, from short clips to full recordings.',
-    },
-    {
-        title: 'One-click MP3 extraction',
-        body: 'Pull a standalone MP3 audio track from any saved video straight into its folder, with duplicate checks built in.',
-    },
-    {
-        title: 'Delete lock and activity history',
-        body: 'Delete buttons stay hidden until you turn them on in Settings for the current session. History logs every save, rename, move, and split.',
-    },
-    {
-        title: 'Light, dark, and three languages',
-        body: 'Switch between light and dark themes anytime on every platform, with interface support in English, Portuguese, and Spanish.',
-    },
-    {
-        title: 'Regular files on your device',
-        body: 'No accounts, no subscriptions, and no external servers. Every video and audio track stays in normal folders you can copy or back up directly.',
-    },
-];
 ---
 
 <Layout
     title="DoClip | Local Short-Video Studio for Windows, macOS, Linux, and Android"
     description="Download from YouTube, TikTok, Instagram Reels, X.com and Reddit, trim and visually crop, split 60-second Reels videos, and organize every video."
 >
-    <header id="site-header" class="site-header sticky top-0 z-40">
-        <div class="mx-auto flex max-w-[960px] items-center justify-between gap-4 px-5 py-4 sm:px-6">
-            <a href="#top" class="ink-primary flex items-center gap-3 no-underline">
-                <img
-                    src={`${base}logo.png`}
-                    alt="DoClip"
-                    width="32"
-                    height="32"
-                    class="h-8 w-8 object-contain"
-                />
-                <span class="text-[1.25rem] font-bold tracking-[-0.03em]">DoClip</span>
-            </a>
-
-            <div class="flex items-center gap-5 sm:gap-7">
-                <nav aria-label="Primary" class="hidden items-center gap-7 md:flex">
-                    <a href="#top" class="nav-link no-underline">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                            <polyline points="7 10 12 15 17 10" />
-                            <line x1="12" y1="15" x2="12" y2="3" />
-                        </svg>
-                        <span>Download</span>
-                    </a>
-                    <a href="#workflow" class="nav-link no-underline">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                            <polyline points="2 17 12 22 22 17" />
-                            <polyline points="2 12 12 17 22 12" />
-                        </svg>
-                        <span>Workflow</span>
-                    </a>
-                    <a href="#features" class="nav-link no-underline">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="3" y="3" width="7" height="7" rx="1" />
-                            <rect x="14" y="3" width="7" height="7" rx="1" />
-                            <rect x="14" y="14" width="7" height="7" rx="1" />
-                            <rect x="3" y="14" width="7" height="7" rx="1" />
-                        </svg>
-                        <span>Features</span>
-                    </a>
-                    <a href="#mcp" class="nav-link no-underline">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="4 17 10 11 4 5" />
-                            <line x1="12" y1="19" x2="20" y2="19" />
-                        </svg>
-                        <span>MCP</span>
-                    </a>
-                    <a
-                        href={repoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="nav-link no-underline"
-                    >
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.56 2.35 1.11 2.92.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.27 2.75 1.05a9.35 9.35 0 0 1 5 0c1.91-1.32 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
-                        </svg>
-                        <span>GitHub</span>
-                    </a>
-                </nav>
-
-                <span class="md:hidden">
-                    <a
-                        href={releaseBase}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="nav-link font-semibold no-underline"
-                    >
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                            <polyline points="7 10 12 15 17 10" />
-                            <line x1="12" y1="15" x2="12" y2="3" />
-                        </svg>
-                        <span>Download</span>
-                    </a>
-                </span>
-
-                <button
-                    type="button"
-                    id="theme-toggle-btn"
-                    class="theme-toggle"
-                    aria-label="Toggle light and dark theme"
-                    title="Toggle light and dark theme"
-                >
-                    <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                    </svg>
-                    <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="4" />
-                        <path d="M12 2v2" />
-                        <path d="M12 20v2" />
-                        <path d="m4.93 4.93 1.41 1.41" />
-                        <path d="m17.66 17.66 1.41 1.41" />
-                        <path d="M2 12h2" />
-                        <path d="M20 12h2" />
-                        <path d="m6.34 17.66-1.41 1.41" />
-                        <path d="m19.07 4.93-1.41 1.41" />
-                    </svg>
-                </button>
-            </div>
-        </div>
-    </header>
+    <SiteHeader base={base} repoUrl={repoUrl} />
 
     <main id="top">
         <!-- Opening Hero + Interactive Product Stage -->
-        <section class="px-5 pt-8 pb-16 sm:px-6 md:pt-12 md:pb-24">
-            <div class="mx-auto max-w-[736px] text-center">
+        <ClipWall base={base} />
+        <section class="px-5 pt-8 pb-16 sm:px-6 md:pt-10 md:pb-24">
+            <div class="mx-auto max-w-[880px] text-center">
                 <h1 class="type-hero ink-primary hero-rise">
                     Download, save, edit and play short video clips easily.
                 </h1>
@@ -333,7 +186,7 @@ const capabilities = [
 
                 <div id="product-stage-panel" role="tabpanel" aria-labelledby="tab-library">
                     <div
-                        class="stage-frame"
+                        class="stage-frame stage-rise"
                         data-lightbox-trigger
                         data-lightbox-index="0"
                         tabindex="0"
@@ -360,258 +213,16 @@ const capabilities = [
             </div>
         </section>
 
-        <!-- Sequential Workflow + Product Visuals -->
-        <section id="workflow" class="surface-section px-5 py-20 sm:px-6 md:py-28">
-            <div class="mx-auto max-w-[928px]">
-                <div class="max-w-[62ch]" data-reveal>
-                    <h2 class="type-heading ink-primary">
-                        How it works, step by step.
-                    </h2>
-                    <p class="type-body ink-muted mt-4">
-                        Save a clip, sort it into a playlist folder, and trim or split it whenever
-                        you need it.
-                    </p>
-                </div>
+        <ClipJourney base={base} />
 
-                <!-- Steps 1-3 + Download & Library visuals -->
-                <div class="mt-14 grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
-                    <ol class="hairline-border m-0 list-none divide-y p-0" data-reveal>
-                        {workflowSteps.slice(0, 3).map((step) => (
-                            <li class="workflow-step py-6 first:pt-0 last:pb-0">
-                                <div class="grid grid-cols-[2rem_1fr] gap-4">
-                                    <span class="type-body tabular font-bold text-[#ff5e00]">
-                                        {step.num}
-                                    </span>
-                                    <div>
-                                        <h3 class="type-body ink-primary font-semibold">
-                                            {step.title}
-                                        </h3>
-                                        <p class="type-body ink-muted mt-2">
-                                            {step.body}
-                                        </p>
-                                    </div>
-                                </div>
-                            </li>
-                        ))}
-                    </ol>
+        <OpenBox base={base} />
 
-                    <div class="grid min-w-0 gap-8" data-reveal>
-                        <figure class="m-0">
-                            <div
-                                class="stage-frame"
-                                data-lightbox-trigger
-                                data-lightbox-index="2"
-                                tabindex="0"
-                                role="button"
-                                aria-label="Zoom Downloader screenshot"
-                            >
-                                <img
-                                    src={`${base}images/doclip-download.png`}
-                                    alt="DoClip downloader saving a video with live progress and destination folder picker"
-                                    width="1440"
-                                    height="900"
-                                    loading="lazy"
-                                    class="stage-img"
-                                />
-                            </div>
-                            <figcaption class="type-sm ink-muted mt-3">
-                                Preview the video first, pick a folder and category, and save MP4
-                                or MP3 clips directly to your computer.
-                            </figcaption>
-                        </figure>
-
-                        <figure class="m-0">
-                            <div
-                                class="stage-frame"
-                                data-lightbox-trigger
-                                data-lightbox-index="0"
-                                tabindex="0"
-                                role="button"
-                                aria-label="Zoom Library Playlists screenshot"
-                            >
-                                <img
-                                    src={`${base}images/doclip-library.png`}
-                                    alt="DoClip Library screen organizing folders as playlists for MP4 videos and MP3 audios"
-                                    width="1440"
-                                    height="900"
-                                    loading="lazy"
-                                    class="stage-img"
-                                />
-                            </div>
-                            <figcaption class="type-sm ink-muted mt-3">
-                                Each folder appears as a playlist with filters for MP4 videos and
-                                MP3 audios, plus quick rename and bulk-move tools.
-                            </figcaption>
-                        </figure>
-                    </div>
-                </div>
-
-                <!-- Steps 4-6 + Editor & Reels visuals -->
-                <div class="hairline-border mt-20 grid gap-12 border-t pt-16 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-                    <div class="grid min-w-0 gap-8" data-reveal>
-                        <figure class="m-0">
-                            <div
-                                class="stage-frame"
-                                data-lightbox-trigger
-                                data-lightbox-index="3"
-                                tabindex="0"
-                                role="button"
-                                aria-label="Zoom Crop and Trim screenshot"
-                            >
-                                <img
-                                    src={`${base}images/doclip-editor.png`}
-                                    alt="DoClip visual crop and trim screen showing interactive 9:16 crop overlay"
-                                    width="1440"
-                                    height="900"
-                                    loading="lazy"
-                                    class="stage-img"
-                                />
-                            </div>
-                            <figcaption class="type-sm ink-muted mt-3">
-                                Drag to crop vertical 9:16 or square videos and set exact start and
-                                end times.
-                            </figcaption>
-                        </figure>
-
-                        <figure class="m-0">
-                            <div
-                                class="stage-frame"
-                                data-lightbox-trigger
-                                data-lightbox-index="4"
-                                tabindex="0"
-                                role="button"
-                                aria-label="Zoom 60-Second Reels Splitter and Android screenshot"
-                            >
-                                <img
-                                    src={`${base}images/doclip-reels-mobile.png`}
-                                    alt="DoClip 60-second Reels splitter alongside the Android app showing playlists"
-                                    width="1440"
-                                    height="900"
-                                    loading="lazy"
-                                    class="stage-img"
-                                />
-                            </div>
-                            <figcaption class="type-sm ink-muted mt-3">
-                                Split longer clips into 60-second Reels and browse the same
-                                playlists on Android.
-                            </figcaption>
-                        </figure>
-                    </div>
-
-                    <ol class="hairline-border m-0 list-none divide-y p-0" data-reveal>
-                        {workflowSteps.slice(3, 6).map((step) => (
-                            <li class="workflow-step py-6 first:pt-0 last:pb-0">
-                                <div class="grid grid-cols-[2rem_1fr] gap-4">
-                                    <span class="type-body tabular font-bold text-[#ff5e00]">
-                                        {step.num}
-                                    </span>
-                                    <div>
-                                        <h3 class="type-body ink-primary font-semibold">
-                                            {step.title}
-                                        </h3>
-                                        <p class="type-body ink-muted mt-2">
-                                            {step.body}
-                                        </p>
-                                    </div>
-                                </div>
-                            </li>
-                        ))}
-                    </ol>
-                </div>
-            </div>
-        </section>
-
-        <!-- Features Overview -->
-        <section id="features" class="canvas-section px-5 py-20 sm:px-6 md:py-24">
-            <div class="mx-auto max-w-[928px]" data-reveal>
-                <div class="max-w-[60ch]">
-                    <h2 class="type-heading ink-primary">
-                        What you get out of the box.
-                    </h2>
-                    <p class="type-body ink-muted mt-4">
-                        Everything runs on your computer or phone. No account required, no monthly
-                        plan.
-                    </p>
-                </div>
-
-                <div class="hairline-strong mt-14 grid gap-x-10 gap-y-10 border-t pt-10 md:grid-cols-2 lg:grid-cols-3">
-                    {capabilities.map((item) => (
-                        <div class="feature-cell">
-                            <h3 class="type-body ink-primary font-semibold">{item.title}</h3>
-                            <p class="type-body ink-muted mt-2">{item.body}</p>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </section>
-
-        <!-- Agent-First Local MCP Server -->
-        <section id="mcp" class="border-t border-[#222222] bg-[#070707] px-5 py-20 text-white sm:px-6 md:py-28">
-            <div class="mx-auto grid max-w-[928px] gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center" data-reveal>
-                <div class="min-w-0">
-                    <h2 class="type-heading text-white">
-                        Let your AI coding agent run your clip library.
-                    </h2>
-                    <p class="type-body mt-5 text-[#a3a3a3]">
-                        DoClip ships with a built-in local JSON-RPC 2.0 MCP server over stdio and
-                        localhost HTTP. Connect Claude Code, Cursor, Gemini CLI, or Codex to
-                        download clips, inspect disk usage, extract MP3 audio, and split 60-second
-                        Reels directly from your terminal.
-                    </p>
-                    <ul class="type-body mt-6 space-y-2 pl-5 text-[#d4d4d4]">
-                        <li>25 local MCP tools and 4 live library resources</li>
-                        <li>Runs over stdio or http://127.0.0.1:7337/mcp</li>
-                        <li>Same SQLite validation and 2-hour rules as the UI</li>
-                    </ul>
-                    <div class="mt-8">
-                        <a
-                            href={`${repoUrl}/blob/main/docs/mcp-server.md`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="btn-cta no-underline"
-                        >
-                            <span>Read the MCP guide</span>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <line x1="5" y1="12" x2="19" y2="12" />
-                                <polyline points="12 5 19 12 12 19" />
-                            </svg>
-                        </a>
-                    </div>
-                </div>
-
-                <div class="min-w-0 overflow-hidden rounded-2xl border border-[#262626] bg-[#000000]">
-                    <div class="flex items-center justify-between border-b border-[#262626] px-5 py-3.5">
-                        <span class="type-sm font-mono text-[#a3a3a3]">
-                            doclip-desktop --mcp
-                        </span>
-                        <button
-                            type="button"
-                            id="copy-mcp-btn"
-                            class="type-sm cursor-pointer rounded border border-[#333333] bg-transparent px-3 py-1 font-medium text-white transition-colors duration-150 hover:bg-[#1a1a1a]"
-                        >
-                            Copy command
-                        </button>
-                    </div>
-                    <pre class="type-sm m-0 whitespace-pre-wrap break-words p-6 font-mono leading-relaxed text-[#e5e5e5]"><code><span class="text-[#737373]">$</span> claude mcp add doclip -- doclip-desktop --mcp
-
-<span class="text-[#737373]">&gt;</span> Download this clip into exports/games/gta6 and extract MP3 audio.
-
-<span class="text-[#16a34a]">ok</span> doclip_download_video(url="https://youtu.be/...", vault="games/gta6")
-   saved exports/games/gta6/video/gta6_trailer_reaction.mp4 (44s, 18.4 MB)
-
-<span class="text-[#16a34a]">ok</span> doclip_extract_mp3(asset_name="gta6_trailer_reaction")
-   saved exports/games/gta6/audio/gta6_trailer_reaction.mp3 (2.1 MB)
-
-<span class="text-[#16a34a]">ok</span> doclip_vault_stats()
-   12 folders, 48 clips, 412.6 MB total on local disk</code></pre>
-                </div>
-            </div>
-        </section>
+        <AgentSection base={base} repoUrl={repoUrl} />
     </main>
 
     <footer class="canvas-section px-5 py-10 sm:px-6">
-        <div class="mx-auto flex max-w-[960px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex items-center gap-3">
+        <div class="mx-auto flex max-w-[80rem] flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <img
                     src={`${base}logo.png`}
                     alt="DoClip"
@@ -621,13 +232,21 @@ const capabilities = [
                 />
                 <span class="type-sm ink-primary font-semibold">DoClip</span>
                 <span class="type-sm ink-muted">MIT License</span>
+                <span class="type-sm ink-muted">
+                    Screenshots: open movies by <a
+                        href="https://studio.blender.org/films/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="nav-link">Blender Studio</a
+                    >, CC BY
+                </span>
             </div>
-            <div class="flex flex-wrap items-center gap-6">
+            <nav aria-label="Footer" class="flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
                 <a
                     href={`${repoUrl}/releases`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="nav-link no-underline"
+                    class="nav-link footer-link no-underline"
                 >
                     Releases
                 </a>
@@ -635,7 +254,7 @@ const capabilities = [
                     href={`${repoUrl}/blob/main/CHANGELOG.md`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="nav-link no-underline"
+                    class="nav-link footer-link no-underline"
                 >
                     Changelog
                 </a>
@@ -643,7 +262,7 @@ const capabilities = [
                     href={`${repoUrl}/tree/main/docs`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="nav-link no-underline"
+                    class="nav-link footer-link no-underline"
                 >
                     Documentation
                 </a>
@@ -651,11 +270,11 @@ const capabilities = [
                     href={repoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="nav-link no-underline"
+                    class="nav-link footer-link no-underline"
                 >
                     GitHub
                 </a>
-            </div>
+            </nav>
         </div>
     </footer>
 
@@ -719,15 +338,6 @@ const capabilities = [
     </div>
 
     <script>
-        // Header scroll state
-        const header = document.getElementById('site-header');
-        const syncHeader = () => {
-            if (!header) return;
-            header.dataset.scrolled = window.scrollY > 12 ? 'true' : 'false';
-        };
-        syncHeader();
-        window.addEventListener('scroll', syncHeader, { passive: true });
-
         // Light / Dark Theme Toggle
         const themeBtn = document.getElementById('theme-toggle-btn');
         if (themeBtn) {
@@ -741,26 +351,6 @@ const capabilities = [
                     // ignore storage failures in private browsing
                 }
             });
-        }
-
-        // Scroll-triggered reveals (progressive enhancement)
-        const revealEls = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
-        if ('IntersectionObserver' in window && revealEls.length > 0) {
-            document.documentElement.classList.add('js-reveal');
-            const observer = new IntersectionObserver(
-                (entries) => {
-                    for (const entry of entries) {
-                        if (entry.isIntersecting) {
-                            entry.target.setAttribute('data-reveal', 'visible');
-                            observer.unobserve(entry.target);
-                        }
-                    }
-                },
-                { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
-            );
-            for (const el of revealEls) {
-                observer.observe(el);
-            }
         }
 
         // Interactive Hero Product Workbench Tabs
@@ -922,23 +512,7 @@ const capabilities = [
             }
         });
 
-        // Copy MCP Command
-        const copyBtn = document.getElementById('copy-mcp-btn');
-        if (copyBtn) {
-            copyBtn.addEventListener('click', async () => {
-                try {
-                    await navigator.clipboard.writeText('claude mcp add doclip -- doclip-desktop --mcp');
-                    copyBtn.textContent = 'Copied';
-                    window.setTimeout(() => {
-                        copyBtn.textContent = 'Copy command';
-                    }, 1800);
-                } catch {
-                    copyBtn.textContent = 'Copy failed';
-                }
-            });
-        }
-
-        // Resolve live GitHub Release installer URLs (prefers v0.13.0, falls back to newest published asset so buttons never 404)
+        // Resolve live GitHub Release installer URLs, so the buttons never 404
         type GhReleaseAsset = { name?: string; browser_download_url?: string };
         type GhRelease = { draft?: boolean; tag_name?: string; assets?: GhReleaseAsset[] };
 
@@ -990,7 +564,7 @@ const capabilities = [
                     }
                 })
                 .catch(() => {
-                    // Keep static v0.13.0 release download URLs if offline or rate-limited
+                    // Keep the static download URLs if offline or rate-limited
                 });
         }
     </script>

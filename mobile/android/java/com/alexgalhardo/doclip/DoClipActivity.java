@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -460,11 +461,12 @@ public final class DoClipActivity extends NativeActivity {
     }
 
     private void copyAndProbeVideo(Uri uri, String purpose) {
+        // `discard_picked_copies` in src/mobile.rs sweeps these names when the app starts.
+        File uploadsDir = new File(getFilesDir(), "uploads");
+        File dest = new File(uploadsDir, "pick_" + System.currentTimeMillis() + ".mp4");
         try {
             String displayName = queryDisplayName(uri);
-            File uploadsDir = new File(getFilesDir(), "uploads");
             uploadsDir.mkdirs();
-            File dest = new File(uploadsDir, "pick_" + System.currentTimeMillis() + ".mp4");
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new FileOutputStream(dest)) {
                 if (in == null) throw new IOException("Arquivo indisponível");
@@ -477,6 +479,8 @@ public final class DoClipActivity extends NativeActivity {
             double durationSecs = 0.0;
             int width = 0;
             int height = 0;
+            boolean hasVideo;
+            String mime;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(dest.getAbsolutePath());
@@ -486,6 +490,9 @@ public final class DoClipActivity extends NativeActivity {
                 if (durMs != null) durationSecs = Double.parseDouble(durMs) / 1000.0;
                 if (wStr != null) width = Integer.parseInt(wStr);
                 if (hStr != null) height = Integer.parseInt(hStr);
+                hasVideo = "yes".equals(retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO));
+                mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
             } finally {
                 retriever.release();
             }
@@ -496,8 +503,21 @@ public final class DoClipActivity extends NativeActivity {
                 return;
             }
 
+            boolean toLibrary = "vault".equals(purpose);
+            if (!hasVideo && !(toLibrary && "audio/mpeg".equals(mime))) {
+                dest.delete();
+                onStatusMessage(toLibrary
+                        ? "Só é possível importar vídeos ou áudio em MP3. Converta este arquivo para .mp3 e tente de novo."
+                        : "Este arquivo não tem vídeo.", true);
+                return;
+            }
+            // Rust tells audio from video by the extension, which the picked name may lack.
+            boolean namedMp3 = displayName.toLowerCase(Locale.ROOT).endsWith(".mp3");
+            if (hasVideo == namedMp3) displayName += hasVideo ? ".mp4" : ".mp3";
+
             onVideoPicked(purpose, dest.getAbsolutePath(), displayName, durationSecs, width, height, dest.length());
         } catch (Exception ex) {
+            dest.delete();
             fail("upload", "Erro ao importar vídeo do celular: " + ex.getMessage(), ex);
         }
     }
@@ -524,12 +544,12 @@ public final class DoClipActivity extends NativeActivity {
             try {
                 double startSecs = Double.parseDouble(startSecsStr);
                 double endSecs = Double.parseDouble(endSecsStr);
-                muxSegment(inputPath, outputPath, (long) (startSecs * 1_000_000.0), (long) (endSecs * 1_000_000.0));
+                double durationSecs = muxSegment(inputPath, outputPath, (long) (startSecs * 1_000_000.0), (long) (endSecs * 1_000_000.0));
                 File outFile = new File(outputPath);
                 JSONObject obj = new JSONObject();
                 obj.put("file_path", outFile.getAbsolutePath());
                 obj.put("file_name", outFile.getName());
-                obj.put("duration_secs", Math.max(0.0, endSecs - startSecs));
+                obj.put("duration_secs", durationSecs);
                 obj.put("size_bytes", outFile.length());
                 onMediaJobFinished("edit", obj.toString());
             } catch (Exception ex) {
@@ -579,14 +599,14 @@ public final class DoClipActivity extends NativeActivity {
                     String fileName = stem + ".mp4";
                     File outFile = new File(dir, fileName);
                     written.add(outFile);
-                    muxSegment(inputPath, outFile.getAbsolutePath(),
+                    double durationSecs = muxSegment(inputPath, outFile.getAbsolutePath(),
                             (long) (cursor * 1_000_000.0),
                             (long) (end * 1_000_000.0));
                     JSONObject item = new JSONObject();
                     item.put("title", stem);
                     item.put("file_name", fileName);
                     item.put("file_path", outFile.getAbsolutePath());
-                    item.put("duration_secs", end - cursor);
+                    item.put("duration_secs", durationSecs);
                     item.put("size_bytes", outFile.length());
                     arr.put(item);
                     cursor = end;
@@ -657,125 +677,41 @@ public final class DoClipActivity extends NativeActivity {
     }
 
     /**
-     * 2-Stage download via PC DoClip LAN server:
-     * Stage 1: POST /api/v1/downloads/probe (fetches video preview metadata)
-     * Stage 2: POST /api/v1/downloads/start + poll GET /api/v1/downloads/jobs/{id} (0..100%)
+     * Time that becomes zero in the output: the keyframe at or before {@code startUs}, since the
+     * frames after it cannot be decoded without it. Leaves the extractor positioned to read it.
      */
-    public void remoteDownload(String serverUrl, String requestJson, String outputDir) {
-        new Thread(() -> {
-            try {
-                String base = serverUrl.trim();
-                while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-
-                // Stage 1: Probe URL metadata & preview
-                onDownloadProgress(1, 20, "Etapa 1/2: Buscando vídeo e preview...");
-                JSONObject reqObj = new JSONObject(requestJson);
-                JSONObject probePayload = new JSONObject();
-                probePayload.put("platform", reqObj.optString("platform", "youtube"));
-                probePayload.put("url", reqObj.optString("url", ""));
-
-                // Generous: the server may spend up to 5 yt-dlp attempts on an HTTP 403.
-                String probeBody = postJson(base + "/api/v1/downloads/probe", probePayload.toString(), 180000);
-                JSONObject probeJson = new JSONObject(probeBody);
-                String previewTitle = probeJson.optString("title", "Vídeo");
-                onDownloadProgress(2, 0, "Etapa 2/2: Preview OK (" + previewTitle + ") — baixando 0%");
-
-                // Stage 2: Start background download job & poll 0..100%
-                String startBody = postJson(base + "/api/v1/downloads/start", requestJson, 30000);
-                String jobId = new JSONObject(startBody).getString("job_id");
-
-                JSONObject asset = null;
-                while (asset == null) {
-                    Thread.sleep(300);
-                    String statusBody = getJson(base + "/api/v1/downloads/jobs/" + jobId, 15000);
-                    JSONObject job = new JSONObject(statusBody);
-                    String st = job.optString("stage", "downloading");
-                    int pct = (int) Math.round(job.optDouble("percent", 0.0));
-                    if ("downloading".equals(st)) {
-                        onDownloadProgress(2, pct, "Etapa 2/2: Baixando vídeo... " + pct + "%");
-                    } else if ("done".equals(st)) {
-                        asset = job.getJSONObject("asset");
-                    } else {
-                        String err = job.optString("error", "Falha no download.");
-                        onDownloadProgress(0, 0, "");
-                        onFailure("download", "Servidor PC: " + err);
-                        onStatusMessage("Servidor PC: " + err, true);
-                        return;
-                    }
-                }
-
-                onDownloadProgress(2, 95, "Etapa 2/2: Salvando arquivo no celular...");
-                long remoteId = asset.getLong("id");
-                String fileName = asset.optString("file_name", "meme.mp4");
-
-                File dir = new File(outputDir);
-                dir.mkdirs();
-                File localFile = new File(dir, fileName);
-
-                URL mediaUrl = new URL(base + "/media/" + remoteId);
-                HttpURLConnection dl = (HttpURLConnection) mediaUrl.openConnection();
-                dl.setConnectTimeout(15000);
-                dl.setReadTimeout(120000);
-                try (InputStream in = dl.getInputStream();
-                     OutputStream out = new FileOutputStream(localFile)) {
-                    byte[] buf = new byte[32768];
-                    for (int r; (r = in.read(buf)) != -1; ) {
-                        out.write(buf, 0, r);
-                    }
-                }
-
-                asset.put("local_file_path", localFile.getAbsolutePath());
-                asset.put("local_size_bytes", localFile.length());
-                onDownloadProgress(0, 100, "");
-                onMediaJobFinished("download", asset.toString());
-            } catch (Exception ex) {
-                onDownloadProgress(0, 0, "");
-                fail("download", "Falha no download via servidor PC LAN: " + ex.getMessage(), ex);
-            }
-        }, "DoClip-Download").start();
+    private static long seekToSegmentStart(MediaExtractor extractor, int videoTrack, long startUs)
+            throws IOException {
+        if (startUs <= 0) return extractor.getSampleTime();
+        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        while (videoTrack >= 0 && extractor.getSampleTrackIndex() != videoTrack) {
+            if (!extractor.advance()) throw new IOException("No video frame at the start of the cut");
+        }
+        long baseUs = extractor.getSampleTime();
+        // Each track seeks on its own and every audio sample is a sync sample, so seeking to startUs
+        // left the audio there, seconds after the keyframe. The extra microsecond covers a keyframe
+        // time cut to whole microseconds, which would send the video to the keyframe before it.
+        extractor.seekTo(baseUs + 1, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        return baseUs;
     }
 
-    private static String postJson(String endpoint, String jsonBody, int readTimeoutMs) throws IOException {
-        URL url = new URL(endpoint);
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setRequestMethod("POST");
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(readTimeoutMs);
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-        try (OutputStream os = conn.getOutputStream()) {
-            os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+    private static int rotationDegrees(MediaFormat video, String srcPath) throws IOException {
+        if (video.containsKey(MediaFormat.KEY_ROTATION)) {
+            return video.getInteger(MediaFormat.KEY_ROTATION);
         }
-        int status = conn.getResponseCode();
-        InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        String body = readAllUtf8(stream);
-        if (status >= 400) {
-            String err = body;
-            try {
-                err = new JSONObject(body).optString("error", body);
-            } catch (Exception ignored) {
-            }
-            throw new IOException(err);
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(srcPath);
+            String degrees = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            return degrees == null ? 0 : Integer.parseInt(degrees);
+        } finally {
+            retriever.release();
         }
-        return body;
     }
 
-    private static String getJson(String endpoint, int readTimeoutMs) throws IOException {
-        URL url = new URL(endpoint);
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(readTimeoutMs);
-        int status = conn.getResponseCode();
-        InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        String body = readAllUtf8(stream);
-        if (status >= 400) {
-            throw new IOException(body);
-        }
-        return body;
-    }
-
-    private static void muxSegment(String srcPath, String dstPath, long startUs, long endUs) throws IOException {
+    /** Copies a time range without re-encoding and returns the duration written, in seconds. */
+    private static double muxSegment(String srcPath, String dstPath, long startUs, long endUs) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         extractor.setDataSource(srcPath);
         MediaMuxer muxer = new MediaMuxer(dstPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -784,6 +720,7 @@ public final class DoClipActivity extends NativeActivity {
             int trackCount = extractor.getTrackCount();
             Map<Integer, Integer> trackMap = new HashMap<>();
             int maxBufSize = 256 * 1024;
+            int videoTrack = -1;
 
             for (int i = 0; i < trackCount; i++) {
                 MediaFormat format = extractor.getTrackFormat(i);
@@ -792,6 +729,10 @@ public final class DoClipActivity extends NativeActivity {
                     extractor.selectTrack(i);
                     int dstIdx = muxer.addTrack(format);
                     trackMap.put(i, dstIdx);
+                    if (videoTrack < 0 && mime.startsWith("video/")) {
+                        videoTrack = i;
+                        muxer.setOrientationHint(rotationDegrees(format, srcPath));
+                    }
                     if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                         maxBufSize = Math.max(maxBufSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
                     }
@@ -799,13 +740,10 @@ public final class DoClipActivity extends NativeActivity {
             }
 
             muxer.start();
-            if (startUs > 0) {
-                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-            }
+            long baseUs = seekToSegmentStart(extractor, videoTrack, startUs);
 
             ByteBuffer buffer = ByteBuffer.allocate(maxBufSize);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long basePts = -1;
 
             while (true) {
                 info.offset = 0;
@@ -815,9 +753,9 @@ public final class DoClipActivity extends NativeActivity {
                 long pts = extractor.getSampleTime();
                 if (endUs > 0 && pts > endUs) break;
 
-                if (pts >= startUs) {
-                    if (basePts < 0) basePts = pts;
-                    info.presentationTimeUs = Math.max(0, pts - basePts);
+                // Earlier samples are audio from before the keyframe, or frames of the previous group.
+                if (pts >= baseUs) {
+                    info.presentationTimeUs = pts - baseUs;
                     info.flags = extractor.getSampleFlags();
                     Integer mapped = trackMap.get(extractor.getSampleTrackIndex());
                     if (mapped != null) {
@@ -827,6 +765,7 @@ public final class DoClipActivity extends NativeActivity {
                 extractor.advance();
             }
             muxer.stop();
+            return (endUs - baseUs) / 1_000_000.0;
         } finally {
             muxer.release();
             extractor.release();

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
@@ -38,6 +38,19 @@ pub enum VaultDeleteMode {
     AlsoRemoveDiskFiles,
 }
 
+/// Every folder keeps its own media in `video/` and `audio/`, so a subfolder with one of these names
+/// would be the same directory.
+const RESERVED_SUBFOLDER_NAMES: [&str; 2] = ["video", "audio"];
+
+fn ensure_subfolder_name_is_free_to_use(name: &str) -> laravel::Result<()> {
+    if RESERVED_SUBFOLDER_NAMES.contains(&name) {
+        return Err(laravel::Error::msg(format!(
+            "A subfolder cannot be called '{name}': the parent folder keeps its own files there. Choose another name."
+        )));
+    }
+    Ok(())
+}
+
 /// Converts a filesystem path into a SQLite connection URL.
 #[must_use]
 pub fn sqlite_url_for_path(path: &Path) -> String {
@@ -74,43 +87,205 @@ fn find_project_root() -> Option<PathBuf> {
     None
 }
 
-/// Resolves the default SQLite path inside `<project>/shared/doclip.sqlite` so desktop, web,
-/// and local mobile previews share a single easy-to-find database file.
-#[must_use]
-pub fn resolve_default_db_path() -> PathBuf {
-    if let Ok(env_url) = std::env::var("DATABASE_URL") {
-        let trimmed = env_url.trim();
-        if !trimmed.is_empty() {
-            let cleaned = trimmed
-                .strip_prefix("sqlite://")
-                .or_else(|| trimmed.strip_prefix("sqlite:"))
-                .or_else(|| trimmed.strip_prefix("file:"))
-                .unwrap_or(trimmed);
-            let path_only = cleaned.split('?').next().unwrap_or(cleaned);
-            if !path_only.is_empty() {
-                return PathBuf::from(path_only);
+const DB_FILE_NAME: &str = "doclip.sqlite";
+
+/// Places where the database may live. The first two are explicit choices and always win.
+#[derive(Default)]
+struct DbCandidates {
+    from_env: Option<PathBuf>,
+    project_root: Option<PathBuf>,
+    exe_dir: Option<PathBuf>,
+    user_data_dir: Option<PathBuf>,
+    /// Whether a new library may be created beside the executable when that folder is writable.
+    /// Only on Windows, outside Program Files: elsewhere that folder belongs to the system or is
+    /// inside the `.app`, which an update replaces as a whole.
+    portable_allowed: bool,
+}
+
+/// Picks the database to open. A library that already exists is preferred over any place where a
+/// new one could be created, so that changing the rules for new libraries never hides an old one.
+fn choose_db_path(
+    candidates: DbCandidates,
+    exists: impl Fn(&Path) -> bool,
+    is_writable: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    if let Some(path) = candidates.from_env {
+        return path;
+    }
+    if let Some(root) = candidates.project_root {
+        return root.join("shared").join(DB_FILE_NAME);
+    }
+    let beside_exe = candidates.exe_dir.as_deref().map(databases_beside_exe);
+    let in_user_dir = candidates.user_data_dir.map(|dir| dir.join(DB_FILE_NAME));
+
+    if let Some(existing) = beside_exe
+        .iter()
+        .flatten()
+        .chain(&in_user_dir)
+        .find(|path| exists(path))
+    {
+        return existing.clone();
+    }
+    let portable = candidates
+        .exe_dir
+        .map(|dir| new_portable_database(&dir, &exists));
+    match (portable, in_user_dir) {
+        (Some(portable), Some(in_user_dir)) => {
+            let folder_is_usable = portable.parent().is_some_and(&is_writable);
+            if candidates.portable_allowed && folder_is_usable {
+                portable
+            } else {
+                in_user_dir
             }
         }
+        (Some(only), None) | (None, Some(only)) => only,
+        (None, None) => PathBuf::from(DB_FILE_NAME),
     }
+}
 
-    if let Some(root) = find_project_root() {
-        let shared_dir = root.join("shared");
-        if std::fs::create_dir_all(&shared_dir).is_ok() {
-            return shared_dir.join("doclip.sqlite");
-        }
+/// Where versions of DoClip have kept a database beside the executable, preferred first.
+fn databases_beside_exe(exe_dir: &Path) -> [PathBuf; 2] {
+    [
+        exe_dir.join("shared").join(DB_FILE_NAME),
+        exe_dir.join(DB_FILE_NAME),
+    ]
+}
+
+fn new_portable_database(exe_dir: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    let shared_dir = exe_dir.join("shared");
+    if exists(&shared_dir) {
+        shared_dir.join(DB_FILE_NAME)
+    } else {
+        exe_dir.join(DB_FILE_NAME)
     }
+}
 
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(exe_dir) = exe.parent()
-    {
-        let shared_sibling = exe_dir.join("shared");
-        if shared_sibling.is_dir() {
-            return shared_sibling.join("doclip.sqlite");
-        }
-        return exe_dir.join("doclip.sqlite");
+/// The folder for the data of the current user, without creating it.
+fn user_data_dir() -> Option<PathBuf> {
+    let folder = |key: &str| {
+        std::env::var_os(key)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    if cfg!(windows) {
+        folder("LOCALAPPDATA").map(|dir| dir.join("DoClip"))
+    } else if cfg!(target_os = "macos") {
+        folder("HOME").map(|home| home.join("Library/Application Support/DoClip"))
+    } else {
+        folder("XDG_DATA_HOME")
+            .or_else(|| folder("HOME").map(|home| home.join(".local/share")))
+            .map(|dir| dir.join("doclip"))
     }
+}
 
-    PathBuf::from("doclip.sqlite")
+/// Program Files, for 64-bit and 32-bit programs.
+fn program_files_dirs() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .collect()
+}
+
+/// An administrator can write there, but the library would be read-only for everyone else.
+fn is_in_program_files(exe_dir: &Path, program_files: &[PathBuf]) -> bool {
+    let exe_dir = exe_dir.to_string_lossy();
+    program_files.iter().any(|dir| is_inside(&exe_dir, dir))
+}
+
+/// Permissions alone do not tell, so a file is created and deleted.
+fn is_writable_dir(dir: &Path) -> bool {
+    let probe = dir.join(format!(".doclip-write-test-{}", std::process::id()));
+    let created = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok();
+    if created {
+        let _ = std::fs::remove_file(&probe);
+    }
+    created
+}
+
+/// The database named by the environment: `DATABASE_URL` comes before `DOCLIP_DB_PATH`.
+#[must_use]
+pub fn db_path_from_env(
+    database_url: Option<&str>,
+    doclip_db_path: Option<&str>,
+) -> Option<PathBuf> {
+    let from_url = database_url.map(str::trim).and_then(|url| {
+        let cleaned = url
+            .strip_prefix("sqlite://")
+            .or_else(|| url.strip_prefix("sqlite:"))
+            .or_else(|| url.strip_prefix("file:"))
+            .unwrap_or(url);
+        cleaned.split('?').next().filter(|path| !path.is_empty())
+    });
+    from_url
+        .or_else(|| {
+            doclip_db_path
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+        })
+        .map(PathBuf::from)
+}
+
+fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+}
+
+/// Resolves the default SQLite path. In a source checkout it is `<project>/shared/doclip.sqlite`, so
+/// that desktop, web, and local mobile previews share a single easy-to-find database file; the
+/// other cases are listed in `docs/database-schema.md`.
+#[must_use]
+pub fn resolve_default_db_path() -> PathBuf {
+    let variable = |name: &str| std::env::var(name).ok();
+    choose_db_path(
+        DbCandidates {
+            from_env: db_path_from_env(
+                variable("DATABASE_URL").as_deref(),
+                variable("DOCLIP_DB_PATH").as_deref(),
+            ),
+            project_root: find_project_root()
+                .filter(|root| std::fs::create_dir_all(root.join("shared")).is_ok()),
+            exe_dir: exe_dir(),
+            user_data_dir: user_data_dir(),
+            portable_allowed: cfg!(windows)
+                && !exe_dir().is_some_and(|dir| is_in_program_files(&dir, &program_files_dirs())),
+        },
+        Path::exists,
+        is_writable_dir,
+    )
+}
+
+/// [`resolve_default_db_path`] for an app that must be able to write to its library.
+///
+/// # Errors
+/// Returns an error naming the library when there is one beside the executable and that folder is
+/// read-only. Opening another place instead would look like every clip had been lost.
+pub fn resolve_usable_db_path() -> Result<PathBuf, String> {
+    let db_path = resolve_default_db_path();
+    let beside_exe = exe_dir().is_some_and(|dir| databases_beside_exe(&dir).contains(&db_path));
+    if beside_exe {
+        ensure_library_is_writable(&db_path, is_writable_dir)?;
+    }
+    Ok(db_path)
+}
+
+fn ensure_library_is_writable(
+    db_path: &Path,
+    is_writable: impl Fn(&Path) -> bool,
+) -> Result<(), String> {
+    if !db_path.exists() || db_path.parent().is_none_or(is_writable) {
+        return Ok(());
+    }
+    Err(format!(
+        "Your DoClip library is in a folder this user cannot write to: {}\n\nNothing was changed, and no other library was opened in its place. Give your user permission to write in that folder and open DoClip again.",
+        db_path.display()
+    ))
 }
 
 /// Locates the project root (or executable parent) that holds default `uploads/` and `exports/` dirs.
@@ -190,6 +365,7 @@ fn now_timestamp() -> String {
 
 /// Ensures initial user (`alex`/`alex123`), 6 default categories, and a starter Vault folder exist.
 pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
+    relink_moved_library(default_vault_root).await?;
     let now = now_timestamp();
 
     // 1. Seed default user `alex` / `alex123`
@@ -329,6 +505,150 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+/// The `exports/` folder a vault was created in: its path without the parts that are its name.
+/// `None` for a folder that does not follow that layout, which nothing can be said about.
+fn stored_exports_root(folder_path: &str, vault_name: &str) -> Option<PathBuf> {
+    let mut root = Path::new(folder_path);
+    for part in vault_name.rsplit('/') {
+        if !root.file_name()?.eq_ignore_ascii_case(part) {
+            return None;
+        }
+        root = root.parent()?;
+    }
+    Some(root.to_path_buf())
+}
+
+fn is_same_dir(a: &Path, b: &Path) -> bool {
+    let comparable = |dir: &Path| {
+        let full = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+        if cfg!(windows) {
+            PathBuf::from(full.to_string_lossy().to_lowercase())
+        } else {
+            full
+        }
+    };
+    comparable(a) == comparable(b)
+}
+
+/// Points the rows of a library whose folder was moved, or that came back on another drive letter,
+/// at the files that are now beside the database. No file is moved or deleted.
+///
+/// Rows hold full paths. When every folder is where the rows say, this costs one query and nothing
+/// else; a folder root that is somewhere else costs one file test, of a clip it should have.
+async fn relink_moved_library(exports_root: &Path) -> laravel::Result<()> {
+    let Some(library) = exports_root.parent() else {
+        return Ok(());
+    };
+    let rows = db::query!(
+        "SELECT v.name, v.folder_path,
+                (SELECT a.file_path FROM assets a WHERE a.vault_id = v.id LIMIT 1) AS clip
+           FROM vaults v"
+    )
+    .select()
+    .await?;
+    let mut known_paths: HashMap<PathBuf, (Option<String>, String)> = HashMap::new();
+    for row in rows {
+        let name: String = row.try_get("name")?;
+        let folder: String = row.try_get("folder_path")?;
+        let clip: Option<String> = row.try_get("clip")?;
+        let Some(root) = stored_exports_root(&folder, &name) else {
+            continue;
+        };
+        if !is_same_dir(&root, exports_root) {
+            let known = known_paths.entry(root).or_insert((None, folder));
+            known.0 = known.0.take().or(clip);
+        }
+    }
+
+    for (root, (clip, folder)) in known_paths {
+        // A clip tells more than the folder: another library may be on the old drive letter.
+        let stayed = Path::new(clip.as_ref().unwrap_or(&folder)).exists();
+        if !stayed && let Some(old_library) = root.parent() {
+            relink_rows(old_library, library).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn relink_rows(old_library: &Path, library: &Path) -> laravel::Result<()> {
+    let new_place = |path: &str| {
+        rebase_path(path, old_library, library).map(|new| new.to_string_lossy().into_owned())
+    };
+    let found_only_in_new_place = |path: &str| {
+        new_place(path).filter(|new| Path::new(new).is_file() && !Path::new(path).exists())
+    };
+
+    let mut clips = Vec::new();
+    let mut clips_left_behind = false;
+    let rows = db::query!("SELECT id, file_path, thumbnail_path FROM assets")
+        .select()
+        .await?;
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let file_path: String = row.try_get("file_path")?;
+        let poster: String = row.try_get("thumbnail_path")?;
+        let new_file = found_only_in_new_place(&file_path);
+        clips_left_behind |= new_file.is_none()
+            && is_inside(&file_path, old_library)
+            && Path::new(&file_path).exists();
+        let new_poster = found_only_in_new_place(&poster);
+        if new_file.is_some() || new_poster.is_some() {
+            clips.push((
+                id,
+                new_file.unwrap_or(file_path),
+                new_poster.unwrap_or(poster),
+            ));
+        }
+    }
+    // Then the old folders are gone, or belong to another library that is there now.
+    let whole_library_moved = !clips.is_empty() && !clips_left_behind;
+
+    let mut folders = Vec::new();
+    let rows = db::query!("SELECT id, folder_path, cover_image_path FROM vaults")
+        .select()
+        .await?;
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let folder: String = row.try_get("folder_path")?;
+        let cover: String = row.try_get("cover_image_path").unwrap_or_default();
+        let Some(new_folder) = new_place(&folder) else {
+            continue;
+        };
+        let found = Path::new(&new_folder).is_dir() && !Path::new(&folder).exists();
+        // An empty folder is often lost in a copy or a zip, and has to follow the others.
+        if found || (whole_library_moved && ensure_vault_subfolders(Path::new(&new_folder)).is_ok())
+        {
+            let new_cover = new_place(&cover).filter(|new| Path::new(new).is_file());
+            folders.push((id, new_folder, new_cover.unwrap_or(cover)));
+        }
+    }
+    if clips.is_empty() && folders.is_empty() {
+        return Ok(());
+    }
+
+    // `OR IGNORE`: a path that another row already has must not keep the app from starting.
+    db::transaction(async |_| {
+        for (id, folder, cover) in &folders {
+            db::query!(
+                "UPDATE OR IGNORE vaults SET folder_path = {folder}, cover_image_path = {cover}
+                  WHERE id = {id}"
+            )
+            .update()
+            .await?;
+        }
+        for (id, file_path, poster) in &clips {
+            db::query!(
+                "UPDATE OR IGNORE assets SET file_path = {file_path}, thumbnail_path = {poster}
+                  WHERE id = {id}"
+            )
+            .update()
+            .await?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Creates a new UPPERCASE alphanumeric category (max 20 total, no special chars, no duplicates).
@@ -586,6 +906,50 @@ pub async fn assert_unique_asset_name(
     Ok(clean)
 }
 
+/// Returns `stem`, or `stem_2`, `stem_3`, ... when it is taken in the library or by a file in `dir`.
+///
+/// # Errors
+/// Returns an error when `stem` is not a valid asset name or the library cannot be read.
+pub async fn first_free_asset_name(stem: &str, dir: &Path, ext: &str) -> laravel::Result<String> {
+    let stem = validate_asset_name(stem).map_err(laravel::Error::msg)?;
+    let rows = db::query!("SELECT title, file_name FROM assets")
+        .select()
+        .await?;
+    let mut taken = HashSet::with_capacity(rows.len());
+    for row in rows {
+        let title: String = row.try_get("title")?;
+        let file_name: String = row.try_get("file_name")?;
+        taken.insert(title.to_ascii_lowercase());
+        if let Some(file_stem) = Path::new(&file_name).file_stem() {
+            taken.insert(file_stem.to_string_lossy().to_ascii_lowercase());
+        }
+    }
+    let is_free = |name: &str| {
+        !taken.contains(&name.to_ascii_lowercase()) && !dir.join(format!("{name}.{ext}")).exists()
+    };
+
+    let mut candidate = stem.clone();
+    let mut n = 2u32;
+    while !is_free(&candidate) {
+        let suffix = format!("_{n}");
+        let keep = crate::domain::MAX_ASSET_NAME_LEN - suffix.len();
+        candidate = stem.chars().take(keep).chain(suffix.chars()).collect();
+        n += 1;
+    }
+    Ok(candidate)
+}
+
+/// Checks every name with [`assert_unique_asset_name`], for operations that create several assets.
+///
+/// # Errors
+/// Returns an error on the first name that is invalid or already used in the library.
+pub async fn assert_unique_asset_names(names: &[String]) -> laravel::Result<()> {
+    for name in names {
+        assert_unique_asset_name(name, None).await?;
+    }
+    Ok(())
+}
+
 /// Blocks extracting `.mp3` audio twice from the same video asset and returns its unique audio stem.
 pub async fn assert_audio_not_extracted_yet(source_asset: &MediaAsset) -> laravel::Result<String> {
     let base_stem = Path::new(&source_asset.file_name)
@@ -680,10 +1044,92 @@ pub async fn list_categories() -> laravel::Result<Vec<Category>> {
     Ok(out)
 }
 
+/// Size of the file on disk now, or the size saved in SQLite when it cannot be read.
+fn live_file_size(file_path: &str, saved_size: i64) -> u64 {
+    std::fs::metadata(file_path)
+        .map(|m| m.len())
+        .unwrap_or_else(|_| u64::try_from(saved_size).unwrap_or(0))
+}
+
+/// Maps an `assets` row joined with its `vault_name`, `category_name` and `category_color`.
+fn asset_from_row(row: &db::Row) -> laravel::Result<MediaAsset> {
+    let file_path: String = row.try_get("file_path")?;
+    let vault_name: Option<String> = row.try_get("vault_name")?;
+    let category_name: Option<String> = row.try_get("category_name")?;
+    let category_color: Option<String> = row.try_get("category_color")?;
+    let width: i64 = row.try_get("width")?;
+    let height: i64 = row.try_get("height")?;
+    let compressed: i64 = row.try_get("compressed").unwrap_or(0);
+
+    Ok(MediaAsset {
+        id: row.try_get("id")?,
+        vault_id: row.try_get("vault_id")?,
+        vault_name: vault_name.unwrap_or_else(|| "Vault".into()),
+        category_id: row.try_get("category_id")?,
+        category_name: category_name.unwrap_or_else(|| "Sem categoria".into()),
+        category_color: category_color.unwrap_or_else(|| "#64748b".into()),
+        title: row.try_get("title")?,
+        file_name: row.try_get("file_name")?,
+        size_bytes: live_file_size(&file_path, row.try_get("size_bytes")?),
+        file_path,
+        format: row.try_get("format")?,
+        platform: row.try_get("platform")?,
+        source_url: row.try_get("source_url")?,
+        duration_secs: row.try_get("duration_secs")?,
+        width: u32::try_from(width).unwrap_or(0),
+        height: u32::try_from(height).unwrap_or(0),
+        thumbnail_path: row.try_get("thumbnail_path")?,
+        compressed: compressed != 0,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
+/// Maps a `vaults` row. `asset_sizes` holds the live size of each asset registered in that vault.
+fn vault_from_row(row: &db::Row, asset_sizes: &[u64]) -> laravel::Result<VaultFolder> {
+    let folder_path: String = row.try_get("folder_path")?;
+    let disk_size = compute_directory_size(Path::new(&folder_path));
+
+    Ok(VaultFolder {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        description: row.try_get("description")?,
+        cover_image_path: row.try_get("cover_image_path").unwrap_or_default(),
+        asset_count: asset_sizes.len(),
+        size_bytes: disk_size.max(asset_sizes.iter().sum()),
+        folder_path,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
 /// Loads all vaults, assets, categories, and live disk usage totals.
 pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     let categories = list_categories().await?;
-    let cat_map: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
+
+    let asset_rows = db::query!(
+        "SELECT a.id, a.vault_id, a.category_id, a.title, a.file_name, a.file_path, a.format,
+                a.platform, a.source_url, a.duration_secs, a.width, a.height, a.size_bytes,
+                a.thumbnail_path, a.compressed, a.created_at, a.updated_at,
+                v.name AS vault_name, c.name AS category_name, c.color AS category_color
+           FROM assets a
+           LEFT JOIN vaults v ON v.id = a.vault_id
+           LEFT JOIN categories c ON c.id = a.category_id
+          ORDER BY a.id DESC"
+    )
+    .select()
+    .await?;
+    let assets = asset_rows
+        .iter()
+        .map(asset_from_row)
+        .collect::<laravel::Result<Vec<_>>>()?;
+    let mut sizes_by_vault: HashMap<i64, Vec<u64>> = HashMap::new();
+    for asset in &assets {
+        sizes_by_vault
+            .entry(asset.vault_id)
+            .or_default()
+            .push(asset.size_bytes);
+    }
 
     let vault_rows = db::query!(
         "SELECT id, name, folder_path, description, cover_image_path, created_at, updated_at
@@ -692,100 +1138,19 @@ pub async fn load_snapshot() -> laravel::Result<VaultSnapshot> {
     )
     .select()
     .await?;
-
     let mut vaults = Vec::with_capacity(vault_rows.len());
-    let mut vault_names: HashMap<i64, String> = HashMap::with_capacity(vault_rows.len());
-
-    for row in vault_rows {
-        let id: i64 = row.try_get("id")?;
-        let name: String = row.try_get("name")?;
-        let folder_path: String = row.try_get("folder_path")?;
-        let cover_image_path: String = row.try_get("cover_image_path").unwrap_or_default();
-        vault_names.insert(id, name.clone());
-        vaults.push(VaultFolder {
-            id,
-            name,
-            folder_path,
-            description: row.try_get("description")?,
-            cover_image_path,
-            asset_count: 0,
-            size_bytes: 0,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        });
+    for row in &vault_rows {
+        let vault_id: i64 = row.try_get("id")?;
+        let sizes = sizes_by_vault.remove(&vault_id).unwrap_or_default();
+        vaults.push(vault_from_row(row, &sizes)?);
     }
 
-    let asset_rows = db::query!(
-        "SELECT id, vault_id, category_id, title, file_name, file_path, format, platform,
-                source_url, duration_secs, width, height, size_bytes, thumbnail_path,
-                compressed, created_at, updated_at
-           FROM assets
-          ORDER BY id DESC"
-    )
-    .select()
-    .await?;
-
-    let mut assets = Vec::with_capacity(asset_rows.len());
-    let mut vault_asset_counts: HashMap<i64, usize> = HashMap::new();
-    let mut vault_db_sizes: HashMap<i64, u64> = HashMap::new();
-
-    for row in asset_rows {
-        let vault_id: i64 = row.try_get("vault_id")?;
-        let category_id: Option<i64> = row.try_get("category_id")?;
-        let file_path: String = row.try_get("file_path")?;
-        let db_size: i64 = row.try_get("size_bytes")?;
-        let live_size = std::fs::metadata(&file_path)
-            .map(|m| m.len())
-            .unwrap_or_else(|_| u64::try_from(db_size).unwrap_or(0));
-
-        *vault_asset_counts.entry(vault_id).or_insert(0) += 1;
-        *vault_db_sizes.entry(vault_id).or_insert(0) += live_size;
-
-        let (category_name, category_color) =
-            category_id.and_then(|cid| cat_map.get(&cid)).map_or_else(
-                || ("Sem categoria".to_string(), "#64748b".to_string()),
-                |cat| (cat.name.clone(), cat.color.clone()),
-            );
-
-        let width_i: i64 = row.try_get("width")?;
-        let height_i: i64 = row.try_get("height")?;
-        let compressed_i: i64 = row.try_get("compressed").unwrap_or(0);
-
-        assets.push(MediaAsset {
-            id: row.try_get("id")?,
-            vault_id,
-            vault_name: vault_names
-                .get(&vault_id)
-                .cloned()
-                .unwrap_or_else(|| "Vault".into()),
-            category_id,
-            category_name,
-            category_color,
-            title: row.try_get("title")?,
-            file_name: row.try_get("file_name")?,
-            file_path,
-            format: row.try_get("format")?,
-            platform: row.try_get("platform")?,
-            source_url: row.try_get("source_url")?,
-            duration_secs: row.try_get("duration_secs")?,
-            width: u32::try_from(width_i).unwrap_or(0),
-            height: u32::try_from(height_i).unwrap_or(0),
-            size_bytes: live_size,
-            thumbnail_path: row.try_get("thumbnail_path")?,
-            compressed: compressed_i != 0,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        });
-    }
-
-    let mut total_size_bytes = 0u64;
-    for vault in &mut vaults {
-        vault.asset_count = vault_asset_counts.get(&vault.id).copied().unwrap_or(0);
-        let disk_size = compute_directory_size(Path::new(&vault.folder_path));
-        let db_sum = vault_db_sizes.get(&vault.id).copied().unwrap_or(0);
-        vault.size_bytes = disk_size.max(db_sum);
-        total_size_bytes = total_size_bytes.saturating_add(vault.size_bytes);
-    }
+    // A subfolder's files are already in the size of the folder that contains it.
+    let total_size_bytes = vaults
+        .iter()
+        .filter(|vault| vault_depth(&vault.name) == 1)
+        .map(|vault| vault.size_bytes)
+        .sum();
 
     Ok(VaultSnapshot {
         categories,
@@ -1017,6 +1382,7 @@ pub async fn create_vault_in_parent(
                 "Maximum folder hierarchy is 2 levels: exports/<folder>/<subfolder>/.",
             ));
         }
+        ensure_subfolder_name_is_free_to_use(&clean_segment)?;
         let full_name = format!("{parent_name}/{clean_segment}");
         let full_path = Path::new(&parent_path).join(&clean_segment);
         (full_name, full_path)
@@ -1059,7 +1425,112 @@ pub async fn create_vault_in_parent(
     })
 }
 
+/// A Vault row and what a rename of it, or of its parent, has to rewrite.
+struct VaultLocation {
+    id: i64,
+    name: String,
+    folder_path: String,
+    cover_image_path: String,
+}
+
+/// Loads the vaults nested inside the folder called `parent_name`.
+///
+/// The prefix is compared here and not with `LIKE`, where the `_` of a `snake_case` name would
+/// match any character.
+async fn load_subfolders(parent_name: &str) -> laravel::Result<Vec<VaultLocation>> {
+    let prefix = format!("{parent_name}/");
+    let rows = db::query!("SELECT id, name, folder_path, cover_image_path FROM vaults ORDER BY id")
+        .select()
+        .await?;
+    let mut subfolders = Vec::new();
+    for row in rows {
+        let name: String = row.try_get("name")?;
+        if name.starts_with(&prefix) {
+            subfolders.push(VaultLocation {
+                id: row.try_get("id")?,
+                name,
+                folder_path: row.try_get("folder_path")?,
+                cover_image_path: row.try_get("cover_image_path").unwrap_or_default(),
+            });
+        }
+    }
+    Ok(subfolders)
+}
+
+/// Whether `path` is `dir` or inside it, ignoring case as Windows does.
+fn is_inside(path: &str, dir: &Path) -> bool {
+    let lower = |path: &str| PathBuf::from(path.to_lowercase());
+    lower(path).starts_with(lower(&dir.to_string_lossy()))
+}
+
+/// Whether vaults other than `own_vaults` have something registered in `dir`, which then cannot be
+/// moved or deleted as a whole. A subfolder called `video` shares its directory with its parent.
+async fn holds_files_of_other_vaults(dir: &Path, own_vaults: &[i64]) -> laravel::Result<bool> {
+    let rows = db::query!(
+        "SELECT vault_id, file_path AS path FROM assets
+         UNION ALL SELECT id, folder_path FROM vaults
+         UNION ALL SELECT id, cover_image_path FROM vaults"
+    )
+    .select()
+    .await?;
+    for row in rows {
+        let vault_id: i64 = row.try_get("vault_id")?;
+        let path: String = row.try_get("path")?;
+        if !own_vaults.contains(&vault_id) && is_inside(&path, dir) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Where `path` is once `old_root` has become `new_root`; `None` when it is not inside `old_root`.
+fn rebase_path(path: &str, old_root: &Path, new_root: &Path) -> Option<PathBuf> {
+    let relative = Path::new(path).strip_prefix(old_root).ok()?;
+    if relative.as_os_str().is_empty() {
+        return Some(new_root.to_path_buf());
+    }
+    Some(new_root.join(relative))
+}
+
+/// Renames done on disk ahead of a database write, kept so that they can be undone if it fails.
+#[derive(Default)]
+struct DiskRenames(Vec<(PathBuf, PathBuf)>);
+
+impl DiskRenames {
+    fn rename(&mut self, from: &Path, to: &Path) -> std::io::Result<()> {
+        retry_while_locked(|| std::fs::rename(from, to))?;
+        self.0.push((from.to_path_buf(), to.to_path_buf()));
+        Ok(())
+    }
+
+    /// Moves one file unless `to` is taken, and returns the path the file really has afterwards.
+    fn relocate_file(&mut self, from: &str, to: &Path) -> String {
+        let source = Path::new(from);
+        let moved = if source.is_file() {
+            !to.exists() && self.rename(source, to).is_ok()
+        } else {
+            to.is_file()
+        };
+        if moved {
+            to.to_string_lossy().into_owned()
+        } else {
+            from.to_string()
+        }
+    }
+
+    fn undo(self) {
+        for (from, to) in self.0.into_iter().rev() {
+            let _ = retry_while_locked(|| std::fs::rename(&to, &from));
+        }
+    }
+}
+
 /// Edits a Vault folder name (enforcing strict `snake_case` lowercase under `exports/`) and description.
+/// Subfolders follow a renamed parent, on disk and in SQLite.
+///
+/// # Errors
+/// Returns an error, with files and rows as they were, when the name is taken, the directory cannot
+/// be renamed (a file in it is open, for example), or the database refuses the change.
 pub async fn update_vault(
     vault_id: i64,
     new_name: &str,
@@ -1088,6 +1559,10 @@ pub async fn update_vault(
     } else {
         clean_leaf.clone()
     };
+    // Libraries created before the name was refused may have one, and its description can change.
+    if clean_name != old_name && clean_name.contains('/') {
+        ensure_subfolder_name_is_free_to_use(&clean_leaf)?;
+    }
 
     let dup = db::query!(
         "SELECT id FROM vaults WHERE id != {vault_id} AND LOWER(name) = LOWER({clean_name}) LIMIT 1"
@@ -1100,80 +1575,105 @@ pub async fn update_vault(
         )));
     }
 
+    let mut family = load_subfolders(&old_name).await?;
+    for subfolder in &mut family {
+        subfolder.name = format!("{clean_name}{}", &subfolder.name[old_name.len()..]);
+        let subfolder_name = &subfolder.name;
+        let taken = db::query!(
+            "SELECT id FROM vaults
+              WHERE id != {subfolder.id} AND LOWER(name) = LOWER({subfolder_name}) LIMIT 1"
+        )
+        .select()
+        .await?;
+        if !taken.is_empty() {
+            return Err(laravel::Error::msg(format!(
+                "Folder '{subfolder_name}' already exists."
+            )));
+        }
+    }
+    family.push(VaultLocation {
+        id: vault_id,
+        name: clean_name.clone(),
+        folder_path: old_path.clone(),
+        cover_image_path: old_cover_path,
+    });
+
     let parent = Path::new(&old_path)
         .parent()
         .unwrap_or_else(|| Path::new("exports"));
     let final_path = parent.join(&clean_leaf).to_string_lossy().to_string();
 
-    if final_path != old_path {
-        let src = Path::new(&old_path);
-        let dst = Path::new(&final_path);
-        if src.is_dir() && !dst.exists() {
-            if let Some(p) = dst.parent() {
-                let _ = std::fs::create_dir_all(p);
+    let old_root = Path::new(&old_path);
+    let new_root = Path::new(&final_path);
+    let path_changed = final_path != old_path;
+    let family_ids: Vec<i64> = family.iter().map(|vault| vault.id).collect();
+    let whole_dir = path_changed
+        && old_root.is_dir()
+        && !new_root.exists()
+        && !holds_files_of_other_vaults(old_root, &family_ids).await?;
+    let mut renames = DiskRenames::default();
+    if whole_dir {
+        renames.rename(old_root, new_root).map_err(|err| {
+            laravel::Error::msg(format!(
+                "Could not rename folder '{old_name}': {err}. Close any file open in it and try again."
+            ))
+        })?;
+    }
+
+    let mut asset_paths: Vec<(i64, String)> = Vec::new();
+    if path_changed {
+        for vault in &mut family {
+            let Some(new_folder) = rebase_path(&vault.folder_path, old_root, new_root) else {
+                continue;
+            };
+            let relocated = relocate_vault_files(
+                vault,
+                &new_folder,
+                whole_dir.then_some((old_root, new_root)),
+                &mut renames,
+            )
+            .await;
+            match relocated {
+                Ok(paths) => asset_paths.extend(paths),
+                Err(err) => {
+                    renames.undo();
+                    return Err(err);
+                }
             }
-            if retry_while_locked(|| std::fs::rename(src, dst)).is_err() {
-                ensure_vault_subfolders(dst).map_err(|err| {
-                    laravel::Error::msg(format!("Erro ao criar nova pasta no disco: {err}"))
-                })?;
-            }
-        } else {
-            ensure_vault_subfolders(dst).map_err(|err| {
-                laravel::Error::msg(format!("Erro ao preparar pasta no disco: {err}"))
-            })?;
         }
     } else {
-        let _ = ensure_vault_subfolders(Path::new(&final_path));
+        let _ = ensure_vault_subfolders(new_root);
     }
 
     let now = now_timestamp();
     let desc = new_description.trim().to_string();
-    let updated_cover_path = if !old_cover_path.is_empty() && final_path != old_path {
-        if let Some(fname) = Path::new(&old_cover_path).file_name() {
-            let moved_cover = Path::new(&final_path).join(fname);
-            if Path::new(&old_cover_path).is_file() && !moved_cover.exists() {
-                let _ = std::fs::rename(&old_cover_path, &moved_cover);
-            }
-            moved_cover.to_string_lossy().to_string()
-        } else {
-            old_cover_path
-        }
-    } else {
-        old_cover_path
-    };
-    db::query!(
-        "UPDATE vaults
-            SET name = {clean_name}, folder_path = {final_path}, description = {desc},
-                cover_image_path = {updated_cover_path}, updated_at = {now}
-          WHERE id = {vault_id}"
-    )
-    .update()
-    .await?;
-
-    if final_path != old_path {
-        let asset_rows = db::query!(
-            "SELECT id, file_name, file_path, format FROM assets WHERE vault_id = {vault_id}"
-        )
-        .select()
-        .await?;
-        for arow in asset_rows {
-            let aid: i64 = arow.try_get("id")?;
-            let fname: String = arow.try_get("file_name")?;
-            let old_file: String = arow.try_get("file_path")?;
-            let fmt: String = arow.try_get("format")?;
-            let target_sub = vault_media_subdir(Path::new(&final_path), &fmt);
-            let _ = std::fs::create_dir_all(&target_sub);
-            let new_file = target_sub.join(&fname);
-            if Path::new(&old_file).is_file() && !new_file.exists() {
-                let _ = retry_while_locked(|| std::fs::rename(&old_file, &new_file));
-            }
-            let new_file_str = new_file.to_string_lossy().to_string();
+    let saved = db::transaction(async |_| {
+        for vault in &family {
             db::query!(
-                "UPDATE assets SET file_path = {new_file_str}, updated_at = {now} WHERE id = {aid}"
+                "UPDATE vaults
+                    SET name = {vault.name}, folder_path = {vault.folder_path},
+                        cover_image_path = {vault.cover_image_path}, updated_at = {now}
+                  WHERE id = {vault.id}"
             )
             .update()
             .await?;
         }
+        db::query!("UPDATE vaults SET description = {desc} WHERE id = {vault_id}")
+            .update()
+            .await?;
+        for (asset_id, file_path) in &asset_paths {
+            db::query!(
+                "UPDATE assets SET file_path = {file_path}, updated_at = {now} WHERE id = {asset_id}"
+            )
+            .update()
+            .await?;
+        }
+        Ok(())
+    })
+    .await;
+    if let Err(err) = saved {
+        renames.undo();
+        return Err(err);
     }
 
     // Ensure linked UPPERCASE category exists for the updated Vault folder name
@@ -1181,6 +1681,56 @@ pub async fn update_vault(
     let _ = record_history("vault_updated", "vault", &clean_name, &final_path).await;
 
     Ok(())
+}
+
+/// Points `vault` at `new_folder` and returns the new path of each of its assets that moved.
+///
+/// `renamed_dir` is the old and new path of the directory when it was renamed in one piece: what was
+/// inside is already in place. Anything else is moved file by file, and a file that cannot be moved
+/// keeps its old path.
+async fn relocate_vault_files(
+    vault: &mut VaultLocation,
+    new_folder: &Path,
+    renamed_dir: Option<(&Path, &Path)>,
+    renames: &mut DiskRenames,
+) -> laravel::Result<Vec<(i64, String)>> {
+    let already_moved = |path: &str| {
+        renamed_dir.and_then(|(old_root, new_root)| rebase_path(path, old_root, new_root))
+    };
+
+    ensure_vault_subfolders(new_folder)
+        .map_err(|err| laravel::Error::msg(format!("Erro ao preparar pasta no disco: {err}")))?;
+    vault.folder_path = new_folder.to_string_lossy().into_owned();
+
+    if let Some(moved) = already_moved(&vault.cover_image_path) {
+        vault.cover_image_path = moved.to_string_lossy().into_owned();
+    } else if let Some(file_name) = Path::new(&vault.cover_image_path).file_name() {
+        vault.cover_image_path =
+            renames.relocate_file(&vault.cover_image_path, &new_folder.join(file_name));
+    }
+
+    let rows = db::query!(
+        "SELECT id, file_name, file_path, format FROM assets WHERE vault_id = {vault.id}"
+    )
+    .select()
+    .await?;
+    let mut moved_assets = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let file_name: String = row.try_get("file_name")?;
+        let file_path: String = row.try_get("file_path")?;
+        let format: String = row.try_get("format")?;
+        let new_path = if let Some(moved) = already_moved(&file_path) {
+            moved.to_string_lossy().into_owned()
+        } else {
+            let target = vault_media_subdir(new_folder, &format).join(&file_name);
+            renames.relocate_file(&file_path, &target)
+        };
+        if new_path != file_path {
+            moved_assets.push((id, new_path));
+        }
+    }
+    Ok(moved_assets)
 }
 
 /// Validates and saves a playlist cover/logo image (PNG/JPEG/WebP, 256..=4096 px, <= 5 MB, ratio <= 1.5:1)
@@ -1305,40 +1855,123 @@ pub async fn clear_vault_cover(vault_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Deletes a Vault folder from SQLite (and optionally removes its directory from disk).
-pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Result<()> {
-    let rows = db::query!("SELECT name, folder_path FROM vaults WHERE id = {vault_id}")
+/// Refuses to go on while other vaults live inside this one: their files are in its directory.
+async fn ensure_no_subfolders(vault_name: &str) -> laravel::Result<()> {
+    let count = load_subfolders(vault_name).await?.len();
+    if count > 0 {
+        return Err(laravel::Error::msg(format!(
+            "Folder '{vault_name}' still has {count} subfolder(s). Delete them first."
+        )));
+    }
+    Ok(())
+}
+
+/// Removes a media file; one that is already gone is not an error.
+fn remove_media_file(file_path: &str) -> laravel::Result<()> {
+    let path = Path::new(file_path);
+    if !file_path.is_empty()
+        && let Err(err) = retry_while_locked(|| std::fs::remove_file(path))
+        && path.exists()
+    {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return Err(laravel::Error::msg(format!(
+            "Could not delete '{name}': {err}. Close any program using it and try again."
+        )));
+    }
+    Ok(())
+}
+
+/// Removes the poster of a deleted asset. Clips saved by older versions may share one, and then it
+/// stays until the last of them is deleted.
+async fn remove_unused_poster(poster: &str) {
+    if poster.is_empty() {
+        return;
+    }
+    let users = db::query!("SELECT id FROM assets WHERE thumbnail_path = {poster} LIMIT 1")
         .select()
-        .await?;
+        .await;
+    if users.is_ok_and(|rows| rows.is_empty()) {
+        let _ = std::fs::remove_file(poster);
+    }
+}
+
+/// Deletes a Vault folder from SQLite (and optionally removes its directory from disk).
+/// Files registered to another folder are never removed.
+///
+/// # Errors
+/// Returns an error, keeping the folder and its files, when it does not exist, still has subfolders,
+/// or a file in it is open.
+pub async fn delete_vault(vault_id: i64, mode: VaultDeleteMode) -> laravel::Result<()> {
+    let rows =
+        db::query!("SELECT name, folder_path, cover_image_path FROM vaults WHERE id = {vault_id}")
+            .select()
+            .await?;
     let Some(row) = rows.into_iter().next() else {
         return Err(laravel::Error::msg("Pasta (Vault) não encontrada."));
     };
     let vname: String = row.try_get("name")?;
     let folder_path: String = row.try_get("folder_path")?;
+    let cover_path: String = row.try_get("cover_image_path").unwrap_or_default();
+    ensure_no_subfolders(&vname).await?;
 
-    let thumb_rows = db::query!("SELECT thumbnail_path FROM assets WHERE vault_id = {vault_id}")
-        .select()
-        .await?;
-
-    db::query!("DELETE FROM vaults WHERE id = {vault_id}")
-        .delete()
-        .await?;
-
-    for trow in thumb_rows {
-        let tpath: String = trow.try_get("thumbnail_path")?;
-        if !tpath.is_empty() {
-            let _ = std::fs::remove_file(&tpath);
-        }
+    let mut files = vec![cover_path];
+    let mut posters = Vec::new();
+    for asset in
+        db::query!("SELECT file_path, thumbnail_path FROM assets WHERE vault_id = {vault_id}")
+            .select()
+            .await?
+    {
+        files.push(asset.try_get("file_path")?);
+        posters.push(asset.try_get::<String>("thumbnail_path")?);
     }
 
-    if mode == VaultDeleteMode::AlsoRemoveDiskFiles {
-        let p = Path::new(&folder_path);
-        if p.is_dir() {
-            let _ = retry_while_locked(|| std::fs::remove_dir_all(p));
+    let dir = Path::new(&folder_path);
+    let remove_dir = mode == VaultDeleteMode::AlsoRemoveDiskFiles && dir.is_dir();
+    let shared_dir = remove_dir && holds_files_of_other_vaults(dir, &[vault_id]).await?;
+    if shared_dir {
+        for file in files.iter().filter(|file| is_inside(file, dir)) {
+            remove_media_file(file)?;
         }
+    }
+    // Moved aside first because that is all or nothing: deleting could stop half way at an open file.
+    let set_aside = if remove_dir && !shared_dir {
+        let aside = dir.with_file_name(format!(
+            ".doclip_deleted_{}",
+            Local::now().timestamp_micros()
+        ));
+        retry_while_locked(|| std::fs::rename(dir, &aside)).map_err(|err| {
+            laravel::Error::msg(format!(
+                "Could not delete folder '{vname}': {err}. Close any file open in it and try again."
+            ))
+        })?;
+        Some(aside)
+    } else {
+        None
+    };
+
+    let deleted = db::query!("DELETE FROM vaults WHERE id = {vault_id}")
+        .delete()
+        .await;
+    if let Err(err) = deleted {
+        if let Some(aside) = &set_aside {
+            let _ = retry_while_locked(|| std::fs::rename(aside, dir));
+        }
+        return Err(err);
+    }
+
+    for poster in &posters {
+        remove_unused_poster(poster).await;
     }
 
     let _ = record_history("vault_deleted", "vault", &vname, &folder_path).await;
+    if let Some(aside) = set_aside
+        && let Err(err) = retry_while_locked(|| std::fs::remove_dir_all(&aside))
+    {
+        return Err(laravel::Error::msg(format!(
+            "Folder '{vname}' left the library, but some files could not be deleted ({err}). They are in {}.",
+            aside.display()
+        )));
+    }
     Ok(())
 }
 
@@ -1406,6 +2039,14 @@ pub async fn delete_vault_with_transfer(
         ));
     }
     let moved = if let Some(dest_id) = target_vault_id {
+        // Checked before the transfer too, or a refused deletion would still empty the folder.
+        let rows = db::query!("SELECT name FROM vaults WHERE id = {vault_id}")
+            .select()
+            .await?;
+        if let Some(row) = rows.into_iter().next() {
+            let name: String = row.try_get("name")?;
+            ensure_no_subfolders(&name).await?;
+        }
         move_all_assets_between_vaults(vault_id, dest_id).await?
     } else {
         0
@@ -1557,7 +2198,9 @@ pub async fn move_asset(asset_id: i64, target_vault_id: i64) -> laravel::Result<
 
 /// Repeats a file operation refused because the file is open. A player that was just stopped needs
 /// a moment to close the media, and Windows blocks deleting or renaming it until then.
-fn retry_while_locked(mut operation: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+pub(crate) fn retry_while_locked(
+    mut operation: impl FnMut() -> std::io::Result<()>,
+) -> std::io::Result<()> {
     const MAX_RETRIES: u32 = 20;
     // Access denied, sharing violation and lock violation.
     let locked =
@@ -1691,6 +2334,9 @@ pub async fn edit_asset_full(
 }
 
 /// Deletes an asset from SQLite and removes its media + thumbnail files from disk.
+///
+/// # Errors
+/// Returns an error, keeping the row, when the media file exists and cannot be removed.
 pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     let rows = db::query!(
         "SELECT title, file_name, file_path, thumbnail_path FROM assets WHERE id = {asset_id}"
@@ -1705,16 +2351,12 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     let file_path: String = row.try_get("file_path")?;
     let thumb_path: String = row.try_get("thumbnail_path")?;
 
+    // The file goes first: without its row, a file that could not be removed would be lost to the user.
+    remove_media_file(&file_path)?;
     db::query!("DELETE FROM assets WHERE id = {asset_id}")
         .delete()
         .await?;
-
-    if !file_path.is_empty() {
-        let _ = retry_while_locked(|| std::fs::remove_file(&file_path));
-    }
-    if !thumb_path.is_empty() {
-        let _ = std::fs::remove_file(&thumb_path);
-    }
+    remove_unused_poster(&thumb_path).await;
     let _ = record_history_with_meta(
         "asset_deleted",
         "asset",
@@ -1728,16 +2370,53 @@ pub async fn delete_asset(asset_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Loads a single asset by ID.
+/// Loads a single asset by ID, equal to its entry in [`load_snapshot`].
 pub async fn find_asset(asset_id: i64) -> laravel::Result<Option<MediaAsset>> {
-    let snap = load_snapshot().await?;
-    Ok(snap.assets.into_iter().find(|a| a.id == asset_id))
+    let rows = db::query!(
+        "SELECT a.id, a.vault_id, a.category_id, a.title, a.file_name, a.file_path, a.format,
+                a.platform, a.source_url, a.duration_secs, a.width, a.height, a.size_bytes,
+                a.thumbnail_path, a.compressed, a.created_at, a.updated_at,
+                v.name AS vault_name, c.name AS category_name, c.color AS category_color
+           FROM assets a
+           LEFT JOIN vaults v ON v.id = a.vault_id
+           LEFT JOIN categories c ON c.id = a.category_id
+          WHERE a.id = {asset_id}"
+    )
+    .select()
+    .await?;
+    rows.first().map(asset_from_row).transpose()
 }
 
-/// Loads a single vault by ID.
+/// Whether an asset points at this file.
+pub async fn is_file_registered(file_path: &str) -> laravel::Result<bool> {
+    let rows = db::query!("SELECT id FROM assets WHERE file_path = {file_path} LIMIT 1")
+        .select()
+        .await?;
+    Ok(!rows.is_empty())
+}
+
+/// Loads a single vault by ID, equal to its entry in [`load_snapshot`].
 pub async fn find_vault(vault_id: i64) -> laravel::Result<Option<VaultFolder>> {
-    let snap = load_snapshot().await?;
-    Ok(snap.vaults.into_iter().find(|v| v.id == vault_id))
+    let rows = db::query!(
+        "SELECT id, name, folder_path, description, cover_image_path, created_at, updated_at
+           FROM vaults
+          WHERE id = {vault_id}"
+    )
+    .select()
+    .await?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    let asset_rows =
+        db::query!("SELECT file_path, size_bytes FROM assets WHERE vault_id = {vault_id}")
+            .select()
+            .await?;
+    let mut sizes = Vec::with_capacity(asset_rows.len());
+    for asset_row in asset_rows {
+        let file_path: String = asset_row.try_get("file_path")?;
+        sizes.push(live_file_size(&file_path, asset_row.try_get("size_bytes")?));
+    }
+    vault_from_row(row, &sizes).map(Some)
 }
 
 /// Resolves the destination playlist for uploads: uses `requested_vault_id` when provided and valid,
@@ -1902,6 +2581,18 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
     }
     crate::telemetry::set_enabled(prefs.error_reports);
     Ok(())
+}
+
+/// Changes some preferences and saves them. Every key is written back, so preferences that could not
+/// be read are an error: starting from the defaults would erase the user's own.
+///
+/// # Errors
+/// Returns an error when the preferences cannot be read or saved.
+pub async fn update_prefs(change: impl FnOnce(&mut AppPrefs)) -> laravel::Result<AppPrefs> {
+    let mut prefs = load_prefs().await?;
+    change(&mut prefs);
+    save_prefs(&prefs).await?;
+    Ok(prefs)
 }
 
 /// Marks the initial open-source onboarding setup as completed.
@@ -2298,6 +2989,179 @@ pub async fn verify_user_totp_or_backup(username: &str, raw_code: &str) -> larav
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::*;
+
+    const WRITABLE: bool = true;
+    const READ_ONLY: bool = false;
+
+    /// An executable in `app`, a user folder in `user`, and the given existing paths.
+    fn choose(portable_allowed: bool, exe_dir_writable: bool, existing: &[&str]) -> PathBuf {
+        choose_db_path(
+            DbCandidates {
+                exe_dir: Some("app".into()),
+                user_data_dir: Some("user".into()),
+                portable_allowed,
+                ..DbCandidates::default()
+            },
+            |path| existing.iter().any(|known| path == Path::new(known)),
+            |_| exe_dir_writable,
+        )
+    }
+
+    #[test]
+    fn an_existing_library_is_always_found() {
+        let (beside, shared, user) = (
+            "app/doclip.sqlite",
+            "app/shared/doclip.sqlite",
+            "user/doclip.sqlite",
+        );
+        for portable_allowed in [true, false] {
+            for writable in [WRITABLE, READ_ONLY] {
+                for (existing, expected) in [
+                    (vec![beside], beside),
+                    (vec![shared, "app/shared"], shared),
+                    // An empty `shared` folder must not hide the library next to it.
+                    (vec![beside, "app/shared"], beside),
+                    (vec![beside, shared, "app/shared"], shared),
+                    (vec![user], user),
+                    (vec![user, "app/shared"], user),
+                    (vec![beside, user], beside),
+                ] {
+                    assert_eq!(
+                        choose(portable_allowed, writable, &existing),
+                        Path::new(expected),
+                        "portable {portable_allowed}, writable {writable}, existing {existing:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_library_is_portable_only_on_windows_in_a_writable_folder() {
+        let in_user_dir = Path::new("user/doclip.sqlite");
+
+        assert_eq!(choose(true, WRITABLE, &[]), Path::new("app/doclip.sqlite"));
+        assert_eq!(
+            choose(true, WRITABLE, &["app/shared"]),
+            Path::new("app/shared/doclip.sqlite")
+        );
+        assert_eq!(choose(true, READ_ONLY, &[]), in_user_dir);
+        assert_eq!(choose(false, WRITABLE, &[]), in_user_dir);
+        assert_eq!(choose(false, READ_ONLY, &[]), in_user_dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_files_folder_is_recognised_in_any_case() {
+        let program_files = [
+            PathBuf::from(r"C:\Program Files"),
+            PathBuf::from(r"C:\Program Files (x86)"),
+        ];
+        for (exe_dir, expected) in [
+            (r"C:\Program Files\DoClip", true),
+            (r"c:\program files (x86)\DoClip", true),
+            (r"C:\Program Files Portable\DoClip", false),
+            (r"C:\Users\ana\AppData\Local\Programs\DoClip", false),
+        ] {
+            assert_eq!(
+                is_in_program_files(Path::new(exe_dir), &program_files),
+                expected,
+                "{exe_dir}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stored_root_is_the_folder_without_the_vault_name() {
+        let folder = Path::new("lib").join("exports").join("games").join("gta6");
+        let folder = folder.to_string_lossy();
+        let exports = Path::new("lib").join("exports");
+
+        assert_eq!(stored_exports_root(&folder, "games/gta6"), Some(exports));
+        assert_eq!(stored_exports_root(&folder, "games/other"), None);
+        assert_eq!(stored_exports_root("games", "games/gta6"), None);
+    }
+
+    #[test]
+    fn explicit_choices_win_over_existing_libraries() {
+        let candidates = |from_env: Option<&str>| DbCandidates {
+            from_env: from_env.map(PathBuf::from),
+            project_root: Some("checkout".into()),
+            exe_dir: Some("app".into()),
+            user_data_dir: Some("user".into()),
+            portable_allowed: true,
+        };
+
+        assert_eq!(
+            choose_db_path(candidates(Some("mine/other.sqlite")), |_| true, |_| true),
+            Path::new("mine/other.sqlite")
+        );
+        assert_eq!(
+            choose_db_path(candidates(None), |_| true, |_| true),
+            Path::new("checkout/shared/doclip.sqlite")
+        );
+    }
+
+    #[test]
+    fn without_a_user_folder_the_library_stays_beside_the_executable() {
+        let candidates = DbCandidates {
+            exe_dir: Some("app".into()),
+            ..DbCandidates::default()
+        };
+
+        assert_eq!(
+            choose_db_path(candidates, |_| false, |_| false),
+            Path::new("app/doclip.sqlite")
+        );
+        assert_eq!(
+            choose_db_path(DbCandidates::default(), |_| false, |_| false),
+            Path::new("doclip.sqlite")
+        );
+    }
+
+    #[test]
+    fn a_library_in_a_read_only_folder_is_named_and_not_replaced() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join(DB_FILE_NAME);
+        assert_eq!(ensure_library_is_writable(&db_path, |_| false), Ok(()));
+        std::fs::write(&db_path, b"library").expect("write library");
+
+        let err = ensure_library_is_writable(&db_path, |_| false).expect_err("read-only");
+
+        assert!(err.contains(&db_path.display().to_string()), "{err}");
+        assert_eq!(
+            ensure_library_is_writable(&db_path, is_writable_dir),
+            Ok(())
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).expect("read dir").count(), 1);
+    }
+
+    #[test]
+    fn a_folder_that_does_not_exist_is_not_writable() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert!(is_writable_dir(dir.path()));
+        assert!(!is_writable_dir(&dir.path().join("missing")));
+    }
+
+    #[test]
+    fn a_checkout_keeps_its_library_in_shared() {
+        if std::env::var_os("DATABASE_URL").is_some() {
+            return;
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the crate is inside the checkout");
+
+        assert_eq!(
+            resolve_default_db_path(),
+            root.join("shared").join(DB_FILE_NAME)
+        );
+    }
 }
 
 #[cfg(all(test, windows))]

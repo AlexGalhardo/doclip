@@ -6,12 +6,26 @@ use std::process::ExitCode;
 use app::services::backend::DesktopBackend;
 use app::services::self_update;
 use app::services::updater::{self, UpdateCheckResult};
-use app::store::resolve_default_db_path;
+use app::store::resolve_usable_db_path;
 use app::telemetry::{self, ErrorReport, ProcessTransport, ReportTarget, Reporter};
 use app::ui::assets::AppAssets;
 use app::ui::login::DesktopRoot;
 use gpui_kit::component::Root;
 use gpui_kit::{AppContext as _, Bounds, TaskExt as _, WindowBounds, WindowOptions, px, size};
+
+/// Release builds have no console on Windows, so without a dialog the app would just not open. An MCP
+/// client reads stderr instead, and nobody may be there to close a window.
+fn fail_startup(message: &str, mcp_stdio: bool) -> ExitCode {
+    eprintln!("DoClip could not start: {message}");
+    if !mcp_stdio {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("DoClip could not start")
+            .set_description(message)
+            .show();
+    }
+    ExitCode::FAILURE
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,20 +64,26 @@ fn main() -> ExitCode {
         i += 1;
     }
 
-    let db_path = db_override.clone().unwrap_or_else(resolve_default_db_path);
+    let db_path = match db_override.clone().map_or_else(resolve_usable_db_path, Ok) {
+        Ok(path) => path,
+        Err(err) => return fail_startup(&err, mcp_stdio),
+    };
     let state_dir = telemetry::state_dir_for(&db_path);
     telemetry::install(Reporter::new(
         state_dir.clone(),
         ReportTarget::Desktop,
         Box::new(ProcessTransport),
     ));
+    let library_path = db_path.clone();
     let backend = match DesktopBackend::boot(db_path) {
         Ok(b) => b,
         Err(err) => {
             let report = ErrorReport::new(ReportTarget::Desktop, "database", &err);
             telemetry::store_pending_crash(&state_dir, &report);
-            eprintln!("Erro ao inicializar DoClip Desktop: {err}");
-            return ExitCode::FAILURE;
+            return fail_startup(
+                &format!("{err}\n\nLibrary: {}", library_path.display()),
+                mcp_stdio,
+            );
         }
     };
 
@@ -77,6 +97,10 @@ fn main() -> ExitCode {
     }
 
     self_update::cleanup_in_background();
+    std::thread::spawn({
+        let backend = backend.clone();
+        move || backend.remove_stale_compressions()
+    });
 
     if !no_auto_upgrade
         && auto_upgrade
