@@ -1154,6 +1154,11 @@ impl Drop for McpHttpServer {
 }
 
 fn handle_http_connection(mut stream: TcpStream, backend: &DesktopBackend) {
+    // On Windows an accepted socket inherits the listener's non-blocking mode, which cancels the
+    // read timeout and fails every request whose body arrives after the headers.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
