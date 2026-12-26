@@ -108,13 +108,13 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "delete_vault",
-            description: "Delete a playlist/folder, optionally transferring all items to another playlist first.",
+            description: "Delete a playlist/folder, optionally transferring all items to another playlist first. A folder that still has subfolders is refused: delete them first.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "vault_id": { "type": "integer", "description": "Playlist/Vault ID to delete" },
                     "transfer_to_vault_id": { "type": "integer", "description": "Optional destination Vault ID to move items into before deleting" },
-                    "remove_disk_files": { "type": "boolean", "default": false, "description": "Also delete the folder from disk with every file and subfolder in it (defaults to false for safety, requires confirm: true)" },
+                    "remove_disk_files": { "type": "boolean", "default": false, "description": "Also delete the folder from disk with every file in it (defaults to false for safety, requires confirm: true)" },
                     "confirm": { "type": "boolean", "description": "Must be true to confirm permanent deletion when remove_disk_files is true" }
                 },
                 "required": ["vault_id"]
@@ -775,7 +775,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             let remove_disk = opt_bool(args, "remove_disk_files")?.unwrap_or(false);
             if remove_disk && !opt_bool(args, "confirm")?.unwrap_or(false) {
                 return Err(
-                    "Deletion blocked: pass confirm: true to permanently delete the playlist folder from disk, subfolders included."
+                    "Deletion blocked: pass confirm: true to permanently delete the playlist folder from disk."
                         .into(),
                 );
             }
