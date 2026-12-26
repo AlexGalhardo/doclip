@@ -303,3 +303,10 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+      - name: Test the Java helper that reads zip permissions
+        if: hashFiles('mobile/android/tests/ZipModesTest.java') != ''
+        working-directory: mobile/android
+        run: |
+          out=$(mktemp -d)
+          javac -d "$out" java/com/alexgalhardo/doclip/ZipModes.java tests/ZipModesTest.java
+          java -cp "$out" com.alexgalhardo.doclip.ZipModesTest
