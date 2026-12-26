@@ -7,7 +7,8 @@ use laravel::testing::MakesConsoleRequests as _;
 
 use crate::domain::{
     AppPrefs, Category, CropRect, DownloadFormat, HistoryEntry, MediaAsset, MediaPlatform,
-    TrimRange, UserAccount, VaultFolder, VaultSnapshot, validate_duration,
+    TrimRange, UserAccount, VaultFolder, VaultSnapshot, detect_upload_format, validate_duration,
+    vault_media_subdir,
 };
 use crate::media::{
     self, DownloadRequest, EditRequest, MediaProbe, MediaTools, RemoteProbe, Split60Request,
@@ -928,16 +929,44 @@ impl DesktopBackend {
                 }))
                 .map_err(|err| err.to_string())?;
 
+        let typed_name = custom_name.map(str::trim).filter(|name| !name.is_empty());
+        let ext = detect_upload_format(source_path)?.extension();
+        let target_dir = vault_media_subdir(Path::new(&vault.folder_path), ext);
+        let wanted = media::import_stem(typed_name, source_path);
+        // A name the user typed is not changed behind their back, one taken from the file may be.
+        let name =
+            if typed_name.is_some() {
+                let name = self
+                    .rt
+                    .block_on(
+                        self.app
+                            .scope(async || store::assert_unique_asset_name(&wanted, None).await),
+                    )
+                    .map_err(|err| err.to_string())?;
+                if target_dir.join(format!("{name}.{ext}")).exists() {
+                    return Err(format!(
+                        "File '{name}.{ext}' already exists. Choose a unique name."
+                    ));
+                }
+                name
+            } else {
+                self.rt
+                    .block_on(self.app.scope(async || {
+                        store::first_free_asset_name(&wanted, &target_dir, ext).await
+                    }))
+                    .map_err(|err| err.to_string())?
+            };
+
         let tools = self.discover_tools();
         let processed = telemetry::watch_media(
             "upload",
             &tools,
-            &[custom_name.unwrap_or_default(), file_stem(source_path)],
+            &[&name, file_stem(source_path)],
             &[],
             media::import_local_media_to_vault(
                 &tools,
                 source_path,
-                custom_name,
+                Some(&name),
                 Path::new(&vault.folder_path),
                 &self.thumb_dir,
             ),

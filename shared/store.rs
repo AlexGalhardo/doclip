@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
@@ -584,6 +584,39 @@ pub async fn assert_unique_asset_name(
         )));
     }
     Ok(clean)
+}
+
+/// Returns `stem`, or `stem_2`, `stem_3`, ... when it is taken in the library or by a file in `dir`.
+///
+/// # Errors
+/// Returns an error when `stem` is not a valid asset name or the library cannot be read.
+pub async fn first_free_asset_name(stem: &str, dir: &Path, ext: &str) -> laravel::Result<String> {
+    let stem = validate_asset_name(stem).map_err(laravel::Error::msg)?;
+    let rows = db::query!("SELECT title, file_name FROM assets")
+        .select()
+        .await?;
+    let mut taken = HashSet::with_capacity(rows.len());
+    for row in rows {
+        let title: String = row.try_get("title")?;
+        let file_name: String = row.try_get("file_name")?;
+        taken.insert(title.to_ascii_lowercase());
+        if let Some(file_stem) = Path::new(&file_name).file_stem() {
+            taken.insert(file_stem.to_string_lossy().to_ascii_lowercase());
+        }
+    }
+    let is_free = |name: &str| {
+        !taken.contains(&name.to_ascii_lowercase()) && !dir.join(format!("{name}.{ext}")).exists()
+    };
+
+    let mut candidate = stem.clone();
+    let mut n = 2u32;
+    while !is_free(&candidate) {
+        let suffix = format!("_{n}");
+        let keep = crate::domain::MAX_ASSET_NAME_LEN - suffix.len();
+        candidate = stem.chars().take(keep).chain(suffix.chars()).collect();
+        n += 1;
+    }
+    Ok(candidate)
 }
 
 /// Checks every name with [`assert_unique_asset_name`], for operations that create several assets.

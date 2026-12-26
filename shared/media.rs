@@ -1665,6 +1665,25 @@ pub fn compress_media_in_place(
     })
 }
 
+/// Name an import gets from what the user typed, or from the source file when nothing was typed.
+/// Unlike other operations it repairs a name that is too short or too long instead of refusing it.
+#[must_use]
+pub fn import_stem(custom_name: Option<&str>, source_path: &Path) -> String {
+    let raw_name = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| source_path.file_stem().and_then(|s| s.to_str()))
+        .unwrap_or("uploaded_clip");
+    validate_asset_name(raw_name).unwrap_or_else(|_| {
+        let fallback = sanitize_filename(raw_name, "clip");
+        if fallback.chars().count() < 4 {
+            format!("clip_{fallback}")
+        } else {
+            fallback
+        }
+    })
+}
+
 /// Imports a local video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`, ...) or audio
 /// (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, ...) into a Vault folder, enforcing the 2-hour
 /// ceiling and automatically compressing it into compact `.mp4` or `.mp3` format.
@@ -1687,20 +1706,7 @@ pub fn import_local_media_to_vault(
         validate_duration(src_probe.duration_secs)?;
     }
 
-    let raw_name = custom_name
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .or_else(|| source_path.file_stem().and_then(|s| s.to_str()))
-        .unwrap_or("uploaded_clip");
-    let stem = validate_asset_name(raw_name).unwrap_or_else(|_| {
-        let fallback = sanitize_filename(raw_name, "clip");
-        if fallback.chars().count() < 4 {
-            format!("clip_{fallback}")
-        } else {
-            fallback
-        }
-    });
-
+    let stem = import_stem(custom_name, source_path);
     let target_dir = crate::domain::vault_media_subdir(output_dir, format.extension());
     std::fs::create_dir_all(&target_dir)
         .map_err(|err| format!("Failed to prepare playlist folder: {err}"))?;
