@@ -274,3 +274,28 @@ fn renaming_a_clip_keeps_its_category_unless_asked_to_clear_it() {
     }));
     assert_eq!(cleared.category_id, None);
 }
+
+#[test]
+fn deleting_a_playlist_from_disk_needs_confirmation() {
+    let lib = library();
+    let folder = Path::new(&lib.source.folder_path);
+    let delete = |confirm: Value| {
+        call(
+            &lib.backend,
+            "delete_vault",
+            json!({ "vault_id": lib.source.id, "remove_disk_files": true, "confirm": confirm }),
+        )
+    };
+
+    for refused in [Value::Null, json!(false), json!("true")] {
+        assert!(
+            delete(refused)
+                .expect_err("not confirmed")
+                .contains("confirm")
+        );
+        assert!(folder.is_dir());
+        assert_eq!(clip(&lib.backend, lib.clip_id).vault_id, lib.source.id);
+    }
+    delete(json!(true)).expect("confirmed deletion");
+    assert!(!folder.exists());
+}
