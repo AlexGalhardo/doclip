@@ -1724,12 +1724,9 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let next = !ui.get_dark_mode();
             ui.set_dark_mode(next);
-            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
+            save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
                 prefs.theme = if next { "dark" } else { "light" }.into();
             });
-            if saved.is_none() {
-                return;
-            }
         });
     }
     {

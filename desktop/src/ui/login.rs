@@ -111,7 +111,7 @@ impl DesktopRoot {
     }
 
     fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match &self.state {
+        match &mut self.state {
             RootState::App { app, .. } => {
                 app.update(cx, |app, cx| {
                     app.toggle_fullscreen(window, cx);
