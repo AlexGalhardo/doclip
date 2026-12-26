@@ -59,8 +59,10 @@ Drag directly on the video to reframe for vertical Reels or square posts, pick s
 Turn longer videos into numbered 60-second parts automatically, and access the same simple workflow on your Android phone.
 
 <p align="center">
-  <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip 60-second Reels splitter and Android app" width="100%">
+  <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip splitting a video into numbered 60-second Reels parts" width="100%">
 </p>
+
+<p align="center"><sub>Screenshots use open movies by <a href="https://studio.blender.org/films/">Blender Studio</a>, licensed under CC BY.</sub></p>
 
 ## Works with your AI assistant
 
