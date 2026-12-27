@@ -3999,6 +3999,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.nav.changelog") => "Changelog",
         (Lang::Pt, "ui.nav.changelog") => "Changelog",
         (Lang::Es, "ui.nav.changelog") => "Changelog",
+        (Lang::En, "ui.nav.learn") => "Learn",
+        (Lang::Pt, "ui.nav.learn") => "Learn",
+        (Lang::Es, "ui.nav.learn") => "Learn",
         (Lang::En, "ui.sub.changelog") => "Every release and what changed in DoClip.",
         (Lang::Pt, "ui.sub.changelog") => "Todas as versões e o que mudou no DoClip.",
         (Lang::Es, "ui.sub.changelog") => "Todas las versiones y lo que cambió en DoClip.",
@@ -4045,6 +4048,7 @@ mod tests {
         for key in [
             "ui.nav.download",
             "ui.nav.assistants",
+            "ui.nav.learn",
             "ui.sub.download",
             "ui.sidebar.collapse",
             "ui.sidebar.expand",
