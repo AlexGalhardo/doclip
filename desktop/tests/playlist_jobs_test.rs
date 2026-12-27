@@ -646,10 +646,11 @@ fn the_end_of_the_assistant_stops_the_job_without_half_files() {
         "download_playlist",
         json!({ "url": playlist, "parallel": 1 }),
     );
-    // Asked while the downloader runs: it must not take these bytes.
+    // Keep asking while the downloader looks at its input: it must neither see nor take these bytes.
     let deadline = Instant::now() + Duration::from_secs(60);
-    while ask("get_download_job", json!({}))["current"] == json!([]) {
+    while site.log("stdin.log").is_empty() {
         assert!(Instant::now() < deadline, "no download started");
+        ask("get_download_job", json!({}));
         std::thread::sleep(Duration::from_millis(20));
     }
 

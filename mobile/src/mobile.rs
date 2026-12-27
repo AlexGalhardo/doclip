@@ -3261,7 +3261,13 @@ pub(crate) fn handle_media_job_finished(
                 size_bytes: val["local_size_bytes"].as_u64().unwrap_or(0),
                 thumbnail_path: String::new(),
             };
-            let created = ctrl_rc.borrow().backend.create_asset(&rec);
+            // The engine writes the MP3 already compressed, unless the site served one as it is.
+            let compressed = rec.format == "mp3"
+                && !crate::media::is_oversized_mp3(rec.size_bytes, rec.duration_secs);
+            let created = ctrl_rc
+                .borrow()
+                .backend
+                .create_asset_with_compressed(&rec, compressed);
             if let Err(err) = created {
                 // The name may have been taken meanwhile by an item that lives at this very path.
                 let in_library = ctrl_rc
