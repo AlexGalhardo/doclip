@@ -9,12 +9,13 @@ Proposal of 2026-12-26 for every screen of DoClip, made with the FigCraft MCP (0
 - **Dialogs (desktop, web):** centred and sized to their content (`09-editar-playlist`).
 - **Settings:** "Language" without "(i18n)", language names without "(Default)", theme hint pointing to the foot of the sidebar, and change password + backup codes rows.
 - **Assistants (desktop):** includes the plan 031 channel playlist request ("Download every playlist of this channel as MP3") and full-height columns with the collapsed tools reference.
+- **Library rail & Artist/Playlist organization (`01-biblioteca`, `09b-nova-playlist`, updated for v0.18.1):** **Categories** now sit at the top of the Library left rail above **Playlists** for immediate filtering without scrolling; nested playlists render inside collapsible **Artist / parent folder** accordions with aggregated counts; and the **New playlist** dialog (`09b-nova-playlist`) offers a two-mode switch (**Artist / folder** vs. **Playlist inside artist**) plus quick creation inside an artist from its `...` menu.
 - **Android:** single Download tab, Edit without framing buttons, vertical 60-second parts list, Settings behind the gear, floating video window on Library, and the native full-screen player (`PlayerDialog`) as built.
 
 | Path | Content |
 | :--- | :--- |
 | `00-design-system.png` | Colours, text, components, states, icons, words and measures |
-| `desktop-2560x1080/` | The 14 desktop and web screens, contact sheet, and the editable `.figcraft` with every frame, Android included |
+| `desktop-2560x1080/` | The 15 desktop and web screens, contact sheet, and the editable `.figcraft` with every frame, Android included |
 | `android-412x915/` | The 11 Android screens and contact sheet |
 | `tema-claro/` | Light theme samples (desktop and Android, including sign-in) |
 | `monitors/` | The desktop/web screens in JPG, contact sheets, and an editable `.figcraft` for each size, on the ten most used desktop sizes (StatCounter, November 2026), plus 3440x1440 and 3840x2160 |

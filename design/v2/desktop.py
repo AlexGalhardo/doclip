@@ -92,7 +92,7 @@ def chrome(v: View, active: str, title: str | None = None, sub: str | None = Non
     for i, (label, icon) in enumerate(foot_items):
         item(v.h - 330 + i * 50, label, icon)
     out += [hr(12, v.h - 76, v.side - 24), R(20, v.h - 56, 36, 36, "raised", 18), M(20, v.h - 38, "D", 16, "text", 1, 36, "center"),
-            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.17.2", 13, "dim", 0, v.side - 114),
+            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.18.1", 13, "dim", 0, v.side - 114),
             I(v.side - 40, v.h - 49, "log-out", 20, "muted")]
     if title:
         out.append(T(v.x, 20, title, 27, "text", 2))
@@ -117,27 +117,69 @@ def link_bar(v: View) -> list[Node]:
 
 
 def lists_panel(v: View, x: float, w: float) -> list[Node]:
+    """Left rail: Categories on top for instant filtering, Playlists accordion underneath."""
     y, h = v.top, v.bottom - v.top
-    out = [panel(x, y, w, h), M(x + 18, y + 28, "Playlists", 17, "text", 1), *iconbtn(x + w - 48, y + 8, "plus", 40)]
-    y += 52
-    rows = [("Todas", 16, "747 MB")] + LISTS
-    for i, (name, count, size) in enumerate(rows):
-        if i == 0:
-            out += [R(x + 8, y, w - 16, 54, "soft", 6), handle(x + 8, y + 10, 34), R(x + 20, y + 7, 40, 40, "raised", 5),
-                    I(x + 30, y + 17, "layout-grid", 20, "acc")]
-        else:
-            out.append(R(x + 20, y + 7, 40, 40, "raised", 5, img=f"cover_{name}.jpg"))
-        out += [T(x + 74, y + 7, name, 16, "text", 1, w - 92), T(x + 74, y + 29, f"{count} clipes · {size}", 14, "muted", 0, w - 88)]
-        y += 56
     foot = 104
-    y += 10
-    out += [hr(x + 18, y, w - 36), M(x + 18, y + 26, "Categorias", 17, "text", 1), *iconbtn(x + w - 48, y + 6, "plus", 40)]
+    limit = v.bottom - foot
+    out = [panel(x, y, w, h), M(x + 18, y + 28, "Categorias", 17, "text", 1), *iconbtn(x + w - 48, y + 8, "plus", 40)]
     y += 48
-    room = int((v.bottom - foot - y) // 36)
-    for name, count, color in CATS[: max(0, room)]:
-        out += [R(x + 20, y + 12, 11, 11, color, 6), M(x + 44, y + 18, name.capitalize(), 16, "text", 0, w - 100),
-                M(x + 18, y + 18, str(count), 15, "muted", 0, w - 36, "right")]
-        y += 36
+    # Keep Categories compact at the top so Playlists + accordion remain visible below even on 720p/768p.
+    cat_slots = 4 if v.h < 960 else len(CATS)
+    for name, count, color in CATS[:cat_slots]:
+        if y + 34 > limit - 220:
+            break
+        out += [R(x + 20, y + 11, 11, 11, color, 6), M(x + 44, y + 17, name.capitalize(), 16, "text", 0, w - 100),
+                M(x + 18, y + 17, str(count), 15, "muted", 0, w - 36, "right")]
+        y += 34
+    y += 8
+    out += [hr(x + 18, y, w - 36), M(x + 18, y + 26, "Playlists", 17, "text", 1), *iconbtn(x + w - 48, y + 6, "plus", 40)]
+    y += 50
+
+    # All clips row (active)
+    if y + 54 <= limit:
+        out += [R(x + 8, y, w - 16, 54, "soft", 6), handle(x + 8, y + 10, 34), R(x + 20, y + 7, 40, 40, "raised", 5),
+                I(x + 30, y + 17, "layout-grid", 20, "acc"),
+                T(x + 74, y + 7, "Todas", 16, "text", 1, w - 92), T(x + 74, y + 29, "16 clipes · 747 MB", 14, "muted", 0, w - 88)]
+        y += 56
+
+    # Expanded artist folder (`studio_nova`) with nested child playlists in accordion
+    if y + 54 <= limit:
+        out += [I(x + 14, y + 19, "chevron-down", 16, "muted"),
+                R(x + 34, y + 9, 36, 36, "raised", 5, img="cover_cinematic.jpg"),
+                T(x + 80, y + 7, "studio_nova", 16, "text", 1, w - 98),
+                T(x + 80, y + 29, "2 playlists · 6 · 529 MB", 13, "muted", 0, w - 94)]
+        y += 56
+        children = [("cinematic", 4, "424 MB"), ("fashion", 2, "105 MB")]
+        child_start = y
+        shown_children = 0
+        for cname, ccount, csize in children:
+            if y + 46 > limit:
+                break
+            out += [R(x + 42, y + 7, 30, 30, "raised", 5, img=f"cover_{cname}.jpg"),
+                    T(x + 82, y + 4, cname, 15, "text", 1, w - 100),
+                    T(x + 82, y + 24, f"{ccount} clipes · {csize}", 13, "muted", 0, w - 96)]
+            y += 46
+            shown_children += 1
+        if shown_children:
+            out.append(R(x + 26, child_start + 2, 1, y - child_start - 6, "line", 0))
+
+    # Collapsed artist folder (`sound_lab`)
+    if y + 54 <= limit:
+        out += [I(x + 14, y + 19, "chevron-right", 16, "muted"),
+                R(x + 34, y + 9, 36, 36, "raised", 5, img="cover_music.jpg"),
+                T(x + 80, y + 7, "sound_lab", 16, "text", 1, w - 98),
+                T(x + 80, y + 29, "2 playlists · 5 · 115 MB", 13, "muted", 0, w - 94)]
+        y += 56
+
+    # Standalone playlists
+    for name, count, size in [("sports", 3, "60 MB"), ("food", 2, "43 MB")]:
+        if y + 54 > limit:
+            break
+        out += [R(x + 20, y + 7, 40, 40, "raised", 5, img=f"cover_{name}.jpg"),
+                T(x + 74, y + 7, name, 16, "text", 1, w - 92),
+                T(x + 74, y + 29, f"{count} clipes · {size}", 14, "muted", 0, w - 88)]
+        y += 56
+
     fy = v.bottom - foot
     out += [hr(x + 18, fy, w - 36), T(x + 18, fy + 14, "Libere espaço em 2 clipes", 14, "muted", 0, w - 36),
             *B(x + 18, fy + 42, "Comprimir", "hard-drive", h=42, size=16, w=w - 36)]
@@ -661,7 +703,7 @@ def settings(v: View) -> list[Node]:
 
     def extras(px: float, py: float) -> float:
         rows = [("Pasta dos clipes", "C:\\DoClip\\exports", "Abrir"), ("Ferramentas de vídeo", "yt-dlp e FFmpeg encontrados e atualizados", "Verificar"),
-                ("Atualizações automáticas", "Versão 0.17.2, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
+                ("Atualizações automáticas", "Versão 0.18.1, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
         shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 <= v.bottom + 2]
         if not shown:
             return py
@@ -699,7 +741,7 @@ def _auth_shell(v: View, title: str, note: str | None, body_h: float) -> tuple[l
         out.append(T(x, y + 108, note, 15, "muted", 0, fw, "center"))
     theme_label, theme_icon = ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")
     out += B(x, fy, theme_label, theme_icon, "quiet", 40, 15)
-    out.append(M(x, fy + 20, "DoClip 0.17.2", 14, "dim", 0, fw, "right"))
+    out.append(M(x, fy + 20, "DoClip 0.18.1", 14, "dim", 0, fw, "right"))
     return out, x, y + head_h + 12, fw
 
 
@@ -778,6 +820,23 @@ def dialog(v: View) -> list[Node]:
     return out
 
 
+def new_playlist_dialog(v: View) -> list[Node]:
+    """Create either a top-level Artist / parent folder or a Playlist inside an Artist."""
+    out = library(v)
+    w, h = 540, 480
+    x, y = (v.w - w) / 2, (v.h - h) / 2
+    ix, iw = x + 28, w - 56
+    out += [R(0, 0, v.w, v.h, "scrim", 0), R(x, y, w, h, "card", 10, "line"),
+            M(ix, y + 40, "Nova playlist", 23, "text", 2), *iconbtn(x + w - 64, y + 18, "x", 44)]
+    out += segmented(ix, y + 76, ["Artista / pasta", "Playlist no artista"], 1, 46, 15, iw)[0]
+    out += field(ix, y + 140, iw, "Artista / pasta pai", "studio_nova", select=True)
+    out += field(ix, y + 236, iw, "Nome", "ambient_vol_2", hint="Letras minúsculas, números e _")
+    out.append(hr(x, y + h - 84, w))
+    sw = button(0, 0, "Criar playlist", None, "primary", 50)[1] + 24
+    out += B(ix + iw - sw, y + h - 66, "Criar playlist", None, "primary", 50, 17, sw) + B(ix + iw - sw - 130, y + h - 66, "Cancelar", None, "quiet", 50, 17, 118)
+    return out
+
+
 SCREENS = [
     ("01-biblioteca", library),
     ("02-baixar-vazio", download_empty),
@@ -793,5 +852,6 @@ SCREENS = [
     ("08-recuperar", recover),
     ("08-codigos", backup_codes),
     ("09-editar-playlist", dialog),
+    ("09b-nova-playlist", new_playlist_dialog),
 ]
 __all__ = ["C", "SCREENS", "View", "fit"]
