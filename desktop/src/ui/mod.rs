@@ -959,15 +959,22 @@ impl DoClipApp {
     }
 
     pub fn open_create_vault_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_create_vault_in_parent_modal(None, window, cx);
+    }
+
+    pub fn open_create_vault_in_parent_modal(
+        &mut self,
+        parent_vault_id: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         for input in [
             &self.modal_inputs.vault_name_input,
             &self.modal_inputs.vault_desc_input,
         ] {
             input.update(cx, |s, cx| s.set_value("", window, cx));
         }
-        self.active_modal = Some(ActiveModal::NewPlaylist {
-            parent_vault_id: None,
-        });
+        self.active_modal = Some(ActiveModal::NewPlaylist { parent_vault_id });
         cx.notify();
     }
 

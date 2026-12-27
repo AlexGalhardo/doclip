@@ -1,5 +1,6 @@
 //! The Library: the link bar, playlists and categories, the clip list and the chosen clip.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -16,7 +17,8 @@ use gpui_kit::*;
 use crate::design::text;
 use crate::domain::{
     CATEGORY_COLOR_PALETTE, Category, DownloadFormat, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS,
-    VaultFolder, VaultSnapshot, vault_folder_to_category_name,
+    VaultFolder, VaultSnapshot, group_vaults, vault_depth, vault_folder_to_category_name,
+    vault_leaf_name, vault_parent_name, vault_scope_ids,
 };
 use crate::i18n::{Lang, tr};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
@@ -71,6 +73,8 @@ pub struct LibraryUiState {
     pub selected_vault_id: Option<i64>,
     pub selected_category_id: Option<i64>,
     pub format_filter: FormatFilter,
+    /// Parent/artist vault IDs currently expanded in the playlist accordion.
+    pub expanded_parents: HashSet<i64>,
     menu_open: Option<MenuOwner>,
     scroll: UniformListScrollHandle,
     _link_sub: Subscription,
@@ -93,6 +97,7 @@ impl LibraryUiState {
             selected_vault_id: None,
             selected_category_id: None,
             format_filter: FormatFilter::All,
+            expanded_parents: HashSet::new(),
             menu_open: None,
             scroll: UniformListScrollHandle::new(),
             _link_sub,
@@ -109,6 +114,8 @@ impl LibraryUiState {
             self.selected_category_id,
             snapshot.categories.iter().map(|c| c.id),
         );
+        self.expanded_parents
+            .retain(|id| snapshot.vaults.iter().any(|v| v.id == *id));
     }
 }
 
@@ -133,17 +140,19 @@ pub(super) fn kind_icon(asset: &MediaAsset) -> LucideIcon {
 /// Indexes of the clips the list shows, in library order.
 fn listed_clips(
     assets: &[MediaAsset],
+    vaults: &[VaultFolder],
     vault: Option<i64>,
     category: Option<i64>,
     format: FormatFilter,
     query: &str,
 ) -> Vec<usize> {
     let query = query.trim().to_lowercase();
+    let scope = vault.map(|id| vault_scope_ids(vaults, id));
     assets
         .iter()
         .enumerate()
         .filter(|(_, a)| {
-            vault.is_none_or(|id| a.vault_id == id)
+            scope.as_ref().is_none_or(|ids| ids.contains(&a.vault_id))
                 && category.is_none_or(|id| a.category_id == Some(id))
                 && format.admits(a)
                 && (query.is_empty()
@@ -261,6 +270,7 @@ impl DoClipApp {
         let ui = &self.library_ui;
         listed_clips(
             &self.snapshot.assets,
+            &self.snapshot.vaults,
             ui.selected_vault_id,
             ui.selected_category_id,
             ui.format_filter,
@@ -285,7 +295,21 @@ impl DoClipApp {
     fn choose_playlist(&mut self, vault: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         self.library_ui.selected_vault_id = vault;
         self.library_ui.selected_category_id = None;
+        if let Some(vid) = vault
+            && let Some(chosen) = self.snapshot.vaults.iter().find(|v| v.id == vid)
+            && let Some(parent_name) = vault_parent_name(&chosen.name)
+            && let Some(parent) = self.snapshot.vaults.iter().find(|v| v.name == parent_name)
+        {
+            self.library_ui.expanded_parents.insert(parent.id);
+        }
         self.sync_library_preview(window, cx);
+        cx.notify();
+    }
+
+    fn toggle_parent_expanded(&mut self, parent_id: i64, cx: &mut Context<Self>) {
+        if !self.library_ui.expanded_parents.remove(&parent_id) {
+            self.library_ui.expanded_parents.insert(parent_id);
+        }
         cx.notify();
     }
 
@@ -295,14 +319,16 @@ impl DoClipApp {
         } else {
             self.library_ui.selected_category_id = Some(id);
             // A playlist with nothing in this category would show an empty list.
-            if let Some(vid) = self.library_ui.selected_vault_id
-                && !self
+            if let Some(vid) = self.library_ui.selected_vault_id {
+                let scope = vault_scope_ids(&self.snapshot.vaults, vid);
+                if !self
                     .snapshot
                     .assets
                     .iter()
-                    .any(|a| a.vault_id == vid && a.category_id == Some(id))
-            {
-                self.library_ui.selected_vault_id = None;
+                    .any(|a| scope.contains(&a.vault_id) && a.category_id == Some(id))
+                {
+                    self.library_ui.selected_vault_id = None;
+                }
             }
         }
         self.sync_library_preview(window, cx);
@@ -315,6 +341,7 @@ impl DoClipApp {
         if let Some(category) = self.library_ui.selected_category_id
             && listed_clips(
                 &self.snapshot.assets,
+                &self.snapshot.vaults,
                 self.library_ui.selected_vault_id,
                 Some(category),
                 format,
@@ -787,13 +814,89 @@ fn render_side_column(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
     )
     .on_click(cx.listener(|this, _, window, cx| this.choose_playlist(None, window, cx)));
 
-    let playlists: Vec<AnyElement> = app
-        .snapshot
-        .vaults
-        .iter()
-        .enumerate()
-        .map(|(index, vault)| render_playlist(app, index, vault, cx))
-        .collect();
+    let groups = group_vaults(&app.snapshot.vaults);
+    let mut playlists: Vec<AnyElement> = Vec::with_capacity(app.snapshot.vaults.len());
+    for (group_idx, group) in groups.iter().enumerate() {
+        let has_children = !group.children.is_empty();
+        let expanded = has_children && app.library_ui.expanded_parents.contains(&group.parent.id);
+        let detail = if has_children {
+            format!(
+                "{} · {} · {}",
+                counted(
+                    lang,
+                    group.children.len(),
+                    "ui.lib.playlists_one",
+                    "ui.lib.playlists_many"
+                ),
+                counted(
+                    lang,
+                    group.total_assets,
+                    "ui.lib.clips_one",
+                    "ui.lib.clips_many"
+                ),
+                short_size_label(group.parent.size_bytes, lang)
+            )
+        } else {
+            format!(
+                "{} · {}",
+                counted(
+                    lang,
+                    group.parent.asset_count,
+                    "ui.lib.clips_one",
+                    "ui.lib.clips_many"
+                ),
+                short_size_label(group.parent.size_bytes, lang)
+            )
+        };
+        playlists.push(render_playlist(
+            app,
+            group_idx,
+            &group.parent,
+            vault_leaf_name(&group.parent.name),
+            detail,
+            has_children.then_some(expanded),
+            cx,
+        ));
+        if expanded {
+            let child_rows: Vec<AnyElement> = group
+                .children
+                .iter()
+                .enumerate()
+                .map(|(child_idx, child)| {
+                    let child_detail = format!(
+                        "{} · {}",
+                        counted(
+                            lang,
+                            child.asset_count,
+                            "ui.lib.clips_one",
+                            "ui.lib.clips_many"
+                        ),
+                        short_size_label(child.size_bytes, lang)
+                    );
+                    render_playlist(
+                        app,
+                        group_idx + child_idx + 1,
+                        child,
+                        vault_leaf_name(&child.name),
+                        child_detail,
+                        None,
+                        cx,
+                    )
+                })
+                .collect();
+            playlists.push(
+                v_flex()
+                    .w_full()
+                    .pl(look.px(14.0))
+                    .ml(look.px(14.0))
+                    .border_l_1()
+                    .border_color(ui.line)
+                    .gap(look.px(2.0))
+                    .children(child_rows)
+                    .into_any_element(),
+            );
+        }
+    }
 
     let categories: Vec<AnyElement> = app
         .snapshot
@@ -808,28 +911,28 @@ fn render_side_column(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .child(side_heading(
-            look,
-            tr(lang, "lib.playlists"),
-            look.icon_button(
-                "lib-new-playlist",
-                tr(lang, "ui.lib.new_playlist"),
-                LucideIcon::Plus,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open_create_vault_modal(window, cx);
-            })),
-        ))
         .child(
             div().flex_1().min_h_0().child(
                 v_flex()
                     .size_full()
                     .overflow_y_scrollbar()
                     .px(look.px(8.0))
+                    .pt(look.px(4.0))
                     .pb(look.px(8.0))
                     .gap(look.px(2.0))
-                    .child(all)
-                    .children(playlists)
+                    .child(side_heading(
+                        look,
+                        tr(lang, "ui.lib.categories"),
+                        look.icon_button(
+                            "lib-new-category",
+                            tr(lang, "ui.lib.new_category"),
+                            LucideIcon::Plus,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_create_category_modal(window, cx);
+                        })),
+                    ))
+                    .children(categories)
                     .child(
                         div()
                             .w_full()
@@ -838,20 +941,21 @@ fn render_side_column(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                             .border_color(ui.line)
                             .child(side_heading(
                                 look,
-                                tr(lang, "ui.lib.categories"),
+                                tr(lang, "lib.playlists"),
                                 look.icon_button(
-                                    "lib-new-category",
-                                    tr(lang, "ui.lib.new_category"),
+                                    "lib-new-playlist",
+                                    tr(lang, "ui.lib.new_playlist"),
                                     LucideIcon::Plus,
                                 )
                                 .on_click(cx.listener(
                                     |this, _, window, cx| {
-                                        this.open_create_category_modal(window, cx);
+                                        this.open_create_vault_modal(window, cx);
                                     },
                                 )),
                             )),
                     )
-                    .children(categories),
+                    .child(all)
+                    .children(playlists),
             ),
         )
         .child(
@@ -937,6 +1041,9 @@ fn render_playlist(
     app: &DoClipApp,
     index: usize,
     vault: &VaultFolder,
+    display_name: &str,
+    detail: String,
+    accordion_expanded: Option<bool>,
     cx: &mut Context<DoClipApp>,
 ) -> AnyElement {
     let look = app.look();
@@ -995,38 +1102,76 @@ fn render_playlist(
             });
         });
 
-    playlist_row(
-        look,
-        group.clone(),
-        selected,
-        cover,
-        vault.name.clone().into(),
-        format!(
-            "{} · {}",
-            counted(
-                lang,
-                vault.asset_count,
-                "ui.lib.clips_one",
-                "ui.lib.clips_many"
-            ),
-            short_size_label(vault.size_bytes, lang)
-        ),
-    )
-    .on_click(cx.listener(move |this, _, window, cx| {
-        this.choose_playlist(Some(id), window, cx);
-    }))
-    .child(
-        // Over the line of the name, so the line with the size keeps the whole width.
-        inside_row()
-            .absolute()
-            .top(look.px(3.0))
-            .right(look.px(4.0))
-            .when(!selected && !menu_open, |el| {
-                el.invisible().group_hover(group, |s| s.visible())
-            })
-            .child(more),
-    )
-    .into_any_element()
+    let toggle = accordion_expanded.map(|expanded| {
+        inside_row().child(
+            look.icon_button(
+                ElementId::from(SharedString::from(format!("lib-pl-toggle-{id}"))),
+                tr(
+                    lang,
+                    if expanded {
+                        "ui.lib.collapse_folder"
+                    } else {
+                        "ui.lib.expand_folder"
+                    },
+                ),
+                if expanded {
+                    LucideIcon::ChevronDown
+                } else {
+                    LucideIcon::ChevronRight
+                },
+            )
+            .w(look.px(24.0))
+            .h(look.px(24.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle_parent_expanded(id, cx);
+            })),
+        )
+    });
+
+    let cover_box = div()
+        .size(look.px(40.0))
+        .flex_shrink_0()
+        .rounded(look.px(5.0))
+        .overflow_hidden()
+        .bg(look.ui.raised)
+        .child(cover);
+
+    look.row(ElementId::from(group.clone()), selected)
+        .group(group.clone())
+        .aria_label(SharedString::from(display_name.to_string()))
+        .h(look.px(56.0))
+        .flex_shrink_0()
+        .items_center()
+        .gap(look.px(8.0))
+        .px(look.px(10.0))
+        .children(toggle)
+        .child(cover_box)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    look.text(text::BODY, look.ui.text, display_name.to_string())
+                        .truncate()
+                        .font_semibold(),
+                )
+                .child(look.text(text::LABEL, look.ui.muted, detail).truncate()),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.choose_playlist(Some(id), window, cx);
+        }))
+        .child(
+            // Over the line of the name, so the line with the size keeps the whole width.
+            inside_row()
+                .absolute()
+                .top(look.px(3.0))
+                .right(look.px(4.0))
+                .when(!selected && !menu_open, |el| {
+                    el.invisible().group_hover(group, |s| s.visible())
+                })
+                .child(more),
+        )
+        .into_any_element()
 }
 
 fn playlist_menu(
@@ -1040,7 +1185,18 @@ fn playlist_menu(
     let id = vault.id;
     let edited = vault.clone();
     let folder = vault.folder_path.clone();
-    let mut menu = menu
+    let mut menu = menu;
+    if vault_depth(&vault.name) == 1 {
+        menu = menu.item(look.menu_item(
+            tr(lang, "ui.lib.new_playlist_in"),
+            LucideIcon::Plus,
+            view,
+            move |this: &mut DoClipApp, window, cx| {
+                this.open_create_vault_in_parent_modal(Some(id), window, cx);
+            },
+        ));
+    }
+    menu = menu
         .item(look.menu_item(
             tr(lang, "ui.lib.edit_playlist"),
             LucideIcon::Pencil,
@@ -2094,16 +2250,55 @@ mod tests {
 
     #[test]
     fn the_list_follows_playlist_category_kind_and_search() {
+        let vaults = [
+            crate::domain::VaultFolder {
+                id: 1,
+                name: "artist".into(),
+                folder_path: String::new(),
+                description: String::new(),
+                cover_image_path: String::new(),
+                asset_count: 1,
+                size_bytes: 1,
+                created_at: String::new(),
+                updated_at: String::new(),
+            },
+            crate::domain::VaultFolder {
+                id: 2,
+                name: "artist/album".into(),
+                folder_path: String::new(),
+                description: String::new(),
+                cover_image_path: String::new(),
+                asset_count: 1,
+                size_bytes: 1,
+                created_at: String::new(),
+                updated_at: String::new(),
+            },
+            crate::domain::VaultFolder {
+                id: 3,
+                name: "other".into(),
+                folder_path: String::new(),
+                description: String::new(),
+                cover_image_path: String::new(),
+                asset_count: 1,
+                size_bytes: 1,
+                created_at: String::new(),
+                updated_at: String::new(),
+            },
+        ];
         let assets = [
             asset(1, 1, 7, "boss_fight", "mp4"),
             asset(2, 2, 7, "boss_theme", "mp3"),
-            asset(3, 1, 8, "cat_jump", "mp4"),
+            asset(3, 3, 8, "cat_jump", "mp4"),
         ];
-        let list =
-            |vault, category, format, query| listed_clips(&assets, vault, category, format, query);
+        let list = |vault, category, format, query| {
+            listed_clips(&assets, &vaults, vault, category, format, query)
+        };
 
         assert_eq!(list(None, None, FormatFilter::All, ""), [0, 1, 2]);
-        assert_eq!(list(Some(1), None, FormatFilter::All, ""), [0, 2]);
+        // Selecting a parent artist folder includes clips in its nested playlists too.
+        assert_eq!(list(Some(1), None, FormatFilter::All, ""), [0, 1]);
+        assert_eq!(list(Some(2), None, FormatFilter::All, ""), [1]);
+        assert_eq!(list(Some(3), None, FormatFilter::All, ""), [2]);
         assert_eq!(list(None, Some(7), FormatFilter::All, ""), [0, 1]);
         assert_eq!(list(None, None, FormatFilter::Audio, ""), [1]);
         assert_eq!(list(None, None, FormatFilter::Video, ""), [0, 2]);
