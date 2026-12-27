@@ -220,6 +220,7 @@ fn render_requests(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
         "ui.mcp.ask_cut",
         "ui.mcp.ask_split",
         "ui.mcp.ask_rename",
+        "ui.mcp.ask_playlists",
     ];
     let rows = requests
         .into_iter()
