@@ -1309,9 +1309,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.nav.download") => "Baixar",
         (Lang::Es, "ui.nav.download") => "Descargar",
 
-        (Lang::En, "ui.nav.assistants") => "Assistants",
-        (Lang::Pt, "ui.nav.assistants") => "Assistentes",
-        (Lang::Es, "ui.nav.assistants") => "Asistentes",
+        (Lang::En, "ui.nav.assistants") => "Agents",
+        (Lang::Pt, "ui.nav.assistants") => "Agentes",
+        (Lang::Es, "ui.nav.assistants") => "Agentes",
 
         (Lang::En, "ui.sub.download") => "Paste the link. DoClip recognises the site.",
         (Lang::Pt, "ui.sub.download") => "Cole o link. O DoClip reconhece o site.",

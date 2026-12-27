@@ -19,8 +19,8 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         id: "assistants",
-        screen: "Assistants",
-        title: "Assistants: every assistant config, clipboard JSON check and HTTP /health",
+        screen: "Agents",
+        title: "Agents: every assistant config, clipboard JSON check and HTTP /health",
         run: assistants,
     },
     Scenario {
@@ -76,7 +76,7 @@ fn assistants(c: &mut Context) -> Result<()> {
     c.step(
         "Select each assistant and validate copied config on clipboard",
         |c| {
-            c.nav("Assistants")?;
+            c.nav("Agents")?;
 
             for (label, expect_json) in [
                 ("Claude Desktop", true),
