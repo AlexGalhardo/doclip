@@ -100,6 +100,8 @@ pub struct DoClipApp {
     pub fullscreen: bool,
     pub auto_upgrade: bool,
     pub auto_logout_mins: u32,
+    /// Whether every player starts the same video or audio again when it ends.
+    pub repeat: bool,
     pub settings_ui: SettingsUi,
     pub last_activity_at: Instant,
     /// Session-only safety toggle (always starts `false`, matching Patrimonio).
@@ -170,6 +172,7 @@ impl DoClipApp {
         let fullscreen = prefs.fullscreen;
         let auto_upgrade = prefs.auto_upgrade;
         let auto_logout_mins = normalize_auto_logout_mins(prefs.auto_logout_mins);
+        let repeat = prefs.repeat;
         let display_profile = window_profile(window, cx);
 
         apply_theme_and_zoom(dark, prefs.accent, zoom_pct, display_profile, window, cx);
@@ -261,6 +264,7 @@ impl DoClipApp {
             fullscreen,
             auto_upgrade,
             auto_logout_mins,
+            repeat,
             settings_ui: SettingsUi::new(),
             last_activity_at: Instant::now(),
             session_delete_enabled: false,
@@ -405,6 +409,7 @@ impl DoClipApp {
             prefs.auto_upgrade = self.auto_upgrade;
             prefs.auto_logout_mins = normalize_auto_logout_mins(self.auto_logout_mins);
             prefs.volume_pct = u8::try_from(self.preview.volume_pct).unwrap_or(100);
+            prefs.repeat = self.repeat;
         });
     }
 
@@ -1256,9 +1261,18 @@ impl DoClipApp {
                             return false;
                         }
                         if ended {
-                            let session = app.session_mut();
-                            session.playing = false;
-                            session.audio_player = None;
+                            // The position only moves when sound came out.
+                            let played = pos - start_secs > 0.01;
+                            match after_stream_end(played, start_secs, None, app.repeat) {
+                                StreamEnd::Repeat(start) => {
+                                    app.start_live_audio_stream(start, window, cx);
+                                }
+                                StreamEnd::Stop | StreamEnd::Unplayable => {
+                                    let session = app.session_mut();
+                                    session.playing = false;
+                                    session.audio_player = None;
+                                }
+                            }
                             cx.notify();
                             return false;
                         }
@@ -1343,6 +1357,13 @@ impl DoClipApp {
         } else {
             self.start_live_video_stream(clamped, window, cx);
         }
+    }
+
+    /// Switches "Repeat" for every player and remembers it.
+    pub(crate) fn toggle_repeat(&mut self, cx: &mut Context<Self>) {
+        self.repeat = !self.repeat;
+        self.persist_prefs();
+        cx.notify();
     }
 
     pub fn set_audio_volume(&mut self, pct: u32, cx: &mut Context<Self>) {
@@ -1544,9 +1565,9 @@ impl DoClipApp {
                             return false;
                         }
                         if ended {
-                            let frames = app.session_mut().live_seq;
+                            let played = app.session_mut().live_seq > 0;
                             let loop_start = app.loop_window(cx).map(|(start, _)| start);
-                            match after_stream_end(frames, start_secs, loop_start) {
+                            match after_stream_end(played, start_secs, loop_start, app.repeat) {
                                 StreamEnd::Repeat(start) => {
                                     app.start_live_video_stream(start, window, cx);
                                 }
@@ -2447,7 +2468,7 @@ fn next_speed(current: f32) -> f32 {
     speeds[(index + 1) % speeds.len()]
 }
 
-/// What to do when the decoder has no more frames.
+/// What to do when the decoder has nothing left to give.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum StreamEnd {
     Repeat(f64),
@@ -2455,14 +2476,21 @@ enum StreamEnd {
     Unplayable,
 }
 
-/// A stream that ends without a single frame is not repeated, or an undecodable video would start
-/// FFmpeg again many times per second. Starting at the very end of a good video, or of a part that
-/// repeats, shows none either.
-fn after_stream_end(frames: u64, start_secs: f64, loop_start: Option<f64>) -> StreamEnd {
+/// A stream that ends without having played is not repeated, or an undecodable file would start
+/// FFmpeg again many times per second. Starting at the very end of a good file, or of a part that
+/// repeats, plays nothing either. The loop of a part wins over `repeat`, which starts the whole
+/// file again.
+fn after_stream_end(
+    played: bool,
+    start_secs: f64,
+    loop_start: Option<f64>,
+    repeat: bool,
+) -> StreamEnd {
     match loop_start {
-        Some(start) if frames > 0 || start_secs - start > 0.5 => StreamEnd::Repeat(start),
+        Some(start) if played || start_secs - start > 0.5 => StreamEnd::Repeat(start),
         Some(_) => StreamEnd::Unplayable,
-        None if frames == 0 && start_secs < 0.5 => StreamEnd::Unplayable,
+        None if !played && start_secs < 0.5 => StreamEnd::Unplayable,
+        None if repeat => StreamEnd::Repeat(0.0),
         None => StreamEnd::Stop,
     }
 }
@@ -2604,12 +2632,30 @@ mod tests {
     use super::{StreamEnd, after_stream_end};
 
     #[test]
-    fn only_a_stream_that_showed_something_is_repeated() {
-        assert_eq!(after_stream_end(30, 5.0, Some(5.0)), StreamEnd::Repeat(5.0));
-        assert_eq!(after_stream_end(0, 5.0, Some(5.0)), StreamEnd::Unplayable);
-        assert_eq!(after_stream_end(0, 9.9, Some(5.0)), StreamEnd::Repeat(5.0));
-        assert_eq!(after_stream_end(0, 0.0, None), StreamEnd::Unplayable);
-        assert_eq!(after_stream_end(0, 59.9, None), StreamEnd::Stop);
-        assert_eq!(after_stream_end(900, 0.0, None), StreamEnd::Stop);
+    fn only_a_stream_that_played_something_is_repeated() {
+        for repeat in [false, true] {
+            let end =
+                |played, start, loop_start| after_stream_end(played, start, loop_start, repeat);
+            // The loop of a part is the same with "Repeat" on or off.
+            assert_eq!(end(true, 5.0, Some(5.0)), StreamEnd::Repeat(5.0));
+            assert_eq!(end(false, 5.0, Some(5.0)), StreamEnd::Unplayable);
+            assert_eq!(end(false, 9.9, Some(5.0)), StreamEnd::Repeat(5.0));
+            assert_eq!(end(false, 0.0, None), StreamEnd::Unplayable);
+        }
+    }
+
+    #[test]
+    fn repeat_starts_the_whole_file_again_instead_of_stopping() {
+        assert_eq!(after_stream_end(true, 0.0, None, false), StreamEnd::Stop);
+        assert_eq!(after_stream_end(false, 59.9, None, false), StreamEnd::Stop);
+        assert_eq!(
+            after_stream_end(true, 30.0, None, true),
+            StreamEnd::Repeat(0.0)
+        );
+        // Sought to the very end: it starts over, and stops if that plays nothing too.
+        assert_eq!(
+            after_stream_end(false, 59.9, None, true),
+            StreamEnd::Repeat(0.0)
+        );
     }
 }

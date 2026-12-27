@@ -77,6 +77,7 @@ gpui_kit::assets::icon_assets!(
         Music,
         Package,
         Pencil,
+        Repeat,
         RotateCcw,
         RotateCcwClock,
         Scissors,

@@ -15,7 +15,7 @@ use crate::domain::{MediaAsset, format_duration};
 use crate::i18n::tr;
 use crate::ui::DoClipApp;
 use crate::ui::common::{PageId, highlight};
-use crate::ui::player_controls::{PlayerSliders, control_chip};
+use crate::ui::player_controls::{PlayerSliders, control_chip, repeat_chip};
 use crate::ui::preview::{PreviewState, video_frame};
 
 /// Previous or next asset of the same kind in the current folder, wrapping around.
@@ -312,7 +312,14 @@ pub(crate) fn render_audio_bar(
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.step_session(true, window, cx);
                                 })),
-                        ),
+                        )
+                        .child(repeat_chip(
+                            app,
+                            "mini-bar-repeat",
+                            theme.foreground,
+                            accent.color,
+                            cx,
+                        )),
                 )
                 .child(
                     h_flex()
@@ -462,6 +469,13 @@ pub(crate) fn render_video_window(
                             this.toggle_session_play_pause(window, cx);
                         })),
                 )
+                .child(repeat_chip(
+                    app,
+                    "mini-video-repeat",
+                    theme.foreground,
+                    accent.color,
+                    cx,
+                ))
                 .child(
                     div()
                         .flex_1()

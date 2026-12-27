@@ -23,7 +23,7 @@ use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::ui::DoClipApp;
 use crate::ui::common::{PageId, category_title, highlight, size_label};
 use crate::ui::components::{ButtonKind, Look};
-use crate::ui::player_controls::control_chip;
+use crate::ui::player_controls::{control_chip, repeat_chip};
 use crate::ui::preview::speed_label;
 
 /// How many of the newest videos the "Recent" chip lists.
@@ -636,6 +636,7 @@ pub(crate) fn render_controls(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> D
                 .child(
                     h_flex()
                         .gap(look.px(6.0))
+                        .child(repeat_chip(app, "studio-repeat", white, accent, cx))
                         .child(
                             control_chip("studio-speed", white)
                                 .child(speed_label(preview.speed))
