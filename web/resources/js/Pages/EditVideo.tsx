@@ -8,7 +8,7 @@ import { SourceStrip } from "../components/studio/SourceStrip";
 import { VideoPicker, clipFacts } from "../components/studio/VideoPicker";
 import { Button, buttonClass } from "../components/ui/Button";
 import { Field, Select } from "../components/ui/Field";
-import { Panel } from "../components/ui/Panel";
+import { MiniRoom, Panel } from "../components/ui/Panel";
 import { StatusBar } from "../components/ui/StatusBar";
 import { cx } from "../components/ui/cx";
 import { useFilmstrip } from "../filmstrip";
@@ -487,6 +487,7 @@ export default function EditVideo({ vaults, assets, categories }: EditVideoProps
                                     {saveLabel}
                                 </Button>
                             </form>
+                            <MiniRoom />
                         </Panel>
                     </div>
                             {resultAsset && (

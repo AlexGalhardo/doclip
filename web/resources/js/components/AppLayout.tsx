@@ -3,7 +3,6 @@ import { Link, router, usePage } from "@inertiajs/react";
 import {
     ArrowUpCircle,
     Download,
-    Ellipsis,
     History,
     Library,
     LogOut,
@@ -31,7 +30,6 @@ import { closeSession, isSessionPlaying, miniKind, usePlayerSession } from "../p
 import { UpdateReply, apiFetch, apiJson, jsonBody, showError } from "../api";
 import { Toasts } from "./Toasts";
 import { IconButton, buttonClass } from "./ui/Button";
-import { Menu } from "./ui/Menu";
 import { Handle } from "./ui/Panel";
 import { StatusBar } from "./ui/StatusBar";
 import { cx } from "./ui/cx";
@@ -44,6 +42,14 @@ function signOut(): void {
 }
 
 export type NavId = "library" | "download" | "edit" | "split60" | "history" | "settings";
+
+/** One line of the sidebar. */
+function sideRowClass(collapsed: boolean): string {
+    return cx(
+        "relative flex h-[2.875rem] shrink-0 items-center gap-3 rounded-control text-body",
+        collapsed ? "justify-center" : "pr-1.5 pl-4"
+    );
+}
 
 function NavItem({
     href,
@@ -68,8 +74,7 @@ function NavItem({
             title={collapsed ? label : undefined}
             aria-label={collapsed ? label : undefined}
             className={cx(
-                "relative flex h-[2.875rem] shrink-0 items-center gap-3 rounded-control text-body",
-                collapsed ? "justify-center" : "pr-1.5 pl-4",
+                sideRowClass(collapsed),
                 active ? "bg-accent-soft font-semibold text-fg" : "text-muted hover:bg-raised hover:text-fg"
             )}
         >
@@ -229,9 +234,11 @@ export function AppLayout({
     const dark = (shared.prefs?.theme ?? "dark") !== "light";
     const lang = normalizeLang(shared.prefs?.lang);
 
-    // Reserve the room taken by the mini player so it never hides page content.
+    // Room for the mini player, so it never hides the end of a page. The screens that fill the
+    // window reach the bottom and leave the room of the floating video inside their panels.
     const mini = miniKind(usePlayerSession());
-    const miniPadding = mini === "audio" ? "pb-24" : mini === "video" ? "pb-80" : "";
+    const miniPadding = mini === "audio" ? "pb-24" : mini === "video" && !fill ? "pb-80" : "";
+    const miniRoom = mini === "video" ? ({ "--mini-room": "20rem" } as React.CSSProperties) : undefined;
     const sidebarPx = sidebarWidth(display, sideMin, zoomPct);
 
     useEffect(() => {
@@ -274,6 +281,8 @@ export function AppLayout({
     ];
     const navProps = { collapsed: sideMin, onClick: () => setDrawerOpen(false) };
     const username = shared.auth?.username ?? "";
+    const themeLabel = t(lang, dark ? "theme.light" : "theme.dark");
+    const ThemeIcon = dark ? Sun : Moon;
     const updateLabel = update ? `${t(lang, "upd.cta_to")} ${update.version ?? update.tag_name}` : "";
 
     return (
@@ -346,48 +355,53 @@ export function AppLayout({
                     {...navProps}
                 />
 
+                <button
+                    type="button"
+                    onClick={() => void toggleTheme()}
+                    title={sideMin ? themeLabel : undefined}
+                    aria-label={sideMin ? themeLabel : undefined}
+                    className={cx(sideRowClass(sideMin), "cursor-pointer text-muted hover:bg-raised hover:text-fg")}
+                >
+                    <ThemeIcon aria-hidden="true" className="size-[1.375rem] shrink-0" />
+                    {!sideMin && <span className="truncate">{themeLabel}</span>}
+                </button>
+
                 {shared.auth && (
-                    <div className="mt-2 shrink-0 border-t border-line pt-3">
-                        <Menu
-                            label={t(lang, "shell.account").replace("{name}", () => username)}
-                            className={cx(
-                                "flex h-button w-full items-center gap-3 rounded-control hover:bg-raised",
-                                sideMin ? "justify-center" : "px-2"
-                            )}
-                            header={
-                                <p className="px-3 py-2 text-label text-dim">
-                                    DoClip {shared.app_version}
-                                </p>
-                            }
-                            items={[
-                                {
-                                    label: t(lang, dark ? "theme.light" : "theme.dark"),
-                                    icon: dark ? Sun : Moon,
-                                    onSelect: () => void toggleTheme(),
-                                },
-                                { label: t(lang, "auth.logout"), icon: LogOut, onSelect: signOut },
-                            ]}
-                        >
-                            <span
-                                aria-hidden="true"
-                                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-raised text-body font-semibold uppercase"
-                            >
-                                {username.slice(0, 1)}
-                            </span>
-                            {!sideMin && (
-                                <>
-                                    <span className="min-w-0 flex-1 truncate text-left text-body font-semibold">
+                    <div
+                        className={cx(
+                            "mt-2 flex shrink-0 items-center gap-3 border-t border-line pt-3",
+                            sideMin ? "justify-center" : "pl-2"
+                        )}
+                    >
+                        {!sideMin && (
+                            <>
+                                <span
+                                    aria-hidden="true"
+                                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-raised text-body font-semibold uppercase"
+                                >
+                                    {username.slice(0, 1)}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-body font-semibold" title={username}>
                                         {username}
                                     </span>
-                                    <Ellipsis aria-hidden="true" className="size-5 shrink-0 text-muted" />
-                                </>
-                            )}
-                        </Menu>
+                                    <span className="block truncate text-label text-dim">
+                                        DoClip {shared.app_version}
+                                    </span>
+                                </span>
+                            </>
+                        )}
+                        <IconButton
+                            size="sm"
+                            icon={LogOut}
+                            label={t(lang, "auth.logout")}
+                            onClick={signOut}
+                        />
                     </div>
                 )}
             </aside>
 
-            <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", miniPadding)}>
+            <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", miniPadding)} style={miniRoom}>
                 <header
                     className={cx(
                         "flex shrink-0 flex-wrap items-center gap-3 px-4 pt-5 pb-4 xl:px-5",

@@ -28,7 +28,7 @@ import { useClipActions } from "../components/library/useClipActions";
 import { Button, IconButton } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
 import { Menu, MenuItem } from "../components/ui/Menu";
-import { Handle, Panel, rowClass } from "../components/ui/Panel";
+import { Handle, MiniRoom, Panel, rowClass } from "../components/ui/Panel";
 import { Chips } from "../components/ui/Segmented";
 import { cx } from "../components/ui/cx";
 import { Lang, normalizeLang, t } from "../i18n";
@@ -531,6 +531,7 @@ export default function History({ entries, assets, vaults, categories }: History
                                     </ul>
                                 </div>
                             ))}
+                            <MiniRoom />
                         </Panel>
                     </div>
 

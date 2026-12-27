@@ -4,7 +4,7 @@ import { Lang, t } from "../../i18n";
 import { isAudioClip } from "../../library";
 import { MediaAsset, formatBytes, formatDuration } from "../../types";
 import { IconButton } from "../ui/Button";
-import { Handle, Panel, rowClass } from "../ui/Panel";
+import { Handle, MiniRoom, Panel, rowClass } from "../ui/Panel";
 import { cx } from "../ui/cx";
 
 export function RecentDownloads({
@@ -19,7 +19,7 @@ export function RecentDownloads({
     onPlay: (clip: MediaAsset) => void;
 }): React.JSX.Element {
     return (
-        <Panel className="min-w-0 p-3" aria-label={t(lang, "dl.recent")}>
+        <Panel className="min-h-0 min-w-0 overflow-y-auto p-3" aria-label={t(lang, "dl.recent")}>
             <h2 className="px-2 pt-1 pb-3 text-body font-semibold">{t(lang, "dl.recent")}</h2>
             {clips.length === 0 ? (
                 <p className="px-2 pb-2 text-support text-muted">{t(lang, "dl.none_recent")}</p>
@@ -66,6 +66,7 @@ export function RecentDownloads({
                     })}
                 </ul>
             )}
+            <MiniRoom />
         </Panel>
     );
 }

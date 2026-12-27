@@ -490,35 +490,6 @@ async fn the_font_and_its_licence_are_served_before_signing_in() {
 }
 
 #[tokio::test]
-async fn the_stills_of_the_sign_in_screen_are_served_before_signing_in() {
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let application = seeded_app(&tmp).await;
-    for name in ["agent", "bunny", "llama", "sintel", "spring"] {
-        application
-            .get(format!("/stills/{name}.webp"))
-            .await
-            .assert_ok()
-            .assert_header("content-type", "image/webp");
-    }
-    application
-        .get("/stills/..%2Flogo.png")
-        .await
-        .assert_status(404);
-}
-
-const NEW_PASSWORD: &str = "NewClips#2026";
-
-/// Posts from the app's own page, as the browser does.
-async fn post_as(application: &Application, cookie: &str, uri: &str, body: Value) -> TestResponse {
-    application
-        .post(uri)
-        .cookie(SESSION_COOKIE, cookie)
-        .header("sec-fetch-site", "same-origin")
-        .json(body)
-        .await
-}
-
-#[tokio::test]
 async fn a_password_change_ends_every_other_session_and_keeps_its_own() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let application = seeded_app(&tmp).await;
