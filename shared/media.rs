@@ -183,13 +183,254 @@ impl Split60Request {
     }
 }
 
+/// Maximum symlink/junction expansions when resolving an executable path.
+#[cfg(any(windows, test))]
+const MAX_REPARSE_HOPS: usize = 16;
+
+/// Whether the current Windows process has `ProcessRedirectionTrustPolicy` (RedirectionGuard)
+/// enforced, which blocks traversal of user-created NTFS junctions with OS error 448.
+#[cfg(windows)]
+fn is_redirection_trust_enforced() -> bool {
+    const CURRENT_PROCESS: isize = -1;
+    const PROCESS_REDIRECTION_TRUST_POLICY: i32 = 16;
+    const ENFORCE_REDIRECTION_TRUST: u32 = 1;
+
+    #[repr(C)]
+    struct RedirectionTrustPolicy {
+        flags: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetProcessMitigationPolicy(
+            h_process: isize,
+            mitigation_policy: i32,
+            lp_buffer: *mut std::ffi::c_void,
+            dw_length: usize,
+        ) -> i32;
+    }
+
+    let mut policy = RedirectionTrustPolicy { flags: 0 };
+    // SAFETY: `CURRENT_PROCESS` (-1) is the Win32 current-process pseudo-handle,
+    // `PROCESS_REDIRECTION_TRUST_POLICY` (16) expects a 4-byte `PROCESS_MITIGATION_REDIRECTION_TRUST_POLICY`
+    // buffer, and `policy` is a valid, aligned stack struct of that exact size.
+    let ok = unsafe {
+        GetProcessMitigationPolicy(
+            CURRENT_PROCESS,
+            PROCESS_REDIRECTION_TRUST_POLICY,
+            (&raw mut policy).cast(),
+            std::mem::size_of::<RedirectionTrustPolicy>(),
+        )
+    };
+    ok != 0 && (policy.flags & ENFORCE_REDIRECTION_TRUST) != 0
+}
+
+#[cfg(any(windows, test))]
+fn strip_nt_path_prefix(path: PathBuf) -> PathBuf {
+    let Some(raw) = path.to_str() else {
+        return path;
+    };
+    if let Some(rest) = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix(r"\??\UNC\"))
+    {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = raw
+        .strip_prefix(r"\\?\")
+        .or_else(|| raw.strip_prefix(r"\??\"))
+    {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
+/// Resolves symlink and NTFS junction components one by one via [`std::fs::read_link`].
+///
+/// Unlike [`std::fs::canonicalize`], `read_link` opens each reparse point without traversing it,
+/// so it still succeeds when Windows RedirectionGuard blocks junction traversal (OS error 448).
+#[cfg(any(windows, test))]
+fn resolve_reparse_components(path: &Path) -> PathBuf {
+    use std::path::Component;
+
+    let mut current = strip_nt_path_prefix(path.to_path_buf());
+    for _ in 0..MAX_REPARSE_HOPS {
+        let mut built = PathBuf::new();
+        let mut expanded = false;
+        let components: Vec<_> = current.components().collect();
+        for (idx, comp) in components.iter().enumerate() {
+            built.push(comp.as_os_str());
+            if matches!(comp, Component::Normal(_))
+                && let Ok(target) = std::fs::read_link(&built)
+            {
+                let target = strip_nt_path_prefix(target);
+                let mut next = if target.is_absolute() {
+                    target
+                } else {
+                    built
+                        .parent()
+                        .map_or_else(|| target.clone(), |parent| parent.join(&target))
+                };
+                for rest in &components[idx + 1..] {
+                    next.push(rest.as_os_str());
+                }
+                current = next;
+                expanded = true;
+                break;
+            }
+        }
+        if !expanded {
+            return built;
+        }
+    }
+    current
+}
+
+/// Parses a Scoop `.shim` sidecar (`path = ...`, optional `args = ...`) and returns the target
+/// executable path when the shim does not supply extra arguments.
+#[cfg(any(windows, test))]
+fn parse_scoop_shim_target(content: &str, shim_dir: &Path) -> Option<PathBuf> {
+    let mut target: Option<String> = None;
+    let mut has_args = false;
+
+    for raw_line in content.trim_start_matches('\u{feff}').lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let unquoted = trim_matching_quotes(value.trim());
+        match key.trim().to_ascii_lowercase().as_str() {
+            "path" if !unquoted.is_empty() => target = Some(unquoted.to_string()),
+            "args" if !unquoted.is_empty() => has_args = true,
+            _ => {}
+        }
+    }
+
+    if has_args {
+        return None;
+    }
+    let raw_target = target?;
+    let path = PathBuf::from(&raw_target);
+    if is_windows_or_native_absolute(&raw_target, &path) {
+        Some(path)
+    } else {
+        Some(shim_dir.join(path))
+    }
+}
+
+#[cfg(any(windows, test))]
+fn is_windows_or_native_absolute(raw: &str, path: &Path) -> bool {
+    let bytes = raw.as_bytes();
+    let has_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    path.is_absolute() || has_drive || raw.starts_with(r"\\")
+}
+
+#[cfg(any(windows, test))]
+fn trim_matching_quotes(value: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(inner) = value
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return inner.trim();
+        }
+    }
+    value
+}
+
+enum ExecutableCandidate {
+    Ready(PathBuf),
+    #[cfg(windows)]
+    BrokenShimFallback(PathBuf),
+    Missing,
+}
+
+fn resolve_executable_candidate(candidate: &Path) -> ExecutableCandidate {
+    #[cfg(windows)]
+    {
+        let is_exe = candidate
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+        if is_exe {
+            let shim = candidate.with_extension("shim");
+            if let (Some(shim_dir), Ok(content)) = (shim.parent(), std::fs::read_to_string(&shim))
+                && let Some(raw_target) = parse_scoop_shim_target(&content, shim_dir)
+            {
+                let resolved = resolve_reparse_components(&raw_target);
+                if resolved.is_file() {
+                    return ExecutableCandidate::Ready(resolved);
+                }
+                return ExecutableCandidate::BrokenShimFallback(candidate.to_path_buf());
+            }
+        }
+        let resolved = resolve_reparse_components(candidate);
+        if resolved.is_file() {
+            return ExecutableCandidate::Ready(resolved);
+        }
+        if candidate.is_file() {
+            return ExecutableCandidate::Ready(candidate.to_path_buf());
+        }
+        ExecutableCandidate::Missing
+    }
+    #[cfg(not(windows))]
+    {
+        if candidate.is_file() {
+            ExecutableCandidate::Ready(candidate.to_path_buf())
+        } else {
+            ExecutableCandidate::Missing
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn is_yt_dlp_binary(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.to_ascii_lowercase().starts_with("yt-dlp"))
+}
+
+#[cfg(windows)]
+fn sanitized_path_for_redirection_guard() -> Option<std::ffi::OsString> {
+    let raw = std::env::var_os("PATH")?;
+    let resolved: Vec<PathBuf> = std::env::split_paths(&raw)
+        .map(|dir| resolve_reparse_components(&dir))
+        .collect();
+    std::env::join_paths(resolved).ok()
+}
+
 /// A program run in the background: no console window and no input. FFmpeg reads its standard input
 /// looking for key presses, and would swallow the requests of an assistant using the stdio server.
 fn new_hidden_command(program: &Path) -> Command {
     let mut cmd = Command::new(program);
     cmd.stdin(Stdio::null());
     #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        if is_redirection_trust_enforced()
+            && let Some(clean_path) = sanitized_path_for_redirection_guard()
+        {
+            cmd.env("PATH", clean_path);
+        }
+    }
+    cmd
+}
+
+/// Builds a hidden `yt-dlp` command, avoiding Scoop plugin-directory junctions when Windows
+/// RedirectionGuard is enforced on the current process.
+fn new_ytdlp_command(yt_dlp: &Path) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cmd = new_hidden_command(yt_dlp);
+    #[cfg(windows)]
+    if is_redirection_trust_enforced() && is_yt_dlp_binary(yt_dlp) {
+        cmd.arg("--no-plugin-dirs");
+    }
     cmd
 }
 
@@ -230,18 +471,49 @@ pub fn find_on_path(name: &str) -> Option<PathBuf> {
     find_in_dirs(std::env::split_paths(&path), name, &skipped)
 }
 
+fn dir_identity(dir: &Path) -> Option<PathBuf> {
+    if let Ok(canon) = std::fs::canonicalize(dir) {
+        return Some(canon);
+    }
+    #[cfg(windows)]
+    {
+        let resolved = resolve_reparse_components(dir);
+        if resolved != dir {
+            return std::fs::canonicalize(&resolved)
+                .ok()
+                .or_else(|| resolved.is_dir().then_some(resolved));
+        }
+    }
+    None
+}
+
 fn find_in_dirs(
     dirs: impl IntoIterator<Item = PathBuf>,
     name: &str,
     skipped: &[PathBuf],
 ) -> Option<PathBuf> {
     let file_name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let real = |dir: &Path| std::fs::canonicalize(dir).ok();
-    let skipped: Vec<PathBuf> = skipped.iter().filter_map(|dir| real(dir)).collect();
-    dirs.into_iter()
-        .filter(|dir| dir.is_absolute() && real(dir).is_some_and(|dir| !skipped.contains(&dir)))
-        .map(|dir| dir.join(&file_name))
-        .find(|candidate| candidate.is_file())
+    let skipped: Vec<PathBuf> = skipped.iter().filter_map(|dir| dir_identity(dir)).collect();
+    let mut fallback: Option<PathBuf> = None;
+    for dir in dirs {
+        if !dir.is_absolute()
+            || !dir_identity(&dir).is_some_and(|identity| !skipped.contains(&identity))
+        {
+            continue;
+        }
+        let candidate = dir.join(&file_name);
+        match resolve_executable_candidate(&candidate) {
+            ExecutableCandidate::Ready(path) => return Some(path),
+            #[cfg(windows)]
+            ExecutableCandidate::BrokenShimFallback(path) => {
+                if fallback.is_none() {
+                    fallback = Some(path);
+                }
+            }
+            ExecutableCandidate::Missing => {}
+        }
+    }
+    fallback
 }
 
 /// Returns the user-local `%LOCALAPPDATA%\DoClip\bin` directory for managed tools.
@@ -563,35 +835,48 @@ fn extra_yt_dlp_dirs() -> Vec<PathBuf> {
 }
 
 fn resolve_binary(preferred: &str, names: &[&str], extra_dirs: &[PathBuf]) -> Option<PathBuf> {
+    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|raw| std::env::split_paths(&raw).collect())
+        .unwrap_or_default();
+    resolve_binary_in(preferred, names, &path_dirs, extra_dirs)
+}
+
+fn resolve_binary_in(
+    preferred: &str,
+    names: &[&str],
+    path_dirs: &[PathBuf],
+    extra_dirs: &[PathBuf],
+) -> Option<PathBuf> {
+    let mut fallback: Option<PathBuf> = None;
+
     let trimmed = preferred.trim();
     if !trimmed.is_empty() {
-        let p = PathBuf::from(trimmed);
-        if p.is_file() {
-            return Some(p);
+        let preferred_path = PathBuf::from(trimmed);
+        match resolve_executable_candidate(&preferred_path) {
+            ExecutableCandidate::Ready(path) => return Some(path),
+            #[cfg(windows)]
+            ExecutableCandidate::BrokenShimFallback(path) => fallback = Some(path),
+            ExecutableCandidate::Missing => {}
         }
     }
 
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            for name in names {
-                let candidate = dir.join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-
-    for dir in extra_dirs {
+    for dir in path_dirs.iter().chain(extra_dirs.iter()) {
         for name in names {
             let candidate = dir.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
+            match resolve_executable_candidate(&candidate) {
+                ExecutableCandidate::Ready(path) => return Some(path),
+                #[cfg(windows)]
+                ExecutableCandidate::BrokenShimFallback(path) => {
+                    if fallback.is_none() {
+                        fallback = Some(path);
+                    }
+                }
+                ExecutableCandidate::Missing => {}
             }
         }
     }
 
-    None
+    fallback
 }
 
 const YTDLP_RELEASE_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
@@ -1977,7 +2262,7 @@ fn query_ytdlp_with_mode(
     force_cookies: bool,
 ) -> Result<Output, String> {
     let run_once = |with_cookies: bool| -> Result<Output, String> {
-        let mut cmd = new_hidden_command(yt_dlp);
+        let mut cmd = new_ytdlp_command(yt_dlp);
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
@@ -3040,7 +3325,7 @@ where
         if is_cancelled(cancel) {
             return Err(DOWNLOAD_CANCELLED_ERR.to_string());
         }
-        let mut cmd = new_hidden_command(yt_dlp);
+        let mut cmd = new_ytdlp_command(yt_dlp);
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
@@ -5238,5 +5523,179 @@ mod tests {
             .flatten()
             .collect();
         assert!(leftovers.is_empty(), "leftover files: {leftovers:?}");
+    }
+
+    #[test]
+    fn parse_scoop_shim_target_unwraps_paths_and_respects_args() {
+        let shim_dir = Path::new(r"C:\Users\demo\scoop\shims");
+
+        assert_eq!(
+            parse_scoop_shim_target(
+                "path = \"C:\\Users\\demo\\scoop\\apps\\yt-dlp\\current\\yt-dlp.exe\"\r\n",
+                shim_dir,
+            ),
+            Some(PathBuf::from(
+                r"C:\Users\demo\scoop\apps\yt-dlp\current\yt-dlp.exe"
+            ))
+        );
+        assert_eq!(
+            parse_scoop_shim_target(
+                "\u{feff}# comment\nPATH = C:\\tools\\ffmpeg.exe\nargs = \n",
+                shim_dir,
+            ),
+            Some(PathBuf::from(r"C:\tools\ffmpeg.exe"))
+        );
+        assert_eq!(
+            parse_scoop_shim_target("path = ../apps/yt-dlp/yt-dlp.exe\n", shim_dir),
+            Some(shim_dir.join("../apps/yt-dlp/yt-dlp.exe"))
+        );
+        // A shim with extra arguments must not be unwrapped, or its arguments would be dropped.
+        assert_eq!(
+            parse_scoop_shim_target(
+                "path = \"C:\\Python\\python.exe\"\nargs = \"C:\\scripts\\yt-dlp.py\"\n",
+                shim_dir,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn strip_nt_path_prefix_normalizes_verbatim_and_unc_paths() {
+        assert_eq!(
+            strip_nt_path_prefix(PathBuf::from(r"\\?\C:\Users\demo\yt-dlp.exe")),
+            PathBuf::from(r"C:\Users\demo\yt-dlp.exe")
+        );
+        assert_eq!(
+            strip_nt_path_prefix(PathBuf::from(r"\??\C:\Users\demo\yt-dlp.exe")),
+            PathBuf::from(r"C:\Users\demo\yt-dlp.exe")
+        );
+        assert_eq!(
+            strip_nt_path_prefix(PathBuf::from(r"\\?\UNC\server\share\yt-dlp.exe")),
+            PathBuf::from(r"\\server\share\yt-dlp.exe")
+        );
+        assert_eq!(
+            strip_nt_path_prefix(PathBuf::from(r"\??\UNC\server\share\yt-dlp.exe")),
+            PathBuf::from(r"\\server\share\yt-dlp.exe")
+        );
+        assert_eq!(
+            strip_nt_path_prefix(PathBuf::from("/usr/bin/yt-dlp")),
+            PathBuf::from("/usr/bin/yt-dlp")
+        );
+    }
+
+    #[test]
+    fn is_yt_dlp_binary_distinguishes_yt_dlp_from_youtube_dl() {
+        assert!(is_yt_dlp_binary(&Path::new("tools").join("yt-dlp.exe")));
+        assert!(is_yt_dlp_binary(&Path::new("tools").join("YT-DLP.EXE")));
+        assert!(is_yt_dlp_binary(&Path::new("tools").join("yt-dlp_x86.exe")));
+        assert!(is_yt_dlp_binary(Path::new("/usr/local/bin/yt-dlp")));
+        assert!(!is_yt_dlp_binary(
+            &Path::new("tools").join("youtube-dl.exe")
+        ));
+        assert!(!is_yt_dlp_binary(&Path::new("tools").join("ffmpeg.exe")));
+        assert!(!is_yt_dlp_binary(
+            &Path::new("temp").join("fake-yt-dlp.bat")
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_reparse_components_expands_unix_symlink_chain() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let version_dir = dir.path().join("2026.08.19");
+        let current_link = dir.path().join("current");
+        std::fs::create_dir_all(&version_dir).expect("version dir");
+        let real_bin = version_dir.join("yt-dlp");
+        std::fs::write(&real_bin, b"real").expect("write real bin");
+        std::os::unix::fs::symlink(&version_dir, &current_link).expect("create symlink");
+        assert_eq!(
+            resolve_reparse_components(&current_link.join("yt-dlp")),
+            resolve_reparse_components(&real_bin)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resolve_binary_unwraps_scoop_shim_and_junctions_and_skips_broken_shim() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let shims_dir = dir.path().join("shims");
+        let app_root = dir.path().join("apps").join("yt-dlp");
+        let version_dir = app_root.join("2026.08.19");
+        let current_junction = app_root.join("current");
+        let managed_dir = dir.path().join("managed");
+        std::fs::create_dir_all(&shims_dir).expect("shims dir");
+        std::fs::create_dir_all(&version_dir).expect("version dir");
+        std::fs::create_dir_all(&managed_dir).expect("managed dir");
+
+        let real_bin = version_dir.join("yt-dlp.exe");
+        std::fs::write(&real_bin, b"real").expect("write real bin");
+
+        // Create an NTFS directory junction (`current` -> `2026.08.19`), matching Scoop's layout.
+        let mklink = new_hidden_command(&system_tool("cmd.exe", "cmd"))
+            .args(["/C", "mklink", "/J"])
+            .arg(&current_junction)
+            .arg(&version_dir)
+            .output()
+            .expect("run mklink /J");
+        assert!(
+            mklink.status.success(),
+            "mklink /J failed: {}",
+            String::from_utf8_lossy(&mklink.stderr)
+        );
+
+        let junction_bin = current_junction.join("yt-dlp.exe");
+        assert_eq!(resolve_reparse_components(&junction_bin), real_bin);
+
+        // 1. Valid Scoop shim pointing through `current` junction unwraps directly to `2026.08.19\yt-dlp.exe`.
+        let shim_exe = shims_dir.join("yt-dlp.exe");
+        let shim_meta = shims_dir.join("yt-dlp.shim");
+        std::fs::write(&shim_exe, b"shim").expect("write shim exe");
+        std::fs::write(
+            &shim_meta,
+            format!("path = \"{}\"\r\n", junction_bin.display()),
+        )
+        .expect("write shim meta");
+
+        let resolved = resolve_binary_in(
+            "",
+            &["yt-dlp.exe"],
+            std::slice::from_ref(&shims_dir),
+            std::slice::from_ref(&managed_dir),
+        );
+        assert_eq!(resolved, Some(real_bin.clone()));
+
+        // 2. Shim with extra `args` is preserved so its arguments are not dropped.
+        std::fs::write(
+            &shim_meta,
+            format!(
+                "path = \"{}\"\r\nargs = \"--custom\"\r\n",
+                real_bin.display()
+            ),
+        )
+        .expect("write shim with args");
+        let kept = resolve_binary_in(
+            "",
+            &["yt-dlp.exe"],
+            std::slice::from_ref(&shims_dir),
+            std::slice::from_ref(&managed_dir),
+        );
+        assert_eq!(kept, Some(shim_exe.clone()));
+
+        // 3. Broken shim (missing target) is skipped when a working managed binary exists.
+        let missing_target = version_dir.join("deleted.exe");
+        std::fs::write(
+            &shim_meta,
+            format!("path = \"{}\"\r\n", missing_target.display()),
+        )
+        .expect("write broken shim");
+        let managed_bin = managed_dir.join("yt-dlp.exe");
+        std::fs::write(&managed_bin, b"managed").expect("write managed bin");
+        let recovered = resolve_binary_in(
+            "",
+            &["yt-dlp.exe"],
+            std::slice::from_ref(&shims_dir),
+            std::slice::from_ref(&managed_dir),
+        );
+        assert_eq!(recovered, Some(managed_bin));
     }
 }
