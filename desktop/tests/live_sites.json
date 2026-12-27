@@ -1,0 +1,187 @@
+{
+  "sites": [
+    {
+      "id": "yt_zoo",
+      "platform": "youtube",
+      "kind": "video",
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "min_duration_secs": 15.0,
+      "also_mp3": true,
+      "note": "Official first YouTube video (Me at the zoo)"
+    },
+    {
+      "id": "yt_short_url",
+      "platform": "youtube",
+      "kind": "video",
+      "url": "https://youtu.be/jNQXAC9IVRw",
+      "min_duration_secs": 15.0,
+      "note": "Short youtu.be link form"
+    },
+    {
+      "id": "yt_blender_hq",
+      "platform": "youtube",
+      "kind": "video",
+      "url": "https://www.youtube.com/watch?v=CBtnbmxQqxY",
+      "min_duration_secs": 60.0,
+      "note": "Blender Foundation official HQ tour (CC BY)"
+    },
+    {
+      "id": "yt_never_gonna",
+      "platform": "youtube",
+      "kind": "video",
+      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "min_duration_secs": 180.0,
+      "note": "Official public music video"
+    },
+    {
+      "id": "x_captainamerica",
+      "platform": "x",
+      "kind": "video",
+      "url": "https://twitter.com/captainamerica/status/719944021058060289",
+      "min_duration_secs": 2.0,
+      "also_mp3": true,
+      "note": "Official account short clip (twitter.com)"
+    },
+    {
+      "id": "x_historyinmemes",
+      "platform": "x",
+      "kind": "video",
+      "url": "https://x.com/historyinmemes/status/1790637656616943991",
+      "min_duration_secs": 10.0,
+      "note": "Public short clip (x.com)"
+    },
+    {
+      "id": "x_caf_online",
+      "platform": "x",
+      "kind": "video",
+      "url": "https://twitter.com/CAF_Online/status/1349365911120195585",
+      "min_duration_secs": 30.0,
+      "note": "Official account video"
+    },
+    {
+      "id": "x_spacex",
+      "platform": "x",
+      "kind": "video",
+      "url": "https://x.com/SpaceX/status/1845442658397049011",
+      "min_duration_secs": 30.0,
+      "note": "Official SpaceX clip"
+    },
+    {
+      "id": "reddit_post",
+      "platform": "reddit",
+      "kind": "reddit_post",
+      "url": "https://www.reddit.com/r/aww/comments/90bu6w/heat_index_was_110_degrees_so_we_offered_him_a/",
+      "min_duration_secs": 10.0,
+      "note": "Standard reddit.com post with native v.redd.it video"
+    },
+    {
+      "id": "reddit_short",
+      "platform": "reddit",
+      "kind": "reddit_short",
+      "url": "https://redd.it/90bu6w",
+      "min_duration_secs": 10.0,
+      "note": "Short redd.it/<id> link"
+    },
+    {
+      "id": "reddit_vredd",
+      "platform": "reddit",
+      "kind": "reddit_vredd",
+      "url": "https://v.redd.it/zv89llsvexdz",
+      "min_duration_secs": 8.0,
+      "note": "Direct v.redd.it/<id> link"
+    },
+    {
+      "id": "reddit_audio",
+      "platform": "reddit",
+      "kind": "reddit_audio",
+      "url": "https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/",
+      "min_duration_secs": 8.0,
+      "require_audio": true,
+      "also_mp3": true,
+      "note": "Reddit post with native video + audio track"
+    },
+    {
+      "id": "reddit_youtube",
+      "platform": "reddit",
+      "kind": "reddit_youtube",
+      "url": "https://www.reddit.com/r/nintendomusic/comments/456789/planet_puzzle_league_alpha_wave/",
+      "min_duration_secs": 30.0,
+      "note": "Reddit post linking to YouTube"
+    },
+    {
+      "id": "reddit_no_video",
+      "platform": "reddit",
+      "kind": "reddit_no_video",
+      "url": "https://www.reddit.com/r/pics/comments/a1b2c3/",
+      "min_duration_secs": 0.0,
+      "expect_no_video": true,
+      "note": "Reddit image post without a video (must report no video)"
+    },
+    {
+      "id": "ig_reel_official",
+      "platform": "instagram",
+      "kind": "video",
+      "url": "https://www.instagram.com/reel/Chunk8-jurw/",
+      "min_duration_secs": 3.0,
+      "note": "Official Instagram Reel"
+    },
+    {
+      "id": "ig_post_classic",
+      "platform": "instagram",
+      "kind": "video",
+      "url": "https://instagram.com/p/aye83DjauH/",
+      "min_duration_secs": 5.0,
+      "note": "Public Instagram video post"
+    },
+    {
+      "id": "ig_post_bapq",
+      "platform": "instagram",
+      "kind": "video",
+      "url": "https://www.instagram.com/p/BA-pQFBG8HZ/",
+      "min_duration_secs": 2.0,
+      "note": "Public Instagram short video"
+    },
+    {
+      "id": "ig_reel_cdum",
+      "platform": "instagram",
+      "kind": "video",
+      "url": "https://www.instagram.com/reel/CDUMkliABpa/",
+      "min_duration_secs": 2.0,
+      "also_mp3": true,
+      "note": "Public Instagram Reel with audio"
+    },
+    {
+      "id": "tt_scout",
+      "platform": "tiktok",
+      "kind": "video",
+      "url": "https://www.tiktok.com/@scout2015/video/6718335390845095173",
+      "min_duration_secs": 5.0,
+      "also_mp3": true,
+      "note": "Public short TikTok clip"
+    },
+    {
+      "id": "tt_hankgreen",
+      "platform": "tiktok",
+      "kind": "video",
+      "url": "https://www.tiktok.com/@hankgreen1/video/7047596209028074758",
+      "min_duration_secs": 10.0,
+      "note": "Public TikTok clip"
+    },
+    {
+      "id": "tt_official",
+      "platform": "tiktok",
+      "kind": "video",
+      "url": "https://www.tiktok.com/@tiktok/video/7106594312292453675",
+      "min_duration_secs": 10.0,
+      "note": "Official TikTok account video"
+    },
+    {
+      "id": "tt_patrox",
+      "platform": "tiktok",
+      "kind": "video",
+      "url": "https://www.tiktok.com/@patroxofficial/video/6742501081818877190",
+      "min_duration_secs": 10.0,
+      "note": "Public TikTok clip"
+    }
+  ]
+}

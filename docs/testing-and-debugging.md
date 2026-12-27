@@ -32,6 +32,27 @@ cmd /c "cd /d C:\dev\vault\desktop && cargo test -j 1 --test e2e_platforms_test 
 
 Optional URL overrides for live E2E: `E2E_YOUTUBE_URL`, `E2E_X_URL`, `E2E_REDDIT_URL`, `E2E_INSTAGRAM_URL`, `E2E_TIKTOK_URL`, and `DOCLIP_COOKIES_FILE`.
 
+## Auditable Live Site Check (Zero Cookies)
+
+Run the manual multi-link audit across all 5 platforms without cookies (never executed by CI):
+
+```powershell
+cd C:\dev\doclip\desktop
+cargo test --test live_sites_test -- --ignored --nocapture
+```
+
+It tests the public URLs in [`desktop/tests/live_sites.json`](../desktop/tests/live_sites.json) (MP4 + 1 MP3 per site, plus every Reddit link form: post, short link, `v.redd.it`, post with sound, post linking to YouTube, and post without a video) and writes full JSON + Markdown reports (timing, size, SHA-256, codecs, resolution, duration) to git-ignored `logs/site-check/<stamp>.{json,md}`.
+
+### Latest Recorded Run (2026-12-27, DoClip `0.16.0`, `yt-dlp 2026.08.19`, no cookies)
+
+| Site | MP4 Passed | MP3 Passed | Special Checks | Disappeared | Failed |
+| :--- | ---: | ---: | :--- | ---: | ---: |
+| YouTube | 4/4 | 1/1 | `watch?v=`, `youtu.be` | 0 | 0 |
+| X.com | 4/4 | 1/1 | `x.com`, `twitter.com` | 0 | 0 |
+| Reddit | 5/5 | 1/1 | post, `redd.it`, `v.redd.it`, audio, YouTube link, no-video (`ExpectedNoVideo`) | 0 | 0 |
+| Instagram | 4/4 | 1/1 | `reel/`, `p/` | 0 | 0 |
+| TikTok | 4/4 | 1/1 | 4 public clips | 0 | 0 |
+
 ## Debugging Tips
 
 - **Desktop `--version` check:** Run `desktop\doclip-desktop_<stamp>.exe --version` to verify build stamp and version metadata.
