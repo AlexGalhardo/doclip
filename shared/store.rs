@@ -2548,6 +2548,7 @@ pub async fn load_prefs() -> laravel::Result<AppPrefs> {
                 prefs.accent = crate::domain::AccentColor::parse(&v).unwrap_or_default();
             }
             "setup_completed" => prefs.setup_completed = v == "1" || v == "true",
+            "repeat" => prefs.repeat = v == "1" || v == "true",
             "error_reports" => prefs.error_reports = v == "1" || v == "true",
             "yt_dlp_path" => prefs.yt_dlp_path = v,
             "ffmpeg_path" => prefs.ffmpeg_path = v,
@@ -2577,6 +2578,7 @@ pub async fn save_prefs(prefs: &AppPrefs) -> laravel::Result<()> {
         ("auto_upgrade", if prefs.auto_upgrade { "1" } else { "0" }),
         ("auto_logout_mins", logout_str.as_str()),
         ("volume_pct", volume_str.as_str()),
+        ("repeat", if prefs.repeat { "1" } else { "0" }),
         ("accent", prefs.accent.code()),
         (
             "setup_completed",
