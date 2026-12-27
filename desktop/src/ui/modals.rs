@@ -69,12 +69,13 @@ pub struct ModalInputs {
 
 impl ModalInputs {
     pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
-        let mut input = || cx.new(|cx| InputState::new(window, cx));
+        let mut with_placeholder =
+            |hint: &'static str| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         Self {
-            asset_name_input: input(),
-            vault_name_input: input(),
-            vault_desc_input: input(),
-            category_name_input: input(),
+            asset_name_input: with_placeholder("Name"),
+            vault_name_input: with_placeholder("Name"),
+            vault_desc_input: with_placeholder("Description"),
+            category_name_input: with_placeholder("Name"),
         }
     }
 }

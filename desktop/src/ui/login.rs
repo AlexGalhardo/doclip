@@ -186,14 +186,16 @@ impl DesktopRoot {
             .unwrap_or_default();
 
         let username = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
+            let mut input = InputState::new(window, cx).placeholder(tr(lang, "login.username"));
             if !initial_user.is_empty() {
                 input.set_value(initial_user.clone(), window, cx);
             }
             input
         });
         let password = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).masked(true);
+            let mut input = InputState::new(window, cx)
+                .placeholder(tr(lang, "login.password"))
+                .masked(true);
             if !initial_pass.is_empty() {
                 input.set_value(initial_pass.clone(), window, cx);
             }

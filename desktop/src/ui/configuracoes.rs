@@ -142,6 +142,7 @@ fn accent_swatches(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
             let name = tr(lang, option.label_key());
             div()
                 .id(SharedString::from(format!("cfg-accent-{}", option.code())))
+                .aria_label(name)
                 .size(look.px(36.0))
                 .flex()
                 .items_center()
@@ -613,6 +614,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         let active = app.settings_ui.section == at;
         let ink = if active { look.ui.text } else { look.ui.muted };
         look.row(("cfg-index", at), active)
+            .aria_label(tr(lang, key))
             .gap(look.px(12.0))
             .px(look.px(16.0))
             .h(look.px(44.0))

@@ -74,7 +74,7 @@ impl DownloadUiState {
     pub fn new(lang: Lang, window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
         let url_input =
             cx.new(|cx| InputState::new(window, cx).placeholder(tr(lang, "ui.link.hint")));
-        let name_input = cx.new(|cx| InputState::new(window, cx));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr(lang, "ui.name")));
         let _url_sub = cx.subscribe_in(&url_input, window, |app, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
                 app.read_download_link(window, cx);

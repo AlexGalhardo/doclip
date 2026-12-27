@@ -151,6 +151,7 @@ fn render_steps(app: &DoClipApp, exe: &str, db: &str, cx: &mut Context<DoClipApp
             let active = assistant == chosen;
             div()
                 .id(("mcp-assistant", index))
+                .aria_label(assistant.label(tr(lang, "ui.mcp.other")))
                 .flex_1()
                 .min_w(look.px(120.0))
                 .h(look.px(56.0))

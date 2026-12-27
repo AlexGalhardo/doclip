@@ -46,7 +46,8 @@ pub struct Split60UiState {
 
 impl Split60UiState {
     pub fn new(lang: Lang, window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
-        let base_name_input = cx.new(|cx| InputState::new(window, cx));
+        let base_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr(lang, "ui.split.base")));
         Self {
             selected_asset_id: None,
             local_file: None,
