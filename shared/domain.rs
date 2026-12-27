@@ -441,6 +441,87 @@ pub fn vault_depth(vault_name: &str) -> usize {
         .count()
 }
 
+/// Parent folder name of a nested playlist (`"artist/album"` -> `Some("artist")`).
+#[must_use]
+pub fn vault_parent_name(vault_name: &str) -> Option<&str> {
+    vault_name
+        .split_once('/')
+        .or_else(|| vault_name.split_once('\\'))
+        .map(|(parent, _)| parent)
+        .filter(|parent| !parent.is_empty())
+}
+
+/// Short leaf name of a playlist (`"artist/album"` -> `"album"`, `"artist"` -> `"artist"`).
+#[must_use]
+pub fn vault_leaf_name(vault_name: &str) -> &str {
+    vault_name
+        .rsplit_once('/')
+        .or_else(|| vault_name.rsplit_once('\\'))
+        .map_or(vault_name, |(_, leaf)| leaf)
+}
+
+/// All vault IDs covered when `selected_vault_id` is chosen: itself plus any direct child
+/// playlists nested under it (`"parent/*"`).
+#[must_use]
+pub fn vault_scope_ids(vaults: &[VaultFolder], selected_vault_id: i64) -> Vec<i64> {
+    let Some(selected) = vaults.iter().find(|v| v.id == selected_vault_id) else {
+        return vec![selected_vault_id];
+    };
+    let mut ids = vec![selected.id];
+    if vault_depth(&selected.name) == 1 {
+        for v in vaults {
+            if vault_parent_name(&v.name) == Some(selected.name.as_str()) {
+                ids.push(v.id);
+            }
+        }
+    }
+    ids
+}
+
+/// One top-level artist/folder entry with its nested child playlists for accordion display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultGroup {
+    pub parent: VaultFolder,
+    pub children: Vec<VaultFolder>,
+    /// Total clips in `parent` plus all its `children`.
+    pub total_assets: usize,
+}
+
+/// Groups a flat vault list into top-level parent/artist folders with their nested child playlists.
+#[must_use]
+pub fn group_vaults(vaults: &[VaultFolder]) -> Vec<VaultGroup> {
+    let mut groups: Vec<VaultGroup> = vaults
+        .iter()
+        .filter(|v| vault_depth(&v.name) <= 1)
+        .cloned()
+        .map(|parent| {
+            let total_assets = parent.asset_count;
+            VaultGroup {
+                parent,
+                children: Vec::new(),
+                total_assets,
+            }
+        })
+        .collect();
+
+    for vault in vaults.iter().filter(|v| vault_depth(&v.name) > 1) {
+        if let Some(parent_name) = vault_parent_name(&vault.name)
+            && let Some(group) = groups.iter_mut().find(|g| g.parent.name == parent_name)
+        {
+            group.total_assets += vault.asset_count;
+            group.children.push(vault.clone());
+        } else {
+            groups.push(VaultGroup {
+                total_assets: vault.asset_count,
+                parent: vault.clone(),
+                children: Vec::new(),
+            });
+        }
+    }
+
+    groups
+}
+
 /// Converts a `snake_case` Vault folder name (e.g. `nao_acredito`, `games`, `games/gta6`) into its linked UPPERCASE category name.
 #[must_use]
 pub fn vault_folder_to_category_name(folder_name: &str) -> String {
@@ -2898,5 +2979,70 @@ mod tests {
                 "must reject {bad}"
             );
         }
+    }
+
+    #[test]
+    fn groups_playlists_under_parent_artist_folders_and_computes_scope() {
+        fn stub_vault(id: i64, name: &str, asset_count: usize, size_bytes: u64) -> VaultFolder {
+            VaultFolder {
+                id,
+                name: name.into(),
+                description: String::new(),
+                folder_path: format!("exports/{name}"),
+                cover_image_path: String::new(),
+                asset_count,
+                size_bytes,
+                created_at: String::new(),
+                updated_at: String::new(),
+            }
+        }
+
+        assert_eq!(vault_parent_name("two_steps_from_hell"), None);
+        assert_eq!(
+            vault_parent_name("two_steps_from_hell/unleashed"),
+            Some("two_steps_from_hell")
+        );
+        assert_eq!(
+            vault_leaf_name("two_steps_from_hell"),
+            "two_steps_from_hell"
+        );
+        assert_eq!(
+            vault_leaf_name("two_steps_from_hell/unleashed"),
+            "unleashed"
+        );
+
+        let vaults = vec![
+            stub_vault(1, "musicas", 4, 400),
+            stub_vault(2, "two_steps_from_hell", 1, 1_500),
+            stub_vault(3, "two_steps_from_hell/battlecry", 12, 800),
+            stub_vault(4, "two_steps_from_hell/unleashed", 8, 700),
+            stub_vault(5, "orphan_artist/hits", 3, 300),
+        ];
+
+        let groups = group_vaults(&vaults);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].parent.name, "musicas");
+        assert!(groups[0].children.is_empty());
+        assert_eq!(groups[0].total_assets, 4);
+
+        assert_eq!(groups[1].parent.name, "two_steps_from_hell");
+        let child_names: Vec<&str> = groups[1]
+            .children
+            .iter()
+            .map(|c| vault_leaf_name(&c.name))
+            .collect();
+        assert_eq!(child_names, vec!["battlecry", "unleashed"]);
+        assert_eq!(groups[1].total_assets, 21);
+
+        // Orphan nested vault without a parent row still renders at top level instead of vanishing.
+        assert_eq!(groups[2].parent.name, "orphan_artist/hits");
+        assert!(groups[2].children.is_empty());
+
+        // Selecting a parent folder covers itself and all its child playlists.
+        assert_eq!(vault_scope_ids(&vaults, 2), vec![2, 3, 4]);
+        // Selecting a child playlist covers only that playlist.
+        assert_eq!(vault_scope_ids(&vaults, 3), vec![3]);
+        // Unknown vault id still returns itself safely.
+        assert_eq!(vault_scope_ids(&vaults, 99), vec![99]);
     }
 }

@@ -1363,6 +1363,30 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.lib.new_playlist") => "Nova playlist",
         (Lang::Es, "ui.lib.new_playlist") => "Nueva lista",
 
+        (Lang::En, "ui.lib.new_artist") => "New artist / folder",
+        (Lang::Pt, "ui.lib.new_artist") => "Novo artista / pasta",
+        (Lang::Es, "ui.lib.new_artist") => "Nuevo artista / carpeta",
+
+        (Lang::En, "ui.lib.new_playlist_in") => "New playlist inside",
+        (Lang::Pt, "ui.lib.new_playlist_in") => "Nova playlist dentro",
+        (Lang::Es, "ui.lib.new_playlist_in") => "Nueva playlist dentro",
+
+        (Lang::En, "ui.lib.playlists_one") => "{n} playlist",
+        (Lang::Pt, "ui.lib.playlists_one") => "{n} playlist",
+        (Lang::Es, "ui.lib.playlists_one") => "{n} playlist",
+
+        (Lang::En, "ui.lib.playlists_many") => "{n} playlists",
+        (Lang::Pt, "ui.lib.playlists_many") => "{n} playlists",
+        (Lang::Es, "ui.lib.playlists_many") => "{n} playlists",
+
+        (Lang::En, "ui.lib.expand_folder") => "Show playlists",
+        (Lang::Pt, "ui.lib.expand_folder") => "Mostrar playlists",
+        (Lang::Es, "ui.lib.expand_folder") => "Mostrar playlists",
+
+        (Lang::En, "ui.lib.collapse_folder") => "Hide playlists",
+        (Lang::Pt, "ui.lib.collapse_folder") => "Ocultar playlists",
+        (Lang::Es, "ui.lib.collapse_folder") => "Ocultar playlists",
+
         (Lang::En, "ui.lib.new_category") => "New category",
         (Lang::Pt, "ui.lib.new_category") => "Nova categoria",
         (Lang::Es, "ui.lib.new_category") => "Nueva categoría",
@@ -2547,13 +2571,29 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.dlg.new_playlist") => "Nova playlist",
         (Lang::Es, "ui.dlg.new_playlist") => "Nueva playlist",
 
-        (Lang::En, "ui.dlg.parent") => "Inside",
-        (Lang::Pt, "ui.dlg.parent") => "Dentro de",
-        (Lang::Es, "ui.dlg.parent") => "Dentro de",
+        (Lang::En, "ui.dlg.new_artist") => "New artist / folder",
+        (Lang::Pt, "ui.dlg.new_artist") => "Novo artista / pasta",
+        (Lang::Es, "ui.dlg.new_artist") => "Nuevo artista / carpeta",
 
-        (Lang::En, "ui.dlg.top") => "No other playlist",
-        (Lang::Pt, "ui.dlg.top") => "Nenhuma outra playlist",
-        (Lang::Es, "ui.dlg.top") => "Ninguna otra playlist",
+        (Lang::En, "ui.dlg.kind_artist") => "Artist / folder",
+        (Lang::Pt, "ui.dlg.kind_artist") => "Artista / pasta",
+        (Lang::Es, "ui.dlg.kind_artist") => "Artista / carpeta",
+
+        (Lang::En, "ui.dlg.kind_playlist") => "Playlist inside artist",
+        (Lang::Pt, "ui.dlg.kind_playlist") => "Playlist dentro de artista",
+        (Lang::Es, "ui.dlg.kind_playlist") => "Playlist dentro de artista",
+
+        (Lang::En, "ui.dlg.parent") => "Artist / parent folder",
+        (Lang::Pt, "ui.dlg.parent") => "Artista / pasta pai",
+        (Lang::Es, "ui.dlg.parent") => "Artista / carpeta padre",
+
+        (Lang::En, "ui.dlg.top") => "None (create as Artist / folder)",
+        (Lang::Pt, "ui.dlg.top") => "Nenhum (criar como Artista / pasta)",
+        (Lang::Es, "ui.dlg.top") => "Ninguno (crear como Artista / carpeta)",
+
+        (Lang::En, "ui.dlg.create_artist") => "Create artist",
+        (Lang::Pt, "ui.dlg.create_artist") => "Criar artista",
+        (Lang::Es, "ui.dlg.create_artist") => "Crear artista",
 
         (Lang::En, "ui.dlg.folder_path") => "Folder on your computer: {path}",
         (Lang::Pt, "ui.dlg.folder_path") => "Pasta no computador: {path}",
@@ -4064,6 +4104,16 @@ mod tests {
             "ui.lib.all",
             "ui.lib.categories",
             "ui.lib.new_playlist",
+            "ui.lib.new_artist",
+            "ui.lib.new_playlist_in",
+            "ui.lib.playlists_one",
+            "ui.lib.playlists_many",
+            "ui.lib.expand_folder",
+            "ui.lib.collapse_folder",
+            "ui.dlg.new_artist",
+            "ui.dlg.kind_artist",
+            "ui.dlg.kind_playlist",
+            "ui.dlg.create_artist",
             "ui.lib.new_category",
             "ui.lib.playlist_actions",
             "ui.lib.edit_playlist",
