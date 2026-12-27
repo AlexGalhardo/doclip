@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -22,6 +22,9 @@ struct Cli {
     /// The repository; the current folder or one above it by default.
     #[arg(long, global = true)]
     repo: Option<PathBuf>,
+    /// Explicit path to `doclip-desktop.exe` (overrides `DOCLIP_RPA_APP` and auto-discovery).
+    #[arg(long, global = true)]
+    app: Option<PathBuf>,
     /// Without a command the window opens.
     #[command(subcommand)]
     command: Option<Command>,
@@ -70,9 +73,17 @@ fn repository(given: Option<PathBuf>) -> Result<PathBuf> {
         .context("run it inside the DoClip repository or pass --repo")
 }
 
+fn resolve_binaries(repo: &Path, app: Option<PathBuf>) -> Result<Binaries> {
+    match app {
+        Some(path) => Binaries::from_app(path),
+        None => Binaries::of(repo),
+    }
+}
+
 fn execute() -> Result<bool> {
     let cli = Cli::parse();
     let repo = repository(cli.repo)?;
+    let app = cli.app;
 
     let Some(command) = cli.command else {
         gui::run(repo)?;
@@ -88,7 +99,7 @@ fn execute() -> Result<bool> {
                 );
             }
         }
-        Command::Inspect { steps } => inspect::run(Binaries::of(&repo)?, &steps)?,
+        Command::Inspect { steps } => inspect::run(resolve_binaries(&repo, app)?, &steps)?,
         Command::ReportIssues { dir } => {
             let raw = std::fs::read_to_string(dir.join("issues.json"))
                 .with_context(|| format!("missing issues.json in {}", dir.display()))?;
@@ -129,7 +140,7 @@ fn execute() -> Result<bool> {
             };
             let mut failed = 0;
             runner::run(
-                Binaries::of(&repo)?,
+                resolve_binaries(&repo, app)?,
                 &options,
                 &Arc::new(AtomicBool::new(false)),
                 &mut |event| match event {
