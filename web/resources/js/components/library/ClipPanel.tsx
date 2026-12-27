@@ -7,7 +7,7 @@ import { Category, MediaAsset, VaultFolder, formatBytes } from "../../types";
 import { MediaPreview } from "../MediaPreview";
 import { Button, IconButton } from "../ui/Button";
 import { Menu } from "../ui/Menu";
-import { Panel } from "../ui/Panel";
+import { MiniRoom, Panel } from "../ui/Panel";
 import { ClipActions, canSplit, editClip, splitClip } from "./clipMenu";
 
 /** `created_at` is `dd/mm/yyyy HH:MM` (shared/store.rs). */
@@ -247,6 +247,7 @@ export function ClipPanel({
                     </div>
                 )}
             </div>
+            <MiniRoom />
         </Panel>
     );
 }

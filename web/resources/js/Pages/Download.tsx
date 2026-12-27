@@ -296,11 +296,12 @@ export default function Download({ vaults, categories, recent_assets }: Download
             title={t(lang, "nav.download")}
             subtitle={t(lang, "dl.intro")}
             headerActions={headerActions || undefined}
+            fill
         >
-            <div className="@container">
-                <div className="grid items-start gap-4 @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(22rem,29.5cqw,48.75rem)] @min-[91rem]:gap-5">
-                    <div className="flex min-w-0 flex-col gap-4">
-                        <div className="flex items-end gap-2">
+            <div className="@container h-full min-h-0 overflow-y-auto">
+                <div className="grid gap-4 @min-[60rem]:h-full @min-[60rem]:grid-rows-[minmax(0,1fr)] @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(22rem,29.5cqw,48.75rem)] @min-[91rem]:gap-5">
+                    <div className="flex min-h-0 min-w-0 flex-col gap-4">
+                        <div className="flex shrink-0 items-end gap-2">
                             <Field
                                 ref={linkRef}
                                 type="url"
@@ -329,8 +330,15 @@ export default function Download({ vaults, categories, recent_assets }: Download
                             <CookiesPanel lang={lang} browser={cookiesBrowser} file={cookiesFile} />
                         )}
 
+                        {!platform && !shownClip && (
+                            <Panel className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted">
+                                <DownloadIcon aria-hidden="true" className="size-9 text-dim" />
+                                <p>{t(lang, "dl.empty")}</p>
+                            </Panel>
+                        )}
+
                         {platform && (
-                            <Panel className="@container/form p-5" aria-label={t(lang, "nav.download")}>
+                            <Panel className="@container/form min-h-0 flex-1 overflow-y-auto p-5" aria-label={t(lang, "nav.download")}>
                                 <div className="grid gap-6 @min-[53.75rem]/form:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
                                     <RemoteVideo
                                         lang={lang}
@@ -445,7 +453,7 @@ export default function Download({ vaults, categories, recent_assets }: Download
                         )}
 
                         {shownClip && (
-                            <Panel className="overflow-hidden" aria-label={t(lang, "lib.clip_details")}>
+                            <Panel className="min-h-0 flex-1 overflow-y-auto" aria-label={t(lang, "lib.clip_details")}>
                                 <div className="mx-auto max-w-[56rem]">
                                     <MediaPreview asset={shownClip} queue={recent_assets} />
                                 </div>
