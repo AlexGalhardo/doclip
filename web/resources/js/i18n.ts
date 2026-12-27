@@ -8,7 +8,7 @@ export function normalizeLang(raw?: string | null): Lang {
 }
 
 export const LANG_OPTIONS: { code: Lang; label: string }[] = [
-    { code: "en", label: "English (Default)" },
+    { code: "en", label: "English" },
     { code: "pt", label: "Português" },
     { code: "es", label: "Español" },
 ];
@@ -24,20 +24,10 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Entre na sua biblioteca",
         es: "Entra en tu biblioteca",
     },
-    "auth.sign_in_note": {
-        en: "Your videos stay on this computer.",
-        pt: "Seus vídeos ficam só neste computador.",
-        es: "Tus videos se quedan solo en este equipo.",
-    },
     "auth.create_title": {
         en: "Create your account",
         pt: "Crie sua conta",
         es: "Crea tu cuenta",
-    },
-    "auth.create_note": {
-        en: "The account stays on this computer.",
-        pt: "A conta fica só neste computador.",
-        es: "La cuenta se queda solo en este equipo.",
     },
     "auth.recover_title": {
         en: "Recover your account",
@@ -134,11 +124,6 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Códigos copiados.",
         es: "Códigos copiados.",
     },
-    "cfg.credit": {
-        en: "Stills on the sign-in screen: Blender Foundation, CC BY",
-        pt: "Imagens da tela de entrada: Blender Foundation, CC BY",
-        es: "Imágenes de la pantalla de entrada: Blender Foundation, CC BY",
-    },
     "cfg.index": {
         en: "Sections of the settings",
         pt: "Seções das configurações",
@@ -170,9 +155,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Tema",
     },
     "cfg.theme_hint": {
-        en: "Also in the menu with your name",
-        pt: "Também dá para trocar pelo menu do seu nome",
-        es: "También está en el menú de tu nombre",
+        en: "Also at the bottom of the sidebar",
+        pt: "Também dá para trocar no rodapé da barra lateral",
+        es: "También está al pie de la barra lateral",
     },
     "cfg.dark": {
         en: "Dark",
@@ -663,6 +648,11 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Downloading {percent}%",
         pt: "Baixando {percent}%",
         es: "Descargando {percent}%",
+    },
+    "dl.empty": {
+        en: "The video and its form show up here when you paste a link",
+        pt: "O vídeo e o formulário aparecem aqui quando você colar um link",
+        es: "El video y el formulario aparecen aquí al pegar un enlace",
     },
     "dl.none_recent": {
         en: "Nothing downloaded yet.",
@@ -1433,7 +1423,6 @@ const DICT: Record<string, Record<Lang, string>> = {
     "shell.close_menu": { en: "Close the menu", pt: "Fechar o menu", es: "Cerrar el menú" },
     "shell.collapse": { en: "Collapse the menu", pt: "Recolher o menu", es: "Contraer el menú" },
     "shell.expand": { en: "Expand the menu", pt: "Expandir o menu", es: "Expandir el menú" },
-    "shell.account": { en: "Account of {name}", pt: "Conta de {name}", es: "Cuenta de {name}" },
     "nav.library": { en: "Library", pt: "Biblioteca", es: "Biblioteca" },
     "nav.edit_video": { en: "Edit video", pt: "Editar vídeo", es: "Editar video" },
     "nav.split60": { en: "60 seconds", pt: "60 segundos", es: "60 segundos" },

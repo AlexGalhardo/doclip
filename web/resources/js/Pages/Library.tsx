@@ -28,7 +28,7 @@ import { clipCountText, copyText } from "../components/library/text";
 import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
 import { Menu, MenuItem } from "../components/ui/Menu";
-import { Panel } from "../components/ui/Panel";
+import { MiniRoom, Panel } from "../components/ui/Panel";
 import { Segmented } from "../components/ui/Segmented";
 import { CompressReply, MovedReply, apiJson, jsonBody, showError } from "../api";
 import type { PendingDelete } from "../deletion";
@@ -515,6 +515,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                     actions={actions}
                                 />
                             )}
+                            <MiniRoom />
                         </div>
                     </Panel>
 

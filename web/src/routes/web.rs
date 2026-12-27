@@ -10,7 +10,6 @@ pub fn routes(route: &mut Router) {
     route.get("/logo.png", pages::logo_png);
     route.get("/favicon.ico", pages::logo_png);
     route.get("/fonts/{name}", pages::font);
-    route.get("/stills/{name}", pages::still);
     route.middleware(RequireSession).group(|files| {
         files.get("/media/{id}", pages::stream_media);
         files.get("/thumb/{id}", pages::stream_thumb);

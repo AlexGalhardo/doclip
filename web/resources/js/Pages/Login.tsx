@@ -19,7 +19,6 @@ import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
 import { StatusBar } from "../components/ui/StatusBar";
 import { Checkbox } from "../components/ui/Toggle";
-import { cx } from "../components/ui/cx";
 
 interface LoginProps {
     error?: string;
@@ -37,15 +36,6 @@ const TITLES: Record<AuthMode, string> = {
     backup_codes: "auth.backup_codes_title",
     recover: "auth.recover_title",
 };
-
-/** Film stills beside the form (Blender Foundation, CC BY); the credit is in Settings. */
-const STILLS = [
-    { name: "bunny", className: "" },
-    { name: "agent", className: "row-span-2" },
-    { name: "llama", className: "" },
-    { name: "spring", className: "" },
-    { name: "sintel", className: "" },
-];
 
 /** Only the username: the password is the browser password manager's job. */
 const REMEMBERED_USERNAME_KEY = "doclip.remembered_username";
@@ -234,9 +224,7 @@ export default function Login({
     );
 
     const subtitle: Partial<Record<AuthMode, string>> = {
-        login: "auth.sign_in_note",
         totp: "auth.2fa_prompt",
-        register: "auth.create_note",
         backup_codes: "auth.backup_codes_hint",
         recover: "auth.recover_note",
     };
@@ -244,13 +232,11 @@ export default function Login({
 
     return (
         <div className="flex h-dvh bg-canvas text-fg">
-            <main
-                className="flex w-full shrink-0 flex-col overflow-y-auto px-6 py-6 lg:w-[clamp(26rem,31vw,50rem)]"
-            >
+            <main className="flex w-full flex-col overflow-y-auto px-6 py-6">
                 <div className="mx-auto my-auto w-full max-w-[25rem] py-6">
-                    <img src="/logo.png" alt="DoClip" className="mb-5 size-13 object-contain" />
-                    <h1 className="text-title leading-tight font-bold">{t(lang, TITLES[mode])}</h1>
-                    {note && <p className="mt-1 text-support text-muted">{t(lang, note)}</p>}
+                    <img src="/logo.png" alt="DoClip" className="mx-auto mb-5 size-13 object-contain" />
+                    <h1 className="text-center text-title leading-tight font-bold">{t(lang, TITLES[mode])}</h1>
+                    {note && <p className="mt-1 text-center text-support text-muted">{t(lang, note)}</p>}
 
                     {error && (
                         <div role="alert" className="mt-4">
@@ -383,21 +369,6 @@ export default function Login({
                     <span className="text-label text-dim">DoClip {shared.app_version}</span>
                 </div>
             </main>
-
-            <div
-                aria-hidden="true"
-                className="hidden min-w-0 flex-1 grid-cols-2 grid-rows-3 gap-3.5 p-3.5 lg:grid"
-            >
-                {STILLS.map((still) => (
-                    <img
-                        key={still.name}
-                        src={`/stills/${still.name}.webp`}
-                        alt=""
-                        loading="lazy"
-                        className={cx("size-full min-h-0 rounded-panel object-cover", still.className)}
-                    />
-                ))}
-            </div>
         </div>
     );
 }

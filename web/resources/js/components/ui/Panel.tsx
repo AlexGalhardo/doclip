@@ -29,3 +29,8 @@ export function Handle(): React.JSX.Element {
 export function rowClass(selected: boolean): string {
     return cx("relative rounded-control", selected ? "bg-accent-soft" : "hover:bg-raised");
 }
+
+/** Goes last in a panel that reaches the bottom, so its end can scroll clear of the floating video. */
+export function MiniRoom(): React.JSX.Element {
+    return <div aria-hidden="true" className="h-(--mini-room,0px) shrink-0" />;
+}
