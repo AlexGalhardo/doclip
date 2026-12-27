@@ -388,10 +388,27 @@ async fn a_right_password_does_not_clear_the_wait_of_a_wrong_code_sent_with_it()
             for _ in 0..3 {
                 assert!(!code().await?);
             }
-            // The password is counted first and takes longer to check than the code.
+            // `join!` does not decide which attempt is counted first, so the code is only sent
+            // once the password's is recorded, while its hash is still being checked.
+            let code_after_the_password_is_counted = async {
+                for _ in 0..1_000 {
+                    let counted = db::query!(
+                        "SELECT s.failed_attempts FROM user_security s
+                          INNER JOIN users u ON u.id = s.user_id
+                          WHERE u.username = 'both_user'"
+                    )
+                    .scalar::<i64>()
+                    .await?;
+                    if counted == Some(4) {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                code().await
+            };
             let (password, wrong) = tokio::join!(
                 store::sign_in_with_password_at("both_user", FIRST, NOW),
-                code()
+                code_after_the_password_is_counted
             );
             assert!(password?.is_some());
             assert!(!wrong?);
