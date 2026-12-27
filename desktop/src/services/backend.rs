@@ -425,6 +425,7 @@ impl DesktopBackend {
             &prefs.yt_dlp_cookies_browser,
             &prefs.yt_dlp_cookies_file,
         )
+        .with_lang(crate::i18n::Lang::from_code(&prefs.lang))
     }
 
     pub fn create_category(&self, name: &str) -> Result<Category, String> {

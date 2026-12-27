@@ -59,6 +59,8 @@ pub struct DownloadUiState {
     pub probe: Option<(String, RemoteProbe)>,
     /// Why a link could not be read, with that link.
     pub probe_error: Option<(String, String)>,
+    /// Link that failed because the site required authentication; reveals the cookie row only then.
+    pub auth_failed_url: Option<String>,
     /// Dropping it gives up on the link being read.
     probe_task: Option<Task<()>>,
     /// The name filled in from the last link, replaced by the next one unless it was edited.
@@ -87,6 +89,7 @@ impl DownloadUiState {
             stage: DownloadStage::Idle,
             probe: None,
             probe_error: None,
+            auth_failed_url: None,
             probe_task: None,
             suggested: String::new(),
             watching: None,
@@ -119,6 +122,7 @@ impl DoClipApp {
     pub(crate) fn read_download_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.download_ui.probe_task = None;
         self.download_ui.probe_error = None;
+        self.download_ui.auth_failed_url = None;
         self.download_ui.watching = None;
         cx.notify();
         let url = self
@@ -149,8 +153,16 @@ impl DoClipApp {
                 .await;
             let _ = this.update_in(cx, |app, window, cx| {
                 match read {
-                    Ok(probe) => app.keep_download_probe(url, probe, window, cx),
-                    Err(err) => app.download_ui.probe_error = Some((url, err)),
+                    Ok(probe) => {
+                        app.download_ui.auth_failed_url = None;
+                        app.keep_download_probe(url, probe, window, cx);
+                    }
+                    Err(err) => {
+                        if crate::media::error_suggests_cookies(&err) {
+                            app.download_ui.auth_failed_url = Some(url.clone());
+                        }
+                        app.download_ui.probe_error = Some((url, err));
+                    }
                 }
                 cx.notify();
             });
@@ -498,7 +510,7 @@ fn render_form(
         |app, id| app.download_ui.target_category_id = Some(id),
         cx,
     );
-    let cookies = (platform == MediaPlatform::Reddit).then(|| {
+    let cookies = (state.auth_failed_url.as_deref() == Some(url)).then(|| {
         look.field(
             tr(lang, "ui.cookies.title"),
             cookies_select(app, "dl-cookies", cx),

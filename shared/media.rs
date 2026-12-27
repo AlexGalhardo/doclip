@@ -1,9 +1,10 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,7 @@ use crate::domain::{
     detect_upload_format, plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name,
     validate_duration,
 };
+use crate::i18n::{Lang, tr};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt as _;
@@ -27,6 +29,16 @@ pub struct MediaTools {
     pub ffprobe: Option<PathBuf>,
     pub cookies_browser: Option<String>,
     pub cookies_file: Option<PathBuf>,
+    pub lang: Lang,
+}
+
+impl MediaTools {
+    /// Sets the language used for user-facing download and media error messages.
+    #[must_use]
+    pub const fn with_lang(mut self, lang: Lang) -> Self {
+        self.lang = lang;
+        self
+    }
 }
 
 /// Metadata extracted from a local media file via `ffprobe`.
@@ -250,6 +262,7 @@ pub fn discover_tools_with_cookies(
         ffprobe,
         cookies_browser,
         cookies_file,
+        lang: Lang::En,
     }
 }
 
@@ -285,11 +298,6 @@ fn resolve_cookies_file(preferred: &str) -> Option<PathBuf> {
     None
 }
 
-fn url_requires_cookies_first(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    (lower.contains("reddit.com/") || lower.contains("://redd.it/")) && !lower.contains("v.redd.it")
-}
-
 fn has_configured_cookies(tools: &MediaTools) -> bool {
     tools.cookies_file.as_deref().is_some_and(Path::is_file)
         || tools
@@ -303,15 +311,106 @@ fn is_auth_required_error(stderr: &str) -> bool {
     lower.contains("account authentication is required")
         || lower.contains("login required")
         || lower.contains("sign in to confirm")
+        || lower.contains("sign in to view")
         || lower.contains("use --cookies")
+        || lower.contains("requires authentication")
+        || lower.contains("must be logged in")
+        || lower.contains("members-only")
+        || lower.contains("age-restricted")
+        || lower.contains("confirm your age")
+        || lower.contains("only available to registered users")
+        || lower.contains("private community")
 }
 
 fn is_browser_cookie_lock_error(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("failed to decrypt with dpapi")
         || lower.contains("could not copy chrome cookie database")
-        || lower.contains("could not find")
         || lower.contains("cookie database")
+        || (lower.contains("could not find") && lower.contains("cookie"))
+}
+
+fn is_geo_blocked_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("not available in your country")
+        || lower.contains("blocked it in your country")
+        || lower.contains("blocked in your country")
+        || lower.contains("unavailable in your country")
+        || lower.contains("not available in your region")
+        || lower.contains("geo-restricted")
+        || lower.contains("geo restricted")
+        || lower.contains("geoblocked")
+        || lower.contains("not available in your location")
+}
+
+fn is_removed_or_private_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("video unavailable")
+        || lower.contains("private video")
+        || lower.contains("this video is private")
+        || lower.contains("has been removed")
+        || lower.contains("was removed")
+        || lower.contains("was deleted")
+        || lower.contains("has been deleted")
+        || lower.contains("no video could be found")
+        || lower.contains("http error 404")
+        || lower.contains("status 404")
+        || lower.contains("post is unavailable")
+        || lower.contains("page not found")
+        || lower.contains("account has been terminated")
+        || lower.contains("account associated with this video has been terminated")
+        || lower.contains("does not exist")
+        || lower.contains("tweet has been deleted")
+        || lower.contains("account suspended")
+}
+
+fn is_unreachable_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("getaddrinfo")
+        || lower.contains("failed to resolve")
+        || lower.contains("unable to resolve host")
+        || lower.contains("name or service not known")
+        || lower.contains("temporary failure in name resolution")
+        || lower.contains("could not resolve host")
+        || lower.contains("network is unreachable")
+        || lower.contains("connection refused")
+        || lower.contains("connection reset")
+        || lower.contains("timed out")
+        || lower.contains("errno 11001")
+}
+
+fn is_rate_limited_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("http error 429") || lower.contains("too many requests")
+}
+
+fn is_duration_or_live_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("exceeds the maximum")
+        || lower.contains("excede o limite")
+        || lower.contains("is_live")
+        || lower.contains("live event will begin")
+        || lower.contains("premieres in")
+}
+
+/// Whether a user-facing download or probe error indicates that cookies/sign-in could help.
+/// Used by Download screens to keep cookie controls hidden unless a link actually failed for auth.
+#[must_use]
+pub fn error_suggests_cookies(message: &str) -> bool {
+    let lower = message.to_lowercase();
+    [
+        "needs an account",
+        "exige uma conta",
+        "requiere una cuenta",
+        "cookies.txt",
+        "cookie database",
+        "banco de cookies",
+        "base de cookies",
+        "requires authentication",
+        "login required",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 fn apply_ytdlp_auth_args(cmd: &mut Command, tools: &MediaTools) {
@@ -356,33 +455,30 @@ fn retry_on_http_403<T>(
     result
 }
 
-fn format_ytdlp_error(stderr: &str, url: &str) -> String {
-    let lower = stderr.to_ascii_lowercase();
-    if is_http_403_error(stderr) {
-        return format!(
-            "O site recusou o acesso (HTTP 403 Forbidden) em {HTTP_403_MAX_ATTEMPTS} tentativas seguidas. Aguarde alguns minutos, atualize o yt-dlp ou selecione um cookies.txt nas Configurações."
-        );
-    }
-    if lower.contains("http error 429") || lower.contains("too many requests") {
-        return "O site pediu para esperar: foram muitas requisições seguidas. Aguarde alguns minutos e tente de novo."
-            .to_string();
-    }
+fn format_ytdlp_error(stderr: &str, lang: Lang) -> String {
     if is_browser_cookie_lock_error(stderr) {
-        return "Brave / Chrome / Edge on Windows lock their live cookie DB (DPAPI). Follow the 4-step guide below to export a cookies.txt file ('Get cookies.txt LOCALLY') and select it — or use Firefox / a direct v.redd.it link."
-            .to_string();
+        return tr(lang, "err.media.cookie_db_locked").to_string();
     }
-    if is_auth_required_error(stderr) || (lower.contains("reddit") && lower.contains("cookies")) {
-        if url.to_ascii_lowercase().contains("reddit.com")
-            || url.to_ascii_lowercase().contains("redd.it")
-        {
-            return "Reddit requires authentication cookies for post URLs. Follow the 4-step guide below to select your cookies.txt file (works with Brave, Chrome, Edge & Firefox) — or paste a direct v.redd.it link."
-                .to_string();
-        }
-        return "This platform requires authentication cookies. Select a cookies.txt file in Settings."
-            .to_string();
+    if is_auth_required_error(stderr) {
+        return tr(lang, "err.media.needs_account").to_string();
     }
-    let snippet = stderr.lines().last().unwrap_or("Erro desconhecido").trim();
-    format!("Não foi possível consultar o vídeo: {snippet}")
+    if is_geo_blocked_error(stderr) {
+        return tr(lang, "err.media.geo_blocked").to_string();
+    }
+    if is_removed_or_private_error(stderr) {
+        return tr(lang, "err.media.removed_or_private").to_string();
+    }
+    if is_unreachable_error(stderr) {
+        return tr(lang, "err.media.site_unreachable").to_string();
+    }
+    if is_rate_limited_error(stderr) {
+        return tr(lang, "err.media.rate_limited").to_string();
+    }
+    if is_http_403_error(stderr) {
+        return tr(lang, "err.media.forbidden_403").to_string();
+    }
+    let snippet = stderr.lines().last().unwrap_or("unknown error").trim();
+    tr(lang, "err.media.query_failed").replace("{detail}", snippet)
 }
 
 fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
@@ -450,31 +546,72 @@ fn resolve_binary(preferred: &str, names: &[&str], extra_dirs: &[PathBuf]) -> Op
 }
 
 const YTDLP_RELEASE_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+const YTDLP_AUTO_UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const YTDLP_AUTO_UPDATE_STAMP: &str = ".yt-dlp-auto-update-stamp";
 
-/// Downloads the official `yt-dlp` release binary for Windows, Linux, or macOS into the managed bin directory.
-/// The binary already there is only replaced by one that matches the SHA-256 published with it.
-///
-/// # Errors
-/// Returns a Portuguese error message when the download, the check or the write fails.
-pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
-    install_yt_dlp_into(&managed_bin_dir())
-}
+/// Serializes managed `yt-dlp` installations and auto-updates across worker threads.
+static YTDLP_INSTALL_LOCK: Mutex<()> = Mutex::new(());
 
-fn install_yt_dlp_into(bin_dir: &Path) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(bin_dir)
-        .map_err(|err| format!("Erro ao criar pasta {}: {err}", bin_dir.display()))?;
-
-    let (file_name, asset) = if cfg!(windows) {
+fn ytdlp_platform_asset() -> (&'static str, &'static str) {
+    if cfg!(windows) {
         ("yt-dlp.exe", "yt-dlp.exe")
     } else if cfg!(target_os = "macos") {
         ("yt-dlp", "yt-dlp_macos")
     } else {
         ("yt-dlp", "yt-dlp_linux")
-    };
-    let target = bin_dir.join(file_name);
-    let staged = bin_dir.join(format!(".{file_name}.{}.part", std::process::id()));
+    }
+}
 
-    let installed = download_verified_yt_dlp(asset, &staged).and_then(|()| {
+fn sha256_hex(bytes: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn fetch_yt_dlp_release_file(file: &str, output: &Path) -> Result<Vec<u8>, String> {
+    let out = new_hidden_command(&system_tool("curl.exe", "curl"))
+        .args(["-fsSL", "--retry", "2", "--max-time", "60"])
+        .args(["--proto", "=https", "--proto-redir", "=https", "-o"])
+        .arg(output)
+        .arg(format!("{YTDLP_RELEASE_URL}/{file}"))
+        .output()
+        .map_err(|err| format!("Falha ao executar curl para baixar yt-dlp: {err}"))?;
+    if !out.status.success() {
+        return Err(
+            "Não foi possível baixar yt-dlp automaticamente. Verifique a conexão com a internet."
+                .into(),
+        );
+    }
+    Ok(out.stdout)
+}
+
+/// Downloads the official `yt-dlp` release binary for Windows, Linux, or macOS into the managed bin directory.
+/// The binary already there is only replaced by one that matches the SHA-256 published with it.
+///
+/// # Errors
+/// Returns an error message when the download, the check or the write fails.
+pub fn install_yt_dlp_windows() -> Result<PathBuf, String> {
+    install_yt_dlp_into(&managed_bin_dir())
+}
+
+fn install_yt_dlp_into(bin_dir: &Path) -> Result<PathBuf, String> {
+    let _guard = YTDLP_INSTALL_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    install_yt_dlp_into_locked(bin_dir)
+}
+
+fn install_yt_dlp_into_locked(bin_dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(bin_dir)
+        .map_err(|err| format!("Erro ao criar pasta {}: {err}", bin_dir.display()))?;
+
+    let (file_name, asset) = ytdlp_platform_asset();
+    let target = bin_dir.join(file_name);
+    let staged = bin_dir.join(format!(".{file_name}.{}.part", unique_token()));
+
+    let installed = download_verified_yt_dlp(asset, &staged, None).and_then(|()| {
         std::fs::rename(&staged, &target)
             .map_err(|err| format!("Não foi possível substituir o yt-dlp instalado: {err}"))
     });
@@ -485,34 +622,23 @@ fn install_yt_dlp_into(bin_dir: &Path) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-fn download_verified_yt_dlp(asset: &str, dest: &Path) -> Result<(), String> {
-    let fetch = |file: &str, output: &Path| -> Result<Vec<u8>, String> {
-        let out = new_hidden_command(&system_tool("curl.exe", "curl"))
-            .args(["-fsSL", "--retry", "2"])
-            .args(["--proto", "=https", "--proto-redir", "=https", "-o"])
-            .arg(output)
-            .arg(format!("{YTDLP_RELEASE_URL}/{file}"))
-            .output()
-            .map_err(|err| format!("Falha ao executar curl para baixar yt-dlp: {err}"))?;
-        if !out.status.success() {
-            return Err(
-                "Não foi possível baixar yt-dlp automaticamente. Verifique a conexão com a internet."
-                    .into(),
-            );
+fn download_verified_yt_dlp(
+    asset: &str,
+    dest: &Path,
+    known_sha256: Option<&str>,
+) -> Result<(), String> {
+    let expected = match known_sha256 {
+        Some(hash) => hash.to_string(),
+        None => {
+            let sums = fetch_yt_dlp_release_file("SHA2-256SUMS", Path::new("-"))?;
+            published_sha256(&String::from_utf8_lossy(&sums), asset)
+                .ok_or_else(|| format!("O yt-dlp não publicou a soma SHA-256 de {asset}."))?
         }
-        Ok(out.stdout)
     };
-    let sums = fetch("SHA2-256SUMS", Path::new("-"))?;
-    let expected = published_sha256(&String::from_utf8_lossy(&sums), asset)
-        .ok_or_else(|| format!("O yt-dlp não publicou a soma SHA-256 de {asset}."))?;
-    fetch(asset, dest)?;
+    fetch_yt_dlp_release_file(asset, dest)?;
 
     let content = std::fs::read(dest).map_err(|err| format!("Erro ao ler o yt-dlp: {err}"))?;
-    let actual: String = ring::digest::digest(&ring::digest::SHA256, &content)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let actual = sha256_hex(&content);
     if actual != expected {
         return Err(
             "O yt-dlp baixado não confere com a soma SHA-256 publicada. A versão instalada foi mantida."
@@ -529,6 +655,112 @@ fn download_verified_yt_dlp(asset: &str, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `yt_dlp` is the copy DoClip manages inside `managed_dir` (never a user-installed binary).
+fn is_managed_yt_dlp_in(yt_dlp: &Path, managed_dir: &Path) -> bool {
+    let Some(parent) = yt_dlp.parent() else {
+        return false;
+    };
+    let normalize = |dir: &Path| {
+        let resolved = std::fs::canonicalize(dir)
+            .or_else(|_| std::path::absolute(dir))
+            .unwrap_or_else(|_| dir.to_path_buf());
+        if cfg!(windows) {
+            PathBuf::from(resolved.to_string_lossy().to_lowercase())
+        } else {
+            resolved
+        }
+    };
+    normalize(parent) == normalize(managed_dir)
+}
+
+/// Whether a `yt-dlp` failure might be fixed by updating an outdated managed `yt-dlp`.
+/// Never triggers on login, duration/live limits, removed/private posts, geo-blocks, or offline errors.
+fn should_auto_update_on_stderr(stderr: &str) -> bool {
+    let trimmed = stderr.trim();
+    !trimmed.is_empty()
+        && !is_auth_required_error(trimmed)
+        && !is_browser_cookie_lock_error(trimmed)
+        && !is_removed_or_private_error(trimmed)
+        && !is_geo_blocked_error(trimmed)
+        && !is_unreachable_error(trimmed)
+        && !is_duration_or_live_error(trimmed)
+}
+
+fn can_auto_update_at(stamp_path: &Path, now: SystemTime) -> bool {
+    let Ok(raw) = std::fs::read_to_string(stamp_path) else {
+        return true;
+    };
+    let Ok(last_secs) = raw.trim().parse::<u64>() else {
+        return true;
+    };
+    let last = UNIX_EPOCH + Duration::from_secs(last_secs);
+    now.duration_since(last)
+        .is_ok_and(|elapsed| elapsed >= YTDLP_AUTO_UPDATE_INTERVAL)
+}
+
+fn record_auto_update_at(stamp_path: &Path, now: SystemTime) {
+    let secs = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let _ = std::fs::write(stamp_path, secs.to_string());
+}
+
+/// Updates DoClip-managed `yt-dlp` at most once per day when a site fails for a non-auth,
+/// non-length, non-removed reason. Never touches a user-installed binary.
+fn try_auto_update_with<F>(
+    yt_dlp: &Path,
+    managed_dir: &Path,
+    stderr: &str,
+    now: SystemTime,
+    update: F,
+) -> bool
+where
+    F: FnOnce(&Path) -> Result<bool, String>,
+{
+    if !is_managed_yt_dlp_in(yt_dlp, managed_dir) || !should_auto_update_on_stderr(stderr) {
+        return false;
+    }
+    let _guard = YTDLP_INSTALL_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let stamp = managed_dir.join(YTDLP_AUTO_UPDATE_STAMP);
+    if !can_auto_update_at(&stamp, now) {
+        return false;
+    }
+    record_auto_update_at(&stamp, now);
+    update(managed_dir).unwrap_or(false)
+}
+
+fn update_managed_yt_dlp_if_newer(bin_dir: &Path, current_bin: &Path) -> Result<bool, String> {
+    let (file_name, asset) = ytdlp_platform_asset();
+    let sums = fetch_yt_dlp_release_file("SHA2-256SUMS", Path::new("-"))?;
+    let expected = published_sha256(&String::from_utf8_lossy(&sums), asset)
+        .ok_or_else(|| format!("O yt-dlp não publicou a soma SHA-256 de {asset}."))?;
+    if let Ok(existing) = std::fs::read(current_bin)
+        && sha256_hex(&existing) == expected
+    {
+        return Ok(false);
+    }
+    let target = bin_dir.join(file_name);
+    let staged = bin_dir.join(format!(".{file_name}.{}.part", unique_token()));
+    let installed = download_verified_yt_dlp(asset, &staged, Some(&expected)).and_then(|()| {
+        std::fs::rename(&staged, &target)
+            .map_err(|err| format!("Não foi possível substituir o yt-dlp instalado: {err}"))
+    });
+    if let Err(err) = installed {
+        let _ = std::fs::remove_file(&staged);
+        return Err(err);
+    }
+    Ok(true)
+}
+
+fn maybe_auto_update_managed_yt_dlp(yt_dlp: &Path, stderr: &str) -> bool {
+    let managed_dir = managed_bin_dir();
+    try_auto_update_with(yt_dlp, &managed_dir, stderr, SystemTime::now(), |dir| {
+        update_managed_yt_dlp_if_newer(dir, yt_dlp)
+    })
+}
+
 /// The lower-case SHA-256 of `file_name` in the text of a `SHA2-256SUMS` file.
 fn published_sha256(sums: &str, file_name: &str) -> Option<String> {
     sums.lines().find_map(|line| {
@@ -537,6 +769,785 @@ fn published_sha256(sums: &str, file_name: &str) -> Option<String> {
         (is_sha256 && name.trim().trim_start_matches('*') == file_name)
             .then(|| hash.to_ascii_lowercase())
     })
+}
+
+/// Hard byte ceiling for Reddit embed and oEmbed HTTP responses (4 MB).
+const REDDIT_MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
+const REDDIT_MAX_OEMBED_BYTES: usize = 256 * 1024;
+const REDDIT_FETCH_TIMEOUT_SECS: u32 = 15;
+const REDDIT_MAX_REDIRECTS: usize = 5;
+const REDDIT_BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RedditUrlKind {
+    /// Direct `v.redd.it/<video_id>` link.
+    DirectVideo { video_id: String },
+    /// Standard or short Reddit post URL (`reddit.com/r/<sub>/comments/<id>`, `old.`, `new.`, `redd.it/<id>`).
+    Post {
+        subreddit: Option<String>,
+        post_id: String,
+    },
+    /// Reddit share redirect (`reddit.com/r/<sub>/s/<code>`).
+    ShortShare { https_url: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum RedditEmbedContent {
+    NativeVideo {
+        video_id: String,
+        duration_secs: f64,
+        width: u32,
+        height: u32,
+        poster_url: Option<String>,
+        canonical_post_url: Option<String>,
+    },
+    ExternalMedia {
+        platform: MediaPlatform,
+        url: String,
+        canonical_post_url: Option<String>,
+    },
+    Crosspost {
+        target_url: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RedditResolveError {
+    NotAPost,
+    NoVideo,
+    RemovedOrPrivate,
+    NeedsAccount,
+    PageTooLarge,
+    UnsafeRedirect,
+    Unreachable,
+}
+
+impl RedditResolveError {
+    fn to_message(&self, lang: Lang) -> String {
+        let key = match self {
+            Self::NotAPost => "err.media.reddit_not_post",
+            Self::NoVideo => "err.media.reddit_no_video",
+            Self::RemovedOrPrivate => "err.media.removed_or_private",
+            Self::NeedsAccount => "err.media.needs_account",
+            Self::PageTooLarge => "err.media.reddit_page_too_large",
+            Self::UnsafeRedirect => "err.media.reddit_unsafe_redirect",
+            Self::Unreachable => "err.media.site_unreachable",
+        };
+        tr(lang, key).to_string()
+    }
+
+    const fn allow_cookie_fallback(&self) -> bool {
+        matches!(self, Self::RemovedOrPrivate | Self::NeedsAccount)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct ResolvedRedditMedia {
+    target_url: String,
+    title_hint: Option<String>,
+    uploader_hint: Option<String>,
+    duration_hint: f64,
+    width_hint: u32,
+    height_hint: u32,
+    poster_hint: Option<String>,
+    external_platform: Option<MediaPlatform>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RedditOembed {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    author_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PackagedMediaJson {
+    #[serde(rename = "playbackMp4s", default)]
+    playback_mp4s: Option<PackagedPlaybackMp4s>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PackagedPlaybackMp4s {
+    #[serde(default)]
+    duration: Option<f64>,
+    #[serde(default)]
+    permutations: Vec<PackagedPermutation>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PackagedPermutation {
+    #[serde(default)]
+    source: Option<PackagedSource>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PackagedSource {
+    #[serde(default)]
+    dimensions: Option<PackagedDimensions>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PackagedDimensions {
+    #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EmbedPostEvent {
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    nsfw: Option<bool>,
+}
+
+fn is_reddit_host(host: &str) -> bool {
+    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+    host == "reddit.com"
+        || host.ends_with(".reddit.com")
+        || host == "redd.it"
+        || host.ends_with(".redd.it")
+}
+
+fn is_reddit_media_host(host: &str) -> bool {
+    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+    host.ends_with(".redd.it") || host.ends_with(".redditmedia.com")
+}
+
+fn url_host(url: &str) -> Option<&str> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some(authority.split(':').next().unwrap_or(authority))
+}
+
+fn is_valid_reddit_video_id(id: &str) -> bool {
+    !id.is_empty()
+        && id != "link"
+        && id.len() >= 4
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+fn is_valid_reddit_post_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 24 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn is_valid_subreddit(sub: &str) -> bool {
+    !sub.is_empty()
+        && sub.len() <= 64
+        && sub
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn classify_reddit_url(raw_url: &str) -> Result<RedditUrlKind, RedditResolveError> {
+    let trimmed = raw_url.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or(RedditResolveError::NotAPost)?;
+    let (authority, path_and_query) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = authority
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !is_reddit_host(&host) {
+        return Err(RedditResolveError::NotAPost);
+    }
+    let path = path_and_query
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_matches('/');
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+
+    if host == "v.redd.it" {
+        let Some(&first) = segments.first() else {
+            return Err(RedditResolveError::NotAPost);
+        };
+        if !is_valid_reddit_video_id(first) {
+            return Err(RedditResolveError::NoVideo);
+        }
+        return Ok(RedditUrlKind::DirectVideo {
+            video_id: first.to_string(),
+        });
+    }
+
+    if host == "redd.it" {
+        let Some(&post_id) = segments.first() else {
+            return Err(RedditResolveError::NotAPost);
+        };
+        if !is_valid_reddit_post_id(post_id) || post_id.eq_ignore_ascii_case("link") {
+            return Err(RedditResolveError::NotAPost);
+        }
+        return Ok(RedditUrlKind::Post {
+            subreddit: None,
+            post_id: post_id.to_string(),
+        });
+    }
+
+    // reddit.com/r/<sub>/s/<code>
+    if segments.len() >= 4
+        && segments[0].eq_ignore_ascii_case("r")
+        && segments[2].eq_ignore_ascii_case("s")
+        && is_valid_subreddit(segments[1])
+        && is_valid_reddit_post_id(segments[3])
+    {
+        return Ok(RedditUrlKind::ShortShare {
+            https_url: format!("https://www.reddit.com/r/{}/s/{}", segments[1], segments[3]),
+        });
+    }
+
+    // reddit.com/r/<sub>/comments/<id>[/<slug>]
+    if segments.len() >= 4
+        && segments[0].eq_ignore_ascii_case("r")
+        && segments[2].eq_ignore_ascii_case("comments")
+        && is_valid_subreddit(segments[1])
+        && is_valid_reddit_post_id(segments[3])
+    {
+        return Ok(RedditUrlKind::Post {
+            subreddit: Some(segments[1].to_string()),
+            post_id: segments[3].to_string(),
+        });
+    }
+
+    // reddit.com/comments/<id>[/<slug>]
+    if segments.len() >= 2
+        && segments[0].eq_ignore_ascii_case("comments")
+        && is_valid_reddit_post_id(segments[1])
+    {
+        return Ok(RedditUrlKind::Post {
+            subreddit: None,
+            post_id: segments[1].to_string(),
+        });
+    }
+
+    Err(RedditResolveError::NotAPost)
+}
+
+/// Validates a `Location` redirect header from a Reddit share link.
+/// Only `https://` URLs on Reddit hosts (or root-relative paths on the current Reddit host) pass.
+fn validate_reddit_redirect(
+    current_url: &str,
+    location: &str,
+) -> Result<String, RedditResolveError> {
+    let loc = location.trim();
+    if loc.is_empty() || loc.bytes().any(|b| b.is_ascii_control()) {
+        return Err(RedditResolveError::UnsafeRedirect);
+    }
+    let resolved = if loc.starts_with('/') && !loc.starts_with("//") {
+        let host = url_host(current_url).ok_or(RedditResolveError::UnsafeRedirect)?;
+        if !is_reddit_host(host) {
+            return Err(RedditResolveError::UnsafeRedirect);
+        }
+        format!("https://{host}{loc}")
+    } else if loc.starts_with("https://") {
+        let host = url_host(loc).ok_or(RedditResolveError::UnsafeRedirect)?;
+        if !is_reddit_host(host) {
+            return Err(RedditResolveError::UnsafeRedirect);
+        }
+        loc.to_string()
+    } else {
+        return Err(RedditResolveError::UnsafeRedirect);
+    };
+    Ok(resolved)
+}
+
+struct FetchedHttpPage {
+    status: u16,
+    location: Option<String>,
+    body: Vec<u8>,
+}
+
+/// Fetches an `https://` URL on a Reddit host with a strict byte ceiling, timeout, and no blind redirects.
+fn fetch_reddit_https(
+    url: &str,
+    head_only: bool,
+    max_bytes: usize,
+) -> Result<FetchedHttpPage, RedditResolveError> {
+    if !url.starts_with("https://") {
+        return Err(RedditResolveError::UnsafeRedirect);
+    }
+    let host = url_host(url).ok_or(RedditResolveError::UnsafeRedirect)?;
+    if !is_reddit_host(host) {
+        return Err(RedditResolveError::UnsafeRedirect);
+    }
+
+    let mut cmd = new_hidden_command(&system_tool("curl.exe", "curl"));
+    cmd.args([
+        "-sS",
+        "-i",
+        "--proto",
+        "=https",
+        "--max-time",
+        &REDDIT_FETCH_TIMEOUT_SECS.to_string(),
+        "-A",
+        REDDIT_BROWSER_USER_AGENT,
+    ]);
+    if head_only {
+        cmd.arg("-I");
+    }
+    cmd.args(["--", url])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd.spawn().map_err(|_| RedditResolveError::Unreachable)?;
+    let mut raw = Vec::new();
+    let header_headroom = 64 * 1024;
+    let hard_limit = max_bytes.saturating_add(header_headroom).saturating_add(1);
+    if let Some(stdout) = child.stdout.take() {
+        let _ = stdout.take(hard_limit as u64).read_to_end(&mut raw);
+    }
+    if raw.len() >= hard_limit {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(RedditResolveError::PageTooLarge);
+    }
+    let status_res = child.wait().map_err(|_| RedditResolveError::Unreachable)?;
+    if !status_res.success() && raw.is_empty() {
+        return Err(RedditResolveError::Unreachable);
+    }
+
+    let (header_bytes, body_bytes) = split_http_headers_and_body(&raw);
+    if body_bytes.len() > max_bytes {
+        return Err(RedditResolveError::PageTooLarge);
+    }
+    let header_str = String::from_utf8_lossy(header_bytes);
+    let status = parse_http_status(&header_str).ok_or(RedditResolveError::Unreachable)?;
+    let location = parse_http_location(&header_str);
+
+    Ok(FetchedHttpPage {
+        status,
+        location,
+        body: body_bytes.to_vec(),
+    })
+}
+
+fn split_http_headers_and_body(raw: &[u8]) -> (&[u8], &[u8]) {
+    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+        return (&raw[..pos], &raw[pos + 4..]);
+    }
+    if let Some(pos) = raw.windows(2).position(|w| w == b"\n\n") {
+        return (&raw[..pos], &raw[pos + 2..]);
+    }
+    (raw, &[])
+}
+
+fn parse_http_status(headers: &str) -> Option<u16> {
+    let first = headers.lines().next()?.trim();
+    let mut parts = first.split_whitespace();
+    let proto = parts.next()?;
+    if !proto.starts_with("HTTP/") {
+        return None;
+    }
+    parts.next()?.parse::<u16>().ok()
+}
+
+fn parse_http_location(headers: &str) -> Option<String> {
+    headers.lines().skip(1).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("location")
+            .then(|| value.trim().to_string())
+    })
+}
+
+fn resolve_reddit_short_share(start_url: &str) -> Result<RedditUrlKind, RedditResolveError> {
+    let mut current = start_url.to_string();
+    for _ in 0..REDDIT_MAX_REDIRECTS {
+        let page = fetch_reddit_https(&current, true, 64 * 1024)?;
+        if matches!(page.status, 301 | 302 | 303 | 307 | 308) {
+            let Some(loc) = page.location else {
+                return Err(RedditResolveError::UnsafeRedirect);
+            };
+            current = validate_reddit_redirect(&current, &loc)?;
+            let kind = classify_reddit_url(&current)?;
+            if !matches!(kind, RedditUrlKind::ShortShare { .. }) {
+                return Ok(kind);
+            }
+            continue;
+        }
+        return match page.status {
+            404 | 410 => Err(RedditResolveError::RemovedOrPrivate),
+            401 | 403 => Err(RedditResolveError::NeedsAccount),
+            _ => classify_reddit_url(&current),
+        };
+    }
+    Err(RedditResolveError::UnsafeRedirect)
+}
+
+fn decode_html_entities(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        if let Some(semi) = rest.find(';') {
+            let entity = &rest[1..semi];
+            let decoded = match entity {
+                "quot" => Some('"'),
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "apos" | "#39" | "#x27" | "#X27" => Some('\''),
+                "#x2F" | "#x2f" | "#47" => Some('/'),
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                rest = &rest[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn extract_html_attr(tag_slice: &str, attr_name: &str) -> Option<String> {
+    let needle = format!("{attr_name}=\"");
+    let start = tag_slice.find(&needle)? + needle.len();
+    let tail = &tag_slice[start..];
+    let end = tail.find('"')?;
+    Some(decode_html_entities(&tail[..end]))
+}
+
+fn extract_v_redd_it_id(text: &str) -> Option<String> {
+    let mut rest = text;
+    while let Some(pos) = rest.find("v.redd.it/") {
+        rest = &rest[pos + "v.redd.it/".len()..];
+        let seg_end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+            .unwrap_or(rest.len());
+        let candidate = &rest[..seg_end];
+        if is_valid_reddit_video_id(candidate) {
+            return Some(candidate.to_string());
+        }
+    }
+    None
+}
+
+fn extract_packaged_media_meta(html: &str) -> (f64, u32, u32) {
+    let Some(raw_json) = extract_html_attr(html, "packaged-media-json") else {
+        return (0.0, 0, 0);
+    };
+    let Ok(parsed) = serde_json::from_str::<PackagedMediaJson>(&raw_json) else {
+        return (0.0, 0, 0);
+    };
+    let Some(mp4s) = parsed.playback_mp4s else {
+        return (0.0, 0, 0);
+    };
+    let duration = mp4s.duration.unwrap_or(0.0);
+    let mut best_w = 0u32;
+    let mut best_h = 0u32;
+    for perm in mp4s.permutations {
+        if let Some(dims) = perm.source.and_then(|s| s.dimensions) {
+            let w = dims.width.unwrap_or(0);
+            let h = dims.height.unwrap_or(0);
+            if u64::from(w) * u64::from(h) > u64::from(best_w) * u64::from(best_h) {
+                best_w = w;
+                best_h = h;
+            }
+        }
+    }
+    (duration, best_w, best_h)
+}
+
+fn extract_canonical_reddit_post_url(html: &str) -> Option<String> {
+    let needle = "https://www.reddit.com/r/";
+    let mut rest = html;
+    while let Some(pos) = rest.find(needle) {
+        let slice = &rest[pos..];
+        let end = slice
+            .find(['"', '\'', '<', '>', ' ', '\n', '\r'])
+            .unwrap_or(slice.len());
+        let raw = decode_html_entities(&slice[..end]);
+        let clean = raw.split(['?', '#']).next().unwrap_or(&raw);
+        if matches!(classify_reddit_url(clean), Ok(RedditUrlKind::Post { .. })) {
+            return Some(clean.to_string());
+        }
+        rest = &rest[pos + needle.len()..];
+    }
+    None
+}
+
+fn extract_embed_post_event(html: &str) -> Option<EmbedPostEvent> {
+    for needle in ["&quot;post&quot;:{", "\"post\":{"] {
+        let Some(start) = html.find(needle) else {
+            continue;
+        };
+        let obj_start = start + needle.len() - 1;
+        let tail = &html[obj_start..];
+        let Some(end) = tail.find('}') else {
+            continue;
+        };
+        let decoded = decode_html_entities(&tail[..=end]);
+        if let Ok(event) = serde_json::from_str::<EmbedPostEvent>(&decoded) {
+            return Some(event);
+        }
+    }
+    None
+}
+
+fn extract_reddit_poster_url(html: &str) -> Option<String> {
+    let player_start = html.find("<shreddit-player")?;
+    let player_slice = &html[player_start..];
+    let tag_end = player_slice.find('>')?;
+    let poster = extract_html_attr(&player_slice[..tag_end], "poster")?;
+    if poster.starts_with("https://") && url_host(&poster).is_some_and(is_reddit_media_host) {
+        Some(poster)
+    } else {
+        None
+    }
+}
+
+/// Parses the HTML of `https://embed.reddit.com/...` as untrusted data.
+fn parse_reddit_embed_html(
+    html: &str,
+    current_post_id: Option<&str>,
+) -> Result<RedditEmbedContent, RedditResolveError> {
+    if html.len() > REDDIT_MAX_PAGE_BYTES {
+        return Err(RedditResolveError::PageTooLarge);
+    }
+    if html.contains("pageType=page_not_found") {
+        return Err(RedditResolveError::RemovedOrPrivate);
+    }
+
+    let canonical_post_url = extract_canonical_reddit_post_url(html);
+
+    // 1. Prefer the `<shreddit-player ...>` tag's `src`, then fall back to scanning the page.
+    let player_video_id = html.find("<shreddit-player").and_then(|start| {
+        let tail = &html[start..];
+        let tag_end = tail.find('>')?;
+        extract_html_attr(&tail[..tag_end], "src").and_then(|src| extract_v_redd_it_id(&src))
+    });
+    if let Some(video_id) = player_video_id.or_else(|| extract_v_redd_it_id(html)) {
+        let (duration_secs, width, height) = extract_packaged_media_meta(html);
+        let poster_url = extract_reddit_poster_url(html);
+        return Ok(RedditEmbedContent::NativeVideo {
+            video_id,
+            duration_secs,
+            width,
+            height,
+            poster_url,
+            canonical_post_url,
+        });
+    }
+
+    // 2. Inspect embedded post metadata for external video links, crossposts, or removed posts.
+    let post_event = extract_embed_post_event(html);
+    let candidate_url = post_event
+        .as_ref()
+        .and_then(|ev| ev.url.clone())
+        .or_else(|| extract_html_attr(html, "content-href"));
+
+    if let Some(post_url) = candidate_url {
+        let trimmed = post_url.trim();
+        if trimmed.ends_with("/undefined") {
+            return Err(RedditResolveError::RemovedOrPrivate);
+        }
+        if let Some(platform) = MediaPlatform::detect_from_url(trimmed) {
+            if platform != MediaPlatform::Reddit {
+                return Ok(RedditEmbedContent::ExternalMedia {
+                    platform,
+                    url: trimmed.to_string(),
+                    canonical_post_url,
+                });
+            }
+            if let Ok(RedditUrlKind::Post { post_id, .. }) = classify_reddit_url(trimmed)
+                && current_post_id.is_none_or(|cur| !cur.eq_ignore_ascii_case(&post_id))
+            {
+                return Ok(RedditEmbedContent::Crosspost {
+                    target_url: trimmed.to_string(),
+                });
+            }
+        }
+    }
+
+    let lower = html.to_ascii_lowercase();
+    if lower.contains("this post was removed")
+        || lower.contains("this post was deleted")
+        || lower.contains("sorry, this post has been removed")
+        || lower.contains("private community")
+        || lower.contains("content is private")
+    {
+        return Err(RedditResolveError::RemovedOrPrivate);
+    }
+    if post_event.and_then(|ev| ev.nsfw) == Some(true)
+        && (lower.contains("must be 18") || lower.contains("over 18"))
+    {
+        return Err(RedditResolveError::NeedsAccount);
+    }
+
+    Err(RedditResolveError::NoVideo)
+}
+
+fn percent_encode_query_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
+        if unreserved {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn fetch_reddit_oembed(post_url: &str) -> Option<RedditOembed> {
+    if !post_url.starts_with("https://") || !url_host(post_url).is_some_and(is_reddit_host) {
+        return None;
+    }
+    let endpoint = format!(
+        "https://www.reddit.com/oembed?url={}",
+        percent_encode_query_value(post_url)
+    );
+    let page = fetch_reddit_https(&endpoint, false, REDDIT_MAX_OEMBED_BYTES).ok()?;
+    if page.status != 200 {
+        return None;
+    }
+    serde_json::from_slice(&page.body).ok()
+}
+
+fn resolve_reddit_url(raw_url: &str) -> Result<ResolvedRedditMedia, RedditResolveError> {
+    let kind = match classify_reddit_url(raw_url)? {
+        RedditUrlKind::ShortShare { https_url } => resolve_reddit_short_share(&https_url)?,
+        other => other,
+    };
+
+    match kind {
+        RedditUrlKind::DirectVideo { video_id } => Ok(ResolvedRedditMedia {
+            target_url: format!("https://v.redd.it/{video_id}/HLSPlaylist.m3u8"),
+            title_hint: None,
+            uploader_hint: None,
+            duration_hint: 0.0,
+            width_hint: 0,
+            height_hint: 0,
+            poster_hint: None,
+            external_platform: None,
+        }),
+        RedditUrlKind::Post { subreddit, post_id } => {
+            resolve_reddit_post_embed(subreddit.as_deref(), &post_id, true)
+        }
+        RedditUrlKind::ShortShare { .. } => Err(RedditResolveError::UnsafeRedirect),
+    }
+}
+
+fn resolve_reddit_post_embed(
+    subreddit: Option<&str>,
+    post_id: &str,
+    allow_crosspost_hop: bool,
+) -> Result<ResolvedRedditMedia, RedditResolveError> {
+    let sub = subreddit.unwrap_or("reddit");
+    let embed_url = format!("https://embed.reddit.com/r/{sub}/comments/{post_id}/");
+    let page = fetch_reddit_https(&embed_url, false, REDDIT_MAX_PAGE_BYTES)?;
+    match page.status {
+        200 => {}
+        404 | 410 => return Err(RedditResolveError::RemovedOrPrivate),
+        401 | 403 => return Err(RedditResolveError::NeedsAccount),
+        _ => return Err(RedditResolveError::Unreachable),
+    }
+    let html = String::from_utf8_lossy(&page.body);
+    let content = parse_reddit_embed_html(&html, Some(post_id))?;
+    match content {
+        RedditEmbedContent::NativeVideo {
+            video_id,
+            duration_secs,
+            width,
+            height,
+            poster_url,
+            canonical_post_url,
+        } => {
+            let oembed_url = canonical_post_url
+                .unwrap_or_else(|| format!("https://www.reddit.com/r/{sub}/comments/{post_id}/"));
+            let oembed = fetch_reddit_oembed(&oembed_url);
+            let title_hint = oembed
+                .as_ref()
+                .and_then(|o| o.title.as_deref())
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string);
+            let uploader_hint = oembed
+                .as_ref()
+                .and_then(|o| o.author_name.as_deref())
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .map(str::to_string);
+            Ok(ResolvedRedditMedia {
+                target_url: format!("https://v.redd.it/{video_id}/HLSPlaylist.m3u8"),
+                title_hint,
+                uploader_hint,
+                duration_hint: duration_secs,
+                width_hint: width,
+                height_hint: height,
+                poster_hint: poster_url,
+                external_platform: None,
+            })
+        }
+        RedditEmbedContent::ExternalMedia {
+            platform,
+            url,
+            canonical_post_url,
+        } => {
+            let valid_ext_url = platform
+                .validate_url(&url)
+                .map_err(|_| RedditResolveError::NoVideo)?;
+            let oembed_url = canonical_post_url
+                .unwrap_or_else(|| format!("https://www.reddit.com/r/{sub}/comments/{post_id}/"));
+            let oembed = fetch_reddit_oembed(&oembed_url);
+            let title_hint = oembed
+                .as_ref()
+                .and_then(|o| o.title.as_deref())
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string);
+            Ok(ResolvedRedditMedia {
+                target_url: valid_ext_url,
+                title_hint,
+                uploader_hint: None,
+                duration_hint: 0.0,
+                width_hint: 0,
+                height_hint: 0,
+                poster_hint: None,
+                external_platform: Some(platform),
+            })
+        }
+        RedditEmbedContent::Crosspost { target_url } => {
+            if !allow_crosspost_hop {
+                return Err(RedditResolveError::NoVideo);
+            }
+            match classify_reddit_url(&target_url)? {
+                RedditUrlKind::Post {
+                    subreddit: next_sub,
+                    post_id: next_id,
+                } => resolve_reddit_post_embed(next_sub.as_deref(), &next_id, false),
+                RedditUrlKind::DirectVideo { video_id } => Ok(ResolvedRedditMedia {
+                    target_url: format!("https://v.redd.it/{video_id}/HLSPlaylist.m3u8"),
+                    title_hint: None,
+                    uploader_hint: None,
+                    duration_hint: 0.0,
+                    width_hint: 0,
+                    height_hint: 0,
+                    poster_hint: None,
+                    external_platform: None,
+                }),
+                RedditUrlKind::ShortShare { .. } => Err(RedditResolveError::NoVideo),
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -671,17 +1682,39 @@ fn ensure_not_live(probe: &YtDlpJson) -> Result<(), String> {
     Ok(())
 }
 
-/// Asks `yt-dlp` about `url` without downloading it, repeating a refused request and using the
-/// configured cookies when the site asks for a login.
+/// Runs `attempt` without cookies first; only retries with configured cookies when the anonymous
+/// attempt fails for authentication.
+fn run_cookies_last<T, E>(
+    has_cookies: bool,
+    mut attempt: impl FnMut(bool) -> Result<T, E>,
+    needs_cookies: impl Fn(&T) -> bool,
+) -> Result<T, E> {
+    let first = attempt(false)?;
+    if has_cookies && needs_cookies(&first) {
+        return attempt(true);
+    }
+    Ok(first)
+}
+
+/// Asks `yt-dlp` about `url` without downloading it, repeating a refused request, trying without
+/// cookies first, updating DoClip-managed `yt-dlp` at most once per day on site failures, and using
+/// configured cookies only as a last resort.
 fn query_ytdlp(
     tools: &MediaTools,
     yt_dlp: &Path,
     url: &str,
     query: &[&str],
 ) -> Result<Output, String> {
-    // Task 1 fix: Never poison YouTube, X.com, Instagram, TikTok, or v.redd.it with a locked browser cookie DB!
-    // Try anonymous first for non-Reddit-post URLs, and only retry with cookies if the platform demands login.
-    let use_cookies_first = url_requires_cookies_first(url) && has_configured_cookies(tools);
+    query_ytdlp_with_mode(tools, yt_dlp, url, query, false)
+}
+
+fn query_ytdlp_with_mode(
+    tools: &MediaTools,
+    yt_dlp: &Path,
+    url: &str,
+    query: &[&str],
+    force_cookies: bool,
+) -> Result<Output, String> {
     let run_once = |with_cookies: bool| -> Result<Output, String> {
         let mut cmd = new_hidden_command(yt_dlp);
         if with_cookies {
@@ -693,22 +1726,29 @@ fn query_ytdlp(
             .output()
             .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))
     };
-    retry_on_http_403(
-        HTTP_403_BACKOFF,
-        || -> Result<Output, String> {
-            let output = run_once(use_cookies_first)?;
-            if !output.status.success()
-                && !use_cookies_first
-                && has_configured_cookies(tools)
-                && is_auth_required_error(&String::from_utf8_lossy(&output.stderr))
-                && let Ok(with_auth) = run_once(true)
-            {
-                return Ok(with_auth);
-            }
-            Ok(output)
-        },
-        failed_with_http_403,
-    )
+    let run_with_retries = || -> Result<Output, String> {
+        retry_on_http_403(
+            HTTP_403_BACKOFF,
+            || {
+                if force_cookies {
+                    run_once(true)
+                } else {
+                    run_cookies_last(has_configured_cookies(tools), run_once, |out| {
+                        !out.status.success()
+                            && is_auth_required_error(&String::from_utf8_lossy(&out.stderr))
+                    })
+                }
+            },
+            failed_with_http_403,
+        )
+    };
+    let output = run_with_retries()?;
+    if !output.status.success()
+        && maybe_auto_update_managed_yt_dlp(yt_dlp, &String::from_utf8_lossy(&output.stderr))
+    {
+        return run_with_retries();
+    }
+    Ok(output)
 }
 
 /// What a YouTube playlist or channel address holds.
@@ -884,7 +1924,7 @@ pub fn list_collection(tools: &MediaTools, url: &str) -> Result<Collection, Stri
     if !output.status.success() {
         return Err(format_ytdlp_error(
             &String::from_utf8_lossy(&output.stderr),
-            &url,
+            tools.lang,
         ));
     }
     parse_collection(&output.stdout)
@@ -925,7 +1965,7 @@ pub fn probe_remote_url(tools: &MediaTools, url: &str) -> Result<RemoteProbe, St
 /// Probes remote video metadata and optionally downloads its preview thumbnail into `thumb_dir`.
 ///
 /// # Errors
-/// Returns a Portuguese error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 2 hours.
+/// Returns a localized error if `yt-dlp`/`youtube-dl` is unavailable, URL fails, or duration > 2 hours.
 pub fn probe_remote_url_with_thumb(
     tools: &MediaTools,
     url: &str,
@@ -936,11 +1976,102 @@ pub fn probe_remote_url_with_thumb(
             .to_string()
     })?;
 
-    let output = query_ytdlp(tools, yt_dlp, url, &["--dump-json", "--no-playlist"])?;
+    if MediaPlatform::Reddit.validate_url(url).is_ok() {
+        match resolve_reddit_url(url) {
+            Ok(resolved) => {
+                return probe_resolved_media(tools, yt_dlp, &resolved, thumb_dir);
+            }
+            Err(err) if err.allow_cookie_fallback() && has_configured_cookies(tools) => {
+                // Public embed failed for a private/restricted post: cookies are the last resort.
+                return probe_ytdlp_url(tools, yt_dlp, url, thumb_dir, true);
+            }
+            Err(err) => return Err(err.to_message(tools.lang)),
+        }
+    }
+
+    probe_ytdlp_url(tools, yt_dlp, url, thumb_dir, false)
+}
+
+fn probe_resolved_media(
+    tools: &MediaTools,
+    yt_dlp: &Path,
+    resolved: &ResolvedRedditMedia,
+    thumb_dir: Option<&Path>,
+) -> Result<RemoteProbe, String> {
+    let mut probe = match probe_ytdlp_url(tools, yt_dlp, &resolved.target_url, thumb_dir, false) {
+        Ok(probe) => probe,
+        Err(err) => {
+            if let Some(ext) = resolved.external_platform {
+                return Err(tr(tools.lang, "err.media.external_failed")
+                    .replace("{site}", ext.display_name())
+                    .replace("{detail}", &err));
+            }
+            return Err(err);
+        }
+    };
+
+    if let Some(title_hint) = resolved.title_hint.as_deref()
+        && (probe.title.trim().is_empty()
+            || probe.title.eq_ignore_ascii_case("hlsplaylist")
+            || probe.title.eq_ignore_ascii_case("video"))
+    {
+        probe.title = title_hint.to_string();
+    }
+    if probe.duration_secs <= 0.0 && resolved.duration_hint > 0.0 {
+        validate_duration(resolved.duration_hint)?;
+        probe.duration_secs = resolved.duration_hint;
+    }
+    if probe.width == 0 && resolved.width_hint > 0 {
+        probe.width = resolved.width_hint;
+    }
+    if probe.height == 0 && resolved.height_hint > 0 {
+        probe.height = resolved.height_hint;
+    }
+    if let Some(ext) = resolved.external_platform {
+        let site = ext.display_name();
+        if probe.uploader.trim().is_empty() {
+            probe.uploader = site.to_string();
+        } else if !probe
+            .uploader
+            .to_ascii_lowercase()
+            .contains(&site.to_ascii_lowercase())
+        {
+            probe.uploader = format!("{} · {site}", probe.uploader);
+        }
+    } else if probe.uploader.trim().is_empty()
+        && let Some(author) = resolved.uploader_hint.as_deref()
+    {
+        probe.uploader = author.to_string();
+    }
+    if probe.local_thumbnail.is_none()
+        && let Some(dir) = thumb_dir
+        && let Some(poster) = resolved.poster_hint.as_deref()
+    {
+        probe.thumbnail_url = poster.to_string();
+        probe.local_thumbnail = download_preview_thumbnail(poster, dir, tools.ffmpeg.as_deref());
+    }
+
+    Ok(probe)
+}
+
+fn probe_ytdlp_url(
+    tools: &MediaTools,
+    yt_dlp: &Path,
+    url: &str,
+    thumb_dir: Option<&Path>,
+    force_cookies: bool,
+) -> Result<RemoteProbe, String> {
+    let output = query_ytdlp_with_mode(
+        tools,
+        yt_dlp,
+        url,
+        &["--dump-json", "--no-playlist"],
+        force_cookies,
+    )?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format_ytdlp_error(&stderr, url));
+        return Err(format_ytdlp_error(&stderr, tools.lang));
     }
 
     let first_line = String::from_utf8_lossy(&output.stdout)
@@ -1289,9 +2420,35 @@ where
     std::fs::create_dir_all(&req.thumb_dir)
         .map_err(|err| format!("Erro ao criar pasta de miniaturas: {err}"))?;
 
+    let (download_url, force_cookies, external_platform, resolved_reddit) =
+        if req.platform == MediaPlatform::Reddit {
+            match resolve_reddit_url(&url) {
+                Ok(resolved) => {
+                    let target = resolved.target_url.clone();
+                    let ext_plat = resolved.external_platform;
+                    (target, false, ext_plat, Some(resolved))
+                }
+                Err(err) if err.allow_cookie_fallback() && has_configured_cookies(tools) => {
+                    (url.clone(), true, None, None)
+                }
+                Err(err) => return Err(err.to_message(tools.lang).into()),
+            }
+        } else {
+            (url.clone(), false, None, None)
+        };
+
     let remote = match prefetched_probe {
         Some(probe) => probe,
-        None => probe_remote_url_with_thumb(tools, &url, Some(&req.thumb_dir))?,
+        None => match resolved_reddit.as_ref() {
+            Some(resolved) => probe_resolved_media(tools, yt_dlp, resolved, Some(&req.thumb_dir))?,
+            None => probe_ytdlp_url(
+                tools,
+                yt_dlp,
+                &download_url,
+                Some(&req.thumb_dir),
+                force_cookies,
+            )?,
+        },
     };
 
     let dest_path = target_dir.join(format!("{chosen_stem}.{ext}"));
@@ -1303,7 +2460,6 @@ where
     let stem = chosen_stem.clone();
     let template = ytdlp_output_template(&target_dir, &stem);
 
-    let use_cookies_first = url_requires_cookies_first(&url) && has_configured_cookies(tools);
     let run_download_once = |with_cookies: bool, on_pct: &mut F| -> Result<Output, String> {
         let mut cmd = new_hidden_command(yt_dlp);
         if with_cookies {
@@ -1337,7 +2493,7 @@ where
         }
         cmd.arg("-o")
             .arg(&template)
-            .args(["--", &url])
+            .args(["--", &download_url])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
@@ -1360,34 +2516,54 @@ where
 
     // Snapshot so a failed attempt only removes its own leftovers, never another asset's files.
     let preexisting = files_with_stem(&target_dir, &stem);
-    let output = retry_on_http_403(
-        HTTP_403_BACKOFF,
-        || -> Result<Output, String> {
-            let mut output = run_download_once(use_cookies_first, &mut on_progress)?;
-            if !output.status.success()
-                && !use_cookies_first
-                && has_configured_cookies(tools)
-                && is_auth_required_error(&String::from_utf8_lossy(&output.stderr))
-            {
-                output = run_download_once(true, &mut on_progress)?;
-            }
-            if !output.status.success() {
-                // A stale `.part` would be resumed against the new (re-signed) media URL.
-                for leftover in files_with_stem(&target_dir, &stem) {
-                    if !preexisting.contains(&leftover) {
-                        let _ = std::fs::remove_file(leftover);
+    let run_download_with_retries = |on_pct: &mut F| -> Result<Output, String> {
+        retry_on_http_403(
+            HTTP_403_BACKOFF,
+            || -> Result<Output, String> {
+                let output = if force_cookies {
+                    run_download_once(true, on_pct)?
+                } else {
+                    run_cookies_last(
+                        has_configured_cookies(tools),
+                        |with_cookies| run_download_once(with_cookies, on_pct),
+                        |out| {
+                            !out.status.success()
+                                && is_auth_required_error(&String::from_utf8_lossy(&out.stderr))
+                        },
+                    )?
+                };
+                if !output.status.success() {
+                    // A stale `.part` would be resumed against the new (re-signed) media URL.
+                    for leftover in files_with_stem(&target_dir, &stem) {
+                        if !preexisting.contains(&leftover) {
+                            let _ = std::fs::remove_file(leftover);
+                        }
                     }
                 }
-            }
-            Ok(output)
-        },
-        failed_with_http_403,
-    )?;
+                Ok(output)
+            },
+            failed_with_http_403,
+        )
+    };
+    let mut output = run_download_with_retries(&mut on_progress)?;
+    if !output.status.success()
+        && maybe_auto_update_managed_yt_dlp(yt_dlp, &String::from_utf8_lossy(&output.stderr))
+    {
+        output = run_download_with_retries(&mut on_progress)?;
+    }
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let formatted = format_ytdlp_error(&stderr, tools.lang);
+        let message = if let Some(ext) = external_platform {
+            tr(tools.lang, "err.media.external_failed")
+                .replace("{site}", ext.display_name())
+                .replace("{detail}", &formatted)
+        } else {
+            formatted
+        };
         return Err(DownloadFailure {
-            message: format_ytdlp_error(&stderr, &url),
+            message,
             throttled: is_throttled_error(&stderr),
         });
     }
@@ -2794,7 +3970,15 @@ mod tests {
     #[test]
     fn retries_http_403_up_to_five_attempts() {
         assert_eq!(run_scripted(&[Err(FORBIDDEN)]), (Err(FORBIDDEN), 5));
-        assert!(format_ytdlp_error(FORBIDDEN, "https://youtu.be/x").contains("5 tentativas"));
+        assert!(format_ytdlp_error(FORBIDDEN, Lang::Pt).contains("5 tentativas"));
+        assert!(format_ytdlp_error(FORBIDDEN, Lang::En).contains("5 attempts"));
+        assert!(format_ytdlp_error(FORBIDDEN, Lang::Es).contains("5 intentos"));
+        // 403 error must not tell users to configure cookies.
+        for &lang in Lang::all() {
+            assert!(!error_suggests_cookies(&format_ytdlp_error(
+                FORBIDDEN, lang
+            )));
+        }
     }
 
     #[test]
@@ -2809,5 +3993,322 @@ mod tests {
     fn does_not_retry_other_failures() {
         let private = "ERROR: [youtube] x: Private video";
         assert_eq!(run_scripted(&[Err(private)]), (Err(private), 1));
+    }
+
+    #[test]
+    fn reddit_embed_fixture_extracts_video_id_packaged_json_and_poster() {
+        // Sanitized snippet from a real embed.reddit.com video post (no usernames).
+        let html = r#"
+            <a href="https://www.reddit.com/r/aww/comments/90bu6w/sample_post/?utm_source=embedv2&amp;utm_content=post_title">Sample</a>
+            <shreddit-player src="https://v.redd.it/gyh95hiqc0b11/HLSPlaylist.m3u8?f=hd%2CsubsAll&amp;v=1"
+                poster="https://external-preview.redd.it/sample-poster.png?width=640&amp;format=pjpg"
+                packaged-media-json="{&quot;playbackMp4s&quot;:{&quot;duration&quot;:14,&quot;permutations&quot;:[{&quot;source&quot;:{&quot;dimensions&quot;:{&quot;height&quot;:480,&quot;width&quot;:270}}},{&quot;source&quot;:{&quot;dimensions&quot;:{&quot;height&quot;:720,&quot;width&quot;:404}}}]}}">
+            </shreddit-player>
+        "#;
+        let parsed = parse_reddit_embed_html(html, Some("90bu6w")).expect("native video");
+        assert_eq!(
+            parsed,
+            RedditEmbedContent::NativeVideo {
+                video_id: "gyh95hiqc0b11".into(),
+                duration_secs: 14.0,
+                width: 404,
+                height: 720,
+                poster_url: Some(
+                    "https://external-preview.redd.it/sample-poster.png?width=640&format=pjpg"
+                        .into()
+                ),
+                canonical_post_url: Some(
+                    "https://www.reddit.com/r/aww/comments/90bu6w/sample_post/".into()
+                ),
+            }
+        );
+    }
+
+    #[test]
+    fn reddit_embed_ignores_v_redd_it_link_asset_urls() {
+        // Sanitized snippet from a text post with inline rich-text video (`v.redd.it/link/...`).
+        let html = r#"
+            <shreddit-player src="https://v.redd.it/link/wzqkxp/asset/ln81tq2lyhk91/HLSPlaylist.m3u8?v=1">
+                <source src="https://v.redd.it/link/wzqkxp/asset/ln81tq2lyhk91/HLSPlaylist.m3u8" />
+            </shreddit-player>
+        "#;
+        assert_eq!(
+            parse_reddit_embed_html(html, Some("wzqkxp")),
+            Err(RedditResolveError::NoVideo)
+        );
+    }
+
+    #[test]
+    fn reddit_embed_handles_no_video_deleted_crosspost_and_external_links() {
+        let image_post = r#"data-ctx="{&quot;post&quot;:{&quot;id&quot;:&quot;t3_a1b2c3&quot;,&quot;url&quot;:&quot;https://i.redd.it/sample123.jpg&quot;,&quot;nsfw&quot;:false}}""#;
+        assert_eq!(
+            parse_reddit_embed_html(image_post, Some("a1b2c3")),
+            Err(RedditResolveError::NoVideo)
+        );
+
+        let not_found = r#"<link href="https://www.reddit.com/svc/events/preload-head?pageType=page_not_found&amp;ts=1" />"#;
+        assert_eq!(
+            parse_reddit_embed_html(not_found, Some("missing")),
+            Err(RedditResolveError::RemovedOrPrivate)
+        );
+
+        let deleted_undefined = r#"data-ctx="{&quot;post&quot;:{&quot;id&quot;:&quot;t3_63945x&quot;,&quot;url&quot;:&quot;https://www.reddit.com/r/videos/comments/63945x/undefined&quot;}}""#;
+        assert_eq!(
+            parse_reddit_embed_html(deleted_undefined, Some("63945x")),
+            Err(RedditResolveError::RemovedOrPrivate)
+        );
+
+        let youtube_post = r#"data-ctx="{&quot;post&quot;:{&quot;id&quot;:&quot;t3_345123&quot;,&quot;url&quot;:&quot;https://www.youtube.com/watch?v=jNQXAC9IVRw&quot;,&quot;nsfw&quot;:false}}""#;
+        assert_eq!(
+            parse_reddit_embed_html(youtube_post, Some("345123")),
+            Ok(RedditEmbedContent::ExternalMedia {
+                platform: MediaPlatform::YouTube,
+                url: "https://www.youtube.com/watch?v=jNQXAC9IVRw".into(),
+                canonical_post_url: None,
+            })
+        );
+
+        let crosspost = r#"data-ctx="{&quot;post&quot;:{&quot;id&quot;:&quot;t3_child1&quot;,&quot;url&quot;:&quot;https://www.reddit.com/r/aww/comments/90bu6w/orig/&quot;}}""#;
+        assert_eq!(
+            parse_reddit_embed_html(crosspost, Some("child1")),
+            Ok(RedditEmbedContent::Crosspost {
+                target_url: "https://www.reddit.com/r/aww/comments/90bu6w/orig/".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn reddit_embed_rejects_pages_above_four_megabytes() {
+        let huge = "a".repeat(REDDIT_MAX_PAGE_BYTES + 1);
+        assert_eq!(
+            parse_reddit_embed_html(&huge, Some("abc123")),
+            Err(RedditResolveError::PageTooLarge)
+        );
+    }
+
+    #[test]
+    fn reddit_redirect_validation_blocks_other_hosts_and_plain_http() {
+        let start = "https://www.reddit.com/r/aww/s/AbCdEf1234";
+        assert_eq!(
+            validate_reddit_redirect(start, "https://www.reddit.com/r/aww/comments/90bu6w/slug/"),
+            Ok("https://www.reddit.com/r/aww/comments/90bu6w/slug/".into())
+        );
+        assert_eq!(
+            validate_reddit_redirect(start, "/r/aww/comments/90bu6w/slug/"),
+            Ok("https://www.reddit.com/r/aww/comments/90bu6w/slug/".into())
+        );
+        for bad in [
+            "https://evil.example/r/aww/comments/90bu6w/",
+            "https://reddit.com.evil.example/r/aww/comments/90bu6w/",
+            "http://www.reddit.com/r/aww/comments/90bu6w/",
+            "//evil.example/path",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert_eq!(
+                validate_reddit_redirect(start, bad),
+                Err(RedditResolveError::UnsafeRedirect),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn classifies_every_supported_reddit_url_form() {
+        assert_eq!(
+            classify_reddit_url("https://www.reddit.com/r/aww/comments/90bu6w/sample/"),
+            Ok(RedditUrlKind::Post {
+                subreddit: Some("aww".into()),
+                post_id: "90bu6w".into(),
+            })
+        );
+        assert_eq!(
+            classify_reddit_url("https://old.reddit.com/r/videos/comments/6rrwyj/slug/?utm=1"),
+            Ok(RedditUrlKind::Post {
+                subreddit: Some("videos".into()),
+                post_id: "6rrwyj".into(),
+            })
+        );
+        assert_eq!(
+            classify_reddit_url("https://new.reddit.com/r/videos/comments/6rrwyj/"),
+            Ok(RedditUrlKind::Post {
+                subreddit: Some("videos".into()),
+                post_id: "6rrwyj".into(),
+            })
+        );
+        assert_eq!(
+            classify_reddit_url("https://redd.it/90bu6w"),
+            Ok(RedditUrlKind::Post {
+                subreddit: None,
+                post_id: "90bu6w".into(),
+            })
+        );
+        assert_eq!(
+            classify_reddit_url("https://v.redd.it/zv89llsvexdz"),
+            Ok(RedditUrlKind::DirectVideo {
+                video_id: "zv89llsvexdz".into(),
+            })
+        );
+        assert_eq!(
+            classify_reddit_url("https://v.redd.it/zv89llsvexdz/HLSPlaylist.m3u8"),
+            Ok(RedditUrlKind::DirectVideo {
+                video_id: "zv89llsvexdz".into(),
+            })
+        );
+        assert_eq!(
+            classify_reddit_url("https://www.reddit.com/r/aww/s/AbCd1234"),
+            Ok(RedditUrlKind::ShortShare {
+                https_url: "https://www.reddit.com/r/aww/s/AbCd1234".into(),
+            })
+        );
+        assert_eq!(
+            classify_reddit_url("https://v.redd.it/link/wzqkxp/asset/abc/HLSPlaylist.m3u8"),
+            Err(RedditResolveError::NoVideo)
+        );
+        assert_eq!(
+            classify_reddit_url("https://www.reddit.com/r/aww/"),
+            Err(RedditResolveError::NotAPost)
+        );
+    }
+
+    #[test]
+    fn cookies_are_always_tried_last() {
+        let mut calls = Vec::new();
+        let res = run_cookies_last(
+            true,
+            |with_cookies| -> Result<&'static str, ()> {
+                calls.push(with_cookies);
+                Ok("ok")
+            },
+            |_| false,
+        );
+        assert_eq!(res, Ok("ok"));
+        assert_eq!(calls, [false]);
+
+        let mut auth_calls = Vec::new();
+        let res = run_cookies_last(
+            true,
+            |with_cookies| -> Result<&'static str, ()> {
+                auth_calls.push(with_cookies);
+                Ok(if with_cookies { "ok" } else { "login required" })
+            },
+            |out| *out == "login required",
+        );
+        assert_eq!(res, Ok("ok"));
+        assert_eq!(auth_calls, [false, true]);
+
+        let mut no_cookie_calls = Vec::new();
+        let res = run_cookies_last(
+            false,
+            |with_cookies| -> Result<&'static str, ()> {
+                no_cookie_calls.push(with_cookies);
+                Ok("login required")
+            },
+            |out| *out == "login required",
+        );
+        assert_eq!(res, Ok("login required"));
+        assert_eq!(no_cookie_calls, [false]);
+    }
+
+    #[test]
+    fn managed_yt_dlp_updates_at_most_once_per_day_and_never_touches_user_copy() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let managed_dir = tmp.path().join("managed");
+        let user_dir = tmp.path().join("user");
+        std::fs::create_dir_all(&managed_dir).expect("managed dir");
+        std::fs::create_dir_all(&user_dir).expect("user dir");
+        let managed_bin = managed_dir.join("yt-dlp.exe");
+        let user_bin = user_dir.join("yt-dlp.exe");
+        std::fs::write(&managed_bin, b"old").expect("write managed");
+        std::fs::write(&user_bin, b"user").expect("write user");
+
+        let day1 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let site_break = "ERROR: Unable to extract nsig function";
+        let mut updates = 0usize;
+
+        // 1. User-installed yt-dlp is never updated.
+        assert!(!try_auto_update_with(
+            &user_bin,
+            &managed_dir,
+            site_break,
+            day1,
+            |_| {
+                updates += 1;
+                Ok(true)
+            }
+        ));
+        assert_eq!(updates, 0);
+
+        // 2. Auth, removed, geo-blocked, and length errors never trigger an update.
+        for non_update in [
+            "ERROR: Account authentication is required",
+            "ERROR: Video unavailable",
+            "ERROR: This video is not available in your country",
+            "ERROR: Exceeds the maximum 2-hour limit",
+            "ERROR: Failed to resolve host",
+        ] {
+            assert!(
+                !try_auto_update_with(&managed_bin, &managed_dir, non_update, day1, |_| {
+                    updates += 1;
+                    Ok(true)
+                }),
+                "{non_update}"
+            );
+        }
+        assert_eq!(updates, 0);
+
+        // 3. First eligible site failure updates the managed binary once.
+        assert!(try_auto_update_with(
+            &managed_bin,
+            &managed_dir,
+            site_break,
+            day1,
+            |_| {
+                updates += 1;
+                Ok(true)
+            }
+        ));
+        assert_eq!(updates, 1);
+
+        // 4. Second failure within 24 hours does NOT update again.
+        assert!(!try_auto_update_with(
+            &managed_bin,
+            &managed_dir,
+            site_break,
+            day1 + Duration::from_secs(3600),
+            |_| {
+                updates += 1;
+                Ok(true)
+            }
+        ));
+        assert_eq!(updates, 1);
+
+        // 5. Next day (> 24h later) allows checking again.
+        assert!(try_auto_update_with(
+            &managed_bin,
+            &managed_dir,
+            site_break,
+            day1 + Duration::from_secs(24 * 60 * 60 + 1),
+            |_| {
+                updates += 1;
+                Ok(true)
+            }
+        ));
+        assert_eq!(updates, 2);
+    }
+
+    #[test]
+    fn plain_language_errors_translate_and_only_suggest_cookies_for_auth() {
+        for &lang in Lang::all() {
+            let removed = format_ytdlp_error("ERROR: Video unavailable", lang);
+            let geo = format_ytdlp_error("ERROR: Video is not available in your country", lang);
+            let auth = format_ytdlp_error("ERROR: Login required to view this video", lang);
+            let offline = format_ytdlp_error("ERROR: Failed to resolve host", lang);
+
+            assert!(!removed.is_empty() && !error_suggests_cookies(&removed));
+            assert!(!geo.is_empty() && !error_suggests_cookies(&geo));
+            assert!(!offline.is_empty() && !error_suggests_cookies(&offline));
+            assert!(!auth.is_empty() && error_suggests_cookies(&auth));
+        }
     }
 }

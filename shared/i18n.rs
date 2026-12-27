@@ -217,18 +217,18 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Solo letras y números en MAYÚSCULAS, sin caracteres especiales (máx. 20 categorías)."
         }
 
-        (Lang::En, "reddit.auth_title") => "Reddit / Platform Cookies (optional)",
-        (Lang::Pt, "reddit.auth_title") => "Autenticação Reddit / Cookies (opcional)",
-        (Lang::Es, "reddit.auth_title") => "Cookies de Reddit / Plataformas (opcional)",
+        (Lang::En, "reddit.auth_title") => "Account Cookies (optional)",
+        (Lang::Pt, "reddit.auth_title") => "Cookies de Conta (opcional)",
+        (Lang::Es, "reddit.auth_title") => "Cookies de Cuenta (opcional)",
 
         (Lang::En, "reddit.auth_hint") => {
-            "Reddit requires cookies for reddit.com post URLs. Pick a Netscape cookies.txt or browser (or paste a v.redd.it link)."
+            "Public links download without cookies. Pick a Netscape cookies.txt or browser only for private or restricted posts."
         }
         (Lang::Pt, "reddit.auth_hint") => {
-            "O Reddit exige cookies para links reddit.com/r/... Escolha um arquivo cookies.txt ou navegador (ou use link direto v.redd.it)."
+            "Links públicos baixam sem cookies. Escolha um arquivo cookies.txt ou navegador apenas para posts privados ou restritos."
         }
         (Lang::Es, "reddit.auth_hint") => {
-            "Reddit requiere cookies para enlaces reddit.com/r/... Selecciona cookies.txt o navegador (o usa enlace v.redd.it)."
+            "Los enlaces públicos se descargan sin cookies. Elige un archivo cookies.txt o navegador solo para publicaciones privadas o restringidas."
         }
 
         (Lang::En, "reddit.pick_cookies") => "Select cookies.txt",
@@ -1798,13 +1798,13 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Es, "ui.form.no_category") => "Sin categoría",
 
         (Lang::En, "ui.cookies.help") => {
-            "Reddit refuses some videos to visitors. Choose the browser where you are signed in to reddit.com, or give the file of its cookies, exported with the extension “Get cookies.txt LOCALLY”. They are only used for Reddit links."
+            "Public links work without cookies. Only pick a browser or a cookies.txt file if a private or restricted post asks for an account; DoClip tries without cookies first."
         }
         (Lang::Pt, "ui.cookies.help") => {
-            "O Reddit recusa alguns vídeos a visitantes. Escolha o navegador em que você entrou no reddit.com, ou informe o arquivo de cookies, exportado com a extensão “Get cookies.txt LOCALLY”. Eles só são usados em links do Reddit."
+            "Links públicos funcionam sem cookies. Escolha um navegador ou arquivo cookies.txt apenas se um post privado ou restrito pedir conta; o DoClip tenta sem cookies primeiro."
         }
         (Lang::Es, "ui.cookies.help") => {
-            "Reddit niega algunos videos a los visitantes. Elige el navegador donde entraste en reddit.com, o indica el archivo de cookies, exportado con la extensión “Get cookies.txt LOCALLY”. Solo se usan en enlaces de Reddit."
+            "Los enlaces públicos funcionan sin cookies. Elige un navegador o archivo cookies.txt solo si una publicación privada o restringida pide cuenta; DoClip intenta sin cookies primero."
         }
 
         (Lang::En, "ui.cookies.none") => "None",
@@ -2687,9 +2687,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.form.description") => "Descrição",
         (Lang::Es, "ui.form.description") => "Descripción",
 
-        (Lang::En, "ui.cookies.title") => "Reddit cookies",
-        (Lang::Pt, "ui.cookies.title") => "Cookies do Reddit",
-        (Lang::Es, "ui.cookies.title") => "Cookies de Reddit",
+        (Lang::En, "ui.cookies.title") => "Account cookies",
+        (Lang::Pt, "ui.cookies.title") => "Cookies de conta",
+        (Lang::Es, "ui.cookies.title") => "Cookies de cuenta",
 
         (Lang::En, "ui.pick.cookies") => "Choose the cookies.txt file",
         (Lang::Pt, "ui.pick.cookies") => "Escolha o arquivo cookies.txt",
@@ -3794,6 +3794,126 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Cada código sirve una vez, para elegir una contraseña nueva si olvidas la tuya. Guárdalos en un lugar seguro."
         }
 
+        // Plain-language download & site error messages (Plan 034)
+        (Lang::En, "err.media.removed_or_private") => {
+            "This post or video was removed, is private, or is no longer available."
+        }
+        (Lang::Pt, "err.media.removed_or_private") => {
+            "Este post ou vídeo foi removido, é privado ou não está mais disponível."
+        }
+        (Lang::Es, "err.media.removed_or_private") => {
+            "Esta publicación o video fue eliminada, es privada o ya no está disponible."
+        }
+
+        (Lang::En, "err.media.geo_blocked") => {
+            "This video is blocked in your country or region by the site."
+        }
+        (Lang::Pt, "err.media.geo_blocked") => {
+            "Este vídeo está bloqueado no seu país ou região pelo site."
+        }
+        (Lang::Es, "err.media.geo_blocked") => {
+            "Este video está bloqueado en tu país o región por el sitio."
+        }
+
+        (Lang::En, "err.media.needs_account") => {
+            "This link needs an account to view. Select a cookies.txt file or browser in Settings if you have access."
+        }
+        (Lang::Pt, "err.media.needs_account") => {
+            "Este link exige uma conta para acessar. Selecione um arquivo cookies.txt ou navegador nas Configurações se você tiver acesso."
+        }
+        (Lang::Es, "err.media.needs_account") => {
+            "Este enlace requiere una cuenta para acceder. Selecciona un archivo cookies.txt o navegador en Configuración si tienes acceso."
+        }
+
+        (Lang::En, "err.media.site_unreachable") => {
+            "Could not reach the site. Check your internet connection and try again."
+        }
+        (Lang::Pt, "err.media.site_unreachable") => {
+            "Não foi possível alcançar o site. Verifique sua conexão com a internet e tente novamente."
+        }
+        (Lang::Es, "err.media.site_unreachable") => {
+            "No se pudo conectar con el sitio. Comprueba tu conexión a internet e inténtalo de nuevo."
+        }
+
+        (Lang::En, "err.media.rate_limited") => {
+            "The site asked to slow down (too many requests). Wait a few minutes and try again."
+        }
+        (Lang::Pt, "err.media.rate_limited") => {
+            "O site pediu para esperar: foram muitas requisições seguidas. Aguarde alguns minutos e tente de novo."
+        }
+        (Lang::Es, "err.media.rate_limited") => {
+            "El sitio pidió esperar (demasiadas solicitudes). Espera unos minutos e inténtalo de nuevo."
+        }
+
+        (Lang::En, "err.media.forbidden_403") => {
+            "The site refused access (HTTP 403 Forbidden) after 5 attempts. Wait a few minutes or update yt-dlp in Settings."
+        }
+        (Lang::Pt, "err.media.forbidden_403") => {
+            "O site recusou o acesso (HTTP 403 Forbidden) em 5 tentativas seguidas. Aguarde alguns minutos ou atualize o yt-dlp nas Configurações."
+        }
+        (Lang::Es, "err.media.forbidden_403") => {
+            "El sitio rechazó el acceso (HTTP 403 Forbidden) tras 5 intentos seguidos. Espera unos minutos o actualiza yt-dlp en Configuración."
+        }
+
+        (Lang::En, "err.media.cookie_db_locked") => {
+            "Brave, Chrome, and Edge lock their live cookie database on Windows. Export a cookies.txt file and select it in Settings, or use Firefox."
+        }
+        (Lang::Pt, "err.media.cookie_db_locked") => {
+            "Brave, Chrome e Edge bloqueiam o banco de cookies em uso no Windows. Exporte um arquivo cookies.txt e selecione nas Configurações, ou use o Firefox."
+        }
+        (Lang::Es, "err.media.cookie_db_locked") => {
+            "Brave, Chrome y Edge bloquean su base de cookies activa en Windows. Exporta un archivo cookies.txt y selecciónalo en Configuración, o usa Firefox."
+        }
+
+        (Lang::En, "err.media.reddit_no_video") => "This Reddit post does not contain a video.",
+        (Lang::Pt, "err.media.reddit_no_video") => "Este post do Reddit não contém um vídeo.",
+        (Lang::Es, "err.media.reddit_no_video") => {
+            "Esta publicación de Reddit no contiene un video."
+        }
+
+        (Lang::En, "err.media.reddit_not_post") => {
+            "Paste a link to a specific Reddit post or v.redd.it video."
+        }
+        (Lang::Pt, "err.media.reddit_not_post") => {
+            "Cole o link de um post específico do Reddit ou de um vídeo v.redd.it."
+        }
+        (Lang::Es, "err.media.reddit_not_post") => {
+            "Pega el enlace de una publicación específica de Reddit o de un video v.redd.it."
+        }
+
+        (Lang::En, "err.media.reddit_page_too_large") => {
+            "Reddit returned an unexpectedly large page (over 4 MB)."
+        }
+        (Lang::Pt, "err.media.reddit_page_too_large") => {
+            "O Reddit retornou uma página grande demais (acima de 4 MB)."
+        }
+        (Lang::Es, "err.media.reddit_page_too_large") => {
+            "Reddit devolvió una página demasiado grande (más de 4 MB)."
+        }
+
+        (Lang::En, "err.media.reddit_unsafe_redirect") => {
+            "The Reddit share link redirected outside Reddit over an untrusted address and was refused."
+        }
+        (Lang::Pt, "err.media.reddit_unsafe_redirect") => {
+            "O link curto do Reddit redirecionou para fora do Reddit ou para um endereço inseguro e foi recusado."
+        }
+        (Lang::Es, "err.media.reddit_unsafe_redirect") => {
+            "El enlace corto de Reddit redirigió fuera de Reddit o a una dirección no segura y fue rechazado."
+        }
+
+        (Lang::En, "err.media.external_failed") => {
+            "This Reddit post links to {site}, and loading it from {site} failed: {detail}"
+        }
+        (Lang::Pt, "err.media.external_failed") => {
+            "Este post do Reddit aponta para {site}, e carregar no {site} falhou: {detail}"
+        }
+        (Lang::Es, "err.media.external_failed") => {
+            "Esta publicación de Reddit apunta a {site}, y cargarlo desde {site} falló: {detail}"
+        }
+
+        (Lang::En, "err.media.query_failed") => "Could not read this video: {detail}",
+        (Lang::Pt, "err.media.query_failed") => "Não foi possível consultar o vídeo: {detail}",
+        (Lang::Es, "err.media.query_failed") => "No se pudo consultar este video: {detail}",
         _ => "",
     }
 }
