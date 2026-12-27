@@ -901,6 +901,7 @@ fn playlist_row(
 ) -> Stateful<Div> {
     look.row(ElementId::from(id.clone()), selected)
         .group(id)
+        .aria_label(name.clone())
         .h(look.px(56.0))
         .flex_shrink_0()
         .items_center()
@@ -1573,6 +1574,7 @@ fn render_clip_row(
         .child(
             look.row(ElementId::from(group.clone()), selected)
                 .group(group)
+                .aria_label(asset.title.clone())
                 .h_full()
                 .items_center()
                 .gap(look.px(16.0))

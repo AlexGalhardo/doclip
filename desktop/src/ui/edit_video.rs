@@ -311,7 +311,8 @@ impl EditVideoUiState {
             s
         });
         let end_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:30"));
-        let output_name_input = cx.new(|cx| InputState::new(window, cx));
+        let output_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr(lang, "ui.name")));
 
         Self {
             selected_asset_id: None,
@@ -907,6 +908,7 @@ fn framing_tile(
         .unwrap_or_default();
     v_flex()
         .id(("edit-framing", index))
+        .aria_label(format.label(lang))
         .flex_1()
         .min_w_0()
         .h(look.px(76.0))

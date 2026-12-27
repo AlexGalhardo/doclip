@@ -272,6 +272,7 @@ pub(crate) fn render_audio_bar(
                             Button::new("mini-prev")
                                 .ghost()
                                 .small()
+                                .accessibility_label(tr(lang, "player.prev"))
                                 .icon(IconName::ChevronLeft)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.step_session(false, window, cx);
@@ -280,6 +281,11 @@ pub(crate) fn render_audio_bar(
                         .child(
                             div()
                                 .id("mini-play-pause")
+                                .aria_label(if mini.playing {
+                                    tr(lang, "player.pause")
+                                } else {
+                                    tr(lang, "player.play")
+                                })
                                 .size(px(36.))
                                 .rounded_full()
                                 .bg(accent.color)
@@ -301,6 +307,7 @@ pub(crate) fn render_audio_bar(
                             Button::new("mini-next")
                                 .ghost()
                                 .small()
+                                .accessibility_label(tr(lang, "player.next"))
                                 .icon(IconName::ChevronRight)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.step_session(true, window, cx);
@@ -419,6 +426,7 @@ pub(crate) fn render_video_window(
                 .child(video_frame(mini, lang))
                 .child(
                     control_chip("mini-close", white)
+                        .aria_label(tr(lang, "player.close"))
                         .absolute()
                         .top_2()
                         .right_2()
@@ -438,6 +446,11 @@ pub(crate) fn render_video_window(
                 .pt_1p5()
                 .child(
                     control_chip("mini-play-pause", theme.foreground)
+                        .aria_label(if mini.playing {
+                            tr(lang, "player.pause")
+                        } else {
+                            tr(lang, "player.play")
+                        })
                         .child(Icon::new(if mini.playing {
                             IconName::Pause
                         } else {
