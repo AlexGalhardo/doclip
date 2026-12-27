@@ -1422,8 +1422,9 @@ pub fn wire(
         .set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
     window.app().set_session_delete_enabled(false);
 
-    let initial_users = backend.list_users().unwrap_or_default();
-    let is_first_setup = !prefs.setup_completed && initial_users.len() <= 1;
+    // A read that fails is not a first run: it opens sign-in.
+    let is_first_setup = backend.list_users().is_ok_and(|users| users.is_empty());
+    window.app().set_first_setup(is_first_setup);
     if is_first_setup {
         window.app().set_auth_mode("register".into());
         window.app().set_login_username("".into());
@@ -1444,10 +1445,10 @@ pub fn wire(
 
     if !auth::enabled() {
         window.app().set_logged_in(true);
-        window.app().set_current_user("alex".into());
         window
             .app()
-            .set_totp_enabled(backend.is_totp_enabled("alex").unwrap_or(false));
+            .set_current_user(crate::domain::AuthSession::direct_access().username.into());
+        window.app().set_accounts_enabled(false);
     }
 
     {
@@ -1892,6 +1893,7 @@ pub fn wire(
                         created.backup_codes.into_iter().map(Into::into).collect();
                     ui.app()
                         .set_generated_backup_codes(ModelRc::new(VecModel::from(model_codes)));
+                    ui.app().set_first_setup(false);
                     ui.app().set_login_error("".into());
                     ui.app().set_login_password("".into());
                     ui.app().set_auth_mode("backup-codes".into());

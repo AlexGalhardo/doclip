@@ -10,7 +10,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 
 | Directory | Role | Stack |
 | :--- | :--- | :--- |
-| `shared/` | Shared domain logic, PBKDF2 authentication (`alex`/`alex123`), i18n (`en`/`pt`/`es`), SQLite store, media validation, 60s split planning, and `yt-dlp`/FFmpeg pipeline | Rust (`ring`, `serde`, `chrono`) |
+| `shared/` | Shared domain logic, PBKDF2 authentication (no ready-made account), i18n (`en`/`pt`/`es`), SQLite store, media validation, 60s split planning, and `yt-dlp`/FFmpeg pipeline | Rust (`ring`, `serde`, `chrono`) |
 | `desktop/` | Native Windows 10 desktop app (3-column Home, `yt-dlp` downloads with cookie support, visual mouse-drag crop, 60s split, inline live video player, in-app release update with progress bar + local auto-upgrade) | Rust, GPUI Kit, Laravel Rust, SQLite |
 | `web/` | Full-stack web app with Inertia.js, React, and Tailwind CSS v4 (HTTP Range streaming, uploads, visual crop, downloads, 60s split, REST API) | Rust (`laravel-rust` + Inertia), React, TypeScript, Tailwind CSS v4, Vite, Bun |
 | `mobile/` | Native Android app (local SQLite Vault + native Android `VideoView` + native `MediaMuxer` trim/60s split + on-device `yt-dlp`) | Rust, Slint, Slint Kit, Laravel Rust, SQLite, `cargo apk2` |
@@ -25,7 +25,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 
 ## 2. Inviolable Rules
 
-1. **Tri-target parity (`desktop/`, `web/`, `mobile/`):** All 8 main sidebar sections (`Home`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 Seconds`), Settings, login (`alex`/`alex123`), collapsible sidebar, session-guarded delete buttons (hidden when disabled), disk usage per vault and per asset, 2-hour ceiling, and full video preview must work across all 3 targets.
+1. **Tri-target parity (`desktop/`, `web/`, `mobile/`):** All 8 main sidebar sections (`Home`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 Seconds`), Settings, account creation on first run and sign-in, collapsible sidebar, session-guarded delete buttons (hidden when disabled), disk usage per vault and per asset, 2-hour ceiling, and full video preview must work across all 3 targets.
 2. **Single source of truth:**
     - Pure domain rules, authentication, i18n, SQLite store, and media pipeline live in `shared/` (`shared/auth.rs`, `shared/domain.rs`, `shared/i18n.rs`, `shared/store.rs`, `shared/media.rs`).
     - SQLite migrations in `desktop/database/migrations/` must remain byte-for-byte identical in `mobile/database/migrations/` and `web/database/migrations/`.
@@ -36,7 +36,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 5. **No binaries or media in Git (with mandatory local `.exe` refresh):** Never commit `.exe`, `.apk`, `.sqlite*`, `.mp4`, `.mp3`, `.env`, or `.keystore`. Publish builds to **GitHub Releases**, and **every time a GitHub Release (`vX.Y.Z`) finishes**, always update the local ignored `desktop/doclip-desktop.exe`, `desktop/doclip-desktop-vX.Y.Z.exe` (cleaning obsolete `doclip-desktop-v*.exe`), and `web/doclip-web.exe` so the user can test locally immediately.
 6. **Sequential Release-per-PR + Conventional Commits + SemVer + Keep a Changelog:** Every new PR targeting `main` must be the next sequential release (`release/vX.Y.Z`, PR title `chore(release): vX.Y.Z`), bumping all targets (`desktop/`, `web/`, `mobile/`, `AndroidManifest.xml`, `build-all-release.bat`, `site/src/pages/index.astro`), updating `CHANGELOG.md`, and cleanly overwriting `STATUS.md` with a Brasília timestamp (`America/Sao_Paulo`). Cut one micro-commit per change, write each release line with its commit link and merge with a merge commit, never squash (`.agents/rules/changelog.md`).
 7. **Critical DoClip domain rules:**
-    - Default seeded user: **`alex`** / **`alex123`** (PBKDF2-HMAC-SHA256).
+    - **No ready-made account** (PBKDF2-HMAC-SHA256): a new database has no user, the first screen creates one (an administrator), and an existing database keeps its accounts. The public password of older versions (`OLD_PUBLIC_PASSWORD` in `shared/auth.rs`) is refused from other computers.
     - Default SQLite path: **`shared/doclip.sqlite`**.
     - All Vault folders live strictly under **`exports/`** in lowercase ASCII `snake_case` with `video/` and `audio/` subfolders. Pre-seeded 12 defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
     - Categories are linked 1:1 with Vault folder names, stored strictly in **UPPERCASE alphanumeric** (letters, digits, spaces only — no special characters, no duplicates, max **20** categories).

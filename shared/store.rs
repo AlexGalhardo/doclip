@@ -5,7 +5,7 @@ use std::sync::{LazyLock, Mutex};
 use chrono::Local;
 use laravel::db;
 
-use crate::auth::{self, Attempts, DEFAULT_PASSWORD, DEFAULT_USERNAME};
+use crate::auth::{self, Attempts};
 use crate::domain::{
     AppPrefs, AuthSession, CATEGORY_COLOR_PALETTE, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS,
     HistoryEntry, MAX_CATEGORIES, MAX_VAULT_DEPTH, MediaAsset, UserAccount, VaultFolder,
@@ -364,31 +364,13 @@ fn now_timestamp() -> String {
     Local::now().format("%d/%m/%Y %H:%M").to_string()
 }
 
-/// Ensures initial user (`alex`/`alex123`), 6 default categories, and a starter Vault folder exist.
+/// Ensures the default categories and Vault folders exist. It creates no account: each app asks for
+/// one on its first screen.
 pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
     relink_moved_library(default_vault_root).await?;
     let now = now_timestamp();
 
-    // 1. Seed default user `alex` / `alex123`
-    let user_count = db::query!("SELECT COUNT(*) FROM users")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
-    if user_count == 0 {
-        let (iterations, salt, digest) =
-            auth::hash_password(DEFAULT_PASSWORD).map_err(laravel::Error::msg)?;
-        let salt_hex = auth::encode_hex(&salt);
-        let digest_hex = auth::encode_hex(&digest);
-        let iters = i64::from(iterations);
-        db::query!(
-            "INSERT INTO users (username, iterations, salt, digest, is_admin, created_at, updated_at)
-             VALUES ({DEFAULT_USERNAME}, {iters}, {salt_hex}, {digest_hex}, 1, {now}, {now})"
-        )
-        .insert()
-        .await?;
-    }
-
-    // 2. Migrate any legacy mixed-case categories to UPPERCASE ASCII and seed linked default categories
+    // 1. Migrate any legacy mixed-case categories to UPPERCASE ASCII and seed linked default categories
     let legacy_cat_renames = [
         ("Risadas", "RISADAS", "risadas"),
         ("Danças", "DANCANDO", "dancando"),
@@ -442,7 +424,7 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         }
     }
 
-    // 3. Remove legacy empty starter vaults outside `exports/` and ensure all 7 default snake_case
+    // 2. Remove legacy empty starter vaults outside `exports/` and ensure all 7 default snake_case
     //    Vault folders (`games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`)
     //    exist inside `exports/` with both `video/` and `audio/` subfolders.
     let legacy_names = ["Geral", "Reels & Shorts", "Reações"];
@@ -498,7 +480,7 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         }
     }
 
-    // 4. Guarantee every existing Vault folder has its linked UPPERCASE category
+    // 3. Guarantee every existing Vault folder has its linked UPPERCASE category
     let all_vault_rows = db::query!("SELECT name FROM vaults").select().await?;
     for vrow in all_vault_rows {
         let vname: String = vrow.try_get("name")?;
@@ -3078,7 +3060,7 @@ pub async fn sign_in_with_password_at(
         username: account.username,
         is_admin: account.is_admin,
         session_version: account.session_version,
-        default_password: password == DEFAULT_PASSWORD,
+        default_password: password == auth::OLD_PUBLIC_PASSWORD,
     }))
 }
 

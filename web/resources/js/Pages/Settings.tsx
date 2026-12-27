@@ -446,11 +446,15 @@ export default function Settings({
                                     () => shared.auth?.username ?? ""
                                 )}
                             >
-                                <AccountSecurityRows
-                                    lang={lang}
-                                    username={shared.auth?.username ?? ""}
-                                />
-                                <TwoFactorCard lang={lang} />
+                                {shared.accounts_enabled && (
+                                    <>
+                                        <AccountSecurityRows
+                                            lang={lang}
+                                            username={shared.auth?.username ?? ""}
+                                        />
+                                        <TwoFactorCard lang={lang} />
+                                    </>
+                                )}
                                 <SettingRow
                                     title={t(lang, "cfg.auto_logout_title")}
                                     hint={t(lang, "cfg.auto_logout_desc")}

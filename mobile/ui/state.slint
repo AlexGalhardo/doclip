@@ -27,6 +27,8 @@ export global AppState {
 
     // Auth state
     in-out property <bool> logged-in: false;
+    in-out property <bool> first-setup: false;
+    in-out property <bool> accounts-enabled: true;
     in-out property <string> auth-mode: "login"; // "login", "totp", "register", "backup-codes", "recover"
     in-out property <string> current-user: "";
     in-out property <string> login-username: "";

@@ -10,10 +10,13 @@ use laravel::db;
 use laravel::testing::MakesConsoleRequests as _;
 
 const NOW: u64 = 2_000_000_000;
+const USER: &str = "maria_test";
+const PASSWORD: &str = "Clips#Test2026";
 const FIRST: &str = "FirstPass#2026";
 const SECOND: &str = "SecondPass#2026";
 
-async fn seeded_app(tmp: &tempfile::TempDir) -> Application {
+/// A new installation: the categories and playlists, and no account yet.
+async fn empty_app(tmp: &tempfile::TempDir) -> Application {
     let db_path = tmp.path().join("doclip-test.sqlite");
     let vault_root = tmp.path().join("vaults");
     let db_url = store::sqlite_url_for_path(&db_path);
@@ -26,6 +29,30 @@ async fn seeded_app(tmp: &tempfile::TempDir) -> Application {
         .await
         .expect("seed");
     application
+}
+
+/// An installation with one account, as after its first screen.
+async fn seeded_app(tmp: &tempfile::TempDir) -> Application {
+    let application = empty_app(tmp).await;
+    application
+        .scope(async || store::register_user_account(USER, PASSWORD).await)
+        .await
+        .expect("account");
+    application
+}
+
+/// The account that versions before 0.17 created in every new database.
+async fn add_old_account() {
+    let (iterations, salt, digest) = auth::hash_password(auth::OLD_PUBLIC_PASSWORD).expect("hash");
+    let (salt, digest) = (auth::encode_hex(&salt), auth::encode_hex(&digest));
+    let iterations = i64::from(iterations);
+    db::query!(
+        "INSERT INTO users (username, iterations, salt, digest, is_admin)
+         VALUES ('alex', {iterations}, {salt}, {digest}, 1)"
+    )
+    .insert()
+    .await
+    .expect("old account");
 }
 
 fn refusal<T: std::fmt::Debug>(result: laravel::Result<T>) -> String {
@@ -59,34 +86,57 @@ async fn enable_totp(username: &str) -> String {
 }
 
 #[tokio::test]
-async fn the_built_in_account_signs_in_on_a_new_database_and_is_told_apart() {
+async fn a_new_database_has_no_account_and_the_first_one_created_is_the_administrator() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    seeded_app(&tmp)
+    empty_app(&tmp)
         .await
         .scope(async || {
-            let alex = store::sign_in_with_password(" Alex ", "alex123")
-                .await?
-                .expect("alex / alex123");
-            assert_eq!(alex.username, "alex");
-            assert!(alex.default_password);
-            assert_eq!(alex.session_version, 0);
-            assert!(!signs_in("alex", "not-the-password").await);
-            assert!(!signs_in("nobody_here", "alex123").await);
-            assert!(!signs_in("alex", "").await);
+            assert!(store::list_users().await?.is_empty());
+            assert!(!signs_in("alex", auth::OLD_PUBLIC_PASSWORD).await);
 
-            store::register_user_account("own_user", FIRST).await?;
-            let own = store::sign_in_with_password("own_user", FIRST)
+            let created = store::register_user_account(USER, PASSWORD).await?;
+            assert!(created.session.is_admin);
+            let users = store::list_users().await?;
+            assert_eq!(users.len(), 1);
+            assert!(users[0].is_admin);
+            let session = store::sign_in_with_password(" Maria_Test ", PASSWORD)
                 .await?
                 .expect("own account");
-            assert!(!own.default_password);
-            assert!(
-                signs_in("alex", "alex123").await,
-                "another account does not lock the built-in one"
-            );
+            assert!(session.is_admin && !session.default_password);
+            assert!(!signs_in(USER, "not-the-password").await);
+            assert!(!signs_in("nobody_here", PASSWORD).await);
+            assert!(!signs_in(USER, "").await);
             Ok::<_, laravel::Error>(())
         })
         .await
-        .expect("sign in");
+        .expect("first account");
+}
+
+#[tokio::test]
+async fn an_account_from_before_keeps_working_and_is_told_apart() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    empty_app(&tmp)
+        .await
+        .scope(async || {
+            add_old_account().await;
+            let old = store::sign_in_with_password("alex", auth::OLD_PUBLIC_PASSWORD)
+                .await?
+                .expect("the old account");
+            assert!(old.default_password);
+            assert_eq!(old.session_version, 0);
+
+            store::register_user_account(USER, PASSWORD).await?;
+            assert!(
+                signs_in("alex", auth::OLD_PUBLIC_PASSWORD).await,
+                "another account does not lock the old one"
+            );
+            let codes = store::regenerate_backup_codes("alex", auth::OLD_PUBLIC_PASSWORD).await?;
+            store::reset_password_with_backup_code("alex", &codes[0], FIRST).await?;
+            assert!(signs_in("alex", FIRST).await);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .expect("old account");
 }
 
 #[tokio::test]
@@ -95,25 +145,25 @@ async fn a_password_change_needs_the_current_one_and_a_strong_new_one_and_ends_s
     seeded_app(&tmp)
         .await
         .scope(async || {
-            let before = store::sign_in_with_password("alex", "alex123")
+            let before = store::sign_in_with_password(USER, PASSWORD)
                 .await?
-                .expect("alex");
+                .expect("own account");
 
-            let wrong = store::change_password("alex", "wrong-password", FIRST).await;
+            let wrong = store::change_password(USER, "wrong-password", FIRST).await;
             assert_eq!(refusal(wrong), "Wrong current password.");
-            let weak = store::change_password("alex", "alex123", "weakpass").await;
+            let weak = store::change_password(USER, PASSWORD, "weakpass").await;
             assert!(refusal(weak).contains("uppercase"));
-            let same = store::change_password("alex", "alex123", "alex123").await;
+            let same = store::change_password(USER, PASSWORD, PASSWORD).await;
             assert!(refusal(same).contains("different"));
             assert!(store::is_session_current(&before).await?);
 
-            let after = store::change_password("alex", "alex123", FIRST).await?;
+            let after = store::change_password(USER, PASSWORD, FIRST).await?;
             assert_eq!(after.session_version, 1);
             assert!(!after.default_password);
             assert!(!store::is_session_current(&before).await?);
             assert!(store::is_session_current(&after).await?);
-            assert!(!signs_in("alex", "alex123").await);
-            assert!(signs_in("alex", FIRST).await);
+            assert!(!signs_in(USER, PASSWORD).await);
+            assert!(signs_in(USER, FIRST).await);
 
             // The history says it happened, without either password.
             let entries = store::list_history(20, None).await?;
@@ -121,7 +171,7 @@ async fn a_password_change_needs_the_current_one_and_a_strong_new_one_and_ends_s
             assert!(
                 entries
                     .iter()
-                    .all(|e| !format!("{e:?}").contains(FIRST) && !e.details.contains("alex123"))
+                    .all(|e| !format!("{e:?}").contains(FIRST) && !e.details.contains(PASSWORD))
             );
             Ok::<_, laravel::Error>(())
         })
@@ -143,9 +193,13 @@ async fn new_backup_codes_replace_the_old_ones_and_each_recovers_once() {
             let new = store::regenerate_backup_codes("codes_user", FIRST).await?;
             assert_eq!(new.len(), 5);
             assert!(new.iter().all(|code| !old.contains(code)));
-            let stored = db::query!("SELECT COUNT(*) FROM user_backup_codes")
-                .scalar::<i64>()
-                .await?;
+            let stored = db::query!(
+                "SELECT COUNT(*) FROM user_backup_codes c
+                  INNER JOIN users u ON u.id = c.user_id
+                  WHERE u.username = 'codes_user'"
+            )
+            .scalar::<i64>()
+            .await?;
             assert_eq!(stored, Some(5), "the old codes are gone");
             let stale = store::reset_password_with_backup_code("codes_user", &old[0], SECOND).await;
             assert_eq!(refusal(stale), "Invalid username or backup code.");
@@ -165,21 +219,6 @@ async fn new_backup_codes_replace_the_old_ones_and_each_recovers_once() {
         })
         .await
         .expect("codes");
-}
-
-#[tokio::test]
-async fn the_built_in_account_can_get_backup_codes() {
-    let tmp = tempfile::tempdir().expect("temp dir");
-    seeded_app(&tmp)
-        .await
-        .scope(async || {
-            let codes = store::regenerate_backup_codes("alex", "alex123").await?;
-            store::reset_password_with_backup_code("alex", &codes[0], FIRST).await?;
-            assert!(signs_in("alex", FIRST).await);
-            Ok::<_, laravel::Error>(())
-        })
-        .await
-        .expect("codes of alex");
 }
 
 #[tokio::test]
@@ -248,7 +287,7 @@ async fn failures_in_a_row_make_known_and_unknown_names_wait_and_success_starts_
         .await
         .scope(async || {
             // The unknown name gets the same answers, so a wait does not tell which names exist.
-            for name in ["alex", "no_such_name"] {
+            for name in [USER, "no_such_name"] {
                 let try_at = async |password: &str, now: u64| {
                     store::sign_in_with_password_at(name, password, now).await
                 };
@@ -257,7 +296,7 @@ async fn failures_in_a_row_make_known_and_unknown_names_wait_and_success_starts_
                     assert!(try_at("wrong-password", now).await?.is_none());
                 }
                 for wait in [5, 10, 20, 40, 60, 60] {
-                    assert_eq!(refusal(try_at("alex123", now).await), waiting(wait));
+                    assert_eq!(refusal(try_at(PASSWORD, now).await), waiting(wait));
                     assert_eq!(
                         refusal(try_at("wrong-password", now + wait - 1).await),
                         waiting(1)
@@ -266,9 +305,9 @@ async fn failures_in_a_row_make_known_and_unknown_names_wait_and_success_starts_
                     assert!(try_at("wrong-password", now).await?.is_none());
                 }
                 now += 60;
-                let right = try_at("alex123", now).await?;
-                assert_eq!(right.is_some(), name == "alex");
-                if name == "alex" {
+                let right = try_at(PASSWORD, now).await?;
+                assert_eq!(right.is_some(), name == USER);
+                if name == USER {
                     for _ in 0..5 {
                         assert!(try_at("wrong-password", now).await?.is_none());
                     }
@@ -286,7 +325,7 @@ async fn guesses_sent_together_are_not_all_looked_at() {
     seeded_app(&tmp)
         .await
         .scope(async || {
-            let guess = || store::sign_in_with_password_at("alex", "wrong-password", NOW);
+            let guess = || store::sign_in_with_password_at(USER, "wrong-password", NOW);
             let results = tokio::join!(
                 guess(),
                 guess(),
@@ -395,7 +434,7 @@ async fn an_older_hash_is_replaced_at_sign_in_without_ending_sessions() {
                 ring::pbkdf2::PBKDF2_HMAC_SHA256,
                 NonZeroU32::new(100_000).expect("not zero"),
                 &salt,
-                b"alex123",
+                PASSWORD.as_bytes(),
                 &mut digest,
             );
             let (salt, digest) = (auth::encode_hex(&salt), auth::encode_hex(&digest));
@@ -408,15 +447,15 @@ async fn an_older_hash_is_replaced_at_sign_in_without_ending_sessions() {
                     .await
             };
 
-            assert!(!signs_in("alex", "wrong-password").await);
+            assert!(!signs_in(USER, "wrong-password").await);
             assert_eq!(iterations().await?, Some(100_000));
-            let session = store::sign_in_with_password("alex", "alex123")
+            let session = store::sign_in_with_password(USER, PASSWORD)
                 .await?
-                .expect("alex");
+                .expect("own account");
             let upgraded = i64::from(auth::USER_PASSWORD_ITERATIONS);
             assert_eq!(iterations().await?, Some(upgraded));
             assert!(store::is_session_current(&session).await?);
-            assert!(signs_in("alex", "alex123").await);
+            assert!(signs_in(USER, PASSWORD).await);
             Ok::<_, laravel::Error>(())
         })
         .await
@@ -426,7 +465,8 @@ async fn an_older_hash_is_replaced_at_sign_in_without_ending_sessions() {
 #[tokio::test]
 async fn a_database_from_before_the_security_table_opens_with_its_users() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    let application = seeded_app(&tmp).await;
+    let application = empty_app(&tmp).await;
+    application.scope(async || add_old_account().await).await;
     // Back to the state of the seventh migration.
     application
         .scope(async || {
@@ -441,7 +481,7 @@ async fn a_database_from_before_the_security_table_opens_with_its_users() {
     assert_eq!(migrate.exit_code(), 0, "{}", migrate.error_output());
     application
         .scope(async || {
-            let session = store::sign_in_with_password("alex", "alex123")
+            let session = store::sign_in_with_password("alex", auth::OLD_PUBLIC_PASSWORD)
                 .await?
                 .expect("alex");
             // A session saved before the change carries no counter and stays valid.

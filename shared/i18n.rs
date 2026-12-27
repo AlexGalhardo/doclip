@@ -157,11 +157,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "login.submit") => "Entrar",
         (Lang::Es, "login.submit") => "Entrar",
 
-        (Lang::En, "login.invalid") => "Invalid username or password. (Default: alex / alex123)",
-        (Lang::Pt, "login.invalid") => "Usuário ou senha incorretos. (Padrão: alex / alex123)",
-        (Lang::Es, "login.invalid") => {
-            "Usuario o contraseña incorrectos. (Predeterminado: alex / alex123)"
-        }
+        (Lang::En, "login.invalid") => "Invalid username or password.",
+        (Lang::Pt, "login.invalid") => "Usuário ou senha incorretos.",
+        (Lang::Es, "login.invalid") => "Usuario o contraseña incorrectos.",
 
         // Sidebar footer & header
         (Lang::En, "theme.light") => "Light theme",

@@ -1522,9 +1522,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Ya los guardé",
     },
     "cfg.default_password_notice": {
-        en: "You are using the default password, which anyone can look up.",
-        pt: "Você está usando a senha padrão, que qualquer pessoa pode descobrir.",
-        es: "Estás usando la contraseña predeterminada, que cualquiera puede consultar.",
+        en: "Your password came with older versions of DoClip, so anyone can look it up.",
+        pt: "Sua senha vinha nas versões antigas do DoClip, então qualquer pessoa pode descobri-la.",
+        es: "Tu contraseña venía en las versiones antiguas de DoClip, así que cualquiera puede consultarla.",
     },
     "cfg.2fa_title": {
         en: "Two-step sign-in",

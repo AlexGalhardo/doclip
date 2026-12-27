@@ -4,7 +4,7 @@ description: Core product and domain invariants for DoClip.
 
 # Rule: DoClip Domain Invariants
 
-1. **Default Authentication:** Seeded admin user `alex` / `alex123` (PBKDF2-HMAC-SHA256 via `ring`).
+1. **Authentication:** No account comes with the app (PBKDF2-HMAC-SHA256 via `ring`). A new database asks to create the first one, which is an administrator. Never seed, delete or lock an account; databases from before 0.17 keep theirs, and `OLD_PUBLIC_PASSWORD` (`shared/auth.rs`) is refused from other computers.
 2. **Shared SQLite Database:** Default database path is `<project>/shared/doclip.sqlite`, shared by Desktop, Web, and local Mobile previews.
 3. **Vault Folders (`exports/`):**
     - All vaults live strictly under `exports/` with lowercase ASCII `snake_case` names and `video/` + `audio/` subfolders.
