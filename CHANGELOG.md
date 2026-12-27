@@ -8,6 +8,15 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-27
+
+### Added
+
+- **domain:** Group nested playlists under artist folders and aggregate parent scope ([a61c064](https://github.com/AlexGalhardo/doclip/commit/a61c064ccf67dde7b7517b9a9d2eca1424aed380))
+- **desktop:** Move categories above playlists and add artist folder accordion ([c8d570d](https://github.com/AlexGalhardo/doclip/commit/c8d570d620ee9e0546e667c58dc093ec593bb490))
+- **web:** Move categories above playlists and add artist folder accordion ([86a3dc5](https://github.com/AlexGalhardo/doclip/commit/86a3dc5feca50da75a646bf57dea680e6c6b5719))
+- **mobile:** Show aggregated clips when selecting an artist parent folder ([02a4b84](https://github.com/AlexGalhardo/doclip/commit/02a4b84f6abccab563f8f025b3e431448f2e19f2))
+
 ## [0.18.0] - 2026-12-27
 
 ### Added
