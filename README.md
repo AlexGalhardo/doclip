@@ -35,7 +35,7 @@ Find any clip in seconds. Browse your folders like playlists, switch between vid
 
 ## Watch, filter, and extract audio in one click
 
-Stop hunting through messy folders. Search by name, folder, or category, play at up to 2x speed, and turn any saved video into a standalone MP3 audio without leaving the screen.
+Stop hunting through messy folders. Search by name, folder, or category, play at up to 2x speed or on repeat, and turn any saved video into a standalone MP3 audio without leaving the screen.
 
 <p align="center">
   <img src="site/public/images/doclip-home.png" alt="DoClip Home workspace with quick search and side-by-side media player" width="100%">
@@ -63,6 +63,14 @@ Turn longer videos into numbered 60-second parts automatically, ready for Reels,
 
 <p align="center">
   <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip splitting a video into numbered 60-second Reels parts" width="100%">
+</p>
+
+## Learn which format to pick
+
+Video, audio and subtitle formats explained without jargon, with examples, size charts and a step-by-step tutorial to download videos with subtitles.
+
+<p align="center">
+  <img src="site/public/images/doclip-learn.png" alt="DoClip Learn screen explaining file formats as boxes holding picture, sound and subtitles" width="100%">
 </p>
 
 ## Take your library on Android
