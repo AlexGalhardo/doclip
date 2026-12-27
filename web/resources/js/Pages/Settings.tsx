@@ -11,6 +11,7 @@ import {
     Shield,
     type LucideIcon,
 } from "lucide-react";
+import { AccountSecurityRows } from "../components/AccountSecurity";
 import { AppLayout } from "../components/AppLayout";
 import { ErrorReportsCard } from "../components/ErrorReportsCard";
 import { TwoFactorCard } from "../components/TwoFactorCard";
@@ -445,6 +446,10 @@ export default function Settings({
                                     () => shared.auth?.username ?? ""
                                 )}
                             >
+                                <AccountSecurityRows
+                                    lang={lang}
+                                    username={shared.auth?.username ?? ""}
+                                />
                                 <TwoFactorCard lang={lang} />
                                 <SettingRow
                                     title={t(lang, "cfg.auto_logout_title")}

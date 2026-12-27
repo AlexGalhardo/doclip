@@ -469,6 +469,16 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Senha de {name} trocada com um código reserva",
         es: "Contraseña de {name} cambiada con un código de respaldo",
     },
+    "history.e_password_changed": {
+        en: "Password of {name} changed",
+        pt: "Senha de {name} trocada",
+        es: "Contraseña de {name} cambiada",
+    },
+    "history.e_backup_codes_regenerated": {
+        en: "New backup codes for {name}",
+        pt: "Novos códigos de recuperação para {name}",
+        es: "Nuevos códigos de recuperación para {name}",
+    },
     "history.e_totp_enabled": {
         en: "Two-step sign-in turned on for {name}",
         pt: "Verificação em duas etapas ligada para {name}",
@@ -1461,6 +1471,71 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Back to sign in",
         pt: "Voltar para entrar",
         es: "Volver a entrar",
+    },
+    "cfg.password_hint": {
+        en: "Changing it signs out every other browser.",
+        pt: "Ao trocar, os outros navegadores conectados saem da conta.",
+        es: "Al cambiarla, se cierra la sesión en los demás navegadores.",
+    },
+    "cfg.password_change": {
+        en: "Change",
+        pt: "Trocar",
+        es: "Cambiar",
+    },
+    "cfg.password_save": {
+        en: "Change password",
+        pt: "Trocar senha",
+        es: "Cambiar contraseña",
+    },
+    "cfg.current_password": {
+        en: "Current password",
+        pt: "Senha atual",
+        es: "Contraseña actual",
+    },
+    "cfg.password_changed": {
+        en: "Password changed. Other browsers were signed out.",
+        pt: "Senha trocada. Os outros navegadores saíram da conta.",
+        es: "Contraseña cambiada. Se cerró la sesión en los demás navegadores.",
+    },
+    "cfg.codes_title": {
+        en: "Backup codes",
+        pt: "Códigos de recuperação",
+        es: "Códigos de recuperación",
+    },
+    "cfg.codes_hint": {
+        en: "They get you back in if you forget the password or lose the phone.",
+        pt: "Servem para entrar se você esquecer a senha ou perder o celular.",
+        es: "Sirven para entrar si olvidas la contraseña o pierdes el móvil.",
+    },
+    "cfg.codes_new": {
+        en: "New codes",
+        pt: "Gerar novos",
+        es: "Generar nuevos",
+    },
+    "cfg.codes_warning": {
+        en: "The codes you have now will stop working.",
+        pt: "Os códigos que você tem hoje deixam de valer.",
+        es: "Los códigos que tienes ahora dejarán de funcionar.",
+    },
+    "cfg.codes_confirm": {
+        en: "Replace the codes",
+        pt: "Substituir os códigos",
+        es: "Reemplazar los códigos",
+    },
+    "cfg.codes_once": {
+        en: "Save these codes now. They are not shown again.",
+        pt: "Guarde estes códigos agora. Eles não aparecem de novo.",
+        es: "Guarda estos códigos ahora. No se vuelven a mostrar.",
+    },
+    "cfg.codes_saved": {
+        en: "I saved them",
+        pt: "Já guardei",
+        es: "Ya los guardé",
+    },
+    "cfg.default_password_notice": {
+        en: "You are using the default password, which anyone can look up.",
+        pt: "Você está usando a senha padrão, que qualquer pessoa pode descobrir.",
+        es: "Estás usando la contraseña predeterminada, que cualquiera puede consultar.",
     },
     "cfg.2fa_title": {
         en: "Two-step sign-in",

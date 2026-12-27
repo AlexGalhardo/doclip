@@ -2651,6 +2651,11 @@ async fn off_thread<T: Send + 'static>(
     Ok(tokio::task::spawn_blocking(work).await?)
 }
 
+/// The counter as a session carries it. It only grows by one per password change.
+fn to_session_version(stored: i64) -> u32 {
+    u32::try_from(stored).unwrap_or(u32::MAX)
+}
+
 /// What signing in and confirming a password need to know about one account.
 struct Account {
     id: i64,
@@ -2661,7 +2666,7 @@ struct Account {
     digest: Vec<u8>,
     /// The digest as stored: updates compare it, so they never overwrite a newer password.
     digest_hex: String,
-    session_version: i64,
+    session_version: u32,
     /// Present only while two-factor sign-in is on.
     totp_secret: Option<String>,
 }
@@ -2694,7 +2699,7 @@ async fn find_account(raw_username: &str) -> laravel::Result<Option<Account>> {
         salt: auth::decode_hex(&salt_hex).map_err(laravel::Error::msg)?,
         digest: auth::decode_hex(&digest_hex).map_err(laravel::Error::msg)?,
         digest_hex,
-        session_version: row.try_get("session_version")?,
+        session_version: to_session_version(row.try_get("session_version")?),
         totp_secret: row.try_get("secret_base32")?,
     }))
 }
@@ -2944,7 +2949,7 @@ async fn find_unused_backup_code(user_id: i64, raw_code: &str) -> laravel::Resul
 }
 
 /// Raises the session counter, which refuses every session signed in before, and returns it.
-async fn end_sessions(tx: &mut db::Transaction<'_>, user_id: i64) -> laravel::Result<i64> {
+async fn end_sessions(tx: &mut db::Transaction<'_>, user_id: i64) -> laravel::Result<u32> {
     db::query!(
         tx,
         "INSERT INTO user_security (user_id, session_version) VALUES ({user_id}, 1)
@@ -2959,6 +2964,7 @@ async fn end_sessions(tx: &mut db::Transaction<'_>, user_id: i64) -> laravel::Re
     )
     .scalar::<i64>()
     .await?
+    .map(to_session_version)
     .ok_or_else(|| laravel::Error::msg("Failed to end the other sessions."))
 }
 
@@ -2968,7 +2974,7 @@ pub async fn register_user_account(
     raw_username: &str,
     raw_password: &str,
 ) -> laravel::Result<crate::domain::CreatedAccount> {
-    let username = auth::validate_username(raw_username).map_err(laravel::Error::msg)?;
+    let username = auth::validate_username(raw_username).map_err(refused)?;
     let StoredHash {
         iterations,
         salt,
@@ -2980,9 +2986,7 @@ pub async fn register_user_account(
             .select()
             .await?;
     if !existing.is_empty() {
-        return Err(laravel::Error::msg(format!(
-            "Username '@{username}' is already taken."
-        )));
+        return Err(refused(format!("Username '@{username}' is already taken.")));
     }
 
     let (backup_codes, code_hashes) = new_backup_codes().await?;
@@ -3202,7 +3206,7 @@ pub async fn is_session_current(session: &AuthSession) -> laravel::Result<bool> 
     )
     .scalar::<i64>()
     .await?;
-    Ok(version == Some(session.session_version))
+    Ok(version.map(to_session_version) == Some(session.session_version))
 }
 
 /// Resets a user's password using one of their 5 unused backup recovery codes (single-use). Also

@@ -13,8 +13,8 @@ use serde_json::json;
 
 use crate::auth;
 use crate::domain::{AuthSession, MediaPlatform, VaultSnapshot};
-use crate::http::guard::signed_in;
-use crate::http::handlers::api::{resolve_db_path, resolve_tools};
+use crate::http::guard::current_session;
+use crate::http::handlers::api::{account_error, resolve_db_path, resolve_tools};
 use crate::media;
 use crate::store;
 use crate::telemetry;
@@ -68,12 +68,15 @@ const STILLS: [(&str, &[u8]); 5] = [
     ),
 ];
 
-fn require_auth(request: &Request) -> Option<AuthSession> {
-    request.session().ok().and_then(signed_in)
+async fn require_auth(request: &Request) -> laravel::Result<Option<AuthSession>> {
+    match request.session() {
+        Ok(session) => current_session(session).await,
+        Err(_) => Ok(None),
+    }
 }
 
 /// Signs `user` in under a new session ID, so an ID planted before the login is worthless.
-fn sign_in(session: &Session, user: &AuthSession) -> laravel::Result<()> {
+pub(crate) fn sign_in(session: &Session, user: &AuthSession) -> laravel::Result<()> {
     session.regenerate()?;
     session.forget("pending_2fa_user");
     session.put("auth_user", user);
@@ -131,11 +134,11 @@ pub async fn still(Params(name): Params<String>) -> Response {
     }
 }
 
-pub async fn root(request: Request) -> Response {
-    if require_auth(&request).is_some() {
-        Redirect::to("/biblioteca").into_response()
+pub async fn root(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_some() {
+        Ok(Redirect::to("/biblioteca").into_response())
     } else {
-        Redirect::to("/login").into_response()
+        Ok(Redirect::to("/login").into_response())
     }
 }
 
@@ -146,7 +149,7 @@ fn or_error_page<T>(read: laravel::Result<T>) -> laravel::Result<T> {
 }
 
 pub async fn login_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_some() {
+    if or_error_page(require_auth(&request).await)?.is_some() {
         return Ok(Redirect::to("/biblioteca").into_response());
     }
     let prefs = or_error_page(store::load_prefs().await)?;
@@ -190,27 +193,21 @@ pub async fn login_submit(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     AxumJson(payload): AxumJson<LoginPayload>,
 ) -> laravel::Result<Response> {
-    let users = or_error_page(store::list_users().await)?;
-    let Some(session_user) =
-        auth::authenticate_with_users(&payload.username, &payload.password, &users)
-    else {
-        return Ok(render_login(
-            Some("Invalid username or password."),
-            false,
-            false,
-            String::new(),
-        ));
-    };
-
-    // The seeded password is public, so it must not open the server to the network.
+    let refuse = |message: &str| Ok(render_login(Some(message), false, false, String::new()));
+    // The seeded password is public, so it must not open the server to the network. It is refused
+    // before the check, so that sending it cannot clear the failures counted for the account.
     if payload.password == auth::DEFAULT_PASSWORD && !peer.ip().to_canonical().is_loopback() {
-        return Ok(render_login(
-            Some("The default password only works on the computer running DoClip."),
-            false,
-            false,
-            String::new(),
-        ));
+        return refuse("The default password only works on the computer running DoClip.");
     }
+    let session_user =
+        match store::sign_in_with_password(&payload.username, &payload.password).await {
+            Ok(Some(user)) => user,
+            Ok(None) => return refuse("Invalid username or password."),
+            Err(err) => match err.downcast_ref::<store::Refused>() {
+                Some(refused) => return refuse(&refused.0),
+                None => return or_error_page(Err(err)),
+            },
+        };
 
     let _ = store::mark_setup_completed().await;
     // Not knowing whether the account has a second factor must not skip it.
@@ -233,25 +230,32 @@ pub struct LoginTwoFactorPayload {
 pub async fn login_2fa_submit(
     session: Session,
     AxumJson(payload): AxumJson<LoginTwoFactorPayload>,
-) -> Response {
+) -> laravel::Result<Response> {
     let Some(pending) = session.get::<AuthSession>("pending_2fa_user") else {
-        return Redirect::to("/login").into_response();
+        return Ok(Redirect::to("/login").into_response());
     };
-    let ok = store::verify_user_totp_or_backup(&pending.username, &payload.code)
-        .await
-        .unwrap_or(false);
-    if !ok {
-        return render_login(
-            Some("Invalid 2FA code. Check your authenticator app and try again."),
-            false,
-            true,
-            pending.username,
-        );
+    if !or_error_page(store::is_session_current(&pending).await)? {
+        session.forget("pending_2fa_user");
+        return Ok(Redirect::to("/login").into_response());
+    }
+    let refusal = match store::verify_user_totp_or_backup(&pending.username, &payload.code).await {
+        Ok(true) => None,
+        Ok(false) => Some(
+            "Invalid or already used 2FA code. Check your authenticator app and try again."
+                .to_string(),
+        ),
+        Err(err) => match err.downcast_ref::<store::Refused>() {
+            Some(refused) => Some(refused.0.clone()),
+            None => return or_error_page(Err(err)),
+        },
+    };
+    if let Some(message) = refusal {
+        return Ok(render_login(Some(&message), false, true, pending.username));
     }
     if let Err(err) = sign_in(&session, &pending) {
-        return session_failure(&err);
+        return Ok(session_failure(&err));
     }
-    Redirect::to("/biblioteca").into_response()
+    Ok(Redirect::to("/biblioteca").into_response())
 }
 
 #[derive(Deserialize)]
@@ -278,9 +282,7 @@ pub async fn register_submit(
             .into_response()
             .with_status(StatusCode::CREATED)
         }
-        Err(err) => Json(json!({ "error": err.to_string() }))
-            .into_response()
-            .with_status(StatusCode::UNPROCESSABLE_ENTITY),
+        Err(err) => account_error(&err),
     }
 }
 
@@ -313,9 +315,7 @@ pub async fn recover_password_submit(
             }))
             .into_response()
         }
-        Err(err) => Json(json!({ "error": err.to_string() }))
-            .into_response()
-            .with_status(StatusCode::UNPROCESSABLE_ENTITY),
+        Err(err) => account_error(&err),
     }
 }
 
@@ -342,7 +342,7 @@ pub async fn vault_page(request: Request) -> Response {
 }
 
 pub async fn library_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_none() {
+    if or_error_page(require_auth(&request).await)?.is_none() {
         return Ok(Redirect::to("/login").into_response());
     }
     let snap = library().await?;
@@ -367,7 +367,7 @@ pub async fn download_platform_page(request: Request) -> Response {
 }
 
 pub async fn download_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_none() {
+    if or_error_page(require_auth(&request).await)?.is_none() {
         return Ok(Redirect::to("/login").into_response());
     }
     let snap = library().await?;
@@ -394,7 +394,7 @@ pub async fn download_page(request: Request) -> laravel::Result<Response> {
 }
 
 pub async fn edit_video_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_none() {
+    if or_error_page(require_auth(&request).await)?.is_none() {
         return Ok(Redirect::to("/login").into_response());
     }
     let snap = library().await?;
@@ -410,7 +410,7 @@ pub async fn edit_video_page(request: Request) -> laravel::Result<Response> {
 }
 
 pub async fn split60_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_none() {
+    if or_error_page(require_auth(&request).await)?.is_none() {
         return Ok(Redirect::to("/login").into_response());
     }
     let snap = library().await?;
@@ -426,7 +426,7 @@ pub async fn split60_page(request: Request) -> laravel::Result<Response> {
 }
 
 pub async fn history_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_none() {
+    if or_error_page(require_auth(&request).await)?.is_none() {
         return Ok(Redirect::to("/login").into_response());
     }
     let entries = or_error_page(store::list_history(200, None).await)?;
@@ -443,9 +443,9 @@ pub async fn history_page(request: Request) -> laravel::Result<Response> {
     .into_response())
 }
 
-pub async fn settings_page(request: Request) -> Response {
-    if require_auth(&request).is_none() {
-        return Redirect::to("/login").into_response();
+pub async fn settings_page(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_none() {
+        return Ok(Redirect::to("/login").into_response());
     }
     let db_path = resolve_db_path();
     let exports_dir = store::resolve_default_vault_root(&db_path);
@@ -457,7 +457,7 @@ pub async fn settings_page(request: Request) -> Response {
             .to_string()
     };
     let prefs = store::load_prefs().await.unwrap_or_default();
-    inertia::render(
+    Ok(inertia::render(
         "Settings",
         props! {
             exports_dir => abs_str(&exports_dir),
@@ -466,7 +466,7 @@ pub async fn settings_page(request: Request) -> Response {
             prefs => prefs,
         },
     )
-    .into_response()
+    .into_response())
 }
 
 /// Streams a Vault video/audio file with full HTTP 206 Partial Content byte-range support.

@@ -230,6 +230,8 @@ export interface SharedProps {
     auth: {
         username: string;
         is_admin: boolean;
+        /** Signed in with the public password of the built-in account. */
+        default_password?: boolean;
     } | null;
     app_version?: string;
     build_tag: string;

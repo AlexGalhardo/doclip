@@ -30,9 +30,10 @@ import { useAccent } from "../accent";
 import { closeSession, isSessionPlaying, miniKind, usePlayerSession } from "../playerSession";
 import { UpdateReply, apiFetch, apiJson, jsonBody, showError } from "../api";
 import { Toasts } from "./Toasts";
-import { IconButton } from "./ui/Button";
+import { IconButton, buttonClass } from "./ui/Button";
 import { Menu } from "./ui/Menu";
 import { Handle } from "./ui/Panel";
+import { StatusBar } from "./ui/StatusBar";
 import { cx } from "./ui/cx";
 
 function signOut(): void {
@@ -411,6 +412,24 @@ export function AppLayout({
                         </>
                     )}
                 </header>
+
+                {shared.auth?.default_password && (
+                    <div className="shrink-0 px-4 pb-3 xl:px-5">
+                        <StatusBar
+                            tone="warn"
+                            action={
+                                <Link
+                                    href="/configuracoes#account"
+                                    className={buttonClass("secondary", "sm")}
+                                >
+                                    {t(lang, "cfg.password_save")}
+                                </Link>
+                            }
+                        >
+                            {t(lang, "cfg.default_password_notice")}
+                        </StatusBar>
+                    </div>
+                )}
 
                 <main
                     className={cx("w-full min-h-0 flex-1", fill ? "px-4 pb-4 xl:px-5 xl:pb-5" : "mx-auto")}

@@ -79,6 +79,8 @@ const EVENTS: Record<string, LucideIcon> = {
     media_compressed: FileArchive,
     user_registered: ShieldCheck,
     password_reset_backup_code: ShieldCheck,
+    password_changed: ShieldCheck,
+    backup_codes_regenerated: ShieldCheck,
     totp_enabled: ShieldCheck,
     totp_disabled: ShieldCheck,
 };

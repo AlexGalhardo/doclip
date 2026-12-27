@@ -898,7 +898,7 @@ mod tests {
     #[test]
     fn repeated_failures_wait_longer_up_to_a_minute_and_never_count_while_waiting() {
         let mut attempts = Attempts::default();
-        let mut now = 1_000;
+        let mut now = 10_000;
         for failures in 1..=4 {
             attempts = attempts.count(now).expect("no wait yet");
             assert_eq!(attempts.failures, failures);

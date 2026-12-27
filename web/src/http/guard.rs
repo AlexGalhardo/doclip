@@ -7,13 +7,21 @@ use serde_json::json;
 
 use crate::auth;
 use crate::domain::AuthSession;
+use crate::store;
 
-/// The signed-in user, or the implicit one in a build with authentication disabled.
-pub fn signed_in(session: &Session) -> Option<AuthSession> {
+/// The signed-in user, or the implicit one in a build with authentication disabled. A session
+/// opened before the last password change of its account counts as signed out.
+///
+/// # Errors
+/// Returns any database failure while checking the session counter.
+pub async fn current_session(session: &Session) -> laravel::Result<Option<AuthSession>> {
     if !auth::enabled() {
-        return Some(AuthSession::direct_access());
+        return Ok(Some(AuthSession::direct_access()));
     }
-    session.get::<AuthSession>("auth_user")
+    let Some(user) = session.get::<AuthSession>("auth_user") else {
+        return Ok(None);
+    };
+    Ok(store::is_session_current(&user).await?.then_some(user))
 }
 
 fn refuse(status: StatusCode, message: &str) -> Response {
@@ -22,17 +30,20 @@ fn refuse(status: StatusCode, message: &str) -> Response {
         .with_status(status)
 }
 
-/// Answers `401` to requests without a signed-in session.
+/// Answers `401` to requests without a current signed-in session.
 #[derive(Debug, Clone, Copy)]
 pub struct RequireSession;
 
 impl Middleware for RequireSession {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        let allowed = !auth::enabled()
-            || request
-                .session()
-                .is_ok_and(|session| signed_in(session).is_some());
-        if !allowed {
+        if !auth::enabled() {
+            return Ok(next.run(request).await);
+        }
+        let current = match request.session() {
+            Ok(session) => current_session(session).await?,
+            Err(_) => None,
+        };
+        if current.is_none() {
             return Ok(refuse(StatusCode::UNAUTHORIZED, "Authentication required."));
         }
         Ok(next.run(request).await)

@@ -16,6 +16,11 @@ pub fn routes(route: &mut Router) {
         v1.post("/auth/2fa/setup", api::start_totp_setup);
         v1.post("/auth/2fa/enable", api::enable_totp);
         v1.post("/auth/2fa/disable", api::disable_totp);
+        v1.post("/auth/password", api::change_password);
+        v1.post(
+            "/auth/backup-codes/regenerate",
+            api::regenerate_backup_codes,
+        );
         v1.get("/updates/check", api::check_updates);
         v1.post("/tools/install-ytdlp", api::install_ytdlp);
 
