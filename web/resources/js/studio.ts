@@ -190,7 +190,7 @@ export function cropFormat(crop: CropRect | null, width: number, height: number)
     return match?.id ?? "free";
 }
 
-/** History action (`all` keeps everything) and label key of each filter. */
+/** Actions that made a file, with the filter each one has; every other action is organisation. */
 export const HISTORY_FILTERS = [
     { code: "all", label: "history.f_all" },
     { code: "download_completed", label: "history.f_downloads" },
@@ -198,36 +198,56 @@ export const HISTORY_FILTERS = [
     { code: "video_split_60s", label: "history.f_splits" },
     { code: "audio_extracted_mp3", label: "history.f_audio" },
     { code: "upload_imported", label: "history.f_uploads" },
-    { code: "vault_created", label: "history.f_folders" },
-    { code: "category_created", label: "history.f_categories" },
-    { code: "asset_renamed", label: "history.f_renames" },
-    { code: "asset_moved", label: "history.f_moves" },
-    { code: "asset_deleted", label: "history.f_deletions" },
+    { code: "organisation", label: "history.f_organisation" },
 ] as const;
 
-const KIND_KEYS: Record<string, string> = {
-    download_completed: "history.k_download",
-    video_edited: "history.k_edit",
-    video_split_60s: "history.k_split",
-    audio_extracted_mp3: "history.k_audio",
-    upload_imported: "history.k_upload",
-};
+export type HistoryFilter = (typeof HISTORY_FILTERS)[number]["code"];
 
-export function historyKindKey(action: string): string {
-    return (
-        KIND_KEYS[action] ??
-        HISTORY_FILTERS.find((filter) => filter.code === action)?.label ??
-        "history.k_other"
-    );
+export function isMediaEntry(entry: HistoryEntry): boolean {
+    return HISTORY_FILTERS.some((filter) => filter.code === entry.action);
 }
 
-export function matchesHistory(entry: HistoryEntry, filter: string, query: string): boolean {
-    if (filter !== "all" && entry.action !== filter) return false;
+export function matchesHistory(entry: HistoryEntry, filter: HistoryFilter, query: string): boolean {
+    if (filter === "organisation" && isMediaEntry(entry)) return false;
+    if (filter !== "all" && filter !== "organisation" && entry.action !== filter) return false;
     const needle = query.trim().toLowerCase();
     if (!needle) return true;
     return [entry.title, entry.details, entry.source_url].some((field) =>
         field.toLowerCase().includes(needle)
     );
+}
+
+/** Actions told in one line when several happen in a row. */
+const GROUPED_ACTIONS = new Set(["vault_created", "vault_cover_updated", "category_created"]);
+
+export interface HistoryDay {
+    /** `dd/mm/yyyy`. */
+    date: string;
+    /** A file entry alone, or the organisation entries told in one line. */
+    rows: HistoryEntry[][];
+}
+
+/** Splits the entries (newest first) by day, joining runs of the same grouped action. */
+export function groupHistory(entries: readonly HistoryEntry[]): HistoryDay[] {
+    const days: HistoryDay[] = [];
+    for (const entry of entries) {
+        const date = entry.created_at.split(" ")[0];
+        let day = days[days.length - 1];
+        if (day?.date !== date) {
+            day = { date, rows: [] };
+            days.push(day);
+        }
+        const row = day.rows[day.rows.length - 1];
+        if (row && GROUPED_ACTIONS.has(entry.action) && row[0].action === entry.action) row.push(entry);
+        else day.rows.push([entry]);
+    }
+    return days;
+}
+
+/** The playlist a file was in when the entry was written: `<playlist>/<video|audio>/<file>`. */
+export function playlistOfPath(path: string): string {
+    const parts = path.split(/[\\/]/);
+    return parts[parts.length - 3] ?? "";
 }
 
 /** `dd/mm/yyyy`, the date part of the timestamps stored by shared/store.rs. */

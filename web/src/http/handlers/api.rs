@@ -931,6 +931,8 @@ async fn execute_compress(payload: CompressAssetsPayload) -> Response {
 
 #[derive(Deserialize)]
 pub struct DownloadPayload {
+    /// Empty asks the server to tell the site from the link.
+    #[serde(default)]
     pub platform: String,
     pub url: String,
     #[serde(default)]
@@ -954,13 +956,24 @@ struct PreparedDownload {
     name: Exclusive,
 }
 
+/// The site a link downloads from: the one the caller names, or else the one the link is from.
+fn platform_of(named: &str, url: &str) -> Result<MediaPlatform, String> {
+    if named.is_empty() {
+        return MediaPlatform::detect_from_url(url).ok_or_else(|| {
+            "Este link não é do YouTube, X, Reddit, Instagram ou TikTok.".to_string()
+        });
+    }
+    let platform: MediaPlatform = named.parse()?;
+    platform.validate_url(url)?;
+    Ok(platform)
+}
+
 /// Checks everything that can be checked before the download starts.
 async fn prepare_download(
     payload: DownloadPayload,
 ) -> Result<PreparedDownload, (StatusCode, String)> {
     let refuse = |err: String| (StatusCode::UNPROCESSABLE_ENTITY, err);
-    let platform: MediaPlatform = payload.platform.parse().map_err(refuse)?;
-    platform.validate_url(&payload.url).map_err(refuse)?;
+    let platform = platform_of(&payload.platform, &payload.url).map_err(refuse)?;
     let format: DownloadFormat = payload.format.parse().map_err(refuse)?;
     let clean_name = validate_asset_name(&payload.custom_name).map_err(refuse)?;
     // Taken before asking the library, or a download that ends in between would go unnoticed.
@@ -1038,19 +1051,17 @@ pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Res
 
 #[derive(Deserialize)]
 pub struct ProbePayload {
+    #[serde(default)]
     pub platform: String,
     pub url: String,
 }
 
 /// Stage 1 of 2-stage download: fetches remote video metadata + preview thumbnail URL.
 pub async fn probe_download(AxumJson(payload): AxumJson<ProbePayload>) -> Response {
-    let platform = match payload.platform.parse::<MediaPlatform>() {
-        Ok(p) => p,
+    let platform = match platform_of(&payload.platform, &payload.url) {
+        Ok(platform) => platform,
         Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
     };
-    if let Err(err) = platform.validate_url(&payload.url) {
-        return json_err(StatusCode::UNPROCESSABLE_ENTITY, err);
-    }
     let tools = resolve_tools().await;
     let url = payload.url.clone();
     match tokio::task::spawn_blocking(move || {

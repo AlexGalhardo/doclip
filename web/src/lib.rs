@@ -2,6 +2,8 @@ pub mod app;
 #[path = "../../shared/auth.rs"]
 pub mod auth;
 pub mod config;
+#[path = "../../shared/design.rs"]
+pub mod design;
 #[path = "../../shared/domain.rs"]
 pub mod domain;
 pub mod http;

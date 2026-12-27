@@ -24,6 +24,50 @@ const APP_CSS: &[u8] = include_bytes!("../../../public/build/assets/app.css");
 const LOGO_SVG: &[u8] = include_bytes!("../../../public/logo.svg");
 const LOGO_PNG: &[u8] = include_bytes!("../../../public/logo.png");
 
+/// Inter (SIL Open Font License), cut to Latin, with the licence that has to travel with it.
+const FONTS: [(&str, &[u8]); 4] = [
+    (
+        "inter-400.woff2",
+        include_bytes!("../../../public/fonts/inter-400.woff2"),
+    ),
+    (
+        "inter-600.woff2",
+        include_bytes!("../../../public/fonts/inter-600.woff2"),
+    ),
+    (
+        "inter-700.woff2",
+        include_bytes!("../../../public/fonts/inter-700.woff2"),
+    ),
+    (
+        "Inter-OFL.txt",
+        include_bytes!("../../../public/fonts/Inter-OFL.txt"),
+    ),
+];
+
+/// Film stills of the sign-in screen (Blender Foundation, CC BY).
+const STILLS: [(&str, &[u8]); 5] = [
+    (
+        "agent.webp",
+        include_bytes!("../../../public/stills/agent.webp"),
+    ),
+    (
+        "bunny.webp",
+        include_bytes!("../../../public/stills/bunny.webp"),
+    ),
+    (
+        "llama.webp",
+        include_bytes!("../../../public/stills/llama.webp"),
+    ),
+    (
+        "sintel.webp",
+        include_bytes!("../../../public/stills/sintel.webp"),
+    ),
+    (
+        "spring.webp",
+        include_bytes!("../../../public/stills/spring.webp"),
+    ),
+];
+
 fn require_auth(request: &Request) -> Option<AuthSession> {
     request.session().ok().and_then(signed_in)
 }
@@ -68,9 +112,28 @@ pub async fn logo_png() -> Response {
     static_bytes_response(LOGO_PNG, "image/png")
 }
 
+pub async fn font(Params(name): Params<String>) -> Response {
+    let Some((file, bytes)) = FONTS.iter().find(|(file, _)| *file == name) else {
+        return Response::new("Not found.").with_status(StatusCode::NOT_FOUND);
+    };
+    let content_type = if file.ends_with(".woff2") {
+        "font/woff2"
+    } else {
+        "text/plain; charset=utf-8"
+    };
+    static_bytes_response(bytes, content_type)
+}
+
+pub async fn still(Params(name): Params<String>) -> Response {
+    match STILLS.iter().find(|(file, _)| *file == name) {
+        Some((_, bytes)) => static_bytes_response(bytes, "image/webp"),
+        None => Response::new("Not found.").with_status(StatusCode::NOT_FOUND),
+    }
+}
+
 pub async fn root(request: Request) -> Response {
     if require_auth(&request).is_some() {
-        Redirect::to("/vault").into_response()
+        Redirect::to("/biblioteca").into_response()
     } else {
         Redirect::to("/login").into_response()
     }
@@ -84,7 +147,7 @@ fn or_error_page<T>(read: laravel::Result<T>) -> laravel::Result<T> {
 
 pub async fn login_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_some() {
-        return Ok(Redirect::to("/vault").into_response());
+        return Ok(Redirect::to("/biblioteca").into_response());
     }
     let prefs = or_error_page(store::load_prefs().await)?;
     let users = or_error_page(store::list_users().await)?;
@@ -159,7 +222,7 @@ pub async fn login_submit(
     if let Err(err) = sign_in(&session, &session_user) {
         return Ok(session_failure(&err));
     }
-    Ok(Redirect::to("/vault").into_response())
+    Ok(Redirect::to("/biblioteca").into_response())
 }
 
 #[derive(Deserialize)]
@@ -188,7 +251,7 @@ pub async fn login_2fa_submit(
     if let Err(err) = sign_in(&session, &pending) {
         return session_failure(&err);
     }
-    Redirect::to("/vault").into_response()
+    Redirect::to("/biblioteca").into_response()
 }
 
 #[derive(Deserialize)]
@@ -269,20 +332,13 @@ async fn library() -> laravel::Result<VaultSnapshot> {
     or_error_page(store::load_snapshot().await)
 }
 
-pub async fn vault_page(request: Request) -> laravel::Result<Response> {
-    if require_auth(&request).is_none() {
-        return Ok(Redirect::to("/login").into_response());
-    }
-    let snap = library().await?;
-    Ok(inertia::render(
-        "Vault",
-        props! {
-            vaults => snap.vaults,
-            assets => snap.assets,
-            categories => snap.categories,
-        },
-    )
-    .into_response())
+/// The former Home screen, kept for saved links. The library opens what its query names.
+pub async fn vault_page(request: Request) -> Response {
+    let target = match request.uri().query() {
+        Some(query) => format!("/biblioteca?{query}"),
+        None => "/biblioteca".to_string(),
+    };
+    Redirect::to(&target).into_response()
 }
 
 pub async fn library_page(request: Request) -> laravel::Result<Response> {
@@ -301,31 +357,34 @@ pub async fn library_page(request: Request) -> laravel::Result<Response> {
     .into_response())
 }
 
-pub async fn download_page(
-    Params(platform_raw): Params<String>,
-    request: Request,
-) -> laravel::Result<Response> {
+/// The former page of each site, kept for saved links: one page now tells the site from the link.
+pub async fn download_platform_page(request: Request) -> Response {
+    let target = match request.uri().query() {
+        Some(query) => format!("/download?{query}"),
+        None => "/download".to_string(),
+    };
+    Redirect::to(&target).into_response()
+}
+
+pub async fn download_page(request: Request) -> laravel::Result<Response> {
     if require_auth(&request).is_none() {
         return Ok(Redirect::to("/login").into_response());
     }
-    let platform = platform_raw
-        .parse::<MediaPlatform>()
-        .unwrap_or(MediaPlatform::YouTube);
     let snap = library().await?;
-    let slug = platform.as_str();
     let recent_assets: Vec<_> = snap
         .assets
         .into_iter()
-        .filter(|a| a.platform.eq_ignore_ascii_case(slug))
+        .filter(|asset| {
+            MediaPlatform::download_platforms()
+                .iter()
+                .any(|platform| asset.platform.eq_ignore_ascii_case(platform.as_str()))
+        })
         .take(25)
         .collect();
 
     Ok(inertia::render(
         "Download",
         props! {
-            platform => slug,
-            platform_label => platform.display_name(),
-            placeholder => platform.url_placeholder(),
             vaults => snap.vaults,
             categories => snap.categories,
             recent_assets => recent_assets,
@@ -377,6 +436,8 @@ pub async fn history_page(request: Request) -> laravel::Result<Response> {
         props! {
             entries => entries,
             assets => snap.assets,
+            vaults => snap.vaults,
+            categories => snap.categories,
         },
     )
     .into_response())

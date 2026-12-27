@@ -1,9 +1,41 @@
 @import "tailwindcss";
 
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("/fonts/inter-400.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("/fonts/inter-600.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("/fonts/inter-700.woff2") format("woff2");
+}
+
+/* The x-height of Inter: the system font takes its size until it loads, and for what it lacks. */
+:root {
+    font-size-adjust: 0.546;
+}
+
 /* `dark:` utilities follow the app theme (`html.dark`), not the operating system's. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+    /* The root size follows the monitor; no text goes under 12 px. */
+    --text-xs: max(0.75rem, 12px);
+    --text-sm: max(0.875rem, 12px);
     --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     /* v0.13.0: subtle, architectural corner radii (cards ~6px, controls ~4px) instead of heavily rounded shapes */
     --radius-xs: 0.125rem;
@@ -15,11 +47,133 @@
     --radius-3xl: 0.5rem;
 }
 
+/* ============================================================================
+ * Design tokens, a copy of `shared/design.rs` (a test compares the two)
+ *
+ * Utilities: bg-canvas, bg-side, bg-surface (panels), bg-raised, border-line, border-field,
+ * text-fg, text-muted, text-dim, the status colors and their `-soft` backgrounds, and the accent
+ * the user picked (accent, on-accent, accent-soft).
+ * ============================================================================ */
+html {
+    --bg: #0b0d10;
+    --side: #101317;
+    --card: #14181d;
+    --raised: #1f252d;
+    --line: #272e37;
+    --field: #667080;
+    --text: #f4f6f8;
+    --muted: #a3adba;
+    --dim: #8590a0;
+    --danger: #ff7b7b;
+    --danger-soft: #331a1c;
+    --warn: #f5b942;
+    --warn-soft: #30260f;
+    --ok: #4ade80;
+    --ok-soft: #12301f;
+    --info: #7ab8ff;
+    --info-soft: #14263a;
+    --scrim: rgb(0 0 0 / 0.7);
+    color-scheme: dark;
+}
+
+html:not(.dark) {
+    --bg: #f4f6f8;
+    --side: #ffffff;
+    --card: #ffffff;
+    --raised: #e9edf2;
+    --line: #dbe0e7;
+    --field: #848e9c;
+    --text: #14181d;
+    --muted: #525c6a;
+    --dim: #5f6a78;
+    --danger: #c21c1c;
+    --danger-soft: #fdecec;
+    --warn: #8a5300;
+    --warn-soft: #fdf1d8;
+    --ok: #136c34;
+    --ok-soft: #e3f3e8;
+    --info: #1d5fbf;
+    --info-soft: #e5effc;
+    --scrim: rgb(20 24 29 / 0.6);
+    color-scheme: light;
+}
+
+@theme inline {
+    --color-canvas: var(--bg);
+    --color-side: var(--side);
+    --color-surface: var(--card);
+    --color-raised: var(--raised);
+    --color-line: var(--line);
+    --color-field: var(--field);
+    --color-fg: var(--text);
+    --color-muted: var(--muted);
+    --color-dim: var(--dim);
+    --color-danger: var(--danger);
+    --color-danger-soft: var(--danger-soft);
+    --color-warn: var(--warn);
+    --color-warn-soft: var(--warn-soft);
+    --color-ok: var(--ok);
+    --color-ok-soft: var(--ok-soft);
+    --color-info: var(--info);
+    --color-info-soft: var(--info-soft);
+    --color-scrim: var(--scrim);
+    --color-accent: var(--accent);
+    --color-on-accent: var(--accent-foreground);
+    --color-accent-soft: var(--accent-soft);
+
+    --radius-control: 0.375rem;
+    --radius-panel: 0.5rem;
+
+    /* The root size follows the monitor, so each size stops at the 12 px floor. */
+    --text-title: max(1.75rem, 12px);
+    --text-section: max(1.3125rem, 12px);
+    --text-body: max(1.0625rem, 12px);
+    --text-support: max(0.9375rem, 12px);
+    --text-label: max(0.875rem, 12px);
+    --text-floor: max(0.75rem, 12px);
+
+    --spacing-button: 2.75rem;
+    --spacing-field: 3rem;
+}
+
 @layer base {
     html,
     body,
     #app {
         height: 100%;
+    }
+
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--field) transparent;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    dialog:modal {
+        overscroll-behavior: contain;
+    }
+
+    /* `::backdrop` is not a scroll container by default, so it would ignore the line above. */
+    dialog::backdrop {
+        overflow: hidden;
+        overscroll-behavior: contain;
+    }
+
+    /* Next to the button that opened it, flipping at the edges. Elsewhere it stays centered. */
+    @supports (position-area: block-end) {
+        [data-menu] {
+            position-area: block-end span-inline-start;
+            position-try-fallbacks:
+                flip-block,
+                flip-inline,
+                flip-block flip-inline;
+            inset: auto;
+            margin: 0.25rem 0;
+        }
     }
 
     /* Below this the three-column layouts overlap, so desktop browsers scroll instead of
@@ -36,402 +190,38 @@
  * Accent color (Settings)
  *
  * `useAccent` sets --accent, --accent-foreground and --accent-on-dark from the saved preference;
- * the values below only cover the first paint. Everything that used to be emerald follows them.
+ * the values below only cover the first paint.
  * ============================================================================ */
 html {
     --accent: #1db954;
     --accent-foreground: #000000;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, #0a0a0a);
     --accent-on-dark: #1db954;
-
-    --color-emerald-50: color-mix(in srgb, var(--accent) 7%, white);
-    --color-emerald-100: color-mix(in srgb, var(--accent) 16%, white);
-    --color-emerald-200: color-mix(in srgb, var(--accent) 30%, white);
-    --color-emerald-300: color-mix(in srgb, var(--accent) 70%, white);
-    --color-emerald-400: var(--accent);
-    --color-emerald-500: var(--accent);
-    --color-emerald-600: var(--accent);
-    --color-emerald-700: var(--accent);
-    --color-emerald-800: color-mix(in srgb, var(--accent) 70%, black);
-    --color-emerald-900: color-mix(in srgb, var(--accent) 45%, black);
-    --color-emerald-950: color-mix(in srgb, var(--accent) 25%, black);
 }
 
 html:not(.dark) {
     --accent: #15803d;
     --accent-foreground: #ffffff;
+    --accent-soft: color-mix(in srgb, var(--accent) 7%, white);
+}
+
+html,
+body {
+    background-color: var(--bg);
+    color: var(--text);
 }
 
 input[type="range"].player-range {
     accent-color: var(--accent);
 }
 
-/* Sidebar update button: one smooth pulse every 1.2 s, well under three flashes per second. */
-.update-pulse {
-    color: #ffffff;
-    background-color: #f97316;
-    border: 2px solid #f97316;
-    animation: update-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes update-pulse {
-    0%,
-    100% {
-        background-color: #f97316;
-        border-color: #f97316;
-        box-shadow: 0 0 0 0 rgb(249 115 22 / 0.6);
-    }
-
-    50% {
-        background-color: #9a3412;
-        border-color: #fdba74;
-        box-shadow: 0 0 0 4px rgb(249 115 22 / 0);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .update-pulse {
-        animation: none;
-    }
-}
-
-.bg-black input[type="range"].player-range {
+/* Over video, which is black in both themes, the accent is the one that reads on black. */
+.on-video input[type="range"].player-range {
     accent-color: var(--accent-on-dark);
 }
 
-html .bg-black button.accent-chip {
+.on-video .accent-chip {
     border: 1px solid var(--accent-on-dark);
     background-color: color-mix(in srgb, var(--accent-on-dark) 18%, black);
-    color: var(--accent-on-dark) !important;
-}
-
-/* Edit Video, 60 Seconds and History: primary actions and selection follow the accent. */
-html .accent-solid,
-html .accent-solid * {
-    color: var(--accent-foreground) !important;
-}
-
-html .accent-solid {
-    background-color: var(--accent) !important;
-}
-
-html .accent-soft {
-    background-color: color-mix(in srgb, var(--accent) 16%, transparent) !important;
-    border-color: var(--accent) !important;
-}
-
-html .accent-text {
-    color: var(--accent) !important;
-}
-
-.studio :focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-
-.studio input[type="checkbox"] {
-    accent-color: var(--accent);
-}
-
-/* ============================================================================
- * DoClip Pure Monochrome Theme (Black & White across Dark and Light modes)
- * ============================================================================ */
-
-/* DARK MODE: Pure black (#000000) background + pure white (#ffffff) text */
-html.dark,
-html.dark body {
-    background-color: #000000 !important;
-    color: #ffffff !important;
-}
-
-html.dark .bg-slate-950,
-html.dark .bg-slate-950\/90,
-html.dark .bg-slate-950\/80,
-html.dark .bg-slate-950\/70,
-html.dark .bg-slate-950\/60 {
-    background-color: #000000 !important;
-    color: #ffffff !important;
-}
-
-html.dark .bg-slate-900,
-html.dark .bg-slate-900\/95,
-html.dark .bg-slate-900\/90,
-html.dark .bg-slate-900\/80,
-html.dark .bg-slate-900\/70,
-html.dark .bg-slate-900\/60,
-html.dark .bg-slate-900\/50,
-html.dark .bg-slate-900\/40 {
-    background-color: #0a0a0a !important;
-    color: #ffffff !important;
-}
-
-html.dark .bg-slate-800,
-html.dark .bg-slate-800\/80,
-html.dark .bg-slate-800\/60,
-html.dark .bg-indigo-950\/40,
-html.dark .bg-indigo-950\/30,
-html.dark .bg-emerald-950\/20,
-html.dark .bg-emerald-950\/30,
-html.dark .bg-rose-950\/30 {
-    background-color: #141414 !important;
-    color: #ffffff !important;
-}
-
-html.dark .border-slate-800,
-html.dark .border-slate-800\/80,
-html.dark .border-slate-700,
-html.dark .border-slate-700\/80,
-html.dark .border-amber-500\/40,
-html.dark .border-emerald-500\/40,
-html.dark .border-emerald-500\/30,
-html.dark .border-indigo-500\/40,
-html.dark .border-indigo-500\/30,
-html.dark .border-indigo-500\/60 {
-    border-color: #2e2e2e !important;
-}
-
-html.dark .border-indigo-500 {
-    border-color: #ffffff !important;
-}
-
-html.dark .text-slate-100,
-html.dark .text-slate-200,
-html.dark .text-slate-300,
-html.dark .text-slate-400,
-html.dark .text-slate-500,
-html.dark .text-indigo-200,
-html.dark .text-indigo-300,
-html.dark .text-indigo-400,
-html.dark .text-emerald-300,
-html.dark .text-emerald-400,
-html.dark .text-amber-300,
-html.dark .text-amber-400,
-html.dark .text-fuchsia-400,
-html.dark .text-rose-300,
-html.dark .text-rose-400 {
-    color: #ffffff !important;
-}
-
-/* Primary action buttons in Dark Mode: pure white bg + pure black text */
-html.dark .bg-indigo-600,
-html.dark .bg-fuchsia-600 {
-    background-color: #ffffff !important;
-    color: #000000 !important;
-}
-
-html.dark .bg-indigo-600 *,
-html.dark .bg-fuchsia-600 * {
-    color: #000000 !important;
-}
-
-html.dark .bg-indigo-600:hover,
-html.dark .bg-fuchsia-600:hover {
-    background-color: #e5e5e5 !important;
-}
-
-html.dark .bg-rose-600,
-html.dark .bg-emerald-600,
-html.dark .bg-amber-600 {
-    background-color: #1f1f1f !important;
-    border: 1px solid #ffffff !important;
-    color: #ffffff !important;
-}
-
-html.dark .bg-indigo-500,
-html.dark .bg-emerald-500 {
-    background-color: #ffffff !important;
-}
-
-/* LIGHT MODE: Soft, airy gray-toned palette with subtle borders and balanced hierarchy */
-html:not(.dark),
-html:not(.dark) body {
-    background-color: #f8f9fb !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) aside {
-    background-color: #f3f5f8 !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) header {
-    background-color: #ffffff !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) main {
-    background-color: #f8f9fb !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) section,
-html:not(.dark) form {
-    background-color: #ffffff !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) .bg-slate-950,
-html:not(.dark) .bg-slate-950\/90,
-html:not(.dark) .bg-slate-950\/80,
-html:not(.dark) .bg-slate-950\/70,
-html:not(.dark) .bg-slate-950\/60 {
-    background-color: #f8f9fb !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) .bg-slate-900,
-html:not(.dark) .bg-slate-900\/95,
-html:not(.dark) .bg-slate-900\/90,
-html:not(.dark) .bg-slate-900\/80,
-html:not(.dark) .bg-slate-900\/70,
-html:not(.dark) .bg-slate-900\/60,
-html:not(.dark) .bg-slate-900\/50,
-html:not(.dark) .bg-slate-900\/40 {
-    background-color: #ffffff !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) .bg-slate-800,
-html:not(.dark) .bg-slate-800\/80,
-html:not(.dark) .bg-slate-800\/60 {
-    background-color: #eef1f6 !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) .bg-indigo-950\/40,
-html:not(.dark) .bg-indigo-950\/30 {
-    background-color: #eef2ff !important;
-    color: #3730a3 !important;
-}
-
-html:not(.dark) .bg-emerald-950\/20,
-html:not(.dark) .bg-emerald-950\/30 {
-    background-color: var(--color-emerald-50) !important;
-    color: var(--accent) !important;
-}
-
-html:not(.dark) .bg-rose-950\/30 {
-    background-color: #fef2f2 !important;
-    color: #991b1b !important;
-}
-
-html:not(.dark) .border-slate-800,
-html:not(.dark) .border-slate-800\/80,
-html:not(.dark) .border-slate-700,
-html:not(.dark) .border-slate-700\/80 {
-    border-color: #e2e6ec !important;
-}
-
-html:not(.dark) .border-indigo-500,
-html:not(.dark) .border-indigo-500\/60 {
-    border-color: #94a3b8 !important;
-}
-
-html:not(.dark) .border-indigo-500\/40,
-html:not(.dark) .border-indigo-500\/30 {
-    border-color: #cbd5e1 !important;
-}
-
-html:not(.dark) .border-amber-500\/40 {
-    border-color: #fcd34d !important;
-}
-
-html:not(.dark) .border-emerald-500\/40,
-html:not(.dark) .border-emerald-500\/30 {
-    border-color: var(--color-emerald-200) !important;
-}
-
-html:not(.dark) .text-white,
-html:not(.dark) .text-slate-100,
-html:not(.dark) .text-slate-200 {
-    color: #1e293b !important;
-}
-
-html:not(.dark) .text-slate-300 {
-    color: #475569 !important;
-}
-
-html:not(.dark) .text-slate-400,
-html:not(.dark) .text-slate-500 {
-    color: #64748b !important;
-}
-
-html:not(.dark) .text-indigo-200,
-html:not(.dark) .text-indigo-300,
-html:not(.dark) .text-indigo-400 {
-    color: #334155 !important;
-}
-
-html:not(.dark) .text-emerald-300,
-html:not(.dark) .text-emerald-400 {
-    color: var(--accent) !important;
-}
-
-html:not(.dark) .text-amber-300,
-html:not(.dark) .text-amber-400 {
-    color: #b45309 !important;
-}
-
-html:not(.dark) .text-fuchsia-400 {
-    color: #475569 !important;
-}
-
-html:not(.dark) .text-rose-300,
-html:not(.dark) .text-rose-400 {
-    color: #dc2626 !important;
-}
-
-/* Primary & solid buttons in Light Mode: balanced slate-800 bg + crisp white text */
-html:not(.dark) .bg-indigo-600,
-html:not(.dark) .bg-indigo-500,
-html:not(.dark) .bg-fuchsia-600,
-html:not(.dark) .bg-black {
-    background-color: #1e293b !important;
-    color: #ffffff !important;
-}
-
-html:not(.dark) .bg-indigo-600:hover,
-html:not(.dark) .bg-indigo-500:hover,
-html:not(.dark) .bg-fuchsia-600:hover {
-    background-color: #334155 !important;
-}
-
-html:not(.dark) .bg-emerald-600 {
-    background-color: var(--accent) !important;
-    color: var(--accent-foreground) !important;
-}
-
-html:not(.dark) .bg-amber-600 {
-    background-color: #d97706 !important;
-    color: #ffffff !important;
-}
-
-html:not(.dark) .bg-rose-600 {
-    background-color: #dc2626 !important;
-    color: #ffffff !important;
-}
-
-html:not(.dark) .bg-indigo-600 *,
-html:not(.dark) .bg-indigo-500 *,
-html:not(.dark) .bg-fuchsia-600 *,
-html:not(.dark) .bg-rose-600 *,
-html:not(.dark) .bg-amber-600 *,
-html:not(.dark) .bg-black * {
-    color: #ffffff !important;
-}
-
-html:not(.dark) .bg-emerald-600 * {
-    color: var(--accent-foreground) !important;
-}
-
-html:not(.dark) input,
-html:not(.dark) select,
-html:not(.dark) textarea {
-    background-color: #ffffff !important;
-    border-color: #d5dbe3 !important;
-    color: #1e293b !important;
-}
-
-html:not(.dark) input::placeholder,
-html:not(.dark) textarea::placeholder {
-    color: #94a3b8 !important;
+    color: var(--accent-on-dark);
 }

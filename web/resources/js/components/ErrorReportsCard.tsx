@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Bug } from "lucide-react";
 import { RecentError, sessionHeaders } from "../errorReports";
 import { Lang, t } from "../i18n";
 import { pushToast } from "../types";
+import { Section, SwitchRow, SwitchText } from "./settings/SettingRow";
+import { Button, buttonClass } from "./ui/Button";
+import { Field } from "./ui/Field";
+import { Switch } from "./ui/Toggle";
 
 interface ErrorReportsCardProps {
     lang: Lang;
@@ -17,8 +20,6 @@ interface ReportStatus {
 
 const SHOWN_ERRORS = 5;
 const REFRESH_MS = 10_000;
-const BUTTON =
-    "rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50";
 
 export function ErrorReportsCard({
     lang,
@@ -85,84 +86,58 @@ export function ErrorReportsCard({
     };
 
     return (
-        <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex flex-1 items-start gap-2">
-                    <Bug className="h-5 w-5 shrink-0 text-indigo-400" />
-                    <div>
-                        <h2 className="text-base font-bold text-white">{t(lang, "report.title")}</h2>
-                        <p className="text-xs text-slate-400">{t(lang, "report.desc")}</p>
-                    </div>
-                </div>
-                <button
-                    type="button"
-                    aria-pressed={enabled}
-                    onClick={() => onToggle(!enabled)}
-                    className={
-                        enabled
-                            ? "rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white hover:bg-indigo-500"
-                            : BUTTON
-                    }
-                >
-                    {t(lang, enabled ? "report.on" : "report.off")}
-                </button>
-            </div>
+        <Section id="reports" title={t(lang, "report.title")}>
+            <SwitchRow>
+                <Switch
+                    label={<SwitchText title={t(lang, "report.send")} hint={t(lang, "report.desc")} />}
+                    checked={enabled}
+                    onChange={() => onToggle(!enabled)}
+                />
+            </SwitchRow>
 
             <form
-                className="space-y-1"
+                className="flex flex-col gap-3 border-t border-line py-4"
                 onSubmit={(event) => {
                     event.preventDefault();
                     void save();
                 }}
             >
-                <label htmlFor="report-token" className="text-xs font-semibold text-slate-300">
-                    {t(lang, "report.token_label")}
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                    <input
-                        id="report-token"
-                        type="password"
-                        autoComplete="off"
-                        value={token}
-                        onChange={(event) => setToken(event.target.value)}
-                        placeholder={
-                            status.has_token
-                                ? `•••••••••••• ${t(lang, "report.token_saved")}`
-                                : t(lang, "report.token_placeholder")
-                        }
-                        className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
-                    />
-                    <button type="submit" className={BUTTON}>
-                        {t(lang, "report.token_save")}
-                    </button>
-                    <button
-                        type="button"
-                        className={BUTTON}
-                        disabled={testing}
-                        onClick={() => void test()}
-                    >
+                <Field
+                    type="password"
+                    label={t(lang, "report.token_label")}
+                    autoComplete="off"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder={
+                        status.has_token
+                            ? `•••••••••••• ${t(lang, "report.token_saved")}`
+                            : t(lang, "report.token_placeholder")
+                    }
+                    hint={t(lang, "report.hint")}
+                />
+                <div className="flex flex-wrap gap-2">
+                    <Button type="submit">{t(lang, "report.token_save")}</Button>
+                    <Button disabled={testing} onClick={() => void test()}>
                         {t(lang, "report.token_test")}
-                    </button>
+                    </Button>
                     {status.has_token && (
-                        <button type="button" className={BUTTON} onClick={() => void remove()}>
+                        <Button variant="quiet" onClick={() => void remove()}>
                             {t(lang, "report.token_remove")}
-                        </button>
+                        </Button>
                     )}
                 </div>
             </form>
 
-            <p className="text-xs text-slate-400">{t(lang, "report.hint")}</p>
-
-            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                <h3 className="text-xs font-semibold text-slate-300">{t(lang, "report.recent")}</h3>
+            <div className="border-t border-line py-4">
+                <h3 className="text-body font-semibold">{t(lang, "report.recent")}</h3>
                 {status.recent.length === 0 && (
-                    <p className="text-xs text-slate-400">{t(lang, "report.none")}</p>
+                    <p className="text-support text-muted">{t(lang, "report.none")}</p>
                 )}
-                <ul className="space-y-2">
+                <ul className="mt-2 flex flex-col gap-2">
                     {status.recent.slice(0, SHOWN_ERRORS).map((error) => (
                         <li
                             key={error.fingerprint}
-                            className="flex items-center justify-between gap-3 text-xs text-slate-200"
+                            className="flex items-center justify-between gap-3 text-support"
                         >
                             <span className="min-w-0 break-words">
                                 {error.area} · {error.summary} · {error.count}× ·{" "}
@@ -173,7 +148,7 @@ export function ErrorReportsCard({
                                     href={error.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className={`${BUTTON} shrink-0`}
+                                    className={buttonClass("secondary", "sm")}
                                 >
                                     {t(
                                         lang,
@@ -187,6 +162,6 @@ export function ErrorReportsCard({
                     ))}
                 </ul>
             </div>
-        </section>
+        </Section>
     );
 }

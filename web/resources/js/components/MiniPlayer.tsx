@@ -38,7 +38,7 @@ function AudioBar({
         <div
             role="region"
             aria-label={t(lang, "player.mini")}
-            className="fixed right-0 bottom-0 left-0 z-10 flex items-center gap-2 border-t border-slate-800 bg-slate-900 px-3 py-2.5 sm:gap-4 sm:px-4 text-slate-100 lg:left-[var(--app-sidebar-w,0px)]"
+            className="fixed right-0 bottom-0 left-0 z-10 flex items-center gap-2 border-t border-line bg-surface px-3 py-2.5 text-fg sm:gap-4 sm:px-4 lg:left-[var(--app-sidebar-w,0px)]"
         >
             <div
                 className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md"
@@ -131,7 +131,7 @@ function VideoWindow({ lang, track, element }: MiniProps): React.JSX.Element {
             ref={windowRef}
             role="region"
             aria-label={t(lang, "player.mini")}
-            className="fixed right-4 bottom-4 z-10 flex w-[min(26rem,90vw)] flex-col overflow-hidden rounded-xl border bg-black text-white shadow-2xl"
+            className="fixed right-4 bottom-4 z-10 flex w-[min(26rem,90vw)] flex-col overflow-hidden rounded-panel border bg-[#000] text-[#fff] shadow-2xl on-video"
             style={{ borderColor: "var(--accent-on-dark)" }}
         >
             <div
@@ -140,7 +140,7 @@ function VideoWindow({ lang, track, element }: MiniProps): React.JSX.Element {
             >
                 <MediaSlot
                     element={element}
-                    className="h-full w-full bg-black object-contain"
+                    className="h-full w-full bg-[#000] object-contain"
                     poster={track.posterUrl ?? undefined}
                     pageView={false}
                 />
@@ -152,7 +152,7 @@ function VideoWindow({ lang, track, element }: MiniProps): React.JSX.Element {
                     }}
                     aria-label={t(lang, "btn.close")}
                     title={t(lang, "btn.close")}
-                    className="absolute top-2 right-2 rounded-md bg-black/70 p-1 hover:bg-black"
+                    className="absolute top-2 right-2 rounded-md bg-black/70 p-1 hover:bg-[#000]"
                 >
                     <X className="h-4 w-4" />
                 </button>

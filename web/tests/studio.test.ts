@@ -6,9 +6,11 @@ import {
     dayKey,
     filmstripIndexAt,
     filterLibrary,
+    groupHistory,
     matchesHistory,
     parseTimestamp,
     planSplitParts,
+    playlistOfPath,
     presetCrop,
     requestedAssetId,
     trimFields,
@@ -104,6 +106,35 @@ describe("history", () => {
         expect(matchesHistory(entry, "download_completed", " boss ")).toBe(true);
         expect(matchesHistory(entry, "all", "youtu.be/ABC")).toBe(true);
         expect(matchesHistory(entry, "all", "meme")).toBe(false);
+    });
+
+    const event = (id: number, action: string, date = "01/12/2026") =>
+        ({ id, action, title: `t${id}`, details: "", source_url: "", created_at: `${date} 10:00` }) as HistoryEntry;
+
+    test("organisation is every action that made no file", () => {
+        expect(matchesHistory(entry, "organisation", "")).toBe(false);
+        expect(matchesHistory(event(1, "asset_moved"), "organisation", "")).toBe(true);
+        expect(matchesHistory(event(2, "upload_imported"), "organisation", "")).toBe(false);
+    });
+
+    test("groups by day and tells runs of new playlists in one line", () => {
+        const days = groupHistory([
+            event(5, "vault_created"),
+            event(4, "vault_created"),
+            event(3, "asset_moved"),
+            event(2, "asset_moved"),
+            event(1, "vault_created", "30/11/2026"),
+        ]);
+        expect(days.map((day) => [day.date, day.rows.map((row) => row.map((e) => e.id))])).toEqual([
+            ["01/12/2026", [[5, 4], [3], [2]]],
+            ["30/11/2026", [[1]]],
+        ]);
+    });
+
+    test("reads the playlist from the path a clip had, on either system", () => {
+        expect(playlistOfPath("C:\\DoClip\\shorts\\video\\a.mp4")).toBe("shorts");
+        expect(playlistOfPath("/srv/exports/memes/audio/a.mp3")).toBe("memes");
+        expect(playlistOfPath("")).toBe("");
     });
 
     test("names today and yesterday across a month boundary", () => {

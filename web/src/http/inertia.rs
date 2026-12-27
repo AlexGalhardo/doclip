@@ -54,7 +54,7 @@ impl inertia::Middleware for HandleInertiaRequests {
     <link rel="stylesheet" href="/assets/app.css" />
     {head}
 </head>
-<body class="bg-slate-950 text-slate-100 antialiased">
+<body class="bg-canvas text-fg antialiased">
     {body}
     <script type="module" src="/assets/app.js"></script>
 </body>

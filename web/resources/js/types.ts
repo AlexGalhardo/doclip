@@ -1,3 +1,5 @@
+import { Lang, t } from "./i18n";
+
 export interface Category {
     id: number;
     name: string;
@@ -57,7 +59,7 @@ export function findById<T extends { id: number }>(
     return items.find((item) => item.id === id) ?? null;
 }
 
-/** Folder and clip of a `/vault?vault_id=<id>&asset_id=<id>` link opened from History. */
+/** Folder and clip of a `/biblioteca?vault_id=<id>&asset_id=<id>` link, as History opens. */
 export function vaultLinkOf(url: string): { vaultId: number | null; assetId: number | null } {
     const params = new URLSearchParams(url.split("?")[1] ?? "");
     const idOf = (name: string): number | null => {
@@ -94,8 +96,10 @@ export interface AccentSwatch {
     code: AccentCode;
     dark: string;
     dark_foreground: string;
+    dark_soft: string;
     light: string;
     light_foreground: string;
+    light_soft: string;
 }
 
 export interface AppPrefs {
@@ -180,13 +184,12 @@ export function vaultCoverUrl(vault: VaultFolder): string | null {
     return `/vault-cover/${vault.id}?v=${v}&n=${_coverUploads.get(vault.id) ?? 0}`;
 }
 
-export async function validateCoverImageFile(file: File): Promise<string | null> {
+/** Why `file` cannot be a playlist cover, or `null` when it can. */
+export async function validateCoverImageFile(lang: Lang, file: File): Promise<string | null> {
     const allowed = ["image/png", "image/jpeg", "image/webp"];
-    if (!allowed.includes(file.type)) {
-        return "Unsupported format. Use PNG, JPG/JPEG, or WebP (recommended: 512×512 square).";
-    }
+    if (!allowed.includes(file.type)) return t(lang, "cover.type");
     if (file.size > PLAYLIST_COVER_MAX_BYTES) {
-        return `Image is too large (${formatBytes(file.size)}). Maximum allowed size is 5 MB.`;
+        return t(lang, "cover.too_heavy").replace("{size}", formatBytes(file.size, lang));
     }
     return new Promise((resolve) => {
         const url = URL.createObjectURL(file);
@@ -195,28 +198,20 @@ export async function validateCoverImageFile(file: File): Promise<string | null>
             URL.revokeObjectURL(url);
             const w = img.naturalWidth;
             const h = img.naturalHeight;
+            const refuse = (key: string) => resolve(t(lang, key).replace("{size}", `${w}×${h}`));
             if (w < PLAYLIST_COVER_MIN_DIM || h < PLAYLIST_COVER_MIN_DIM) {
-                resolve(
-                    `Image is too small (${w}×${h} px). Minimum is 256×256 px (ideal 512×512 or 1024×1024 square).`
-                );
-                return;
+                refuse("cover.too_small");
+            } else if (w > PLAYLIST_COVER_MAX_DIM || h > PLAYLIST_COVER_MAX_DIM) {
+                refuse("cover.too_large");
+            } else if (Math.max(w, h) / Math.min(w, h) > PLAYLIST_COVER_MAX_ASPECT_RATIO + 0.001) {
+                refuse("cover.not_square");
+            } else {
+                resolve(null);
             }
-            if (w > PLAYLIST_COVER_MAX_DIM || h > PLAYLIST_COVER_MAX_DIM) {
-                resolve(`Image is too large (${w}×${h} px). Maximum is 4096×4096 px.`);
-                return;
-            }
-            const ratio = Math.max(w, h) / Math.min(w, h);
-            if (ratio > PLAYLIST_COVER_MAX_ASPECT_RATIO + 0.001) {
-                resolve(
-                    `Aspect ratio (${w}×${h}, ${ratio.toFixed(2)}:1) is too wide or tall for a square playlist tile. Use 1:1 square (or at most 3:2 / 2:3).`
-                );
-                return;
-            }
-            resolve(null);
         };
         img.onerror = () => {
             URL.revokeObjectURL(url);
-            resolve("Could not read image dimensions. Use a valid PNG, JPG, or WebP file.");
+            resolve(t(lang, "cover.unreadable"));
         };
         img.src = url;
     });
@@ -345,14 +340,23 @@ export function sanitizeVaultFolderName(raw: string): string {
         .replace(/^_+|_+$/g, "");
 }
 
-export function formatBytes(bytes: number): string {
-    const kb = 1024;
-    const mb = kb * 1024;
-    const gb = mb * 1024;
-    if (bytes >= gb) return `${(bytes / gb).toFixed(2)} GB`;
-    if (bytes >= mb) return `${(bytes / mb).toFixed(2)} MB`;
-    if (bytes >= kb) return `${(bytes / kb).toFixed(1)} KB`;
-    return `${bytes} B`;
+const NUMBER_LOCALES: Record<Lang, string> = { en: "en-US", pt: "pt-BR", es: "es-ES" };
+
+/** A size with one decimal, written as numbers are in the language. */
+export function formatBytes(bytes: number, lang: Lang): string {
+    const units = ["B", "KB", "MB", "GB"];
+    let value = Math.max(0, bytes);
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit += 1;
+    }
+    const digits = unit === 0 ? 0 : 1;
+    const text = new Intl.NumberFormat(NUMBER_LOCALES[lang], {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+    }).format(value);
+    return `${text} ${units[unit]}`;
 }
 
 /** Mirrors `split_part_stem` in shared/domain.rs. */

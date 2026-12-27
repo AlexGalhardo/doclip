@@ -1,26 +1,32 @@
 import React, { useEffect, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
-    ShieldCheck,
-    ShieldAlert,
-    RefreshCw,
-    Sun,
-    Moon,
-    Maximize,
+    Bug,
+    Check,
     Copy,
-    FolderOpen,
-    CheckCircle2,
-    AlertTriangle,
     Download,
-    Languages,
-    Clock,
-    Monitor,
+    FolderOpen,
+    Palette,
+    RefreshCw,
+    Shield,
+    type LucideIcon,
 } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { ErrorReportsCard } from "../components/ErrorReportsCard";
 import { TwoFactorCard } from "../components/TwoFactorCard";
+import { CookiesPanel } from "../components/download/CookiesPanel";
+import { copyText } from "../components/library/text";
+import { Section, SettingRow, SwitchRow, SwitchText } from "../components/settings/SettingRow";
+import { Button, IconButton } from "../components/ui/Button";
+import { Select } from "../components/ui/Field";
+import { Handle } from "../components/ui/Panel";
+import { Segmented } from "../components/ui/Segmented";
+import { Tag } from "../components/ui/StatusBar";
+import { Switch } from "../components/ui/Toggle";
+import { cx } from "../components/ui/cx";
 import {
     AUTO_LOGOUT_OPTIONS,
+    AccentCode,
     AppPrefs,
     DEFAULT_AUTO_LOGOUT_MINS,
     SharedProps,
@@ -29,7 +35,7 @@ import {
     setSessionDeleteEnabled,
     subscribeSessionDelete,
 } from "../types";
-import { LANG_OPTIONS, normalizeLang, t } from "../i18n";
+import { LANG_OPTIONS, Lang, normalizeLang, t } from "../i18n";
 import { useDisplayProfile } from "../display";
 import { ApiError, UpdateReply, apiJson, jsonBody, showError } from "../api";
 
@@ -38,6 +44,51 @@ interface SettingsPageProps {
     uploads_dir: string;
     db_path: string;
     prefs: AppPrefs;
+}
+
+const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
+    { id: "appearance", label: "cfg.appearance", icon: Palette },
+    { id: "account", label: "cfg.account", icon: Shield },
+    { id: "folders", label: "cfg.folders", icon: FolderOpen },
+    { id: "updates", label: "cfg.updates", icon: Download },
+    { id: "reports", label: "report.title", icon: Bug },
+];
+
+const ZOOM_STEPS = [80, 100, 120];
+
+const logoutLabel = (lang: Lang, mins: number): string =>
+    mins === 0 ? t(lang, "cfg.auto_logout_never") : t(lang, `cfg.auto_logout_${mins}m`);
+
+function Index({ lang }: { lang: Lang }): React.JSX.Element {
+    const [current, setCurrent] = useState(SECTIONS[0].id);
+    return (
+        <nav
+            aria-label={t(lang, "cfg.index")}
+            className="flex flex-wrap gap-1 self-start lg:sticky lg:top-24 lg:flex-col"
+        >
+            {SECTIONS.map(({ id, label, icon: Icon }) => (
+                <a
+                    key={id}
+                    href={`#${id}`}
+                    aria-current={current === id ? "location" : undefined}
+                    onClick={() => setCurrent(id)}
+                    className={cx(
+                        "relative flex h-[2.875rem] items-center gap-3 rounded-control px-4 text-body",
+                        current === id
+                            ? "bg-accent-soft font-semibold text-fg"
+                            : "text-muted hover:bg-raised hover:text-fg"
+                    )}
+                >
+                    {current === id && <Handle />}
+                    <Icon
+                        aria-hidden="true"
+                        className={cx("size-5 shrink-0", current === id && "text-accent")}
+                    />
+                    {t(lang, label)}
+                </a>
+            ))}
+        </nav>
+    );
 }
 
 export default function Settings({
@@ -51,21 +102,28 @@ export default function Settings({
 
     const [sessionDelete, setSessionDelete] = useState<boolean>(getSessionDeleteEnabled());
     const [prefs, setPrefs] = useState<AppPrefs>(initialPrefs);
-    const [isFullscreen, setIsFullscreen] = useState<boolean>(
-        typeof document !== "undefined" ? Boolean(document.fullscreenElement) : false
-    );
+    const [isFullscreen, setIsFullscreen] = useState<boolean>(Boolean(document.fullscreenElement));
     const [installingYtDlp, setInstallingYtDlp] = useState(false);
+    const [checking, setChecking] = useState(false);
 
     const lang = normalizeLang(prefs.lang);
     const display = useDisplayProfile();
+    const light = prefs.theme === "light";
+    const zoom = prefs.zoom_pct ?? 100;
     useEffect(() => subscribeSessionDelete(setSessionDelete), []);
+    useEffect(() => {
+        const follow = () => setIsFullscreen(Boolean(document.fullscreenElement));
+        document.addEventListener("fullscreenchange", follow);
+        return () => document.removeEventListener("fullscreenchange", follow);
+    }, []);
+    // Other parts of the page change preferences too, like the theme in the menu of the user.
+    useEffect(() => setPrefs(initialPrefs), [initialPrefs]);
 
-    const savePrefs = async (patch: Partial<AppPrefs>, message?: string) => {
+    const savePrefs = async (patch: Partial<AppPrefs>) => {
         const before = prefs;
         setPrefs({ ...prefs, ...patch });
         try {
             await apiJson("/api/v1/prefs", jsonBody("PUT", patch));
-            if (message) pushToast("success", message);
             router.reload({ only: ["prefs"] });
         } catch (error) {
             setPrefs(before);
@@ -76,43 +134,25 @@ export default function Settings({
     const toggleSessionDelete = () => {
         const next = !sessionDelete;
         setSessionDeleteEnabled(next);
-        if (next) {
-            pushToast("warning", "Deletion ENABLED for this session only.");
-        } else {
-            pushToast("success", "Deletion DISABLED for this session (protected).");
-        }
+        pushToast(next ? "warning" : "success", t(lang, next ? "msg.delete_on" : "msg.delete_off"));
     };
 
     const toggleFullscreen = async () => {
         try {
-            if (!document.fullscreenElement) {
-                await document.documentElement.requestFullscreen();
-                setIsFullscreen(true);
-                await savePrefs({ fullscreen: true }, "Fullscreen enabled.");
-            } else {
-                await document.exitFullscreen();
-                setIsFullscreen(false);
-                await savePrefs({ fullscreen: false }, "Fullscreen disabled.");
-            }
+            const enter = !document.fullscreenElement;
+            if (enter) await document.documentElement.requestFullscreen();
+            else await document.exitFullscreen();
+            await savePrefs({ fullscreen: enter });
         } catch {
-            pushToast("warning", "Browser blocked fullscreen toggle.");
+            pushToast("warning", t(lang, "msg.fullscreen_blocked"));
         }
     };
 
-    const copyText = async (label: string, text: string) => {
-        try {
-            await navigator.clipboard.writeText(text);
-            pushToast("success", `${label} copied.`);
-        } catch {
-            pushToast("warning", "Clipboard unavailable.");
-        }
-    };
-
-    const handleInstallYtDlp = async () => {
+    const installYtDlp = async () => {
         setInstallingYtDlp(true);
         try {
-            const data = await apiJson<{ path: string }>("/api/v1/tools/install-ytdlp", { method: "POST" });
-            pushToast("success", `yt-dlp installed at ${data.path}`);
+            await apiJson("/api/v1/tools/install-ytdlp", { method: "POST" });
+            pushToast("success", t(lang, "msg.ytdlp_installed"));
             router.reload();
         } catch (error) {
             showError(lang, error);
@@ -121,522 +161,331 @@ export default function Settings({
         }
     };
 
+    const checkUpdates = async () => {
+        setChecking(true);
+        try {
+            const data = await apiJson<UpdateReply>("/api/v1/updates/check?force=1");
+            if (data.error) throw new ApiError("refused", data.error);
+            if (data.update_available && data.latest) {
+                try {
+                    sessionStorage.setItem(
+                        "doclip_github_latest_update_v1",
+                        JSON.stringify({ checkedAt: Date.now(), latest: data.latest })
+                    );
+                } catch {
+                    // ignore
+                }
+                pushToast("warning", `${t(lang, "upd.available_title")}: ${data.latest.tag_name}`);
+                router.reload();
+            } else {
+                pushToast(
+                    "success",
+                    t(lang, "msg.up_to_date").replace("{version}", String(data.current_version))
+                );
+            }
+        } catch (error) {
+            showError(lang, error);
+        } finally {
+            setChecking(false);
+        }
+    };
+
+    const folders = [
+        { label: "cfg.clips_folder", value: exports_dir },
+        { label: "cfg.uploads_folder", value: uploads_dir },
+        { label: "cfg.library_file", value: db_path },
+    ];
+
+    const tools = [
+        { name: "yt-dlp", path: shared.tools?.yt_dlp },
+        { name: "FFmpeg", path: shared.tools?.ffmpeg },
+    ];
+
     return (
-        <AppLayout
-            active="settings"
-            title={t(lang, "nav.settings")}
-            subtitle={t(lang, "sub.settings")}
-        >
-            <div className="max-w-4xl space-y-5">
-                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <h2 className="text-base font-bold text-white">
-                        {t(lang, "cfg.accent_title")}
-                    </h2>
-                    <p className="text-xs text-slate-400">{t(lang, "cfg.accent_desc")}</p>
-                    <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                        {shared.accent_swatches.map((swatch) => {
-                            const active = (prefs.accent ?? "green") === swatch.code;
-                            const color = prefs.theme === "light" ? swatch.light : swatch.dark;
-                            return (
-                                <button
-                                    key={swatch.code}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() =>
-                                        savePrefs(
-                                            { accent: swatch.code },
-                                            `${t(lang, "cfg.accent_title")}: ${t(lang, `accent.${swatch.code}`)}`
-                                        )
-                                    }
-                                    className="flex flex-col gap-2 rounded-xl border border-slate-700 bg-slate-950 p-3 text-left transition hover:bg-slate-800"
-                                    style={active ? { borderColor: color } : undefined}
+        <AppLayout active="settings" title={t(lang, "nav.settings")}>
+            <div className="grid gap-5 lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+                <Index lang={lang} />
+
+                <div className="@container min-w-0">
+                    <div className="grid items-start gap-5 @min-[64rem]:grid-cols-2">
+                        <div className="flex min-w-0 flex-col gap-5">
+                            <Section id="appearance" title={t(lang, "cfg.appearance")}>
+                                <SettingRow
+                                    title={t(lang, "cfg.theme")}
+                                    hint={t(lang, "cfg.theme_hint")}
                                 >
-                                    <span className="flex items-center justify-between gap-2">
-                                        <span
-                                            className="h-10 w-10 shrink-0 rounded-full"
-                                            style={{ backgroundColor: color }}
-                                        />
-                                        {active && (
-                                            <span className="text-xs font-bold" style={{ color }}>
-                                                {t(lang, "cfg.accent_active")}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="text-sm font-semibold text-white">
-                                        {t(lang, `accent.${swatch.code}`)}
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                </section>
-
-                <TwoFactorCard lang={lang} />
-
-                <ErrorReportsCard
-                    lang={lang}
-                    enabled={prefs.error_reports !== false}
-                    onToggle={(enabled) => void savePrefs({ error_reports: enabled })}
-                />
-
-                {/* 0. Language (i18n): English (Default), Português, Español */}
-                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="flex items-center gap-2">
-                            <Languages className="h-5 w-5 text-indigo-400" />
-                            <div>
-                                <h2 className="text-base font-bold text-white">
-                                    {t(lang, "cfg.lang_title")}
-                                </h2>
-                                <p className="text-xs text-slate-400">
-                                    English (default), Português, Español
-                                </p>
-                            </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {LANG_OPTIONS.map((opt) => (
-                                <button
-                                    key={opt.code}
-                                    type="button"
-                                    onClick={() =>
-                                        savePrefs({ lang: opt.code }, `Language: ${opt.label}`)
-                                    }
-                                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                                        lang === opt.code
-                                            ? "bg-indigo-600 text-white"
-                                            : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                                    }`}
+                                    <Segmented<"dark" | "light">
+                                        label={t(lang, "cfg.theme")}
+                                        value={light ? "light" : "dark"}
+                                        onChange={(theme) => void savePrefs({ theme })}
+                                        options={[
+                                            { value: "dark", label: t(lang, "cfg.dark") },
+                                            { value: "light", label: t(lang, "cfg.light") },
+                                        ]}
+                                    />
+                                </SettingRow>
+                                <SettingRow
+                                    title={t(lang, "cfg.accent_title")}
+                                    hint={t(lang, "cfg.accent_desc")}
                                 >
-                                    {opt.label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </section>
-
-                {/* 0b. Auto-logout inactivity timer dropdown */}
-                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="flex items-center gap-2.5">
-                            <Clock className="h-5 w-5 text-indigo-400" />
-                            <div>
-                                <h2 className="text-base font-bold text-white">
-                                    {t(lang, "cfg.auto_logout_title")}
-                                </h2>
-                                <p className="text-xs text-slate-400">
-                                    {t(lang, "cfg.auto_logout_desc")}
-                                </p>
-                            </div>
-                        </div>
-                        <select
-                            aria-label={t(lang, "cfg.auto_logout_title")}
-                            value={prefs.auto_logout_mins ?? DEFAULT_AUTO_LOGOUT_MINS}
-                            onChange={(e) => {
-                                const mins = Number(e.target.value);
-                                const labelMap: Record<number, string> = {
-                                    0: t(lang, "cfg.auto_logout_never"),
-                                    5: t(lang, "cfg.auto_logout_5m"),
-                                    15: t(lang, "cfg.auto_logout_15m"),
-                                    30: t(lang, "cfg.auto_logout_30m"),
-                                    60: t(lang, "cfg.auto_logout_60m"),
-                                };
-                                savePrefs(
-                                    { auto_logout_mins: mins },
-                                    `${t(lang, "cfg.auto_logout_title")}: ${labelMap[mins] ?? `${mins}m`}`
-                                );
-                            }}
-                            className="min-w-[180px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-100 outline-none focus:border-indigo-500"
-                        >
-                            {AUTO_LOGOUT_OPTIONS.map((opt) => (
-                                <option key={opt} value={opt}>
-                                    {opt === 0
-                                        ? t(lang, "cfg.auto_logout_never")
-                                        : opt === 5
-                                          ? t(lang, "cfg.auto_logout_5m")
-                                          : opt === 15
-                                            ? t(lang, "cfg.auto_logout_15m")
-                                            : opt === 30
-                                              ? t(lang, "cfg.auto_logout_30m")
-                                              : t(lang, "cfg.auto_logout_60m")}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                </section>
-
-                {/* 0c. Auto Display Profile (background monitor/viewport detection) */}
-                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="flex items-center gap-2.5">
-                            <Monitor className="h-5 w-5 text-indigo-400" />
-                            <div>
-                                <h2 className="text-base font-bold text-white">
-                                    {t(lang, "cfg.display_profile")}
-                                </h2>
-                                <p className="text-xs text-slate-400">
-                                    {t(lang, "cfg.display_profile_desc")}
-                                </p>
-                            </div>
-                        </div>
-                        <span className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 font-mono text-xs font-semibold text-slate-100">
-                            {display.width}×{display.height} · {display.tier.toUpperCase()} ·{" "}
-                            {Math.round(display.baseFontPx * 10) / 10}px · sidebar{" "}
-                            {Math.round(display.sidebarPx)}px
-                        </span>
-                    </div>
-                </section>
-
-                {/* 1. Session Delete Guard */}
-                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                                {sessionDelete ? (
-                                    <ShieldAlert className="h-5 w-5 text-rose-400" />
-                                ) : (
-                                    <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                                )}
-                                <h2 className="text-base font-bold text-white">
-                                    {t(lang, "cfg.delete_title")}
-                                </h2>
-                            </div>
-                            <p className="mt-1 text-xs text-slate-400">
-                                Disabled by default at startup to prevent accidental deletion.
-                            </p>
-                        </div>
-                        <span
-                            className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                                sessionDelete
-                                    ? "bg-rose-500/20 text-rose-300"
-                                    : "bg-emerald-500/20 text-emerald-300"
-                            }`}
-                        >
-                            {sessionDelete ? "Enabled" : "Disabled · Protected"}
-                        </span>
-                    </div>
-                    <div className="mt-4">
-                        <button
-                            type="button"
-                            onClick={toggleSessionDelete}
-                            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
-                                sessionDelete
-                                    ? "border border-emerald-500/50 bg-emerald-600/20 text-emerald-200 hover:bg-emerald-600/30"
-                                    : "border border-rose-500/50 bg-rose-600/20 text-rose-200 hover:bg-rose-600/30"
-                            }`}
-                        >
-                            {sessionDelete ? "Disable in this session" : "Enable in this session"}
-                        </button>
-                    </div>
-                </section>
-
-                {/* 2. Auto-upgrade */}
-                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                                <RefreshCw className="h-5 w-5 text-indigo-400" />
-                                <h2 className="text-base font-bold text-white">
-                                    {t(lang, "cfg.upgrade_title")}
-                                </h2>
-                            </div>
-                            <p className="mt-1 text-xs text-slate-400">
-                                Build {shared.build_display} ({shared.build_tag}) · Checks GitHub
-                                Releases (latest) at session start and every 1 hour.
-                            </p>
-                        </div>
-                        <span
-                            className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                                prefs.auto_upgrade
-                                    ? "bg-indigo-500/20 text-indigo-300"
-                                    : "bg-slate-800 text-slate-400"
-                            }`}
-                        >
-                            {prefs.auto_upgrade ? "Auto-upgrade: ON" : "Auto-upgrade: OFF"}
-                        </span>
-                    </div>
-                    <div className="mt-4 flex flex-wrap items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                savePrefs(
-                                    { auto_upgrade: !prefs.auto_upgrade },
-                                    !prefs.auto_upgrade
-                                        ? "Auto-upgrade enabled (checks GitHub Releases on startup and every 1 hour)."
-                                        : "Auto-upgrade disabled."
-                                )
-                            }
-                            className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800"
-                        >
-                            {prefs.auto_upgrade ? "Disable auto-upgrade" : "Enable auto-upgrade"}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={async () => {
-                                try {
-                                    const data = await apiJson<UpdateReply>(
-                                        "/api/v1/updates/check?force=1"
-                                    );
-                                    if (data.error) throw new ApiError("refused", data.error);
-                                    if (data.update_available && data.latest) {
-                                        try {
-                                            sessionStorage.setItem(
-                                                "doclip_github_latest_update_v1",
-                                                JSON.stringify({
-                                                    checkedAt: Date.now(),
-                                                    latest: data.latest,
-                                                })
+                                    <fieldset className="flex flex-wrap gap-2">
+                                        <legend className="sr-only">
+                                            {t(lang, "cfg.accent_title")}
+                                        </legend>
+                                        {shared.accent_swatches.map((swatch) => {
+                                            const code = swatch.code as AccentCode;
+                                            const active = (prefs.accent ?? "green") === code;
+                                            const color = light ? swatch.light : swatch.dark;
+                                            return (
+                                                <label
+                                                    key={code}
+                                                    title={t(lang, `accent.${code}`)}
+                                                    className={cx(
+                                                        "flex size-10 cursor-pointer items-center justify-center rounded-full border-2 p-0.5 has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                                                        active ? "border-fg" : "border-transparent"
+                                                    )}
+                                                >
+                                                    <input
+                                                        type="radio"
+                                                        name="accent"
+                                                        className="sr-only"
+                                                        checked={active}
+                                                        aria-label={t(lang, `accent.${code}`)}
+                                                        onChange={() =>
+                                                            void savePrefs({ accent: code })
+                                                        }
+                                                    />
+                                                    <span
+                                                        className="flex size-full items-center justify-center rounded-full border border-line"
+                                                        style={{ backgroundColor: color }}
+                                                    >
+                                                        {active && (
+                                                            <Check
+                                                                aria-hidden="true"
+                                                                className="size-4 text-[#000] drop-shadow-[0_0_2px_#fff]"
+                                                            />
+                                                        )}
+                                                    </span>
+                                                </label>
                                             );
-                                        } catch {
-                                            // ignore
+                                        })}
+                                    </fieldset>
+                                </SettingRow>
+                                <SettingRow
+                                    title={t(lang, "cfg.text_size")}
+                                    hint={t(lang, "cfg.text_size_hint").replace(
+                                        "{screen}",
+                                        `${display.width}×${display.height}`
+                                    )}
+                                >
+                                    <Select
+                                        label={t(lang, "cfg.text_size")}
+                                        hideLabel
+                                        size="sm"
+                                        value={zoom}
+                                        onChange={(e) =>
+                                            void savePrefs({ zoom_pct: Number(e.target.value) })
                                         }
-                                        pushToast(
-                                            "warning",
-                                            `${t(lang, "upd.available_title")}: ${data.latest.tag_name}`
-                                        );
-                                        router.reload();
-                                    } else {
-                                        pushToast(
-                                            "success",
-                                            `Up to date (v${data.current_version}).`
-                                        );
-                                    }
-                                } catch (error) {
-                                    showError(lang, error);
-                                }
-                            }}
-                            className="rounded-xl bg-orange-500 px-4 py-2 text-sm font-bold text-white hover:bg-orange-600"
-                        >
-                            Check GitHub Releases
-                        </button>
-                    </div>
-                </section>
-
-                {/* 3. Appearance, Fullscreen & Zoom */}
-                <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                            <h2 className="text-base font-bold text-white">
-                                {t(lang, "cfg.appearance")}
-                            </h2>
-                            <p className="text-xs text-slate-400">
-                                @{shared.auth?.username ?? "alex"} · Build {shared.build_display}
-                            </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    savePrefs(
-                                        { theme: prefs.theme === "light" ? "dark" : "light" },
-                                        "Theme updated."
-                                    )
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-                            >
-                                {prefs.theme === "light" ? (
-                                    <>
-                                        <Moon className="h-3.5 w-3.5" /> {t(lang, "theme.dark")}
-                                    </>
-                                ) : (
-                                    <>
-                                        <Sun className="h-3.5 w-3.5" /> {t(lang, "theme.light")}
-                                    </>
-                                )}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={toggleFullscreen}
-                                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                                    isFullscreen
-                                        ? "bg-indigo-600 text-white"
-                                        : "border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800"
-                                }`}
-                            >
-                                <Maximize className="h-3.5 w-3.5" />
-                                {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-                        <div className="text-sm font-semibold text-white">Zoom</div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {[
-                                { pct: 80, label: "-20% (80%)" },
-                                { pct: 100, label: "100%" },
-                                { pct: 120, label: "+20% (120%)" },
-                            ].map((opt) => (
-                                <button
-                                    key={opt.pct}
-                                    type="button"
-                                    onClick={() =>
-                                        savePrefs({ zoom_pct: opt.pct }, `Zoom: ${opt.pct}%`)
-                                    }
-                                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                                        prefs.zoom_pct === opt.pct
-                                            ? "bg-indigo-600 text-white"
-                                            : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                                    }`}
+                                        className="w-44"
+                                    >
+                                        {Array.from(new Set([...ZOOM_STEPS, zoom]))
+                                            .sort((a, b) => a - b)
+                                            .map((pct) => (
+                                                <option key={pct} value={pct}>
+                                                    {pct}%
+                                                </option>
+                                            ))}
+                                    </Select>
+                                </SettingRow>
+                                <SettingRow
+                                    title={t(lang, "cfg.lang_title")}
+                                    hint={t(lang, "cfg.lang_hint")}
                                 >
-                                    {opt.label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </section>
+                                    <Select
+                                        label={t(lang, "cfg.lang_title")}
+                                        hideLabel
+                                        size="sm"
+                                        value={lang}
+                                        onChange={(e) =>
+                                            void savePrefs({ lang: normalizeLang(e.target.value) })
+                                        }
+                                        className="w-44"
+                                    >
+                                        {LANG_OPTIONS.map((option) => (
+                                            <option key={option.code} value={option.code}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </SettingRow>
+                                <SwitchRow>
+                                    <Switch
+                                        label={
+                                            <SwitchText
+                                                title={t(lang, "cfg.fullscreen")}
+                                                hint={t(lang, "cfg.fullscreen_hint")}
+                                            />
+                                        }
+                                        checked={isFullscreen}
+                                        onChange={() => void toggleFullscreen()}
+                                    />
+                                </SwitchRow>
+                            </Section>
 
-                {/* 4. Default folders (exports/, uploads/, shared/doclip.sqlite) */}
-                <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <div className="flex items-center gap-2">
-                        <FolderOpen className="h-5 w-5 text-indigo-400" />
-                        <h2 className="text-base font-bold text-white">
-                            {t(lang, "cfg.paths_title")}
-                        </h2>
-                    </div>
-
-                    {[
-                        { label: "Vault Videos & Audio (exports/)", value: exports_dir },
-                        { label: "Uploads (uploads/)", value: uploads_dir },
-                        { label: "Shared SQLite (shared/doclip.sqlite)", value: db_path },
-                    ].map((row) => (
-                        <div key={row.label} className="space-y-1">
-                            <div className="flex items-center justify-between text-xs">
-                                <span className="font-semibold text-slate-300">{row.label}</span>
-                                <button
-                                    type="button"
-                                    onClick={() => copyText(row.label, row.value)}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-300 hover:bg-slate-800"
-                                >
-                                    <Copy className="h-3 w-3" /> {t(lang, "btn.copy_path")}
-                                </button>
-                            </div>
-                            <div className="truncate rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-400">
-                                {row.value}
-                            </div>
-                        </div>
-                    ))}
-                </section>
-
-                {/* 5. Media tools */}
-                <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-                    <h2 className="text-base font-bold text-white">{t(lang, "cfg.tools_title")}</h2>
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                        <div>
-                            <div className="text-sm font-semibold text-white">
-                                yt-dlp / youtube-dl
-                            </div>
-                            <div className="text-xs text-slate-400">
-                                {shared.tools?.yt_dlp || "Not found"}
-                            </div>
-                        </div>
-                        {shared.tools?.yt_dlp ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                                <CheckCircle2 className="h-4 w-4" /> OK
-                            </span>
-                        ) : (
-                            <button
-                                type="button"
-                                disabled={installingYtDlp}
-                                onClick={handleInstallYtDlp}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                            >
-                                <Download className="h-3.5 w-3.5" />
-                                {installingYtDlp ? "Downloading..." : "Install yt-dlp"}
-                            </button>
-                        )}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                        <div>
-                            <div className="text-sm font-semibold text-white">FFmpeg / FFprobe</div>
-                            <div className="text-xs text-slate-400">
-                                {shared.tools?.ffmpeg || "Not found"}
-                            </div>
-                        </div>
-                        {shared.tools?.ffmpeg ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                                <CheckCircle2 className="h-4 w-4" /> OK
-                            </span>
-                        ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400">
-                                <AlertTriangle className="h-4 w-4" /> Missing
-                            </span>
-                        )}
-                    </div>
-
-                    {/* Reddit / Social Auth Cookies */}
-                    <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                        <div className="text-sm font-semibold text-white">
-                            {t(lang, "reddit.auth_title")}
-                        </div>
-                        <ol className="list-decimal space-y-1 pl-4 text-xs text-slate-400">
-                            <li>
-                                Open reddit.com in Brave, Chrome, Edge, or Firefox and sign in to
-                                your account.
-                            </li>
-                            <li>
-                                Install &quot;Get cookies.txt LOCALLY&quot; and export your
-                                reddit.com cookies as <code>cookies.txt</code>.
-                            </li>
-                            <li>
-                                Paste the full path to <code>cookies.txt</code> below and save
-                                (recommended on Windows — Brave/Chrome/Edge lock their live DB via
-                                DPAPI).
-                            </li>
-                            <li>
-                                YouTube, X.com, Instagram, and TikTok always try anonymous downloads
-                                first so browser cookies never break them.
-                            </li>
-                        </ol>
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                            {["", "firefox", "chrome", "edge", "brave"].map((b) => (
-                                <button
-                                    key={b || "none"}
-                                    type="button"
-                                    onClick={() =>
-                                        savePrefs(
-                                            { yt_dlp_cookies_browser: b, yt_dlp_cookies_file: "" },
-                                            b ? `Cookies browser: ${b}` : "Cookies browser cleared."
-                                        )
-                                    }
-                                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                                        (prefs.yt_dlp_cookies_browser ?? "") === b &&
-                                        !(prefs.yt_dlp_cookies_file ?? "")
-                                            ? "bg-indigo-600 text-white"
-                                            : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
-                                    }`}
-                                >
-                                    {b || "none"}
-                                </button>
-                            ))}
-                        </div>
-                        <div className="flex items-center gap-2 pt-1">
-                            <input
-                                type="text"
-                                value={prefs.yt_dlp_cookies_file ?? ""}
-                                onChange={(e) =>
-                                    setPrefs({ ...prefs, yt_dlp_cookies_file: e.target.value })
+                            <Section
+                                id="folders"
+                                title={t(lang, "cfg.folders")}
+                                action={
+                                    <Button size="sm" icon={RefreshCw} onClick={() => router.reload()}>
+                                        {t(lang, "cfg.check_again")}
+                                    </Button>
                                 }
-                                placeholder="C:\path\to\cookies.txt"
-                                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                            >
+                                {folders.map((folder) => (
+                                    <SettingRow
+                                        key={folder.label}
+                                        title={t(lang, folder.label)}
+                                        hint={folder.value}
+                                    >
+                                        <IconButton
+                                            icon={Copy}
+                                            label={`${t(lang, "btn.copy_path")}: ${t(lang, folder.label)}`}
+                                            onClick={() =>
+                                                void copyText(
+                                                    lang,
+                                                    folder.value,
+                                                    t(lang, "msg.path_copied")
+                                                )
+                                            }
+                                        />
+                                    </SettingRow>
+                                ))}
+                                {tools.map((tool) => (
+                                    <SettingRow
+                                        key={tool.name}
+                                        title={tool.name}
+                                        hint={tool.path || t(lang, "cfg.tool_missing_hint")}
+                                    >
+                                        {tool.path ? (
+                                            <Tag tone="ok">{t(lang, "cfg.tool_ready")}</Tag>
+                                        ) : (
+                                            <>
+                                                <Tag tone="warn">{t(lang, "cfg.tool_missing")}</Tag>
+                                                {tool.name === "yt-dlp" && (
+                                                    <Button
+                                                        size="sm"
+                                                        disabled={installingYtDlp}
+                                                        onClick={() => void installYtDlp()}
+                                                    >
+                                                        {t(
+                                                            lang,
+                                                            installingYtDlp
+                                                                ? "cfg.installing"
+                                                                : "cfg.install"
+                                                        )}
+                                                    </Button>
+                                                )}
+                                            </>
+                                        )}
+                                    </SettingRow>
+                                ))}
+                            </Section>
+
+                            <CookiesPanel
+                                lang={lang}
+                                browser={prefs.yt_dlp_cookies_browser ?? ""}
+                                file={prefs.yt_dlp_cookies_file ?? ""}
                             />
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    savePrefs(
-                                        {
-                                            yt_dlp_cookies_file: prefs.yt_dlp_cookies_file ?? "",
-                                            yt_dlp_cookies_browser: "",
-                                        },
-                                        "Cookies file path saved."
-                                    )
-                                }
-                                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+
+                            <Section id="updates" title={t(lang, "cfg.updates")}>
+                                <SwitchRow>
+                                    <Switch
+                                        label={
+                                            <SwitchText
+                                                title={t(lang, "cfg.auto_upgrade")}
+                                                hint={t(lang, "cfg.auto_upgrade_hint")}
+                                            />
+                                        }
+                                        checked={prefs.auto_upgrade !== false}
+                                        onChange={() =>
+                                            void savePrefs({
+                                                auto_upgrade: prefs.auto_upgrade === false,
+                                            })
+                                        }
+                                    />
+                                </SwitchRow>
+                                <SettingRow
+                                    title={t(lang, "cfg.version").replace(
+                                        "{version}",
+                                        shared.app_version ?? ""
+                                    )}
+                                    hint={
+                                        <span title={shared.build_tag}>{shared.build_display}</span>
+                                    }
+                                >
+                                    <Button disabled={checking} onClick={() => void checkUpdates()}>
+                                        {t(lang, "cfg.check_updates")}
+                                    </Button>
+                                </SettingRow>
+                            </Section>
+
+                            <ErrorReportsCard
+                                lang={lang}
+                                enabled={prefs.error_reports !== false}
+                                onToggle={(enabled) => void savePrefs({ error_reports: enabled })}
+                            />
+                        </div>
+
+                        <div className="flex min-w-0 flex-col gap-5">
+                            <Section
+                                id="account"
+                                title={t(lang, "cfg.account")}
+                                note={t(lang, "cfg.signed_in_as").replace(
+                                    "{name}",
+                                    () => shared.auth?.username ?? ""
+                                )}
                             >
-                                {t(lang, "btn.save")}
-                            </button>
+                                <TwoFactorCard lang={lang} />
+                                <SettingRow
+                                    title={t(lang, "cfg.auto_logout_title")}
+                                    hint={t(lang, "cfg.auto_logout_desc")}
+                                >
+                                    <Select
+                                        label={t(lang, "cfg.auto_logout_title")}
+                                        hideLabel
+                                        size="sm"
+                                        value={prefs.auto_logout_mins ?? DEFAULT_AUTO_LOGOUT_MINS}
+                                        onChange={(e) =>
+                                            void savePrefs({
+                                                auto_logout_mins: Number(e.target.value),
+                                            })
+                                        }
+                                        className="w-44"
+                                    >
+                                        {AUTO_LOGOUT_OPTIONS.map((mins) => (
+                                            <option key={mins} value={mins}>
+                                                {logoutLabel(lang, mins)}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </SettingRow>
+                                <SwitchRow>
+                                    <Switch
+                                        label={
+                                            <SwitchText
+                                                title={t(lang, "cfg.delete_title")}
+                                                hint={t(lang, "cfg.delete_hint")}
+                                            />
+                                        }
+                                        checked={sessionDelete}
+                                        onChange={toggleSessionDelete}
+                                    />
+                                </SwitchRow>
+                            </Section>
                         </div>
                     </div>
-                </section>
+                    <p className="mt-5 text-label text-dim">{t(lang, "cfg.credit")}</p>
+                </div>
             </div>
         </AppLayout>
     );
