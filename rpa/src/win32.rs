@@ -100,6 +100,10 @@ pub const MK_LBUTTON: usize = 0x0001;
 
 const SW_RESTORE: i32 = 9;
 const SW_MAXIMIZE: i32 = 3;
+const SW_SHOWNOACTIVATE: i32 = 4;
+const HWND_BOTTOM: isize = 1;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 
@@ -145,6 +149,39 @@ pub fn window_of(process: u32) -> Option<isize> {
     }
 
     (search.found != 0).then_some(search.found)
+}
+
+/// Places the window behind all other windows at `(width, height)` without stealing focus.
+pub fn send_to_back(window: isize, width: i32, height: i32) {
+    // SAFETY: a stale handle makes these calls fail without effect.
+    unsafe {
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+        SetWindowPos(window, HWND_BOTTOM, 0, 0, width, height, SWP_NOACTIVATE);
+    }
+}
+
+/// Triggers a non-activating background repaint so UI Automation publishes controls without
+/// bringing the window in front of what the user is working on.
+pub fn redraw_background(window: isize) {
+    // SAFETY: a stale handle makes these calls fail without effect.
+    unsafe {
+        SetWindowPos(
+            window,
+            HWND_BOTTOM,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// Returns the currently focused top-level window handle.
+#[must_use]
+pub fn foreground_window() -> isize {
+    // SAFETY: takes no argument.
+    unsafe { GetForegroundWindow() }
 }
 
 pub fn maximize(window: isize) {

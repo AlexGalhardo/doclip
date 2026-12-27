@@ -419,6 +419,7 @@ impl Look {
         let ui = self.ui;
         h_flex()
             .id(id)
+            .role(accesskit::Role::Button)
             .relative()
             .w_full()
             .rounded(self.radius())

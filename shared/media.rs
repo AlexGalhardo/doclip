@@ -2415,6 +2415,8 @@ fn download_preview_thumbnail(
         .arg("-o")
         .arg(&raw_file)
         .args(["--", url])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
     if !ok || !raw_file.is_file() {
@@ -2431,6 +2433,8 @@ fn download_preview_thumbnail(
             .arg(&raw_file)
             .args(["-frames:v", "1", "-update", "1", "-q:v", "4"])
             .arg(&jpg_file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success());
         let _ = std::fs::remove_file(&raw_file);
@@ -2728,6 +2732,8 @@ pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Pa
                 .args(["-vf", filter])
                 .args(["-frames:v", "1", "-update", "1", "-q:v", "4"])
                 .arg(thumb_path)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
                 .status()
                 .is_ok_and(|status| status.success())
                 && thumb_path.is_file()
@@ -3606,6 +3612,8 @@ pub fn filmstrip_frame(
         .args(["-frames:v", "1", "-an", "-vf", "scale=160:-2", "-q:v", "6"])
         .args(["-update", "1"])
         .arg(&partial)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success());
     if !extracted || std::fs::rename(&partial, &frame).is_err() {

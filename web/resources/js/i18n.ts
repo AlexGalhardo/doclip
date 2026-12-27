@@ -20,9 +20,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "{n} playlists con portada nueva: {names}",
     },
     "auth.sign_in_title": {
-        en: "Sign in to your library",
-        pt: "Entre na sua biblioteca",
-        es: "Entra en tu biblioteca",
+        en: "Login",
+        pt: "Login",
+        es: "Login",
     },
     "auth.create_title": {
         en: "Create your account",
@@ -2154,6 +2154,66 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Activity",
         pt: "Atividade",
         es: "Actividad",
+    },
+    "nav.changelog": {
+        en: "Changelog",
+        pt: "Changelog",
+        es: "Changelog",
+    },
+    "sub.changelog": {
+        en: "Every release and what changed in DoClip.",
+        pt: "Todas as versões e o que mudou no DoClip.",
+        es: "Todas las versiones y lo que cambió en DoClip.",
+    },
+    "changelog.current": {
+        en: "Current",
+        pt: "Atual",
+        es: "Actual",
+    },
+    "changelog.added": {
+        en: "Added",
+        pt: "Adicionado",
+        es: "Añadido",
+    },
+    "changelog.changed": {
+        en: "Changed",
+        pt: "Alterado",
+        es: "Cambiado",
+    },
+    "changelog.fixed": {
+        en: "Fixed",
+        pt: "Corrigido",
+        es: "Corregido",
+    },
+    "changelog.removed": {
+        en: "Removed",
+        pt: "Removido",
+        es: "Eliminado",
+    },
+    "changelog.security": {
+        en: "Security",
+        pt: "Segurança",
+        es: "Seguridad",
+    },
+    "changelog.releases_count": {
+        en: "{n} releases",
+        pt: "{n} versões",
+        es: "{n} versiones",
+    },
+    "changelog.source_github": {
+        en: "Official GitHub Releases",
+        pt: "Releases oficiais do GitHub",
+        es: "Releases oficiales de GitHub",
+    },
+    "changelog.open_github": {
+        en: "Open on GitHub",
+        pt: "Abrir no GitHub",
+        es: "Abrir en GitHub",
+    },
+    "changelog.refresh": {
+        en: "Refresh",
+        pt: "Atualizar",
+        es: "Actualizar",
     },
 };
 

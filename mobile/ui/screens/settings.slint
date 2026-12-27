@@ -328,6 +328,16 @@ export component SettingsScreen inherits VerticalLayout {
         }
     }
 
+    Card {
+        inner-padding: 0px;
+        inner-spacing: 0px;
+        SettingLink {
+            title: AppState.text.changelog;
+            value: "v" + AppState.app-version;
+            clicked => { AppState.select-tab(10); }
+        }
+    }
+
     Text {
         text: "DoClip " + AppState.app-version + " · " + AppState.build-display;
         font-size: Tokens.text-caption;

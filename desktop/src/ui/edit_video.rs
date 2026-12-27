@@ -908,6 +908,7 @@ fn framing_tile(
         .unwrap_or_default();
     v_flex()
         .id(("edit-framing", index))
+        .role(accesskit::Role::Button)
         .aria_label(format.label(lang))
         .flex_1()
         .min_w_0()

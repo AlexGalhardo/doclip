@@ -311,14 +311,14 @@ pub fn run(
 
         let steps = std::mem::take(&mut context.steps);
 
-        // After a success the next scenario goes on in the same window with any rotated credentials;
-        // after a failure, discard unverified credential mutations and restart cleanly.
+        // Always keep credentials that already took effect in the database (e.g. backup codes or
+        // a recovered password); only reuse the window handle when the scenario succeeded.
+        (username, password, codes) = (
+            context.username.clone(),
+            context.password.clone(),
+            context.backup_codes.clone(),
+        );
         if error.is_none() {
-            (username, password, codes) = (
-                context.username.clone(),
-                context.password.clone(),
-                context.backup_codes.clone(),
-            );
             running = Some(context.ui);
         }
 

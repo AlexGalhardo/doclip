@@ -1,6 +1,6 @@
 import { KitTheme } from "@kit";
 import { Tokens } from "tokens.slint";
-import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, AccentOption, UiText } from "types.slint";
+import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, ChangelogItemData, AccentOption, UiText } from "types.slint";
 
 // State and actions of the whole app, shared by the screens and by Rust (`DoClipWindow::app`).
 export global AppState {
@@ -52,10 +52,11 @@ export global AppState {
     in-out property <string> build-display: "v0.16.0";
     in-out property <string> app-version: "0.16.0";
 
-    // Navigation: 0 Library, 1 Download, 6 Edit, 7 60 seconds, 8 Settings, 9 History
+    // Navigation: 0 Library, 1 Download, 6 Edit, 7 60 seconds, 8 Settings, 9 History, 10 Changelog
     in-out property <int> active-tab: 0;
     // Where the back arrow of Settings returns to.
     in-out property <int> return-tab: 0;
+    in-out property <[ChangelogItemData]> changelog-items;
 
     // Floating Safe Toast notification (always strictly below safe-inset-top)
     in-out property <string> status-message: "";

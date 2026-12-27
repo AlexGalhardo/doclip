@@ -15,6 +15,7 @@ pub mod screens;
 pub mod text;
 
 use crate::auth;
+use crate::changelog;
 use crate::design;
 #[cfg(target_os = "android")]
 use crate::domain::validate_duration;
@@ -31,14 +32,15 @@ use crate::media::{CompressionBatchSummary, MediaTools};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::telemetry;
 use crate::{
-    AccentOption, AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, SplitPartData,
-    VaultItemData,
+    AccentOption, AssetItemData, CategoryItemData, ChangelogItemData, DoClipWindow,
+    HistoryItemData, SplitPartData, VaultItemData,
 };
 use display::{category_title, size_label, total_size_label};
 
 const DOWNLOAD_TAB: i32 = 1;
 const SETTINGS_TAB: i32 = 8;
 const HISTORY_TAB: i32 = 9;
+const CHANGELOG_TAB: i32 = 10;
 /// Shown where there is nothing to choose from.
 const NONE: &str = "—";
 
@@ -1533,6 +1535,45 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
         .set_accent_options(ModelRc::new(VecModel::from(accents)));
     ui.app().set_text(text::ui_text(lang));
     ui.app().set_report_text(reports::text(lang));
+    let releases = build_changelog_items(changelog::all_releases(), lang);
+    ui.app()
+        .set_changelog_items(ModelRc::new(VecModel::from(releases)));
+}
+
+fn build_changelog_items(
+    releases: Vec<changelog::ChangelogRelease>,
+    lang: Lang,
+) -> Vec<ChangelogItemData> {
+    releases
+        .into_iter()
+        .map(|rel| {
+            let mut lines = Vec::new();
+            for sec in rel.sections {
+                let heading = match sec.heading.trim().to_ascii_lowercase().as_str() {
+                    "added" => tr(lang, "ui.changelog.added"),
+                    "changed" => tr(lang, "ui.changelog.changed"),
+                    "fixed" => tr(lang, "ui.changelog.fixed"),
+                    "removed" => tr(lang, "ui.changelog.removed"),
+                    "security" => tr(lang, "ui.changelog.security"),
+                    _ => sec.heading.as_str(),
+                };
+                if !lines.is_empty() {
+                    lines.push(String::new());
+                }
+                lines.push(heading.to_string());
+                for item in sec.items {
+                    lines.push(format!("• {item}"));
+                }
+            }
+            let current = rel.version == crate::VERSION;
+            ChangelogItemData {
+                version: rel.version.into(),
+                date: rel.date.into(),
+                body: lines.join("\n").into(),
+                current,
+            }
+        })
+        .collect()
 }
 
 /// Sends the system the colors of the screen under its bars.
@@ -2272,6 +2313,22 @@ pub fn wire(
                 ui.app().set_status_message("".into());
                 if tab == HISTORY_TAB {
                     st.borrow_mut().reload();
+                } else if tab == CHANGELOG_TAB {
+                    let weak_cl = weak.window.clone();
+                    let lang = Lang::from_code(&ui.app().get_lang());
+                    std::thread::spawn(move || {
+                        if let Ok(live) = changelog::fetch_github_releases()
+                            && !live.is_empty()
+                        {
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = weak_cl.upgrade() {
+                                    let items = build_changelog_items(live, lang);
+                                    ui.app()
+                                        .set_changelog_items(ModelRc::new(VecModel::from(items)));
+                                }
+                            });
+                        }
+                    });
                 }
                 st.borrow().sync_window(&ui);
             }
@@ -2992,6 +3049,8 @@ pub fn wire(
             if let Some(ui) = weak.upgrade() {
                 if !ui.app().get_modal_kind().is_empty() {
                     ui.app().set_modal_kind("".into());
+                } else if ui.app().get_active_tab() == CHANGELOG_TAB {
+                    ui.app().invoke_select_tab(SETTINGS_TAB);
                 } else if ui.app().get_active_tab() == SETTINGS_TAB {
                     ui.app().invoke_select_tab(ui.app().get_return_tab());
                 } else if !st.borrow_mut().leave_source(&ui) {

@@ -142,6 +142,7 @@ fn accent_swatches(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
             let name = tr(lang, option.label_key());
             div()
                 .id(SharedString::from(format!("cfg-accent-{}", option.code())))
+                .role(accesskit::Role::Button)
                 .aria_label(name)
                 .size(look.px(36.0))
                 .flex()

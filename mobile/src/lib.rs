@@ -3,6 +3,8 @@ mod android;
 pub mod app;
 #[path = "../../shared/auth.rs"]
 pub mod auth;
+#[path = "../../shared/changelog.rs"]
+pub mod changelog;
 pub mod config;
 #[path = "../../shared/design.rs"]
 pub mod design;

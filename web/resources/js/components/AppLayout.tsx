@@ -3,6 +3,7 @@ import { Link, router, usePage } from "@inertiajs/react";
 import {
     ArrowUpCircle,
     Download,
+    FileText,
     History,
     Library,
     LogOut,
@@ -41,7 +42,7 @@ function signOut(): void {
     router.post("/logout");
 }
 
-export type NavId = "library" | "download" | "edit" | "split60" | "history" | "settings";
+export type NavId = "library" | "download" | "edit" | "split60" | "history" | "settings" | "changelog";
 
 /** One line of the sidebar. */
 function sideRowClass(collapsed: boolean): string {
@@ -352,6 +353,13 @@ export function AppLayout({
                     icon={Settings}
                     label={t(lang, "nav.settings")}
                     active={active === "settings"}
+                    {...navProps}
+                />
+                <NavItem
+                    href="/changelog"
+                    icon={FileText}
+                    label={t(lang, "nav.changelog")}
+                    active={active === "changelog"}
                     {...navProps}
                 />
 

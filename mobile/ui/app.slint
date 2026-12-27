@@ -11,12 +11,13 @@ import { EditScreen } from "screens/edit.slint";
 import { SplitScreen, SplitFooter } from "screens/split.slint";
 import { HistoryScreen } from "screens/history.slint";
 import { SettingsScreen } from "screens/settings.slint";
+import { ChangelogScreen } from "screens/changelog.slint";
 import { LibraryScreen } from "screens/library.slint";
 import { Toast } from "shell/toast.slint";
 import { Modals } from "shell/modals.slint";
 
 export { AppState } from "state.slint";
-export { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, AccentOption, UiText } from "types.slint";
+export { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, ChangelogItemData, AccentOption, UiText } from "types.slint";
 
 export component DoClipWindow inherits Window {
     title: "DoClip";
@@ -71,11 +72,11 @@ export component DoClipWindow inherits Window {
                     // Screen title and its actions
                     HorizontalLayout {
                         height: max(72px, Tokens.text-title + Tokens.text-support + 26px);
-                        padding-left: AppState.active-tab == 8 ? 4px : 16px;
+                        padding-left: (AppState.active-tab == 8 || AppState.active-tab == 10) ? 4px : 16px;
                         padding-right: 8px;
                         spacing: 4px;
 
-                        if AppState.active-tab == 8: VerticalLayout {
+                        if AppState.active-tab == 8 || AppState.active-tab == 10: VerticalLayout {
                             alignment: center;
                             IconButton {
                                 icon: AppGlyphs.arrow-left();
@@ -93,7 +94,8 @@ export component DoClipWindow inherits Window {
                                       AppState.active-tab == 1 ? AppState.text.tab-download :
                                       AppState.active-tab == 6 ? AppState.text.tab-edit :
                                       AppState.active-tab == 7 ? AppState.text.split-title :
-                                      AppState.active-tab == 9 ? AppState.text.history : AppState.text.settings;
+                                      AppState.active-tab == 9 ? AppState.text.history :
+                                      AppState.active-tab == 10 ? AppState.text.changelog : AppState.text.settings;
                                 font-size: Tokens.text-title;
                                 font-weight: 700;
                                 color: Tokens.text;
@@ -103,6 +105,7 @@ export component DoClipWindow inherits Window {
                                 text: AppState.active-tab == 0 ? AppState.library-summary :
                                       AppState.active-tab == 1 ? AppState.text.download-sources :
                                       AppState.active-tab == 6 ? (AppState.edit-ready ? AppState.edit-source-label : AppState.text.edit-subtitle) :
+                                      AppState.active-tab == 10 ? AppState.text.changelog-subtitle :
                                       (AppState.split-ready ? AppState.split-source-label : AppState.text.split-subtitle);
                                 font-size: Tokens.text-support;
                                 color: Tokens.muted;
@@ -133,7 +136,7 @@ export component DoClipWindow inherits Window {
                                 clicked => { AppState.change-source(); }
                             }
                         }
-                        if !can-change-source && AppState.active-tab != 8: VerticalLayout {
+                        if !can-change-source && AppState.active-tab != 8 && AppState.active-tab != 10: VerticalLayout {
                             alignment: center;
                             IconButton {
                                 icon: AppGlyphs.settings();
@@ -182,6 +185,7 @@ export component DoClipWindow inherits Window {
                             if AppState.active-tab == 7 && AppState.split-ready && root.short-screen: SplitFooter { side-padding: 0px; }
                             if AppState.active-tab == 9: HistoryScreen {}
                             if AppState.active-tab == 8: SettingsScreen {}
+                            if AppState.active-tab == 10: ChangelogScreen {}
                         }
                     }
 
