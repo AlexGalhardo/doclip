@@ -1,0 +1,7 @@
+| 4963d2a
+feat(web): show a shorter menu with one Download entry, and theme and sign out by your name | 3fd22ad de69983 1f09af8 478ae5d
+feat(web): join Home and Library in one screen, with a menu on each playlist and category | ecbecf2 e223136 8c0efc8 bcb8b60 =web
+feat(web): download from one page that tells the site from the link, and edit in a wide workspace | e14f543 ccf7c04 =web
+feat(web): show the history by day and the settings by section | 3256720 2a976a5 =web
+feat(web): sign in beside film stills, with the Inter font in the whole app | 6e261c0 0d66ade =web
+refactor(web): delete the styles and code the old screens used | e42a714 03d3c7a =web

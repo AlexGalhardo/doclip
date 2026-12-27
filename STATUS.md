@@ -1,39 +1,65 @@
 # STATUS — DoClip
 
-**Updated at:** 26/12/2026 18:02 BRT (`America/Sao_Paulo`)
+**Updated at:** 26/12/2026 20:12 BRT (`America/Sao_Paulo`)
 **Version:** `v0.16.0` published; `v0.17.0` in progress (draft PR #13, `release/v0.17.0` -> `main`)
 **Repository:** `https://github.com/AlexGalhardo/doclip` (public, `main` protected)
 
 ## Current state
 
-`v0.17.0` is in progress. The new site and the fixes of the audit are in PR #13. The new interface is being written for the three apps. The merge is the owner's.
+Work on `v0.17.0` is **paused in the middle of three tasks**, to be continued in another session with another assistant. No agent is running. Everything is committed.
 
 | Work | State |
 | :--- | :--- |
-| New site, README and screenshots | Done |
-| Fixes for the library, downloads, security, MCP, web, desktop and Android, and CI | In the PR, reviewed |
-| New interface, designs approved in `design/v2/` | In progress: one agent for each app |
-| Change of password, recovery codes and remembered user name | Not started |
-| Docs, version, changelog, signed APK and final screenshots | Not started |
+| New site, fixes of the audit, CI, designs in `design/v2/` | In the PR |
+| New interface: web | In the PR, reviewed |
+| New interface: desktop | Theme, menu and Library reviewed, not in the PR. Other screens started |
+| New interface: Android | Five tabs and Library reviewed on the emulator, not in the PR. Other screens started |
+| Change of password and backup codes | Started in the shared code; nothing compiled or reviewed |
+| Remembered user name, date library, docs, screenshots, release | Not started |
+
+## How to continue (Gemini or any other assistant)
+
+The three tasks are in **git worktrees**: normal folders of this same repository, each on its own branch. `git worktree list` shows them. The three branches are also on GitHub as a backup; on another computer, create the folders with `git worktree add ../doclip-wt/core advisor/core` (the same for `mobile` and `web`).
+
+| Task | Folder | Branch | Plan | Last reviewed commit |
+| :--- | :--- | :--- | :--- | :--- |
+| Desktop interface | `C:/dev/doclip-wt/core` | `advisor/core` | `plans/028-ui-v2-desktop.md` | `a8d21c3` |
+| Android interface | `C:/dev/doclip-wt/mobile` | `advisor/mobile` | `plans/029-ui-v2-android.md` | `e5e9af3` |
+| Password and backup codes | `C:/dev/doclip-wt/web` | `advisor/web` | `plans/018-change-password-and-recovery.md` | start of the branch |
+
+1. Open the assistant in the folder of the task, for example `cd C:/dev/doclip-wt/core` and then `gemini`. One assistant for each folder.
+2. Read, in this order: `AGENTS.md`, `C:/dev/doclip/plans/HANDOFF.md` (what is done, what is left and what the review asked for), the plan of the task and `C:/dev/doclip/plans/handoff/EXECUTOR.md` (rules for executors). The plans are in the release branch, `C:/dev/doclip/plans`, not in the worktrees.
+3. The last commit of each branch, `chore: save unfinished work, not compiled or reviewed`, may not compile. Look at it with `git show HEAD`, then run `git reset --soft HEAD~1` to have its files back as changes, and go on.
+4. Work and commit in that folder only. Build one app at a time, with the same `CARGO_TARGET_DIR` for the three folders.
+5. Review and test a finished task, then bring its commits into `release/v0.17.0` in `C:/dev/doclip` with cherry-pick, never with a merge.
+
+If the assistant only reads files inside the folder it was opened in, start it with access to `C:/dev/doclip` too (Gemini CLI: `gemini --include-directories C:/dev/doclip`).
+
+First message to use: *"Read STATUS.md and plans/HANDOFF.md in C:/dev/doclip and continue the task of this folder."*
+
+**Do not:**
+
+- delete the worktrees or the `advisor/*` and `backup/*` branches before the release;
+- touch the owner's library (`exports/`, `uploads/`, `shared/doclip.sqlite`);
+- merge the PR: that is the owner's decision.
 
 ## Next steps
 
-1. Review the new interface of each app against `design/v2/` and bring it into the PR.
-2. Change of password and recovery codes, then the docs.
-3. Try the signed APK on a real phone: update over an earlier version, download a video on the device, and cut a clip with sound.
-4. Version `0.17.0`, `CHANGELOG.md`, final screenshots, and take the PR out of draft. The PR stays at 90 to 95 commits.
-
-Work is organised as in `.agents/workflows/orchestrated-session.md`: the main session plans and reviews, Sonnet 5.6 high agents implement.
+1. Finish, review and bring in the desktop and Android interfaces and the change of password, then its screens on desktop and Android.
+2. Remember only the user name, replace the date library, and update the docs (plans 020, 019 and 016).
+3. New screenshots of the three apps in `README.md` and on the site, with the Blender films and never the owner's videos.
+4. Version `0.17.0`, `CHANGELOG.md`, signed APK, and take the PR out of draft. The PR has 81 commits and ends with 90 to 95; its text has the format of the release notes.
+5. The owner tries the signed APK on a real phone: update over an earlier version, download a video on the device, and cut a clip with sound.
 
 ## Verified for `v0.17.0` so far
 
 | Target | Local checks on Windows | Result |
 | :--- | :--- | :--- |
-| `web/` | typecheck, TypeScript tests, build, format, lint, `cargo test` | OK (91 Rust tests) |
+| `web/` | typecheck, TypeScript tests, build, format, lint, `cargo test` | OK (100 Rust tests) |
 | `desktop/` | format, lint, `cargo test` | OK (177 tests) |
 | `mobile/` | format, lint, `cargo test` | OK (99 tests) |
 
-CI passed on Windows, Linux, web and Android. The macOS job was cancelled because GitHub had no machine free, so macOS is not verified yet.
+CI passed on Windows, macOS, Linux, web and Android.
 
 ## Completed in `v0.16.0`
 
