@@ -94,7 +94,7 @@ const EXTRACTOR_TAGS: [&str; 6] = [
 ];
 
 /// Failures caused by input, account state or the network. They are not bugs.
-const EXPECTED_ERRORS: [&str; 73] = [
+const EXPECTED_ERRORS: [&str; 93] = [
     "já existe",
     "áudio não podem ser cortados",
     "passa da duração do vídeo",
@@ -107,6 +107,24 @@ const EXPECTED_ERRORS: [&str; 73] = [
     "exceeds maximum",
     "private video",
     "video unavailable",
+    "was removed, is private",
+    "foi removido, é privado",
+    "fue eliminada, es privada",
+    "blocked in your country",
+    "bloqueado no seu país",
+    "bloqueado en tu país",
+    "needs an account",
+    "exige uma conta",
+    "requiere una cuenta",
+    "could not reach the site",
+    "não foi possível alcançar o site",
+    "no se pudo conectar con el sitio",
+    "does not contain a video",
+    "não contém um vídeo",
+    "no contiene un video",
+    "specific reddit post",
+    "post específico do reddit",
+    "publicación específica de reddit",
     "live event will begin",
     "premieres in",
     "has not yet started",
@@ -117,6 +135,8 @@ const EXPECTED_ERRORS: [&str; 73] = [
     "requires authentication",
     "dpapi",
     "cookie database",
+    "banco de cookies",
+    "base de cookies",
     "netscape format cookies",
     "url inválida",
     "invalid url",

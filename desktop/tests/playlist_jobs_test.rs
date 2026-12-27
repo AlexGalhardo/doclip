@@ -417,7 +417,10 @@ fn a_failing_video_does_not_stop_the_job() {
     };
     assert_eq!(failure.title, "Broken");
     assert_eq!(failure.url, "https://www.youtube.com/watch?v=bad");
-    assert!(failure.reason.contains("Video unavailable"), "{failure:?}");
+    assert!(
+        failure.reason.contains("no longer available"),
+        "{failure:?}"
+    );
     site.assert_no_half_files();
 }
 

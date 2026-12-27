@@ -179,6 +179,7 @@ pub(crate) async fn resolve_tools() -> media::MediaTools {
         &prefs.yt_dlp_cookies_browser,
         &prefs.yt_dlp_cookies_file,
     )
+    .with_lang(crate::i18n::Lang::from_code(&prefs.lang))
 }
 
 /// Returns the complete Vault snapshot plus tool availability for web and mobile LAN clients.

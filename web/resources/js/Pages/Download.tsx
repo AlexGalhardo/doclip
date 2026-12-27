@@ -221,6 +221,7 @@ export default function Download({ vaults, categories, recent_assets }: Download
     useEffect(() => {
         setProbe({ kind: "idle" });
         setFailure(null);
+        setShowCookies(false);
         if (!detectPlatform(url)) return;
         const timer = window.setTimeout(() => void readLink(url), PROBE_DELAY_MS);
         return () => window.clearTimeout(timer);
@@ -280,7 +281,12 @@ export default function Download({ vaults, categories, recent_assets }: Download
 
     const cookiesBrowser = shared.prefs?.yt_dlp_cookies_browser ?? "";
     const cookiesFile = shared.prefs?.yt_dlp_cookies_file ?? "";
-    const headerActions = platform === "reddit" && (
+    const activeError = failure ?? (probe.kind === "failed" ? probe.message : null);
+    const authRefused = Boolean(
+        activeError &&
+            /cookie|account|login|sign in|conta|entrar|sesi[oó]n|cuenta|autentica/i.test(activeError)
+    );
+    const headerActions = authRefused && (
         <Button
             icon={KeyRound}
             aria-expanded={showCookies}
@@ -326,7 +332,7 @@ export default function Download({ vaults, categories, recent_assets }: Download
                         </div>
                         <RecognisedSite lang={lang} url={url} platform={platform} />
 
-                        {platform === "reddit" && showCookies && (
+                        {authRefused && showCookies && (
                             <CookiesPanel lang={lang} browser={cookiesBrowser} file={cookiesFile} />
                         )}
 

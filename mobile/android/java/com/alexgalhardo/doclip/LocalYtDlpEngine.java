@@ -17,7 +17,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,6 +58,20 @@ final class LocalYtDlpEngine {
     private static final int MAX_STEM_BYTES = 220;
     private static final Pattern PCT_PATTERN = Pattern.compile("DOCLIP_PCT:\\s*([0-9]+(?:\\.[0-9]+)?)%");
     private static final Pattern GENERIC_PCT_PATTERN = Pattern.compile("\\[download\\]\\s+([0-9]+(?:\\.[0-9]+)?)%");
+    private static final int REDDIT_MAX_PAGE_BYTES = 4 * 1024 * 1024;
+    private static final int REDDIT_MAX_OEMBED_BYTES = 256 * 1024;
+    private static final int REDDIT_MAX_REDIRECTS = 5;
+    private static final int REDDIT_TIMEOUT_MS = 15_000;
+    private static final String REDDIT_BROWSER_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private static final Pattern V_REDD_IT_PATTERN =
+            Pattern.compile("v\\.redd\\.it/([a-z0-9]{4,32})(?:[^A-Za-z0-9_-]|$)");
+    private static final Pattern SHREDDIT_PLAYER_SRC_PATTERN =
+            Pattern.compile("<shreddit-player\\b[^>]*\\bsrc=\"([^\"]+)\"");
+    private static final Pattern POST_EVENT_URL_PATTERN =
+            Pattern.compile("(?:&quot;|\")post(?:&quot;|\"):\\{[^}]*(?:&quot;|\")url(?:&quot;|\"):(?:&quot;|\")([^\"&<]+)(?:&quot;|\")");
+    private static final Pattern CANONICAL_POST_PATTERN =
+            Pattern.compile("https://www\\.reddit\\.com/r/[A-Za-z0-9_-]+/comments/[A-Za-z0-9]+(?:/[^\"'<>\\s?]*)?");
     private static final Object INIT_LOCK = new Object();
 
     private LocalYtDlpEngine() {}
@@ -252,6 +268,17 @@ final class LocalYtDlpEngine {
             File ytdlp = ytdlpFile(context);
             Map<String, String> env = buildRuntimeEnv(context);
 
+            // Resolve Reddit links via public embed.reddit.com + oEmbed (no cookies needed).
+            // The user's original link stays in `url` so `source_url` preserves it.
+            String effectiveUrl = url;
+            String titleHint = null;
+            if (isRedditUrl(url)) {
+                sink.onProgress(1, 18, "Stage 1/2: Resolving Reddit post...");
+                ResolvedReddit resolved = resolveRedditUrl(url);
+                effectiveUrl = resolved.targetUrl;
+                titleHint = resolved.titleHint;
+            }
+
             // Stage 1: Probe URL metadata and enforce 2-hour ceiling
             sink.onProgress(1, 20, "Stage 1/2: Inspecting URL metadata on device...");
             List<String> probeCmd = new ArrayList<>();
@@ -265,7 +292,8 @@ final class LocalYtDlpEngine {
                 probeCmd.add("--js-runtimes");
                 probeCmd.add("quickjs:" + qjsBin.getAbsolutePath());
             }
-            probeCmd.add(url);
+            probeCmd.add("--");
+            probeCmd.add(effectiveUrl);
 
             CommandResult probeRes = runRetryingHttp403(probeCmd, env, outDir, stem, null);
             if (probeRes.exitCode != 0) {
@@ -278,6 +306,10 @@ final class LocalYtDlpEngine {
             }
             JSONObject meta = new JSONObject(probeLine);
             String remoteTitle = meta.optString("title", stem);
+            if (titleHint != null && !titleHint.isEmpty()
+                    && (remoteTitle.isEmpty() || "HLSPlaylist".equalsIgnoreCase(remoteTitle))) {
+                remoteTitle = titleHint;
+            }
             double durationSecs = meta.optDouble("duration", 0.0);
             int width = meta.optInt("width", 0);
             int height = meta.optInt("height", 0);
@@ -330,7 +362,8 @@ final class LocalYtDlpEngine {
 
             dlCmd.add("-o");
             dlCmd.add(outTemplate);
-            dlCmd.add(url);
+            dlCmd.add("--");
+            dlCmd.add(effectiveUrl);
 
             CommandResult dlRes = runRetryingHttp403(dlCmd, env, outDir, stem, line -> {
                 Matcher m = PCT_PATTERN.matcher(line);
@@ -592,8 +625,313 @@ final class LocalYtDlpEngine {
         return fallback;
     }
 
+    private static final class ResolvedReddit {
+        final String targetUrl;
+        final String titleHint;
+
+        ResolvedReddit(String targetUrl, String titleHint) {
+            this.targetUrl = targetUrl;
+            this.titleHint = titleHint;
+        }
+    }
+
+    static boolean isRedditHost(String host) {
+        if (host == null) return false;
+        String lower = host.toLowerCase(Locale.ROOT);
+        return "reddit.com".equals(lower)
+                || lower.endsWith(".reddit.com")
+                || "redd.it".equals(lower)
+                || lower.endsWith(".redd.it");
+    }
+
+    private static boolean isRedditUrl(String rawUrl) {
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            String scheme = uri.getScheme();
+            return ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                    && isRedditHost(uri.getHost());
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    static boolean isValidRedditVideoId(String id) {
+        if (id == null || id.length() < 4 || id.length() > 32 || "link".equals(id)) {
+            return false;
+        }
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSupportedExternalVideoUrl(String url) {
+        try {
+            URI uri = URI.create(url.trim());
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (host == null || !("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))) {
+                return false;
+            }
+            String h = host.toLowerCase(Locale.ROOT);
+            return "youtu.be".equals(h) || "youtube.com".equals(h) || h.endsWith(".youtube.com")
+                    || "x.com".equals(h) || h.endsWith(".x.com")
+                    || "twitter.com".equals(h) || h.endsWith(".twitter.com")
+                    || "instagram.com".equals(h) || h.endsWith(".instagram.com") || "instagr.am".equals(h)
+                    || "tiktok.com".equals(h) || h.endsWith(".tiktok.com");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private static ResolvedReddit resolveRedditUrl(String rawUrl) throws IOException {
+        return resolveRedditUrlInner(rawUrl, true);
+    }
+
+    private static ResolvedReddit resolveRedditUrlInner(String rawUrl, boolean allowCrosspost) throws IOException {
+        URI uri;
+        try {
+            uri = URI.create(rawUrl.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new IOException("Paste a link to a specific Reddit post or v.redd.it video.", ex);
+        }
+        String host = uri.getHost();
+        if (!isRedditHost(host)) {
+            throw new IOException("Paste a link to a specific Reddit post or v.redd.it video.");
+        }
+        String lowerHost = host.toLowerCase(Locale.ROOT);
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        String[] rawSegs = path.split("/");
+        List<String> segs = new ArrayList<>();
+        for (String s : rawSegs) {
+            if (!s.isEmpty()) segs.add(s);
+        }
+
+        if ("v.redd.it".equals(lowerHost)) {
+            if (segs.isEmpty()) {
+                throw new IOException("Paste a link to a specific Reddit post or v.redd.it video.");
+            }
+            String vid = segs.get(0);
+            if (!isValidRedditVideoId(vid)) {
+                throw new IOException("This Reddit post does not contain a video.");
+            }
+            return new ResolvedReddit("https://v.redd.it/" + vid + "/HLSPlaylist.m3u8", null);
+        }
+
+        // Follow /r/<sub>/s/<code> short share redirects strictly over HTTPS on Reddit hosts.
+        if (segs.size() >= 4
+                && "r".equalsIgnoreCase(segs.get(0))
+                && "s".equalsIgnoreCase(segs.get(2))
+                && segs.get(1).matches("[A-Za-z0-9_-]{1,64}")
+                && segs.get(3).matches("[A-Za-z0-9]{1,24}")) {
+            String start = "https://www.reddit.com/r/" + segs.get(1) + "/s/" + segs.get(3);
+            String target = followRedditShareRedirects(start);
+            return resolveRedditUrlInner(target, allowCrosspost);
+        }
+
+        String sub = "reddit";
+        String postId = null;
+        if ("redd.it".equals(lowerHost) && !segs.isEmpty()
+                && segs.get(0).matches("[A-Za-z0-9]{1,24}") && !"link".equalsIgnoreCase(segs.get(0))) {
+            postId = segs.get(0);
+        } else if (segs.size() >= 4
+                && "r".equalsIgnoreCase(segs.get(0))
+                && "comments".equalsIgnoreCase(segs.get(2))
+                && segs.get(1).matches("[A-Za-z0-9_-]{1,64}")
+                && segs.get(3).matches("[A-Za-z0-9]{1,24}")) {
+            sub = segs.get(1);
+            postId = segs.get(3);
+        } else if (segs.size() >= 2
+                && "comments".equalsIgnoreCase(segs.get(0))
+                && segs.get(1).matches("[A-Za-z0-9]{1,24}")) {
+            postId = segs.get(1);
+        }
+        if (postId == null) {
+            throw new IOException("Paste a link to a specific Reddit post or v.redd.it video.");
+        }
+
+        String embedUrl = "https://embed.reddit.com/r/" + sub + "/comments/" + postId + "/";
+        String html = fetchRedditHttpsText(embedUrl, REDDIT_MAX_PAGE_BYTES);
+        if (html.contains("pageType=page_not_found")) {
+            throw new IOException("This post or video was removed, is private, or is no longer available.");
+        }
+
+        String videoId = extractRedditVideoIdFromHtml(html);
+        if (videoId != null) {
+            String canonical = extractCanonicalRedditPost(html);
+            if (canonical == null) {
+                canonical = "https://www.reddit.com/r/" + sub + "/comments/" + postId + "/";
+            }
+            String title = fetchRedditOembedTitle(canonical);
+            return new ResolvedReddit("https://v.redd.it/" + videoId + "/HLSPlaylist.m3u8", title);
+        }
+
+        Matcher postUrlMatcher = POST_EVENT_URL_PATTERN.matcher(html);
+        if (postUrlMatcher.find()) {
+            String postUrl = decodeSimpleEntities(postUrlMatcher.group(1)).trim();
+            if (postUrl.endsWith("/undefined")) {
+                throw new IOException("This post or video was removed, is private, or is no longer available.");
+            }
+            if (isSupportedExternalVideoUrl(postUrl)) {
+                return new ResolvedReddit(postUrl, null);
+            }
+            if (allowCrosspost && isRedditUrl(postUrl) && !postUrl.contains("/comments/" + postId)) {
+                return resolveRedditUrlInner(postUrl, false);
+            }
+        }
+
+        String lowerHtml = html.toLowerCase(Locale.ROOT);
+        if (lowerHtml.contains("this post was removed")
+                || lowerHtml.contains("this post was deleted")
+                || lowerHtml.contains("private community")
+                || lowerHtml.contains("content is private")) {
+            throw new IOException("This post or video was removed, is private, or is no longer available.");
+        }
+        throw new IOException("This Reddit post does not contain a video.");
+    }
+
+    private static String extractRedditVideoIdFromHtml(String html) {
+        Matcher player = SHREDDIT_PLAYER_SRC_PATTERN.matcher(html);
+        if (player.find()) {
+            String id = findValidVideoId(player.group(1));
+            if (id != null) return id;
+        }
+        return findValidVideoId(html);
+    }
+
+    private static String findValidVideoId(String text) {
+        Matcher m = V_REDD_IT_PATTERN.matcher(text);
+        while (m.find()) {
+            String candidate = m.group(1);
+            if (isValidRedditVideoId(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static String extractCanonicalRedditPost(String html) {
+        Matcher m = CANONICAL_POST_PATTERN.matcher(html);
+        return m.find() ? m.group(0) : null;
+    }
+
+    private static String decodeSimpleEntities(String s) {
+        return s.replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&#x27;", "'")
+                .replace("&#x2F;", "/");
+    }
+
+    private static String followRedditShareRedirects(String startUrl) throws IOException {
+        String current = startUrl;
+        for (int hop = 0; hop < REDDIT_MAX_REDIRECTS; hop++) {
+            URI curUri = URI.create(current);
+            if (!"https".equalsIgnoreCase(curUri.getScheme()) || !isRedditHost(curUri.getHost())) {
+                throw new IOException("The Reddit share link redirected outside Reddit and was refused.");
+            }
+            HttpURLConnection conn = (HttpURLConnection) curUri.toURL().openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod("HEAD");
+            conn.setConnectTimeout(REDDIT_TIMEOUT_MS);
+            conn.setReadTimeout(REDDIT_TIMEOUT_MS);
+            conn.setRequestProperty("User-Agent", REDDIT_BROWSER_UA);
+            try {
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.trim().isEmpty()) {
+                        throw new IOException("The Reddit share link redirect was invalid.");
+                    }
+                    loc = loc.trim();
+                    String next;
+                    if (loc.startsWith("/") && !loc.startsWith("//")) {
+                        next = "https://" + curUri.getHost() + loc;
+                    } else if (loc.startsWith("https://")) {
+                        next = loc;
+                    } else {
+                        throw new IOException("The Reddit share link redirected to a non-HTTPS address and was refused.");
+                    }
+                    URI nextUri = URI.create(next);
+                    if (!isRedditHost(nextUri.getHost())) {
+                        throw new IOException("The Reddit share link redirected outside Reddit and was refused.");
+                    }
+                    current = next;
+                    if (!current.contains("/s/")) {
+                        return current;
+                    }
+                } else if (code == 404 || code == 410) {
+                    throw new IOException("This post or video was removed, is private, or is no longer available.");
+                } else if (code == 401 || code == 403) {
+                    throw new IOException("This link needs an account to view.");
+                } else {
+                    return current;
+                }
+            } finally {
+                conn.disconnect();
+            }
+        }
+        throw new IOException("Too many redirects resolving Reddit share link.");
+    }
+
+    private static String fetchRedditHttpsText(String urlStr, int maxBytes) throws IOException {
+        URI uri = URI.create(urlStr);
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || !isRedditHost(uri.getHost())) {
+            throw new IOException("Refused non-Reddit HTTPS fetch.");
+        }
+        HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
+        conn.setInstanceFollowRedirects(false);
+        conn.setConnectTimeout(REDDIT_TIMEOUT_MS);
+        conn.setReadTimeout(REDDIT_TIMEOUT_MS);
+        conn.setRequestProperty("User-Agent", REDDIT_BROWSER_UA);
+        try {
+            int code = conn.getResponseCode();
+            if (code == 404 || code == 410) {
+                throw new IOException("This post or video was removed, is private, or is no longer available.");
+            }
+            if (code == 401 || code == 403) {
+                throw new IOException("This link needs an account to view.");
+            }
+            if (code != 200) {
+                throw new IOException("Could not reach Reddit (HTTP " + code + ").");
+            }
+            try (InputStream in = new BufferedInputStream(conn.getInputStream())) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int total = 0;
+                for (int r; (r = in.read(buf)) != -1; ) {
+                    total += r;
+                    if (total > maxBytes) {
+                        throw new IOException("Reddit returned an unexpectedly large page (over 4 MB).");
+                    }
+                    out.write(buf, 0, r);
+                }
+                return out.toString(StandardCharsets.UTF_8.name());
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String fetchRedditOembedTitle(String postUrl) {
+        try {
+            String encoded = URLEncoder.encode(postUrl, StandardCharsets.UTF_8.name());
+            String json = fetchRedditHttpsText(
+                    "https://www.reddit.com/oembed?url=" + encoded,
+                    REDDIT_MAX_OEMBED_BYTES
+            );
+            String title = new JSONObject(json).optString("title", "").trim();
+            return title.isEmpty() ? null : title;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     private static void downloadFileOverHttps(String urlStr, File dest) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlStr).toURL().openConnection();
         conn.setInstanceFollowRedirects(true);
         conn.setConnectTimeout(20_000);
         conn.setReadTimeout(90_000);

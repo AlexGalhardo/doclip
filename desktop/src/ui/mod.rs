@@ -1663,8 +1663,12 @@ impl DoClipApp {
             let probe = match probe_res {
                 Ok(p) => p,
                 Err(err) => {
+                    let trimmed = url.trim().to_string();
                     let _ = this.update_in(cx, |app, window, cx| {
                         app.download_ui.stage = DownloadStage::Idle;
+                        if crate::media::error_suggests_cookies(&err) {
+                            app.download_ui.auth_failed_url = Some(trimmed);
+                        }
                         app.toast_error(err, window, cx);
                     });
                     return;
@@ -1734,7 +1738,21 @@ impl DoClipApp {
                         app.reload_snapshot();
                         app.toast_success(msg, window, cx);
                     }
-                    Err(err) => app.toast_error(err, window, cx),
+                    Err(err) => {
+                        if crate::media::error_suggests_cookies(&err) {
+                            let current = app
+                                .download_ui
+                                .url_input
+                                .read(cx)
+                                .value()
+                                .trim()
+                                .to_string();
+                            if !current.is_empty() {
+                                app.download_ui.auth_failed_url = Some(current);
+                            }
+                        }
+                        app.toast_error(err, window, cx);
+                    }
                 }
             });
         });
