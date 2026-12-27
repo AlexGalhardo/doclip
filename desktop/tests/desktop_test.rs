@@ -801,15 +801,17 @@ fn desktop_library_playlist_and_category_rename_move_and_transfer_delete() {
         .expect("disable 2fa with password");
     assert!(!backend.is_totp_enabled("joao_dev").expect("totp disabled"));
 
-    // 11. 1366x768 monitor window harmony & 3-column Studio fit
+    // 11. 1366x768 monitor window harmony and the fit of the video screens
     let (win_w, win_h) = app::domain::DisplayProfile::initial_window_size(1366, 728);
     assert!(
         win_w <= 1338.0 && win_h <= 676.0,
         "window ({win_w}x{win_h}) must leave room for OS frame on 1366x728"
     );
-    let bench = app::ui::studio::Workbench::fit(1123.0, 560.0, 15.6, 0.20);
+    // Edit and 60 Seconds keep their form beside the video, even at 120% zoom.
+    let view = app::domain::DisplayProfile::for_window(1366, 728, 1366, 768).view(120, false);
+    let form = view.aside.clamp(300.0, 420.0);
     assert!(
-        !bench.stacked,
-        "1366x768 at 120% zoom must keep 3-column Studio layout side-by-side"
+        view.width - view.side - view.pad * 3.0 - form >= 560.0,
+        "{view:?}"
     );
 }

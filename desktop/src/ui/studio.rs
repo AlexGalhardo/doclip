@@ -1,4 +1,4 @@
-//! Pieces shared by the Edit Video, 60 Seconds, Download and History screens: the library picker,
+//! Pieces shared by the Edit Video, 60 Seconds and Download screens: the library picker,
 //! the source strip, the controls under the video and the timeline filmstrip.
 
 use std::cell::Cell;
@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -21,7 +21,7 @@ use crate::i18n::{Lang, tr};
 use crate::media::{self, FILMSTRIP_FRAMES};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::ui::DoClipApp;
-use crate::ui::common::{Highlight, PageId, category_title, highlight, size_label};
+use crate::ui::common::{PageId, category_title, highlight, size_label};
 use crate::ui::components::{ButtonKind, Look};
 use crate::ui::player_controls::control_chip;
 use crate::ui::preview::speed_label;
@@ -30,7 +30,6 @@ use crate::ui::preview::speed_label;
 pub const RECENT_LIMIT: usize = 20;
 /// The picker is rebuilt on every video frame, so it never builds more rows than this.
 const PICKER_MAX_ROWS: usize = 100;
-const COLUMN_GAP: f32 = 16.0;
 
 /// Which part of the library the picker lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,151 +100,6 @@ pub fn filter_library<'a>(
         }
     }
     list
-}
-
-/// Column sizes of a studio screen for the room beside the sidebar.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Workbench {
-    pub side_w: f32,
-    pub center_w: f32,
-    pub panel_w: f32,
-    /// The right panel goes below the center column.
-    pub stacked: bool,
-    pub height: f32,
-    pub rem: f32,
-}
-
-impl Workbench {
-    /// `side_share` is the fraction of the width the left column asks for.
-    #[must_use]
-    pub fn fit(content_w: f32, content_h: f32, rem: f32, side_share: f32) -> Self {
-        let stacked = content_w < 920.0;
-        let share = if stacked {
-            side_share + 0.06
-        } else {
-            side_share
-        };
-        let max_side = (rem * 21.0).clamp(240.0, 340.0);
-        let side_w = (content_w * share).clamp(192.0, max_side);
-        let (center_w, panel_w) = if stacked {
-            let center = (content_w - side_w - COLUMN_GAP).max(280.0);
-            (center, center)
-        } else {
-            let max_panel = (rem * 23.0).clamp(276.0, 380.0);
-            let panel = (content_w * 0.25).clamp(240.0, max_panel);
-            (
-                (content_w - side_w - panel - 2.0 * COLUMN_GAP).max(320.0),
-                panel,
-            )
-        };
-        Self {
-            side_w,
-            center_w,
-            panel_w,
-            stacked,
-            height: content_h.max(440.0),
-            rem,
-        }
-    }
-
-    #[must_use]
-    pub fn of(app: &DoClipApp, side_share: f32) -> Self {
-        let dp = app.display_profile;
-        let rem = dp.base_font_px * f32::from(app.zoom_pct) / 100.0;
-        let sidebar = app.sidebar_width();
-        let audio_bar = if app.mini.as_ref().is_some_and(|mini| mini.is_audio()) {
-            80.0
-        } else {
-            0.0
-        };
-        let width = dp.width as f32 - sidebar - 2.0 * dp.page_pad_px - 12.0;
-        let height = dp.height as f32 - (32.0 + 3.0 * rem) - 2.0 * dp.page_pad_px - audio_bar;
-        Self::fit(width, height, rem, side_share)
-    }
-
-    /// Height of the video stage, leaving room for the transport and `below` pixels under it.
-    #[must_use]
-    pub fn stage_height(self, below: f32) -> f32 {
-        (self.height - below - self.rem * 2.5 - 40.0).clamp(180.0, 900.0)
-    }
-}
-
-/// Lays out the three columns, moving the right panel under the center one when space is short.
-pub(crate) fn studio_columns(bench: Workbench, left: Div, center: Div, right: Div) -> Div {
-    let row = h_flex().w_full().items_start().gap(px(COLUMN_GAP));
-    let center = center.flex_1().min_w_0();
-    if bench.stacked {
-        row.child(left).child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(COLUMN_GAP))
-                .child(center.w_full())
-                .child(right.w_full()),
-        )
-    } else {
-        row.child(left)
-            .child(center)
-            .child(right.w(px(bench.panel_w)).flex_shrink_0())
-    }
-}
-
-pub(crate) fn studio_card(app: &DoClipApp, cx: &Context<DoClipApp>) -> Div {
-    let theme = cx.theme();
-    let bg = if app.dark {
-        theme.secondary
-    } else {
-        theme.background
-    };
-    v_flex()
-        .p_3()
-        .gap_2p5()
-        .rounded_md()
-        .border_1()
-        .border_color(theme.border)
-        .bg(bg)
-}
-
-/// Solid button in the accent chosen in Settings.
-pub(crate) fn accent_button(id: impl Into<ElementId>, accent: Highlight, cx: &App) -> Button {
-    Button::new(id)
-        .custom(
-            ButtonCustomVariant::new(cx)
-                .color(accent.color)
-                .foreground(accent.foreground)
-                .hover(accent.color.opacity(0.85))
-                .active(accent.color.opacity(0.7)),
-        )
-        .bg(accent.color)
-}
-
-/// Poster tile with an optional duration badge.
-pub(crate) fn thumbnail(path: Option<PathBuf>, width: f32, badge: Option<String>) -> Div {
-    div()
-        .relative()
-        .w(px(width))
-        .h(px(width * 9.0 / 16.0))
-        .flex_shrink_0()
-        .rounded_sm()
-        .overflow_hidden()
-        .bg(hsla(0.0, 0.0, 0.5, 0.18))
-        .when_some(path, |tile, path| {
-            tile.child(img(path).size_full().object_fit(ObjectFit::Cover))
-        })
-        .when_some(badge, |tile, badge| {
-            tile.child(
-                div()
-                    .absolute()
-                    .right_1()
-                    .bottom_1()
-                    .px_1()
-                    .rounded_sm()
-                    .bg(hsla(0.0, 0.0, 0.0, 0.82))
-                    .text_xs()
-                    .text_color(gpui_kit::white())
-                    .child(badge),
-            )
-        })
 }
 
 /// Reports the size of the box it fills, so that what is drawn over the video can be placed on it.
@@ -997,7 +851,7 @@ impl DoClipApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{PickerChip, RECENT_LIMIT, Workbench, filter_library};
+    use super::{PickerChip, RECENT_LIMIT, filter_library};
     use crate::domain::MediaAsset;
 
     fn asset(id: i64, vault_id: i64, title: &str, format: &str, secs: f64) -> MediaAsset {
@@ -1061,22 +915,5 @@ mod tests {
 
         let found = filter_library(&assets, PickerChip::Recent, "clip_002", 0.0, None);
         assert_eq!(ids(&found), [2]);
-    }
-
-    #[test]
-    fn columns_fit_the_width_and_stack_on_small_windows() {
-        let ultrawide = Workbench::fit(2220.0, 900.0, 19.8, 0.22);
-        assert!(!ultrawide.stacked);
-        assert!(ultrawide.side_w + ultrawide.center_w + ultrawide.panel_w <= 2220.0);
-        assert!(ultrawide.center_w > ultrawide.panel_w);
-
-        let smallest = Workbench::fit(820.0, 480.0, 13.0, 0.22);
-        assert!(smallest.stacked);
-        assert!(smallest.side_w + smallest.center_w <= 820.0);
-        assert!(smallest.center_w >= 500.0);
-
-        let laptop = Workbench::fit(1158.0, 650.0, 13.5, 0.22);
-        assert!(!laptop.stacked);
-        assert!(laptop.center_w >= 500.0);
     }
 }

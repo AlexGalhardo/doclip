@@ -1,351 +1,481 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+//! The Assistants screen: connect an AI assistant in three steps, with HTTP access as an option.
+
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use serde_json::{Value, json};
 
-use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_PROTOCOL_VERSION, MCP_RESOURCES};
+use crate::design::text;
+use crate::i18n::tr;
+use crate::services::mcp::{self, DEFAULT_MCP_HTTP_PORT, MCP_RESOURCES};
 use crate::ui::DoClipApp;
+use crate::ui::components::{ButtonKind, Look, Tone};
+use crate::ui::studio::aside_width;
 
-// MCP screen typography scaled +50% relative to standard GPUI sizes at 100% zoom:
-// text_xs (0.75rem = 12px) -> 1.125rem (18px)
-// text_sm (0.875rem = 14px) -> 1.3125rem (21px)
-// text_base (1.0rem = 16px) -> 1.5rem (24px)
-const MCP_TEXT_BODY: f32 = 1.125;
-const MCP_TEXT_SUBHEADING: f32 = 1.3125;
-const MCP_TEXT_HEADING: f32 = 1.5;
+/// The assistant the setup is written for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Assistant {
+    #[default]
+    ClaudeDesktop,
+    ClaudeCode,
+    Cursor,
+    VsCode,
+    Other,
+}
 
-pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
-    let ui = app.ui();
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let border = theme.border;
-    let compact = app.display_profile.is_compact();
-    let text_body = if compact { 0.92 } else { MCP_TEXT_BODY };
-    let text_subheading = if compact { 1.05 } else { MCP_TEXT_SUBHEADING };
-    let text_heading = if compact { 1.2 } else { MCP_TEXT_HEADING };
+impl Assistant {
+    const ALL: [Self; 5] = [
+        Self::ClaudeDesktop,
+        Self::ClaudeCode,
+        Self::Cursor,
+        Self::VsCode,
+        Self::Other,
+    ];
 
-    let running = app.mcp_server.is_some();
-    let endpoint = app
-        .mcp_server
-        .as_ref()
-        .map(|s| s.endpoint_url())
-        .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/mcp"));
-    let exe_path = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "C:\\path\\to\\doclip\\desktop\\doclip-desktop.exe".to_string());
-    let db_path = app.backend.db_path().display().to_string();
+    fn label(self, other: &'static str) -> &'static str {
+        match self {
+            Self::ClaudeDesktop => "Claude Desktop",
+            Self::ClaudeCode => "Claude Code",
+            Self::Cursor => "Cursor",
+            Self::VsCode => "VS Code",
+            Self::Other => other,
+        }
+    }
 
-    let stdio_json = format!(
-        "{{\n  \"mcpServers\": {{\n    \"doclip\": {{\n      \"command\": \"{}\",\n      \"args\": [\"--mcp\", \"--db\", \"{}\"]\n    }}\n  }}\n}}",
-        exe_path.replace('\\', "\\\\"),
-        db_path.replace('\\', "\\\\"),
-    );
-    let http_json = format!(
-        "{{\n  \"mcpServers\": {{\n    \"doclip-http\": {{\n      \"url\": \"{endpoint}\"\n    }}\n  }}\n}}"
-    );
+    /// Where the setup goes.
+    fn where_key(self) -> &'static str {
+        match self {
+            Self::ClaudeDesktop => "ui.mcp.where_claude_desktop",
+            Self::ClaudeCode => "ui.mcp.where_claude_code",
+            Self::Cursor => "ui.mcp.where_cursor",
+            Self::VsCode => "ui.mcp.where_vscode",
+            Self::Other => "ui.mcp.where_other",
+        }
+    }
 
-    let stdio_copy = stdio_json.clone();
-    let http_copy = http_json.clone();
-    let endpoint_copy = endpoint.clone();
-    let tools = mcp::tool_specs();
+    /// The setup of an assistant that starts DoClip itself.
+    fn setup(self, exe: &str, db: &str) -> String {
+        let args = ["--mcp", "--db", db];
+        match self {
+            Self::ClaudeCode => {
+                format!("claude mcp add doclip -- \"{exe}\" --mcp --db \"{db}\"")
+            }
+            Self::VsCode => pretty(&json!({
+                "servers": { "doclip": { "type": "stdio", "command": exe, "args": args } }
+            })),
+            Self::ClaudeDesktop | Self::Cursor | Self::Other => pretty(&json!({
+                "mcpServers": { "doclip": { "command": exe, "args": args } }
+            })),
+        }
+    }
 
+    /// The setup of an assistant that connects to the running HTTP access.
+    fn http_setup(self, url: &str) -> String {
+        match self {
+            Self::ClaudeCode => format!("claude mcp add --transport http doclip-http {url}"),
+            Self::VsCode => pretty(&json!({
+                "servers": { "doclip-http": { "type": "http", "url": url } }
+            })),
+            Self::ClaudeDesktop | Self::Cursor | Self::Other => pretty(&json!({
+                "mcpServers": { "doclip-http": { "url": url } }
+            })),
+        }
+    }
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+}
+
+/// What the screen remembers while the app is open.
+#[derive(Debug, Default)]
+pub struct AssistantUi {
+    pub assistant: Assistant,
+    /// The list of what the assistant can do is open.
+    pub show_tools: bool,
+}
+
+fn copy_button(
+    look: Look,
+    id: &'static str,
+    label: &'static str,
+    copied: &'static str,
+    kind: ButtonKind,
+    value: String,
+    cx: &mut Context<DoClipApp>,
+) -> gpui_kit::component::button::Button {
+    look.button(id, kind, Some(LucideIcon::Copy), label)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+            this.toast_success(copied, window, cx);
+        }))
+}
+
+/// A setup to paste, with its copy button above it.
+fn code_box(look: Look, content: String, button: gpui_kit::component::button::Button) -> Div {
     v_flex()
         .w_full()
-        .max_w(px(app.display_profile.content_max_w.max(1080.0)))
-        .gap_6()
-        // 1. Live Local HTTP MCP Server Control
+        .gap(look.px(8.0))
+        .p(look.px(16.0))
+        .rounded(look.px(6.0))
+        .border_1()
+        .border_color(look.ui.line)
+        .bg(look.ui.bg)
+        .child(h_flex().w_full().justify_end().child(button))
         .child(
-            v_flex()
-                .p_6()
-                .gap_4()
-                .rounded_md()
-                .border_1()
-                .border_color(border)
-                .bg(theme.secondary)
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .justify_between()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_size(rems(text_heading))
-                                        .font_bold()
-                                        .child("DoClip MCP Server (JSON-RPC 2.0)"),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(rems(text_body))
-                                        .text_color(muted)
-                                        .child(format!(
-                                            "Protocol {MCP_PROTOCOL_VERSION} · {} autonomous tools + {} live resources · stdio & local HTTP",
-                                            tools.len(),
-                                            MCP_RESOURCES.len()
-                                        )),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .px_4()
-                                .py_1p5()
-                                .rounded_full()
-                                .bg(if running {
-                                    ui.ok_soft
-                                } else {
-                                    ui.raised
-                                })
-                                .text_size(rems(text_body))
-                                .font_semibold()
-                                .text_color(if running {
-                                    ui.ok
-                                } else {
-                                    ui.muted
-                                })
-                                .child(if running {
-                                    "HTTP Server: RUNNING"
-                                } else {
-                                    "HTTP Server: STOPPED (stdio --mcp always ready)"
-                                }),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            Button::new("mcp-toggle-http")
-                                .primary()
-                                .large()
-                                .text_size(rems(text_body))
-                                .icon(if running {
-                                    IconName::SquareTerminal
-                                } else {
-                                    IconName::Play
-                                })
-                                .label(if running {
-                                    "Stop Local HTTP MCP Server"
-                                } else {
-                                    "Start Local HTTP MCP Server (127.0.0.1:7337)"
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.toggle_mcp_server(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("mcp-copy-endpoint")
-                                .outline()
-                                .large()
-                                .text_size(rems(text_body))
-                                .icon(IconName::Copy)
-                                .label("Copy HTTP Endpoint")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        endpoint_copy.clone(),
-                                    ));
-                                    this.toast_success("MCP HTTP endpoint copied.", window, cx);
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .px_4()
-                        .py_3()
-                        .rounded_md()
-                        .bg(theme.background)
-                        .border_1()
-                        .border_color(border)
-                        .text_size(rems(text_body))
-                        .text_color(muted)
-                        .child(format!(
-                            "POST {endpoint}  |  GET http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/health"
-                        )),
-                ),
+            div()
+                .w_full()
+                .min_w_0()
+                .font_family("Consolas")
+                .text_size(look.font(text::SUPPORT))
+                .text_color(look.ui.text)
+                .child(content),
         )
-        // 2. Step-by-Step Setup Tutorial for AI Agents (Claude Desktop, Cursor, Antigravity, VS Code)
-        .child(
-            v_flex()
-                .p_6()
-                .gap_4()
-                .rounded_md()
+}
+
+fn step_title(look: Look, title: &'static str) -> Div {
+    look.text(text::BODY, look.ui.text, title).font_bold()
+}
+
+fn render_steps(app: &DoClipApp, exe: &str, db: &str, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let chosen = app.assistant_ui.assistant;
+    let ui = look.ui;
+
+    let choices = Assistant::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, assistant)| {
+            let active = assistant == chosen;
+            div()
+                .id(("mcp-assistant", index))
+                .flex_1()
+                .min_w(look.px(120.0))
+                .h(look.px(56.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(look.px(6.0))
                 .border_1()
-                .border_color(border)
-                .bg(theme.secondary)
+                .border_color(if active { ui.accent } else { ui.line })
+                .when(active, |tile| tile.bg(ui.soft))
+                .hover(move |s| s.border_color(ui.accent))
+                .focus_visible(move |s| s.border_color(ui.accent).bg(ui.raised))
+                .tab_index(0)
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.assistant_ui.assistant = assistant;
+                    cx.notify();
+                }))
                 .child(
-                    div()
-                        .text_size(rems(text_heading))
-                        .font_bold()
-                        .child("Step-by-Step Guide: Connect an AI Agent to DoClip"),
+                    look.text(
+                        text::SUPPORT,
+                        if active { ui.text } else { ui.muted },
+                        assistant.label(tr(lang, "ui.mcp.other")),
+                    )
+                    .when(active, |label| label.font_semibold()),
                 )
-                .child(
-                    v_flex()
-                        .gap_2()
-                        .text_size(rems(text_body))
-                        .text_color(muted)
-                        .child("1. Choose your transport: stdio (`--mcp`, works even when the Desktop window is closed) or local HTTP (`127.0.0.1:7337/mcp`, click Start above).")
-                        .child("2. Copy one of the ready-to-use JSON configurations below using the Copy button.")
-                        .child("3. Paste it into your AI client's MCP settings (Claude Desktop `claude_desktop_config.json`, Cursor `.cursor/mcp.json`, Antigravity MCP config, or VS Code `mcp.json`).")
-                        .child("4. Restart your AI agent and ask e.g.: \"List my DoClip folders, create exports/games/gta6, and download this YouTube short into it.\""),
-                )
-                .child(
-                    v_flex()
-                        .w_full()
-                        .gap_4()
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .justify_between()
-                                        .items_center()
-                                        .child(
-                                            div()
-                                                .text_size(rems(text_body))
-                                                .font_bold()
-                                                .text_color(ui.muted)
-                                                .child("Option A: stdio Transport (Recommended)"),
-                                        )
-                                        .child(
-                                            Button::new("mcp-copy-stdio")
-                                                .outline()
-                                                .text_size(rems(text_body))
-                                                .icon(IconName::Copy)
-                                                .label("Copy stdio JSON")
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        cx.write_to_clipboard(
-                                                            ClipboardItem::new_string(
-                                                                stdio_copy.clone(),
-                                                            ),
-                                                        );
-                                                        this.toast_success(
-                                                            "MCP stdio JSON config copied.",
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    },
-                                                )),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .p_4()
-                                        .rounded_sm()
-                                        .bg(theme.background)
-                                        .border_1()
-                                        .border_color(border)
-                                        .text_size(rems(text_body))
-                                        .child(stdio_json),
-                                ),
-                        )
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .justify_between()
-                                        .items_center()
-                                        .child(
-                                            div()
-                                                .text_size(rems(text_body))
-                                                .font_bold()
-                                                .text_color(ui.muted)
-                                                .child("Option B: Local HTTP Transport"),
-                                        )
-                                        .child(
-                                            Button::new("mcp-copy-http")
-                                                .outline()
-                                                .text_size(rems(text_body))
-                                                .icon(IconName::Copy)
-                                                .label("Copy HTTP JSON")
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        cx.write_to_clipboard(
-                                                            ClipboardItem::new_string(
-                                                                http_copy.clone(),
-                                                            ),
-                                                        );
-                                                        this.toast_success(
-                                                            "MCP HTTP JSON config copied.",
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    },
-                                                )),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .p_4()
-                                        .rounded_sm()
-                                        .bg(theme.background)
-                                        .border_1()
-                                        .border_color(border)
-                                        .text_size(rems(text_body))
-                                        .child(http_json),
-                                ),
-                        ),
-                ),
-        )
-        // 3. Complete MCP Tools & Resources Reference
-        .child(
-            v_flex()
-                .p_6()
-                .gap_4()
-                .rounded_md()
+        })
+        .collect::<Vec<_>>();
+
+    let setup = chosen.setup(exe, db);
+    let copy = copy_button(
+        look,
+        "mcp-copy-setup",
+        tr(lang, "ui.mcp.copy"),
+        tr(lang, "ui.mcp.copied"),
+        ButtonKind::Primary,
+        setup.clone(),
+        cx,
+    );
+
+    look.panel().w_full().child(
+        v_flex()
+            .w_full()
+            .p(look.px(20.0))
+            .gap(look.px(14.0))
+            .child(step_title(look, tr(lang, "ui.mcp.choose")))
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap(look.px(10.0))
+                    .children(choices),
+            )
+            .child(step_title(look, tr(lang, "ui.mcp.copy_config")))
+            .child(look.text(text::SUPPORT, ui.muted, tr(lang, chosen.where_key())))
+            .child(code_box(look, setup, copy))
+            .child(step_title(look, tr(lang, "ui.mcp.restart")))
+            .child(h_flex().child(look.tag(Tone::Done, tr(lang, "ui.mcp.works_closed")))),
+    )
+}
+
+fn render_requests(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let requests = [
+        "ui.mcp.ask_download",
+        "ui.mcp.ask_cut",
+        "ui.mcp.ask_split",
+        "ui.mcp.ask_rename",
+    ];
+    let rows = requests
+        .into_iter()
+        .enumerate()
+        .map(|(index, key)| {
+            let request = tr(lang, key);
+            let copied = tr(lang, "ui.mcp.ask_copied");
+            h_flex()
+                .w_full()
+                .gap(look.px(8.0))
+                .pl(look.px(14.0))
+                .py(look.px(4.0))
+                .rounded(look.px(6.0))
                 .border_1()
-                .border_color(border)
-                .bg(theme.secondary)
+                .border_color(look.ui.line)
+                .bg(look.ui.bg)
                 .child(
-                    div()
-                        .text_size(rems(text_heading))
-                        .font_bold()
-                        .child(format!(
-                            "Available MCP Tools ({}) & Resources ({})",
-                            tools.len(),
-                            MCP_RESOURCES.len()
-                        )),
+                    look.text(text::SUPPORT, look.ui.text, request)
+                        .flex_1()
+                        .min_w_0(),
                 )
                 .child(
-                    v_flex().gap_3().children(tools.into_iter().map(|spec| {
-                        v_flex()
-                            .p_4()
-                            .gap_1p5()
-                            .rounded_sm()
-                            .bg(theme.background)
-                            .border_1()
-                            .border_color(border)
-                            .child(
-                                div()
-                                    .text_size(rems(text_subheading))
-                                    .font_bold()
-                                    .text_color(ui.muted)
-                                    .child(spec.name),
-                            )
-                            .child(
-                                div()
-                                    .text_size(rems(text_body))
-                                    .text_color(muted)
-                                    .child(spec.description),
-                            )
+                    look.icon_button(
+                        ("mcp-ask", index),
+                        tr(lang, "ui.mcp.copy_ask"),
+                        LucideIcon::Copy,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(request.to_string()));
+                        this.toast_success(copied, window, cx);
                     })),
                 )
-                .child(
-                    v_flex()
-                        .pt_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .gap_1()
-                        .text_size(rems(text_body))
-                        .text_color(muted)
-                        .child("Resources: `doclip://snapshot` (live Library JSON) · `doclip://history` (audit log) · `doclip://settings` (prefs & display profile) · `doclip://stats` (disk & compression stats)"),
-                ),
+        })
+        .collect::<Vec<_>>();
+
+    look.panel().w_full().child(
+        v_flex()
+            .w_full()
+            .p(look.px(20.0))
+            .gap(look.px(10.0))
+            .child(step_title(look, tr(lang, "ui.mcp.try")))
+            .children(rows),
+    )
+}
+
+fn render_http(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let running = app.mcp_server.is_some();
+    let url = app.mcp_server.as_ref().map_or_else(
+        || format!("http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/mcp"),
+        |server| server.endpoint_url(),
+    );
+    let health = format!("http://127.0.0.1:{DEFAULT_MCP_HTTP_PORT}/health");
+    let setup = app.assistant_ui.assistant.http_setup(&url);
+
+    let details = running.then(|| {
+        let copy_address = copy_button(
+            look,
+            "mcp-copy-address",
+            tr(lang, "ui.mcp.copy_address"),
+            tr(lang, "ui.mcp.address_copied"),
+            ButtonKind::Secondary,
+            url.clone(),
+            cx,
+        );
+        let copy_setup = copy_button(
+            look,
+            "mcp-copy-http",
+            tr(lang, "ui.mcp.copy_http"),
+            tr(lang, "ui.mcp.copied"),
+            ButtonKind::Secondary,
+            setup.clone(),
+            cx,
+        );
+        v_flex()
+            .w_full()
+            .gap(look.px(10.0))
+            .child(look.field(
+                tr(lang, "ui.mcp.address"),
+                look.text(text::SUPPORT, look.ui.text, url.clone()),
+                None,
+            ))
+            .child(h_flex().child(copy_address))
+            .child(code_box(look, setup, copy_setup))
+            .child(look.field(
+                tr(lang, "ui.mcp.health"),
+                look.text(text::SUPPORT, look.ui.text, health),
+                None,
+            ))
+    });
+
+    look.panel().w_full().child(
+        v_flex()
+            .w_full()
+            .p(look.px(20.0))
+            .gap(look.px(12.0))
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .gap(look.px(12.0))
+                    .child(step_title(look, tr(lang, "ui.mcp.http")))
+                    .child(
+                        look.switch("mcp-http", tr(lang, "ui.mcp.http"), running)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_mcp_server(window, cx);
+                            })),
+                    ),
+            )
+            .child(look.text(text::SUPPORT, look.ui.muted, tr(lang, "ui.mcp.http_hint")))
+            .children(details),
+    )
+}
+
+/// The reference of what an assistant can do and read, closed until asked for.
+fn render_reference(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let tools = mcp::tool_specs();
+    let open = app.assistant_ui.show_tools;
+    let entry = |name: &'static str, description: &'static str| {
+        v_flex()
+            .w_full()
+            .pt(look.px(8.0))
+            .border_t_1()
+            .border_color(look.ui.line)
+            .child(look.text(text::SUPPORT, look.ui.text, name).font_semibold())
+            .child(look.text(text::LABEL, look.ui.muted, description))
+    };
+    let body = open.then(|| {
+        v_flex()
+            .w_full()
+            .gap(look.px(8.0))
+            .children(tools.iter().map(|spec| entry(spec.name, spec.description)))
+            .child(
+                look.text(text::BODY, look.ui.text, tr(lang, "ui.mcp.resources"))
+                    .pt(look.px(12.0))
+                    .font_bold(),
+            )
+            .children(
+                MCP_RESOURCES
+                    .iter()
+                    .map(|resource| entry(resource.name, resource.description)),
+            )
+    });
+
+    look.panel().w_full().child(
+        v_flex()
+            .w_full()
+            .p(look.px(20.0))
+            .gap(look.px(12.0))
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .gap(look.px(12.0))
+                    .child(
+                        look.text(
+                            text::BODY,
+                            look.ui.text,
+                            tr(lang, "ui.mcp.tools").replace("{n}", &tools.len().to_string()),
+                        )
+                        .font_bold(),
+                    )
+                    .child(
+                        look.button(
+                            "mcp-toggle-tools",
+                            ButtonKind::Quiet,
+                            None,
+                            tr(lang, if open { "ui.mcp.hide" } else { "ui.mcp.show" }),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.assistant_ui.show_tools = !this.assistant_ui.show_tools;
+                            cx.notify();
+                        })),
+                    ),
+            )
+            .children(body),
+    )
+}
+
+pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "doclip-desktop.exe".to_string());
+    let db = app.backend.db_path().display().to_string();
+
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_start()
+        .gap(look.px(16.0))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w(look.px(520.0))
+                .max_w(look.px(1100.0))
+                .gap(look.px(16.0))
+                .child(render_steps(app, &exe, &db, cx))
+                .child(render_reference(app, cx)),
         )
+        .child(
+            v_flex()
+                .w(aside_width(app))
+                .flex_shrink_0()
+                .gap(look.px(16.0))
+                .child(render_requests(app, cx))
+                .child(render_http(app, cx)),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::Assistant;
+
+    const EXE: &str = r"C:\Program Files\DoClip\doclip-desktop.exe";
+    const DB: &str = r"C:\clips\doclip.sqlite";
+
+    fn parsed(setup: &str) -> Value {
+        serde_json::from_str(setup).expect("the setup is valid JSON")
+    }
+
+    #[test]
+    fn every_json_setup_starts_this_program_with_its_library() {
+        for assistant in [
+            Assistant::ClaudeDesktop,
+            Assistant::Cursor,
+            Assistant::Other,
+        ] {
+            let server = parsed(&assistant.setup(EXE, DB))["mcpServers"]["doclip"].clone();
+            assert_eq!(server["command"], EXE);
+            assert_eq!(server["args"], serde_json::json!(["--mcp", "--db", DB]));
+        }
+        let code = parsed(&Assistant::VsCode.setup(EXE, DB))["servers"]["doclip"].clone();
+        assert_eq!(code["type"], "stdio");
+        assert_eq!(code["command"], EXE);
+    }
+
+    #[test]
+    fn the_command_of_claude_code_quotes_paths_with_spaces() {
+        let command = Assistant::ClaudeCode.setup(EXE, DB);
+
+        assert!(command.contains(&format!("\"{EXE}\"")), "{command}");
+        assert!(command.ends_with(&format!("--db \"{DB}\"")), "{command}");
+    }
+
+    #[test]
+    fn the_http_setup_points_at_the_address() {
+        let url = "http://127.0.0.1:7337/mcp";
+        let json = parsed(&Assistant::Other.http_setup(url));
+
+        assert_eq!(json["mcpServers"]["doclip-http"]["url"], url);
+        assert!(Assistant::ClaudeCode.http_setup(url).ends_with(url));
+    }
 }

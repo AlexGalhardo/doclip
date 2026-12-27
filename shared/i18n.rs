@@ -3404,6 +3404,40 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.form.format") => "Formato",
         (Lang::Es, "ui.form.format") => "Formato",
 
+        (Lang::En, "ui.auth.password_rules") => "The password does not meet all the rules below.",
+        (Lang::Pt, "ui.auth.password_rules") => "A senha não atende a todas as regras abaixo.",
+        (Lang::Es, "ui.auth.password_rules") => {
+            "La contraseña no cumple todas las reglas de abajo."
+        }
+
+        (Lang::En, "ui.auth.name_taken") => "This username is already taken.",
+        (Lang::Pt, "ui.auth.name_taken") => "Este usuário já existe.",
+        (Lang::Es, "ui.auth.name_taken") => "Este usuario ya existe.",
+
+        (Lang::En, "ui.auth.recover_failed") => "The username or the backup code is wrong.",
+        (Lang::Pt, "ui.auth.recover_failed") => "Usuário ou código de recuperação incorreto.",
+        (Lang::Es, "ui.auth.recover_failed") => {
+            "El usuario o el código de respaldo no es correcto."
+        }
+
+        (Lang::En, "ui.dlg.exists") => "A playlist or category with this name already exists.",
+        (Lang::Pt, "ui.dlg.exists") => "Já existe uma playlist ou categoria com esse nome.",
+        (Lang::Es, "ui.dlg.exists") => "Ya existe una playlist o categoría con ese nombre.",
+
+        (Lang::En, "ui.dlg.file_in_use") => {
+            "A file is open in another program. Close it and try again."
+        }
+        (Lang::Pt, "ui.dlg.file_in_use") => {
+            "Um arquivo está aberto em outro programa. Feche e tente de novo."
+        }
+        (Lang::Es, "ui.dlg.file_in_use") => {
+            "Un archivo está abierto en otro programa. Ciérralo e inténtalo de nuevo."
+        }
+
+        (Lang::En, "ui.clip.delete_short") => "Delete",
+        (Lang::Pt, "ui.clip.delete_short") => "Apagar",
+        (Lang::Es, "ui.clip.delete_short") => "Borrar",
+
         _ => "",
     }
 }

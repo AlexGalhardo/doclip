@@ -1,20 +1,18 @@
-//! Offline Two-Factor Authentication (TOTP / Google Authenticator) UI card for Settings.
+//! Offline two-step verification (TOTP / Google Authenticator) in Settings.
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
 
 use crate::auth::{self, TotpSetup};
-use crate::i18n::tr;
+use crate::design::text;
+use crate::i18n::{Lang, tr};
 use crate::ui::DoClipApp;
-use crate::ui::common::highlight;
+use crate::ui::components::ButtonKind;
 
 pub struct TotpUiState {
     pub enabled: bool,
@@ -25,11 +23,16 @@ pub struct TotpUiState {
 }
 
 impl TotpUiState {
-    pub fn new(enabled: bool, window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
+    pub fn new(
+        enabled: bool,
+        lang: Lang,
+        window: &mut Window,
+        cx: &mut Context<DoClipApp>,
+    ) -> Self {
         let code_input = cx.new(|cx| InputState::new(window, cx).placeholder("123456"));
         let disable_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Password or 6-digit code")
+                .placeholder(tr(lang, "ui.cfg.2fa_disable_placeholder"))
                 .masked(true)
         });
         Self {
@@ -76,11 +79,7 @@ fn build_qr_render_image(width: usize, modules: &[bool]) -> Option<Arc<RenderIma
 impl DoClipApp {
     pub fn begin_totp_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.session.username.trim().is_empty() {
-            self.toast_error(
-                "Sign in with an existing account before configuring 2FA.",
-                window,
-                cx,
-            );
+            self.toast_error(tr(self.lang, "ui.msg.totp_sign_in"), window, cx);
             return;
         }
         match auth::build_totp_setup(&self.session.username) {
@@ -125,11 +124,11 @@ impl DoClipApp {
                     .code_input
                     .update(cx, |s, cx| s.set_value("", window, cx));
                 self.reload_snapshot();
-                self.toast_success("2FA (Google Authenticator) enabled.", window, cx);
+                self.toast_success(tr(self.lang, "ui.msg.totp_on"), window, cx);
                 cx.notify();
             }
-            Err(err) => {
-                self.toast_error(err, window, cx);
+            Err(_) => {
+                self.toast_error(tr(self.lang, "auth.2fa_invalid"), window, cx);
             }
         }
     }
@@ -146,257 +145,187 @@ impl DoClipApp {
                     .disable_input
                     .update(cx, |s, cx| s.set_value("", window, cx));
                 self.reload_snapshot();
-                self.toast_success("2FA disabled.", window, cx);
+                self.toast_success(tr(self.lang, "ui.msg.totp_off"), window, cx);
                 cx.notify();
             }
-            Err(err) => {
-                self.toast_error(err, window, cx);
+            Err(_) => {
+                self.toast_error(tr(self.lang, "cfg.2fa_disable_hint"), window, cx);
             }
         }
     }
 }
 
-pub fn render_two_factor_card(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
-    let ui = app.ui();
-    let theme = cx.theme();
-    let dark = app.dark;
+/// The row of the account section, with the setup opening under it.
+pub(crate) fn render_two_factor_row(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
-    let compact = app.display_profile.is_compact();
-    let card_bg = theme.secondary;
-    let subtle_bg = theme.background;
-    let border = theme.border;
-    let muted = theme.muted_foreground;
-    let accent = highlight(app.accent, dark).color;
     let enabled = app.totp_ui.enabled;
     let pending = app.totp_ui.pending_setup.clone();
-    let qr_image = app.totp_ui.qr_image.clone();
 
-    v_flex()
-        .when(compact, |c| c.p_4().gap_3())
-        .when(!compact, |c| c.p_5().gap_3p5())
-        .rounded_md()
-        .bg(card_bg)
-        .border_1()
-        .border_color(if enabled || pending.is_some() {
-            accent
-        } else {
-            border
-        })
-        .child(
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    v_flex()
-                        .gap_0p5()
-                        .min_w_0()
-                        .flex_1()
-                        .child(
-                            div()
-                                .text_base()
-                                .font_semibold()
-                                .child(tr(lang, "cfg.2fa_title")),
-                        )
-                        .child(div().text_xs().text_color(muted).child(format!(
-                            "@{} · {}",
-                            app.session.username,
-                            tr(lang, "cfg.2fa_desc")
-                        ))),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .px_2p5()
-                                .py_1()
-                                .rounded_full()
-                                .bg(if enabled { ui.ok_soft } else { ui.raised })
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(if enabled { ui.ok } else { ui.muted })
-                                .child(if enabled {
-                                    tr(lang, "cfg.2fa_enabled")
-                                } else {
-                                    tr(lang, "cfg.2fa_disabled")
-                                }),
-                        )
-                        .when(!enabled && pending.is_none(), |row| {
-                            row.child(
-                                Button::new("cfg-2fa-setup")
-                                    .primary()
-                                    .small()
-                                    .label(tr(lang, "cfg.2fa_setup_btn"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.begin_totp_setup(window, cx);
-                                    })),
-                            )
-                        }),
-                ),
+    let turn_on = (!enabled && pending.is_none()).then(|| {
+        look.button(
+            "cfg-2fa-setup",
+            ButtonKind::Secondary,
+            None,
+            tr(lang, "ui.cfg.2fa_enable"),
         )
-        .when_some(pending, |card, setup| {
-            let key_copy = setup.secret_base32.clone();
-            let qr_side = if compact { 148.0 } else { 172.0 };
-            card.child(
-                h_flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_4()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(border)
-                    .when_some(qr_image, |row, qr| {
-                        row.child(
-                            div()
-                                .p_1p5()
-                                .rounded_md()
-                                .bg(gpui_kit::white())
-                                .border_1()
-                                .border_color(border)
-                                .child(
-                                    img(ImageSource::Render(qr))
-                                        .size(px(qr_side))
-                                        .object_fit(ObjectFit::Contain),
-                                ),
-                        )
-                    })
+        .on_click(cx.listener(|this, _, window, cx| this.begin_totp_setup(window, cx)))
+    });
+    let hint = tr(
+        lang,
+        if enabled {
+            "ui.cfg.on_2fa_hint"
+        } else {
+            "ui.cfg.off_2fa_hint"
+        },
+    );
+    let head = h_flex()
+        .w_full()
+        .justify_between()
+        .gap(look.px(16.0))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    look.text(text::BODY, look.ui.text, tr(lang, "ui.cfg.2fa_title"))
+                        .font_semibold(),
+                )
+                .child(look.text(text::SUPPORT, look.ui.muted, hint)),
+        )
+        .children(turn_on);
+
+    let setup = pending.map(|setup| {
+        let key = setup.secret_base32.clone();
+        let qr = app.totp_ui.qr_image.clone().map(|qr| {
+            div()
+                .p(look.px(6.0))
+                .rounded(look.px(6.0))
+                .bg(gpui_kit::white())
+                .child(
+                    img(ImageSource::Render(qr))
+                        .size(look.px(172.0))
+                        .object_fit(ObjectFit::Contain),
+                )
+        });
+        h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_start()
+            .gap(look.px(16.0))
+            .children(qr)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(look.px(260.0))
+                    .gap(look.px(12.0))
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w(px(260.))
-                            .gap_2p5()
-                            .child(
-                                v_flex()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(muted)
-                                            .child(tr(lang, "cfg.2fa_manual_key")),
+                        look.field(
+                            tr(lang, "cfg.2fa_manual_key"),
+                            h_flex()
+                                .gap(look.px(8.0))
+                                .child(
+                                    look.text(
+                                        text::SUPPORT,
+                                        look.ui.text,
+                                        setup.formatted_secret.clone(),
                                     )
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .px_3()
-                                                    .py_1p5()
-                                                    .rounded_sm()
-                                                    .bg(subtle_bg)
-                                                    .border_1()
-                                                    .border_color(border)
-                                                    .text_xs()
-                                                    .font_bold()
-                                                    .child(setup.formatted_secret.clone()),
-                                            )
-                                            .child(
-                                                Button::new("cfg-2fa-copy-key")
-                                                    .outline()
-                                                    .small()
-                                                    .icon(IconName::Copy)
-                                                    .label("Copy")
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            cx.write_to_clipboard(
-                                                                ClipboardItem::new_string(
-                                                                    key_copy.clone(),
-                                                                ),
-                                                            );
-                                                            this.toast_success(
-                                                                "2FA setup key copied.",
-                                                                window,
-                                                                cx,
-                                                            );
-                                                        },
-                                                    )),
-                                            ),
-                                    ),
+                                    .flex_1()
+                                    .font_semibold(),
+                                )
+                                .child(
+                                    look.icon_button(
+                                        "cfg-2fa-copy-key",
+                                        tr(lang, "ui.cfg.copy_key"),
+                                        LucideIcon::Copy,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                key.clone(),
+                                            ));
+                                            this.toast_success(
+                                                tr(this.lang, "ui.msg.key_copied"),
+                                                window,
+                                                cx,
+                                            );
+                                        },
+                                    )),
+                                ),
+                            None,
+                        ),
+                    )
+                    .child(look.field(
+                        tr(lang, "auth.2fa_code_label"),
+                        look.input(&app.totp_ui.code_input, None),
+                        None,
+                    ))
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(look.px(8.0))
+                            .child(
+                                look.button(
+                                    "cfg-2fa-confirm",
+                                    ButtonKind::Primary,
+                                    None,
+                                    tr(lang, "cfg.2fa_confirm_btn"),
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.confirm_totp_setup(window, cx);
+                                    },
+                                )),
                             )
                             .child(
-                                v_flex()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(muted)
-                                            .child(tr(lang, "auth.2fa_code_label")),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                div().w(px(160.)).child(
-                                                    Input::new(&app.totp_ui.code_input)
-                                                        .id("cfg-2fa-code"),
-                                                ),
-                                            )
-                                            .child(
-                                                Button::new("cfg-2fa-confirm")
-                                                    .primary()
-                                                    .small()
-                                                    .label(tr(lang, "cfg.2fa_confirm_btn"))
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.confirm_totp_setup(window, cx);
-                                                        },
-                                                    )),
-                                            )
-                                            .child(
-                                                Button::new("cfg-2fa-cancel")
-                                                    .outline()
-                                                    .small()
-                                                    .label(tr(lang, "btn.cancel"))
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.cancel_totp_setup(window, cx);
-                                                        },
-                                                    )),
-                                            ),
-                                    ),
+                                look.button(
+                                    "cfg-2fa-cancel",
+                                    ButtonKind::Quiet,
+                                    None,
+                                    tr(lang, "btn.cancel"),
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.cancel_totp_setup(window, cx);
+                                    },
+                                )),
                             ),
                     ),
             )
-        })
-        .when(enabled, |card| {
-            card.child(
+    });
+
+    let turn_off = enabled.then(|| {
+        v_flex()
+            .w_full()
+            .gap(look.px(6.0))
+            .child(
                 h_flex()
                     .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(
-                        div().w(px(240.)).child(
-                            Input::new(&app.totp_ui.disable_input)
-                                .id("cfg-2fa-disable-input")
-                                .mask_toggle(),
-                        ),
-                    )
-                    .child(
-                        Button::new("cfg-2fa-disable")
-                            .outline()
-                            .small()
-                            .label(tr(lang, "cfg.2fa_disable_btn"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.disable_totp(window, cx);
-                            })),
-                    )
+                    .gap(look.px(8.0))
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(tr(lang, "cfg.2fa_disable_hint")),
+                            .w(look.px(300.0))
+                            .child(look.input(&app.totp_ui.disable_input, None).mask_toggle()),
+                    )
+                    .child(
+                        look.button(
+                            "cfg-2fa-disable",
+                            ButtonKind::Secondary,
+                            None,
+                            tr(lang, "ui.cfg.2fa_disable"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.disable_totp(window, cx);
+                        })),
                     ),
             )
-        })
+            .child(look.text(text::LABEL, look.ui.dim, tr(lang, "cfg.2fa_disable_hint")))
+    });
+
+    v_flex()
+        .w_full()
+        .gap(look.px(12.0))
+        .child(head)
+        .children(setup)
+        .children(turn_off)
 }

@@ -172,7 +172,7 @@ impl DoClipApp {
             return;
         };
         if !Path::new(&next.file_path).is_file() {
-            self.toast_warning("Media file no longer exists on disk.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.file_gone"), window, cx);
             return;
         }
         if let Some(mini) = &mut self.mini {

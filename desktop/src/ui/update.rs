@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL;
-use crate::i18n::tr;
+use crate::i18n::{Lang, tr};
 use crate::services::self_update::{self, IN_APP_UPDATE_SUPPORTED, StagedUpdate};
 use crate::services::updater::{self, UpdateCheckResult};
 use crate::telemetry;
@@ -77,8 +77,9 @@ fn progress_label(received: u64, total: u64, collapsed: bool) -> String {
     )
 }
 
-fn download_latest(progress: &Progress) -> Result<StagedUpdate, String> {
-    let exe = std::env::current_exe().map_err(|err| format!("Cannot locate the app: {err}"))?;
+fn download_latest(progress: &Progress, lang: Lang) -> Result<StagedUpdate, String> {
+    let exe = std::env::current_exe()
+        .map_err(|err| tr(lang, "ui.msg.no_app_path").replace("{error}", &err.to_string()))?;
     let body = updater::fetch_github_latest_release_json()?;
     let kind = self_update::detect_install_kind(&exe);
     let plan = self_update::plan_update(&body, crate::VERSION, kind)?;
@@ -195,11 +196,9 @@ impl DoClipApp {
             })
             .unwrap_or_else(|| GITHUB_LATEST_RELEASE_PAGE_URL.to_string());
         match updater::open_release_upgrade_url(&url) {
-            Ok(()) => self.toast_success(
-                "Opening GitHub Releases to download the latest DoClip version...",
-                window,
-                cx,
-            ),
+            Ok(()) => {
+                self.toast_success(tr(self.lang, "ui.msg.opening_releases"), window, cx);
+            }
             Err(err) => self.toast_error(err, window, cx),
         }
     }
@@ -211,8 +210,9 @@ impl DoClipApp {
         let (sender, receiver) = mpsc::channel();
         // A dedicated thread: the transfer blocks for minutes. If this view is gone by the time
         // it ends, the unsent update is dropped, which deletes the download.
+        let lang = self.lang;
         std::thread::spawn(move || {
-            let _ = sender.send(download_latest(&progress));
+            let _ = sender.send(download_latest(&progress, lang));
         });
         self.update_ui.download_task = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -227,7 +227,9 @@ impl DoClipApp {
                         }
                         continue;
                     }
-                    Err(TryRecvError::Disconnected) => Err("The download stopped.".into()),
+                    Err(TryRecvError::Disconnected) => {
+                        Err(tr(lang, "ui.msg.download_stopped").into())
+                    }
                 };
                 let _ = this.update_in(cx, |app, window, cx| {
                     match telemetry::watch("update", result) {

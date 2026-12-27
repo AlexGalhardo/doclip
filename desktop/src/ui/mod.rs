@@ -49,7 +49,7 @@ use crate::services::video_player::{LiveVideoStream, VideoQuality};
 use crate::telemetry;
 use crate::ui::common::{PageId, Ui, apply_theme_and_zoom, size_label};
 use crate::ui::components::Look;
-use crate::ui::configuracoes::render_configuracoes_page;
+use crate::ui::configuracoes::{SettingsUi, render_configuracoes_page};
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{
     CropFormat, EditVideoUiState, TrimDragMode, VisualCropBox, preset_crop, render_edit_video_page,
@@ -59,11 +59,11 @@ use crate::ui::history::render_history_page;
 use crate::ui::library::{
     FormatFilter, LibraryUiState, render_library_header, render_library_page,
 };
-use crate::ui::mcp::render_mcp_page;
+use crate::ui::mcp::{AssistantUi, render_mcp_page};
 use crate::ui::mini_player::{
     drop_live_frame, render_audio_bar, render_video_window, video_window_size,
 };
-use crate::ui::modals::{ActiveModal, ManageTab, ModalInputs, render_active_modal};
+use crate::ui::modals::{ActiveModal, ModalInputs, render_active_modal};
 use crate::ui::player_controls::{PlayerSliders, PlayerTarget};
 use crate::ui::preview::{LocalPreview, PreviewState, render_video_fullscreen};
 use crate::ui::sidebar::render_sidebar;
@@ -99,7 +99,7 @@ pub struct DoClipApp {
     pub fullscreen: bool,
     pub auto_upgrade: bool,
     pub auto_logout_mins: u32,
-    pub auto_logout_dropdown_open: bool,
+    pub settings_ui: SettingsUi,
     pub last_activity_at: Instant,
     /// Session-only safety toggle (always starts `false`, matching Patrimonio).
     pub session_delete_enabled: bool,
@@ -133,11 +133,11 @@ pub struct DoClipApp {
     pub history_selected: Option<i64>,
     pub filmstrip: Filmstrip,
     pub mcp_server: Option<McpHttpServer>,
+    pub assistant_ui: AssistantUi,
     pub report_ui: ReportUiState,
     pub totp_ui: two_factor::TotpUiState,
 
     _cat_input_sub: Subscription,
-    _manage_cat_input_sub: Subscription,
     _video_pump_task: Option<Task<()>>,
     _audio_pump_task: Option<Task<()>>,
     _download_poll_task: Option<Task<()>>,
@@ -235,51 +235,9 @@ impl DoClipApp {
             },
         );
 
-        let manage_cat_input_sub = cx.subscribe_in(
-            &modal_inputs.manage_category_name_input,
-            window,
-            |this, input, event, window, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let cur = input.read(cx).value().to_string();
-                    let filtered: String =
-                        cur.chars()
-                            .filter_map(|ch| {
-                                if ch.is_ascii_alphanumeric() || ch == ' ' {
-                                    Some(ch.to_ascii_uppercase())
-                                } else {
-                                    match ch {
-                                        'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã'
-                                        | 'Ä' => Some('A'),
-                                        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => {
-                                            Some('E')
-                                        }
-                                        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => {
-                                            Some('I')
-                                        }
-                                        'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ'
-                                        | 'Ö' => Some('O'),
-                                        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => {
-                                            Some('U')
-                                        }
-                                        'ç' | 'Ç' => Some('C'),
-                                        'ñ' | 'Ñ' => Some('N'),
-                                        _ => None,
-                                    }
-                                }
-                            })
-                            .take(48)
-                            .collect();
-                    if filtered != cur {
-                        input.update(cx, |state, cx| state.set_value(filtered, window, cx));
-                    }
-                    let _ = this;
-                    cx.notify();
-                }
-            },
-        );
-
         let totp_ui = two_factor::TotpUiState::new(
             backend.is_totp_enabled(&session.username).unwrap_or(false),
+            lang,
             window,
             cx,
         );
@@ -300,7 +258,7 @@ impl DoClipApp {
             fullscreen,
             auto_upgrade,
             auto_logout_mins,
-            auto_logout_dropdown_open: false,
+            settings_ui: SettingsUi::new(),
             last_activity_at: Instant::now(),
             session_delete_enabled: false,
             update_check: None,
@@ -330,10 +288,10 @@ impl DoClipApp {
             history_selected: None,
             filmstrip: Filmstrip::default(),
             mcp_server: None,
+            assistant_ui: AssistantUi::default(),
             report_ui,
             totp_ui,
             _cat_input_sub: cat_input_sub,
-            _manage_cat_input_sub: manage_cat_input_sub,
             _video_pump_task: None,
             _audio_pump_task: None,
             _download_poll_task: None,
@@ -486,6 +444,10 @@ impl DoClipApp {
             (&self.library_ui.link_input, "ui.link.hint"),
             (&self.download_ui.url_input, "ui.link.hint"),
             (&self.report_ui.token_input, "report.token_placeholder"),
+            (
+                &self.totp_ui.disable_input,
+                "ui.cfg.2fa_disable_placeholder",
+            ),
         ] {
             input.update(cx, |state, cx| {
                 state.set_placeholder(tr(lang, key), window, cx);
@@ -566,71 +528,7 @@ impl DoClipApp {
         self.modal_inputs
             .category_name_input
             .update(cx, |s, cx| s.set_value("", window, cx));
-        self.active_modal = Some(ActiveModal::CategoryForm);
-        cx.notify();
-    }
-
-    pub fn open_manage_library_modal(
-        &mut self,
-        tab: ManageTab,
-        preselect_vault: Option<i64>,
-        preselect_category: Option<i64>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let selected_vault_id =
-            preselect_vault.or_else(|| self.snapshot.vaults.first().map(|v| v.id));
-        let target_vault_id = selected_vault_id.and_then(|sv| {
-            self.snapshot
-                .vaults
-                .iter()
-                .find(|v| v.id != sv)
-                .map(|v| v.id)
-        });
-        if let Some(vault) =
-            selected_vault_id.and_then(|vid| self.snapshot.vaults.iter().find(|v| v.id == vid))
-        {
-            let leaf = vault
-                .name
-                .rsplit('/')
-                .next()
-                .unwrap_or(&vault.name)
-                .to_string();
-            let desc = vault.description.clone();
-            self.modal_inputs
-                .manage_vault_name_input
-                .update(cx, |s, cx| s.set_value(leaf, window, cx));
-            self.modal_inputs
-                .manage_vault_desc_input
-                .update(cx, |s, cx| s.set_value(desc, window, cx));
-        }
-
-        let selected_category_id =
-            preselect_category.or_else(|| self.snapshot.categories.first().map(|c| c.id));
-        let target_category_id = selected_category_id.and_then(|sc| {
-            self.snapshot
-                .categories
-                .iter()
-                .find(|c| c.id != sc)
-                .map(|c| c.id)
-        });
-        if let Some(cat) = selected_category_id
-            .and_then(|cid| self.snapshot.categories.iter().find(|c| c.id == cid))
-        {
-            let cname = cat.name.clone();
-            self.modal_inputs
-                .manage_category_name_input
-                .update(cx, |s, cx| s.set_value(cname, window, cx));
-        }
-
-        self.active_modal = Some(ActiveModal::ManageLibrary {
-            tab,
-            selected_vault_id,
-            target_vault_id,
-            also_delete_disk: false,
-            selected_category_id,
-            target_category_id,
-        });
+        self.active_modal = Some(ActiveModal::NewCategory);
         cx.notify();
     }
 
@@ -789,7 +687,6 @@ impl DoClipApp {
     pub fn set_auto_logout_mins(&mut self, mins: u32, window: &mut Window, cx: &mut Context<Self>) {
         let normalized = normalize_auto_logout_mins(mins);
         self.auto_logout_mins = normalized;
-        self.auto_logout_dropdown_open = false;
         self.last_activity_at = Instant::now();
         self.persist_prefs();
         let label = match normalized {
@@ -995,14 +892,13 @@ impl DoClipApp {
     }
 
     pub fn open_create_vault_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.modal_inputs
-            .vault_name_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
-        self.modal_inputs
-            .vault_desc_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
-        self.active_modal = Some(ActiveModal::VaultForm {
-            editing_vault_id: None,
+        for input in [
+            &self.modal_inputs.vault_name_input,
+            &self.modal_inputs.vault_desc_input,
+        ] {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.active_modal = Some(ActiveModal::NewPlaylist {
             parent_vault_id: None,
         });
         cx.notify();
@@ -1014,15 +910,22 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Only the last part is renamed; a playlist stays inside its parent.
+        let leaf = vault
+            .name
+            .rsplit('/')
+            .next()
+            .unwrap_or(&vault.name)
+            .to_string();
         self.modal_inputs
             .vault_name_input
-            .update(cx, |s, cx| s.set_value(vault.name, window, cx));
+            .update(cx, |s, cx| s.set_value(leaf, window, cx));
         self.modal_inputs
             .vault_desc_input
             .update(cx, |s, cx| s.set_value(vault.description, window, cx));
-        self.active_modal = Some(ActiveModal::VaultForm {
-            editing_vault_id: Some(vault.id),
-            parent_vault_id: None,
+        self.active_modal = Some(ActiveModal::EditPlaylist {
+            vault_id: vault.id,
+            move_to: None,
         });
         cx.notify();
     }
@@ -2439,7 +2342,11 @@ impl Render for DoClipApp {
         // These screens fit the window and scroll their own lists.
         let fills = matches!(
             active_page,
-            PageId::Download | PageId::EditVideo | PageId::Split60
+            PageId::Download
+                | PageId::EditVideo
+                | PageId::Split60
+                | PageId::History
+                | PageId::Configuracoes
         );
         let in_library = active_page == PageId::Library;
         let library_header = in_library.then(|| render_library_header(self, cx));
@@ -2528,6 +2435,10 @@ impl Render for DoClipApp {
                                         .child(match active_page {
                                             PageId::Download => render_download_page(self, cx),
                                             PageId::EditVideo => render_edit_video_page(self, cx),
+                                            PageId::History => render_history_page(self, cx),
+                                            PageId::Configuracoes => {
+                                                render_configuracoes_page(self, cx)
+                                            }
                                             _ => render_split60_page(self, cx),
                                         }),
                                 )
@@ -2549,16 +2460,8 @@ impl Render for DoClipApp {
                                                     page.pb(px(video_window_size(self).1 + 96.0))
                                                 })
                                                 .child(match active_page {
-                                                    PageId::History => {
-                                                        render_history_page(self, cx)
-                                                            .into_any_element()
-                                                    }
                                                     PageId::Mcp => {
                                                         render_mcp_page(self, cx).into_any_element()
-                                                    }
-                                                    PageId::Configuracoes => {
-                                                        render_configuracoes_page(self, cx)
-                                                            .into_any_element()
                                                     }
                                                     // Drawn outside the scrolling page.
                                                     _ => div().into_any_element(),

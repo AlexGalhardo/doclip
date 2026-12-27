@@ -7,24 +7,54 @@ const LOGO_SVG: &[u8] = include_bytes!("../../assets/logo.svg");
 pub const LOGO_ASSET_PATH: &str = "assets/logo.png";
 pub const LOGO_SVG_PATH: &str = "assets/logo.svg";
 
+/// The film stills of the sign-in screen (Blender Foundation, CC BY), also used by the web version.
+const STILLS: [(&str, &[u8]); 5] = [
+    (
+        "assets/stills/agent.webp",
+        include_bytes!("../../assets/stills/agent.webp"),
+    ),
+    (
+        "assets/stills/bunny.webp",
+        include_bytes!("../../assets/stills/bunny.webp"),
+    ),
+    (
+        "assets/stills/llama.webp",
+        include_bytes!("../../assets/stills/llama.webp"),
+    ),
+    (
+        "assets/stills/sintel.webp",
+        include_bytes!("../../assets/stills/sintel.webp"),
+    ),
+    (
+        "assets/stills/spring.webp",
+        include_bytes!("../../assets/stills/spring.webp"),
+    ),
+];
+
 // Lucide icons outside the default bundle of GPUI Kit. One that is missing here is drawn as an empty
 // box, so add the name of every new icon the test below complains about.
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
         AudioLines,
+        Bug,
+        Circle,
+        CircleDot,
         Download,
+        FileArchive,
         Film,
         Image,
         LayoutGrid,
         Library,
         Link,
+        Lock,
         LogOut,
         Music,
         Pencil,
         RotateCcw,
         RotateCcwClock,
         Scissors,
+        ShieldCheck,
         SkipBack,
         SkipForward,
         Tag,
@@ -48,6 +78,9 @@ impl AssetSource for AppAssets {
         }
         if path == LOGO_SVG_PATH {
             return Ok(Some(Cow::Borrowed(LOGO_SVG)));
+        }
+        if let Some((_, bytes)) = STILLS.iter().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
         }
         if let Some(icon) = ExtraIcons.load(path)? {
             return Ok(Some(icon));

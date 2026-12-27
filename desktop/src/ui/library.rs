@@ -23,7 +23,7 @@ use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::ui::DoClipApp;
 use crate::ui::common::{PageId, category_title, parse_hex_color, short_size_label, size_label};
 use crate::ui::components::{ButtonKind, Look};
-use crate::ui::modals::{ActiveModal, ManageTab};
+use crate::ui::modals::ActiveModal;
 use crate::ui::preview::{Stepping, render_player};
 
 /// Width of each column of the clip list, in design units.
@@ -682,14 +682,6 @@ fn library_menu(
             view,
             |this: &mut DoClipApp, window, cx| this.open_create_category_modal(window, cx),
         ))
-        .item(look.menu_item(
-            tr(lang, "ui.lib.manage"),
-            LucideIcon::Settings2,
-            view,
-            move |this: &mut DoClipApp, window, cx| {
-                this.open_manage_library_modal(ManageTab::Playlists, vault, None, window, cx);
-            },
-        ))
         .separator()
         .item(look.menu_item(
             tr(lang, "ui.lib.compress"),
@@ -739,7 +731,7 @@ fn side_heading(look: Look, title: &'static str, add: Button) -> Div {
 }
 
 /// Keeps a press on a button inside a row from choosing the row.
-fn inside_row() -> Div {
+pub(crate) fn inside_row() -> Div {
     div()
         .flex_shrink_0()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1077,30 +1069,13 @@ fn playlist_menu(
                     .to_string();
                 this.copy_text(full, "ui.clip.path_copied", window, cx);
             },
-        ))
-        .item(look.menu_item(
-            tr(lang, "ui.lib.move_or_delete"),
-            LucideIcon::ArrowRight,
-            view,
-            move |this: &mut DoClipApp, window, cx| {
-                this.open_manage_library_modal(ManageTab::Playlists, Some(id), None, window, cx);
-            },
         ));
     if can_delete {
-        let doomed = vault.clone();
         menu = menu.separator().item(look.danger_item(
             tr(lang, "ui.lib.delete_playlist"),
             LucideIcon::Trash,
             view,
-            move |this: &mut DoClipApp, _, cx| {
-                this.active_modal = Some(ActiveModal::ConfirmDeleteVault {
-                    vault_id: doomed.id,
-                    name: doomed.name.clone(),
-                    folder_path: doomed.folder_path.clone(),
-                    also_delete_disk: false,
-                });
-                cx.notify();
-            },
+            move |this: &mut DoClipApp, _, cx| this.ask_to_delete_playlist(id, cx),
         ));
     }
     menu
@@ -1153,18 +1128,12 @@ fn render_category(
                 look.icon_button(
                     ElementId::from(SharedString::from(format!("lib-cat-manage-{id}"))),
                     tr(lang, "ui.lib.manage_category"),
-                    LucideIcon::Settings2,
+                    LucideIcon::Pencil,
                 )
                 .h(look.px(32.0))
                 .w(look.px(32.0))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_manage_library_modal(
-                        ManageTab::Categories,
-                        None,
-                        Some(id),
-                        window,
-                        cx,
-                    );
+                    this.open_edit_category(id, window, cx);
                 })),
             ),
         )
@@ -1626,7 +1595,7 @@ fn render_clip_row(
         .into_any_element()
 }
 
-fn clip_menu(
+pub(crate) fn clip_menu(
     menu: PopupMenu,
     look: Look,
     view: &Entity<DoClipApp>,
@@ -1751,7 +1720,11 @@ fn detail_row(look: Look, label: &'static str, value: String, action: Option<Any
         .children(action)
 }
 
-fn render_clip_panel(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipApp>) -> Div {
+pub(crate) fn render_clip_panel(
+    app: &DoClipApp,
+    listed: &[usize],
+    cx: &mut Context<DoClipApp>,
+) -> Div {
     let look = app.look();
     let lang = app.lang;
     let ui = look.ui;

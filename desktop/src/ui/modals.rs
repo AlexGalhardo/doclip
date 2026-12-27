@@ -1,46 +1,41 @@
-use std::path::PathBuf;
+//! The dialogs: new and edit playlist, new and edit category, rename a clip and the confirmations.
 
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use std::path::{Path, PathBuf};
+
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::menu::DropdownMenu as _;
+use gpui_kit::component::{Disableable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::domain::{
-    MAX_CATEGORIES, PLAYLIST_COVER_RECOMMENDATION, format_bytes, sanitize_category_name,
-    sanitize_vault_folder_name, vault_depth, vault_folder_to_category_name,
+    MAX_CATEGORIES, sanitize_category_name, sanitize_vault_folder_name, validate_asset_name,
+    vault_depth,
 };
-use crate::i18n::tr;
+use crate::i18n::{Lang, tr};
 use crate::store::VaultDeleteMode;
 use crate::ui::DoClipApp;
-use crate::ui::common::{Highlight, highlight, labeled_field, parse_hex_color};
+use crate::ui::common::category_title;
+use crate::ui::components::{ButtonKind, Look, Tone};
 use crate::ui::library::{clear_playlist_cover, pick_and_import_playlist_cover};
 
-/// Active tab inside the Manage Playlists & Categories modal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ManageTab {
-    Playlists,
-    Categories,
-}
-
-/// Active modal dialog state for creation, editing/renaming, bulk moving, and deletion confirmation.
+/// The open dialog and what was chosen in it.
 #[derive(Clone)]
 pub enum ActiveModal {
-    VaultForm {
-        editing_vault_id: Option<i64>,
+    NewPlaylist {
         parent_vault_id: Option<i64>,
     },
-    CategoryForm,
-    ManageLibrary {
-        tab: ManageTab,
-        selected_vault_id: Option<i64>,
-        target_vault_id: Option<i64>,
-        also_delete_disk: bool,
-        selected_category_id: Option<i64>,
-        target_category_id: Option<i64>,
+    EditPlaylist {
+        vault_id: i64,
+        move_to: Option<i64>,
+    },
+    NewCategory,
+    EditCategory {
+        category_id: i64,
+        move_to: Option<i64>,
     },
     AssetEdit {
         asset_id: i64,
@@ -54,9 +49,14 @@ pub enum ActiveModal {
     },
     ConfirmDeleteVault {
         vault_id: i64,
-        name: String,
-        folder_path: String,
+        /// The playlist the clips go to first. `None` removes them with the playlist.
+        move_to: Option<i64>,
         also_delete_disk: bool,
+    },
+    ConfirmDeleteCategory {
+        category_id: i64,
+        /// The category the clips go to. `None` leaves them without one.
+        move_to: Option<i64>,
     },
 }
 
@@ -65,1725 +65,1253 @@ pub struct ModalInputs {
     pub vault_name_input: Entity<InputState>,
     pub vault_desc_input: Entity<InputState>,
     pub category_name_input: Entity<InputState>,
-    pub manage_vault_name_input: Entity<InputState>,
-    pub manage_vault_desc_input: Entity<InputState>,
-    pub manage_category_name_input: Entity<InputState>,
 }
 
 impl ModalInputs {
     pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
-        let asset_name_input = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Unified asset name (4–128 chars)"));
-        let vault_name_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. gta6 or memes_whatsapp"));
-        let vault_desc_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Short description"));
-        let category_name_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("E.G. MEMES 2026"));
-        let manage_vault_name_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Playlist name (snake_case)"));
-        let manage_vault_desc_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Optional playlist description"));
-        let manage_category_name_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("UPPERCASE CATEGORY NAME"));
+        let mut input = || cx.new(|cx| InputState::new(window, cx));
         Self {
-            asset_name_input,
-            vault_name_input,
-            vault_desc_input,
-            category_name_input,
-            manage_vault_name_input,
-            manage_vault_desc_input,
-            manage_category_name_input,
+            asset_name_input: input(),
+            vault_name_input: input(),
+            vault_desc_input: input(),
+            category_name_input: input(),
         }
     }
+}
+
+/// What a refused change means, in the language of the screen. Other errors are shown as they come.
+fn local_error(lang: Lang, error: &str) -> String {
+    let key = if error.contains("already exists") {
+        "ui.dlg.exists"
+    } else if error.contains("Close any") {
+        "ui.dlg.file_in_use"
+    } else {
+        return error.to_string();
+    };
+    tr(lang, key).to_string()
+}
+
+impl DoClipApp {
+    fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        self.active_modal = None;
+        cx.notify();
+    }
+
+    /// Shows the result of a change made from a dialog; a change that worked closes it.
+    fn finish_dialog(
+        &mut self,
+        result: Result<String, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(done) => {
+                self.active_modal = None;
+                self.reload_snapshot();
+                self.toast_success(done, window, cx);
+            }
+            Err(err) => self.toast_error(local_error(self.lang, &err), window, cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn open_edit_category(
+        &mut self,
+        category_id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(category) = self
+            .snapshot
+            .categories
+            .iter()
+            .find(|c| c.id == category_id)
+        else {
+            return;
+        };
+        let name = category.name.clone();
+        self.modal_inputs
+            .category_name_input
+            .update(cx, |s, cx| s.set_value(name, window, cx));
+        self.active_modal = Some(ActiveModal::EditCategory {
+            category_id,
+            move_to: None,
+        });
+        cx.notify();
+    }
+
+    /// Asks what to do with the clips before deleting a playlist; keeping them is offered first.
+    pub(crate) fn ask_to_delete_playlist(&mut self, vault_id: i64, cx: &mut Context<Self>) {
+        let move_to = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id != vault_id)
+            .map(|v| v.id);
+        self.active_modal = Some(ActiveModal::ConfirmDeleteVault {
+            vault_id,
+            move_to,
+            also_delete_disk: false,
+        });
+        cx.notify();
+    }
+
+    fn move_playlist_clips(
+        &mut self,
+        vault_id: i64,
+        target: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.halt_session_if(|a| a.vault_id == vault_id, cx);
+        let moved = self
+            .backend
+            .move_all_assets_between_vaults(vault_id, target)
+            .map(|n| tr(self.lang, "ui.msg.moved").replace("{n}", &n.to_string()));
+        self.finish_dialog(moved, window, cx);
+    }
+
+    fn save_playlist(&mut self, vault_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.modal_inputs.vault_name_input.read(cx).value();
+        let description = self.modal_inputs.vault_desc_input.read(cx).value();
+        self.halt_session_if(|a| a.vault_id == vault_id, cx);
+        let saved = self
+            .backend
+            .update_vault(vault_id, &name, None, &description)
+            .map(|()| tr(self.lang, "ui.msg.playlist_saved").to_string());
+        self.finish_dialog(saved, window, cx);
+    }
+
+    fn create_playlist(
+        &mut self,
+        parent: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self.modal_inputs.vault_name_input.read(cx).value();
+        let description = self.modal_inputs.vault_desc_input.read(cx).value();
+        let Ok(leaf) = sanitize_vault_folder_name(&name) else {
+            self.toast_warning(tr(self.lang, "ui.dlg.name_needed"), window, cx);
+            return;
+        };
+        let created = self
+            .backend
+            .create_vault_in_parent(&name, parent, &description)
+            .map(|_| tr(self.lang, "ui.msg.playlist_created").replace("{name}", &leaf));
+        self.finish_dialog(created, window, cx);
+    }
+
+    fn create_new_category(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.modal_inputs.category_name_input.read(cx).value();
+        if sanitize_category_name(&raw).is_err() {
+            self.toast_warning(tr(self.lang, "ui.dlg.category_needed"), window, cx);
+            return;
+        }
+        let created = self.backend.create_category(&raw).map(|category| {
+            tr(self.lang, "ui.msg.category_created")
+                .replace("{name}", &category_title(&category.name))
+        });
+        self.finish_dialog(created, window, cx);
+    }
+
+    fn save_category(&mut self, category_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.modal_inputs.category_name_input.read(cx).value();
+        if sanitize_category_name(&raw).is_err() {
+            self.toast_warning(tr(self.lang, "ui.dlg.category_needed"), window, cx);
+            return;
+        }
+        let saved = self
+            .backend
+            .update_category(category_id, &raw)
+            .map(|category| {
+                tr(self.lang, "ui.msg.category_saved")
+                    .replace("{name}", &category_title(&category.name))
+            });
+        self.finish_dialog(saved, window, cx);
+    }
+
+    fn move_category_clips(
+        &mut self,
+        category_id: i64,
+        target: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let moved = self
+            .backend
+            .move_all_assets_between_categories(category_id, Some(target))
+            .map(|n| tr(self.lang, "ui.msg.moved").replace("{n}", &n.to_string()));
+        self.finish_dialog(moved, window, cx);
+    }
+
+    fn save_clip(&mut self, asset_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ActiveModal::AssetEdit {
+            selected_category_id,
+            selected_vault_id,
+            ..
+        }) = self.active_modal
+        else {
+            return;
+        };
+        let name = self.modal_inputs.asset_name_input.read(cx).value();
+        if validate_asset_name(&name).is_err() {
+            self.toast_warning(tr(self.lang, "ui.form.name_hint"), window, cx);
+            return;
+        }
+        self.halt_session_if(|a| a.id == asset_id, cx);
+        let saved = self
+            .backend
+            .edit_asset_full(
+                asset_id,
+                &name,
+                Some(&name),
+                selected_category_id,
+                Some(selected_vault_id),
+            )
+            .map(|()| tr(self.lang, "ui.msg.clip_saved").to_string());
+        self.finish_dialog(saved, window, cx);
+    }
+
+    fn delete_clip(&mut self, asset_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.halt_session_if(|a| a.id == asset_id, cx);
+        match self.backend.delete_asset(asset_id) {
+            Ok(()) => {
+                if self
+                    .preview
+                    .asset
+                    .as_ref()
+                    .is_some_and(|p| p.id == asset_id)
+                {
+                    self.preview.clear();
+                }
+                let done = tr(self.lang, "ui.msg.clip_deleted").to_string();
+                self.finish_dialog(Ok(done), window, cx);
+            }
+            Err(err) => {
+                self.active_modal = None;
+                self.finish_dialog(Err(err), window, cx);
+            }
+        }
+    }
+
+    fn delete_playlist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ActiveModal::ConfirmDeleteVault {
+            vault_id,
+            move_to,
+            also_delete_disk,
+        }) = self.active_modal
+        else {
+            return;
+        };
+        let mode = if also_delete_disk {
+            VaultDeleteMode::AlsoRemoveDiskFiles
+        } else {
+            VaultDeleteMode::DatabaseOnly
+        };
+        self.halt_session_if(|a| a.vault_id == vault_id, cx);
+        let deleted = match move_to {
+            Some(target) => self
+                .backend
+                .delete_vault_with_transfer(vault_id, Some(target), mode)
+                .map(|n| {
+                    tr(self.lang, "ui.msg.playlist_moved_deleted").replace("{n}", &n.to_string())
+                }),
+            None => self
+                .backend
+                .delete_vault(vault_id, mode)
+                .map(|()| tr(self.lang, "ui.msg.playlist_deleted").to_string()),
+        };
+        self.finish_dialog(deleted, window, cx);
+    }
+
+    fn delete_chosen_category(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ActiveModal::ConfirmDeleteCategory {
+            category_id,
+            move_to,
+        }) = self.active_modal
+        else {
+            return;
+        };
+        let deleted =
+            self.backend
+                .delete_category(category_id, move_to)
+                .map(|n| match move_to {
+                    Some(_) => tr(self.lang, "ui.msg.category_moved_deleted")
+                        .replace("{n}", &n.to_string()),
+                    None => tr(self.lang, "ui.msg.category_deleted").to_string(),
+                });
+        self.finish_dialog(deleted, window, cx);
+    }
+}
+
+/// The frame of every dialog, with its close button.
+fn framed(
+    app: &DoClipApp,
+    width: f32,
+    title: impl Into<SharedString>,
+    body: Div,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let close = look
+        .icon_button("dialog-close", tr(app.lang, "btn.close"), LucideIcon::X)
+        .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)));
+    look.veil(look.dialog(width, title, close, body))
+        .into_any_element()
+}
+
+fn footer(look: Look, lang: Lang, confirm: Button, cx: &mut Context<DoClipApp>) -> Div {
+    h_flex()
+        .w_full()
+        .justify_end()
+        .gap(look.px(10.0))
+        .pt(look.px(8.0))
+        .child(
+            look.button(
+                "dialog-cancel",
+                ButtonKind::Quiet,
+                None,
+                tr(lang, "btn.cancel"),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+        )
+        .child(confirm)
+}
+
+/// A part of a dialog, set apart by a line.
+fn part(look: Look) -> Div {
+    v_flex()
+        .w_full()
+        .pt(look.px(16.0))
+        .gap(look.px(8.0))
+        .border_t_1()
+        .border_color(look.ui.line)
+}
+
+fn muted(look: Look, content: impl Into<SharedString>) -> Div {
+    look.text(text::SUPPORT, look.ui.muted, content)
+}
+
+/// A select inside a dialog, choosing one of the playlists or categories.
+#[allow(clippy::too_many_arguments)]
+fn dialog_select(
+    look: Look,
+    id: &'static str,
+    name: &'static str,
+    empty: &'static str,
+    options: Vec<(Option<i64>, SharedString)>,
+    current: Option<i64>,
+    pick: fn(&mut ActiveModal, Option<i64>),
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let view = cx.entity();
+    let value = options
+        .iter()
+        .find(|(option, _)| *option == current)
+        .map_or_else(|| SharedString::from(empty), |(_, label)| label.clone());
+    look.select(id, name, value)
+        .w_full()
+        .dropdown_menu(move |menu, _, _| {
+            options.iter().fold(
+                menu.scrollable(true).max_h(look.px(320.0)),
+                |menu, (option, label)| {
+                    let option = *option;
+                    menu.item(look.choice_item(
+                        label.clone(),
+                        option == current,
+                        &view,
+                        move |this: &mut DoClipApp, _, cx| {
+                            if let Some(modal) = &mut this.active_modal {
+                                pick(modal, option);
+                                cx.notify();
+                            }
+                        },
+                    ))
+                },
+            )
+        })
+        .into_any_element()
+}
+
+fn set_move_to(modal: &mut ActiveModal, target: Option<i64>) {
+    match modal {
+        ActiveModal::EditPlaylist { move_to, .. }
+        | ActiveModal::EditCategory { move_to, .. }
+        | ActiveModal::ConfirmDeleteVault { move_to, .. }
+        | ActiveModal::ConfirmDeleteCategory { move_to, .. } => *move_to = target,
+        _ => {}
+    }
+}
+
+/// A radio-like line of a confirmation.
+fn choice_row(look: Look, id: &'static str, label: &'static str, chosen: bool) -> Stateful<Div> {
+    look.row(id, chosen)
+        .gap(look.px(10.0))
+        .px(look.px(14.0))
+        .min_h(look.px(40.0))
+        .child(
+            gpui_kit::component::Icon::new(if chosen {
+                LucideIcon::CircleDot
+            } else {
+                LucideIcon::Circle
+            })
+            .size(look.px(18.0))
+            .text_color(if chosen {
+                look.ui.accent
+            } else {
+                look.ui.muted
+            }),
+        )
+        .child(look.text(text::SUPPORT, look.ui.text, label))
+}
+
+/// The line that says why deleting is not possible now.
+fn locked_note(app: &DoClipApp) -> Option<Div> {
+    (!app.session_delete_enabled).then(|| {
+        app.look()
+            .status_bar(Tone::Info, tr(app.lang, "ui.dlg.delete_locked"), None)
+    })
+}
+
+/// "Delete playlist" or "Delete category" at the end of its edit dialog.
+fn delete_part(app: &DoClipApp, title: &'static str, hint: &'static str, button: Button) -> Div {
+    let look = app.look();
+    part(look)
+        .child(
+            h_flex()
+                .w_full()
+                .justify_between()
+                .gap(look.px(16.0))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(look.text(text::BODY, look.ui.text, title).font_semibold())
+                        .child(muted(look, hint)),
+                )
+                .child(button.disabled(!app.session_delete_enabled)),
+        )
+        .children(locked_note(app))
+}
+
+fn move_title(lang: Lang, count: usize, one: &str, many: &str) -> String {
+    if count == 1 {
+        tr(lang, one).to_string()
+    } else {
+        tr(lang, many).replace("{n}", &count.to_string())
+    }
+}
+
+fn new_playlist(app: &DoClipApp, parent: Option<i64>, cx: &mut Context<DoClipApp>) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let name = app.modal_inputs.vault_name_input.read(cx).value();
+    let parents: Vec<(Option<i64>, SharedString)> =
+        std::iter::once((None, tr(lang, "ui.dlg.top").into()))
+            .chain(
+                app.snapshot
+                    .vaults
+                    .iter()
+                    .filter(|v| vault_depth(&v.name) == 1)
+                    .map(|v| (Some(v.id), v.name.clone().into())),
+            )
+            .collect();
+    let select = dialog_select(
+        look,
+        "new-playlist-parent",
+        tr(lang, "ui.dlg.parent"),
+        "—",
+        parents,
+        parent,
+        |modal, target| {
+            if let ActiveModal::NewPlaylist { parent_vault_id } = modal {
+                *parent_vault_id = target;
+            }
+        },
+        cx,
+    );
+    let folder = sanitize_vault_folder_name(&name).ok().map(|leaf| {
+        let mut path = app.backend.default_vault_root().to_path_buf();
+        if let Some(parent) = parent.and_then(|id| app.snapshot.vaults.iter().find(|v| v.id == id))
+        {
+            path.extend(parent.name.split('/'));
+        }
+        path.push(leaf);
+        tr(lang, "ui.dlg.folder_path").replace("{path}", &path.display().to_string())
+    });
+    let create = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Primary,
+            None,
+            tr(lang, "ui.dlg.create_playlist"),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.create_playlist(parent, window, cx);
+        }));
+
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(14.0))
+        .child(look.field(tr(lang, "ui.dlg.parent"), select, None))
+        .child(look.field(
+            tr(lang, "ui.form.name"),
+            look.input(&app.modal_inputs.vault_name_input, None),
+            Some(tr(lang, "ui.dlg.playlist_hint").into()),
+        ))
+        .children(folder.map(|folder| muted(look, folder)))
+        .child(look.field(
+            tr(lang, "ui.form.description"),
+            look.input(&app.modal_inputs.vault_desc_input, None),
+            None,
+        ))
+        .child(footer(look, lang, create, cx));
+    framed(app, 560.0, tr(lang, "ui.dlg.new_playlist"), body, cx)
+}
+
+fn edit_playlist(
+    app: &DoClipApp,
+    vault_id: i64,
+    move_to: Option<i64>,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let Some(vault) = app.snapshot.vaults.iter().find(|v| v.id == vault_id) else {
+        return div().into_any_element();
+    };
+    let cover = Some(PathBuf::from(&vault.cover_image_path))
+        .filter(|p| !vault.cover_image_path.is_empty() && Path::new(p).is_file());
+    let has_cover = cover.is_some();
+
+    let cover_column = v_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(look.px(8.0))
+        .child(
+            div()
+                .size(look.px(148.0))
+                .rounded(look.px(8.0))
+                .overflow_hidden()
+                .bg(look.ui.raised)
+                .flex()
+                .items_center()
+                .justify_center()
+                .map(|tile| match cover {
+                    Some(path) => tile.child(img(path).size_full().object_fit(ObjectFit::Cover)),
+                    None => tile.child(
+                        gpui_kit::component::Icon::new(LucideIcon::Image)
+                            .size(look.px(36.0))
+                            .text_color(look.ui.muted),
+                    ),
+                }),
+        )
+        .child(
+            look.button(
+                "playlist-cover",
+                ButtonKind::Secondary,
+                Some(LucideIcon::Upload),
+                tr(lang, "ui.dlg.change_cover"),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                pick_and_import_playlist_cover(this, vault_id, window, cx);
+            })),
+        )
+        .when(has_cover, |column| {
+            column.child(
+                look.button(
+                    "playlist-cover-remove",
+                    ButtonKind::Quiet,
+                    None,
+                    tr(lang, "ui.dlg.cover_remove"),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    clear_playlist_cover(this, vault_id, window, cx);
+                })),
+            )
+        });
+
+    let fields = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap(look.px(14.0))
+        .child(look.field(
+            tr(lang, "ui.form.name"),
+            look.input(&app.modal_inputs.vault_name_input, None),
+            Some(tr(lang, "ui.dlg.name_hint").into()),
+        ))
+        .child(look.field(
+            tr(lang, "ui.form.description"),
+            look.input(&app.modal_inputs.vault_desc_input, None),
+            None,
+        ));
+
+    let count = app
+        .snapshot
+        .assets
+        .iter()
+        .filter(|a| a.vault_id == vault_id)
+        .count();
+    let others: Vec<(Option<i64>, SharedString)> = app
+        .snapshot
+        .vaults
+        .iter()
+        .filter(|v| v.id != vault_id)
+        .map(|v| (Some(v.id), v.name.clone().into()))
+        .collect();
+    let moving = (count > 0 && !others.is_empty()).then(|| {
+        let select = dialog_select(
+            look,
+            "playlist-move-to",
+            tr(lang, "ui.dlg.target"),
+            tr(lang, "ui.dlg.target"),
+            others,
+            move_to,
+            set_move_to,
+            cx,
+        );
+        let button = look
+            .button(
+                "playlist-move",
+                ButtonKind::Secondary,
+                Some(LucideIcon::ArrowRight),
+                tr(lang, "ui.dlg.move"),
+            )
+            .disabled(move_to.is_none())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(target) = move_to {
+                    this.move_playlist_clips(vault_id, target, window, cx);
+                }
+            }));
+        part(look)
+            .child(
+                look.text(
+                    text::BODY,
+                    look.ui.text,
+                    move_title(lang, count, "ui.dlg.move_one", "ui.dlg.move_many"),
+                )
+                .font_semibold(),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(look.px(10.0))
+                    .child(div().flex_1().min_w_0().child(select))
+                    .child(button),
+            )
+    });
+
+    let delete = look
+        .button(
+            "playlist-delete",
+            ButtonKind::Danger,
+            Some(LucideIcon::Trash),
+            tr(lang, "ui.clip.delete_short"),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.ask_to_delete_playlist(vault_id, cx);
+        }));
+    let save = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Primary,
+            None,
+            tr(lang, "ui.dlg.save"),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.save_playlist(vault_id, window, cx);
+        }));
+
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(16.0))
+        .child(
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap(look.px(20.0))
+                .child(cover_column)
+                .child(fields),
+        )
+        .child(look.text(text::LABEL, look.ui.dim, tr(lang, "ui.dlg.cover_hint")))
+        .children(moving)
+        .child(delete_part(
+            app,
+            tr(lang, "ui.dlg.delete_playlist"),
+            tr(lang, "ui.dlg.delete_hint"),
+            delete,
+        ))
+        .child(footer(look, lang, save, cx));
+    framed(app, 680.0, tr(lang, "ui.dlg.edit_playlist"), body, cx)
+}
+
+fn new_category(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let count = app.snapshot.categories.len();
+    let title = tr(lang, "ui.dlg.new_category")
+        .replace("{n}", &count.to_string())
+        .replace("{max}", &MAX_CATEGORIES.to_string());
+    let create = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Primary,
+            None,
+            tr(lang, "ui.dlg.create_category"),
+        )
+        .disabled(count >= MAX_CATEGORIES)
+        .on_click(cx.listener(|this, _, window, cx| this.create_new_category(window, cx)));
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(14.0))
+        .child(look.field(
+            tr(lang, "ui.form.name"),
+            look.input(&app.modal_inputs.category_name_input, None),
+            None,
+        ))
+        .child(footer(look, lang, create, cx));
+    framed(app, 520.0, title, body, cx)
+}
+
+fn edit_category(
+    app: &DoClipApp,
+    category_id: i64,
+    move_to: Option<i64>,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let count = app
+        .snapshot
+        .assets
+        .iter()
+        .filter(|a| a.category_id == Some(category_id))
+        .count();
+    let others: Vec<(Option<i64>, SharedString)> = app
+        .snapshot
+        .categories
+        .iter()
+        .filter(|c| c.id != category_id)
+        .map(|c| (Some(c.id), category_title(&c.name).into()))
+        .collect();
+    let first_other = others.first().and_then(|(id, _)| *id);
+    let moving = (count > 0 && !others.is_empty()).then(|| {
+        let select = dialog_select(
+            look,
+            "category-move-to",
+            tr(lang, "ui.dlg.cat_target"),
+            tr(lang, "ui.dlg.cat_target"),
+            others,
+            move_to,
+            set_move_to,
+            cx,
+        );
+        let button = look
+            .button(
+                "category-move",
+                ButtonKind::Secondary,
+                Some(LucideIcon::ArrowRight),
+                tr(lang, "ui.dlg.move"),
+            )
+            .disabled(move_to.is_none())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(target) = move_to {
+                    this.move_category_clips(category_id, target, window, cx);
+                }
+            }));
+        part(look)
+            .child(
+                look.text(
+                    text::BODY,
+                    look.ui.text,
+                    move_title(lang, count, "ui.dlg.cat_move_one", "ui.dlg.cat_move_many"),
+                )
+                .font_semibold(),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(look.px(10.0))
+                    .child(div().flex_1().min_w_0().child(select))
+                    .child(button),
+            )
+    });
+    let delete = look
+        .button(
+            "category-delete",
+            ButtonKind::Danger,
+            Some(LucideIcon::Trash),
+            tr(lang, "ui.clip.delete_short"),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.active_modal = Some(ActiveModal::ConfirmDeleteCategory {
+                category_id,
+                move_to: first_other,
+            });
+            cx.notify();
+        }));
+    let save = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Primary,
+            None,
+            tr(lang, "ui.dlg.save"),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.save_category(category_id, window, cx);
+        }));
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(16.0))
+        .child(look.field(
+            tr(lang, "ui.form.name"),
+            look.input(&app.modal_inputs.category_name_input, None),
+            None,
+        ))
+        .children(moving)
+        .child(delete_part(
+            app,
+            tr(lang, "ui.dlg.delete_category"),
+            tr(lang, "ui.dlg.cat_delete_hint"),
+            delete,
+        ))
+        .child(footer(look, lang, save, cx));
+    framed(app, 600.0, tr(lang, "ui.dlg.edit_category"), body, cx)
+}
+
+fn edit_clip(
+    app: &DoClipApp,
+    asset_id: i64,
+    category_id: Option<i64>,
+    vault_id: i64,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let playlists = app
+        .snapshot
+        .vaults
+        .iter()
+        .map(|v| (Some(v.id), v.name.clone().into()))
+        .collect();
+    let categories = app
+        .snapshot
+        .categories
+        .iter()
+        .map(|c| (Some(c.id), category_title(&c.name).into()))
+        .collect();
+    let playlist = dialog_select(
+        look,
+        "clip-playlist",
+        tr(lang, "ui.form.playlist"),
+        "—",
+        playlists,
+        Some(vault_id),
+        |modal, target| {
+            if let (
+                ActiveModal::AssetEdit {
+                    selected_vault_id, ..
+                },
+                Some(target),
+            ) = (modal, target)
+            {
+                *selected_vault_id = target;
+            }
+        },
+        cx,
+    );
+    let category = dialog_select(
+        look,
+        "clip-category",
+        tr(lang, "ui.form.category"),
+        tr(lang, "ui.form.no_category"),
+        categories,
+        category_id,
+        |modal, target| {
+            if let ActiveModal::AssetEdit {
+                selected_category_id,
+                ..
+            } = modal
+            {
+                *selected_category_id = target;
+            }
+        },
+        cx,
+    );
+    let save = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Primary,
+            None,
+            tr(lang, "ui.dlg.save"),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.save_clip(asset_id, window, cx)));
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(14.0))
+        .child(look.field(
+            tr(lang, "ui.form.name"),
+            look.input(&app.modal_inputs.asset_name_input, None),
+            Some(tr(lang, "ui.form.name_hint").into()),
+        ))
+        .child(look.field(tr(lang, "ui.form.playlist"), playlist, None))
+        .child(look.field(tr(lang, "ui.form.category"), category, None))
+        .child(footer(look, lang, save, cx));
+    framed(app, 560.0, tr(lang, "ui.dlg.edit_clip"), body, cx)
+}
+
+fn confirm_delete_clip(
+    app: &DoClipApp,
+    asset_id: i64,
+    title: &str,
+    file_name: &str,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let delete = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Danger,
+            Some(LucideIcon::Trash),
+            tr(lang, "ui.clip.delete"),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.delete_clip(asset_id, window, cx)));
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(10.0))
+        .child(look.text(
+            text::BODY,
+            look.ui.text,
+            tr(lang, "ui.dlg.delete_clip_summary"),
+        ))
+        .child(muted(look, file_name.to_string()))
+        .child(footer(look, lang, delete, cx));
+    let heading = tr(lang, "ui.dlg.delete_clip_title").replace("{name}", title);
+    framed(app, 520.0, heading, body, cx)
+}
+
+fn confirm_delete_playlist(
+    app: &DoClipApp,
+    vault_id: i64,
+    move_to: Option<i64>,
+    also_delete_disk: bool,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let Some(vault) = app.snapshot.vaults.iter().find(|v| v.id == vault_id) else {
+        return div().into_any_element();
+    };
+    let title = tr(lang, "ui.dlg.playlist_title").replace("{name}", &vault.name);
+    let prefix = format!("{}/", vault.name);
+    let inside: Vec<&str> = app
+        .snapshot
+        .vaults
+        .iter()
+        .filter(|v| v.name.starts_with(&prefix))
+        .map(|v| v.name.as_str())
+        .collect();
+    if !inside.is_empty() {
+        let body = v_flex().w_full().gap(look.px(12.0)).child(look.status_bar(
+            Tone::Warning,
+            tr(lang, "ui.dlg.del_has_subfolders").replace("{names}", &inside.join(", ")),
+            None,
+        ));
+        return framed(app, 560.0, title, body, cx);
+    }
+
+    let count = app
+        .snapshot
+        .assets
+        .iter()
+        .filter(|a| a.vault_id == vault_id)
+        .count();
+    let others: Vec<(Option<i64>, SharedString)> = app
+        .snapshot
+        .vaults
+        .iter()
+        .filter(|v| v.id != vault_id)
+        .map(|v| (Some(v.id), v.name.clone().into()))
+        .collect();
+    let first_other = others.first().and_then(|(id, _)| *id);
+    let target = move_to
+        .and_then(|id| app.snapshot.vaults.iter().find(|v| v.id == id))
+        .map(|v| v.name.clone());
+
+    let clips = (count > 0).then(|| {
+        let n = count.to_string();
+        let summary = target.as_ref().map_or_else(
+            || tr(lang, "ui.dlg.del_playlist_clips").replace("{n}", &n),
+            |target| {
+                tr(lang, "ui.dlg.del_playlist_move")
+                    .replace("{n}", &n)
+                    .replace("{target}", target)
+            },
+        );
+        v_flex()
+            .w_full()
+            .gap(look.px(6.0))
+            .child(
+                look.text(text::BODY, look.ui.text, tr(lang, "ui.dlg.clips_legend"))
+                    .font_semibold(),
+            )
+            .when_some(first_other, |choices, first| {
+                choices
+                    .child(
+                        choice_row(
+                            look,
+                            "delete-move",
+                            tr(lang, "ui.dlg.move_first"),
+                            move_to.is_some(),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(modal) = &mut this.active_modal {
+                                set_move_to(modal, move_to.or(Some(first)));
+                                cx.notify();
+                            }
+                        })),
+                    )
+                    .children(move_to.map(|_| {
+                        dialog_select(
+                            look,
+                            "delete-move-to",
+                            tr(lang, "ui.dlg.target"),
+                            tr(lang, "ui.dlg.target"),
+                            others,
+                            move_to,
+                            set_move_to,
+                            cx,
+                        )
+                    }))
+            })
+            .child(
+                choice_row(
+                    look,
+                    "delete-with",
+                    tr(lang, "ui.dlg.with_playlist"),
+                    move_to.is_none(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(modal) = &mut this.active_modal {
+                        set_move_to(modal, None);
+                        cx.notify();
+                    }
+                })),
+            )
+            .child(muted(look, summary))
+    });
+
+    let folder = look
+        .checkbox("delete-folder", tr(lang, "ui.dlg.folder"), also_delete_disk)
+        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+            if let Some(ActiveModal::ConfirmDeleteVault {
+                also_delete_disk, ..
+            }) = &mut this.active_modal
+            {
+                *also_delete_disk = *checked;
+                cx.notify();
+            }
+        }));
+    let disk = tr(
+        lang,
+        if also_delete_disk {
+            "ui.dlg.del_disk_yes"
+        } else {
+            "ui.dlg.del_disk_no"
+        },
+    );
+    let delete = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Danger,
+            Some(LucideIcon::Trash),
+            tr(lang, "ui.dlg.delete_playlist"),
+        )
+        .disabled(!app.session_delete_enabled)
+        .on_click(cx.listener(|this, _, window, cx| this.delete_playlist(window, cx)));
+
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(14.0))
+        .children(clips)
+        .child(part(look).child(folder).child(muted(look, disk)))
+        .children(locked_note(app))
+        .child(footer(look, lang, delete, cx));
+    framed(app, 560.0, title, body, cx)
+}
+
+fn confirm_delete_category(
+    app: &DoClipApp,
+    category_id: i64,
+    move_to: Option<i64>,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let Some(category) = app.snapshot.categories.iter().find(|c| c.id == category_id) else {
+        return div().into_any_element();
+    };
+    let title =
+        tr(lang, "ui.dlg.delete_category_title").replace("{name}", &category_title(&category.name));
+    let count = app
+        .snapshot
+        .assets
+        .iter()
+        .filter(|a| a.category_id == Some(category_id))
+        .count();
+    let others: Vec<(Option<i64>, SharedString)> = app
+        .snapshot
+        .categories
+        .iter()
+        .filter(|c| c.id != category_id)
+        .map(|c| (Some(c.id), category_title(&c.name).into()))
+        .collect();
+    let first_other = others.first().and_then(|(id, _)| *id);
+    let target = move_to
+        .and_then(|id| app.snapshot.categories.iter().find(|c| c.id == id))
+        .map(|c| category_title(&c.name));
+
+    let clips = (count > 0).then(|| {
+        let n = count.to_string();
+        let summary = target.as_ref().map_or_else(
+            || tr(lang, "ui.dlg.del_category_uncategorize").replace("{n}", &n),
+            |target| {
+                tr(lang, "ui.dlg.del_category_move")
+                    .replace("{n}", &n)
+                    .replace("{target}", target)
+            },
+        );
+        v_flex()
+            .w_full()
+            .gap(look.px(6.0))
+            .when_some(first_other, |choices, first| {
+                choices
+                    .child(
+                        choice_row(
+                            look,
+                            "delete-category-move",
+                            tr(lang, "ui.dlg.move_category"),
+                            move_to.is_some(),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(modal) = &mut this.active_modal {
+                                set_move_to(modal, move_to.or(Some(first)));
+                                cx.notify();
+                            }
+                        })),
+                    )
+                    .children(move_to.map(|_| {
+                        dialog_select(
+                            look,
+                            "delete-category-to",
+                            tr(lang, "ui.dlg.cat_target"),
+                            tr(lang, "ui.dlg.cat_target"),
+                            others,
+                            move_to,
+                            set_move_to,
+                            cx,
+                        )
+                    }))
+            })
+            .child(
+                choice_row(
+                    look,
+                    "delete-category-none",
+                    tr(lang, "ui.dlg.uncategorized"),
+                    move_to.is_none(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(modal) = &mut this.active_modal {
+                        set_move_to(modal, None);
+                        cx.notify();
+                    }
+                })),
+            )
+            .child(muted(look, summary))
+    });
+    let delete = look
+        .button(
+            "dialog-confirm",
+            ButtonKind::Danger,
+            Some(LucideIcon::Trash),
+            tr(lang, "ui.dlg.delete_category"),
+        )
+        .disabled(!app.session_delete_enabled)
+        .on_click(cx.listener(|this, _, window, cx| this.delete_chosen_category(window, cx)));
+    let body = v_flex()
+        .w_full()
+        .gap(look.px(14.0))
+        .children(clips)
+        .child(muted(look, tr(lang, "ui.dlg.del_no_files")))
+        .children(locked_note(app))
+        .child(footer(look, lang, delete, cx));
+    framed(app, 560.0, title, body, cx)
 }
 
 pub fn render_active_modal(
     app: &DoClipApp,
     modal: &ActiveModal,
     cx: &mut Context<DoClipApp>,
-) -> impl IntoElement {
-    let ui = app.ui();
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let snap = &app.snapshot;
-    let lang = app.lang;
+) -> AnyElement {
+    match modal {
+        ActiveModal::NewPlaylist { parent_vault_id } => new_playlist(app, *parent_vault_id, cx),
+        ActiveModal::EditPlaylist { vault_id, move_to } => {
+            edit_playlist(app, *vault_id, *move_to, cx)
+        }
+        ActiveModal::NewCategory => new_category(app, cx),
+        ActiveModal::EditCategory {
+            category_id,
+            move_to,
+        } => edit_category(app, *category_id, *move_to, cx),
+        ActiveModal::AssetEdit {
+            asset_id,
+            selected_category_id,
+            selected_vault_id,
+        } => edit_clip(
+            app,
+            *asset_id,
+            *selected_category_id,
+            *selected_vault_id,
+            cx,
+        ),
+        ActiveModal::ConfirmDeleteAsset {
+            asset_id,
+            title,
+            file_name,
+        } => confirm_delete_clip(app, *asset_id, title, file_name, cx),
+        ActiveModal::ConfirmDeleteVault {
+            vault_id,
+            move_to,
+            also_delete_disk,
+        } => confirm_delete_playlist(app, *vault_id, *move_to, *also_delete_disk, cx),
+        ActiveModal::ConfirmDeleteCategory {
+            category_id,
+            move_to,
+        } => confirm_delete_category(app, *category_id, *move_to, cx),
+    }
+}
 
-    div()
-        .id("modal-overlay")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(hsla(0.0, 0.0, 0.0, 0.68))
-        .p_6()
-        .child(match modal {
-            ActiveModal::VaultForm {
-                editing_vault_id,
-                parent_vault_id,
-            } => {
-                let is_edit = editing_vault_id.is_some();
-                let edit_id = *editing_vault_id;
-                let selected_parent = *parent_vault_id;
-                let parent_name_opt = selected_parent
-                    .and_then(|pid| snap.vaults.iter().find(|v| v.id == pid))
-                    .map(|v| v.name.clone());
-                let raw_name = app.modal_inputs.vault_name_input.read(cx).value().to_string();
-                let preview_leaf = sanitize_vault_folder_name(&raw_name)
-                    .unwrap_or_else(|_| "<snake_case_name>".into());
-                let preview_rel = if let Some(ref parent_name) = parent_name_opt {
-                    format!("{parent_name}/{preview_leaf}")
-                } else {
-                    preview_leaf.clone()
-                };
-                let mut preview_disk = app.backend.default_vault_root().to_path_buf();
-                for seg in preview_rel.split('/') {
-                    preview_disk = preview_disk.join(seg);
-                }
-                let preview_path = preview_disk.display().to_string();
-                let linked_cat = vault_folder_to_category_name(&preview_rel);
-                let level1_parents: Vec<_> = snap
-                    .vaults
-                    .iter()
-                    .filter(|v| vault_depth(&v.name) == 1)
-                    .cloned()
-                    .collect();
+#[cfg(test)]
+mod tests {
+    use super::{local_error, move_title};
+    use crate::i18n::Lang;
 
-                v_flex()
-                    .w(px(580.))
-                    .p_6()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.background)
-                    .shadow_lg()
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .items_center()
-                            .child(div().text_lg().font_bold().child(if is_edit {
-                                tr(lang, "btn.edit")
-                            } else {
-                                tr(lang, "btn.create_folder")
-                            }))
-                            .child(
-                                Button::new("modal-close-vault")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Close)
-                                    .label(tr(lang, "btn.close"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .when(!is_edit, |form| {
-                        form.child(labeled_field(
-                            tr(lang, "vault.parent_folder"),
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1p5()
-                                .child(
-                                    Button::new("modal-parent-root")
-                                        .small()
-                                        .when(selected_parent.is_none(), ButtonVariants::primary)
-                                        .when(selected_parent.is_some(), |b| b.outline())
-                                        .label(tr(lang, "vault.root_exports"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if let Some(ActiveModal::VaultForm {
-                                                parent_vault_id, ..
-                                            }) = &mut this.active_modal
-                                            {
-                                                *parent_vault_id = None;
-                                                cx.notify();
-                                            }
-                                        })),
-                                )
-                                .children(level1_parents.into_iter().map(|pv| {
-                                    let pid = pv.id;
-                                    let active = selected_parent == Some(pid);
-                                    Button::new(format!("modal-parent-{pid}"))
-                                        .small()
-                                        .when(active, ButtonVariants::primary)
-                                        .when(!active, |b| b.outline())
-                                        .label(format!("exports/{}/", pv.name))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if let Some(ActiveModal::VaultForm {
-                                                parent_vault_id, ..
-                                            }) = &mut this.active_modal
-                                            {
-                                                *parent_vault_id = Some(pid);
-                                                cx.notify();
-                                            }
-                                        }))
-                                })),
-                            muted,
-                        ))
-                    })
-                    .child(labeled_field(
-                        "Folder name * (snake_case lowercase — e.g. games or gta6 inside games)",
-                        Input::new(&app.modal_inputs.vault_name_input),
-                        muted,
-                    ))
-                    .child(
-                        v_flex()
-                            .p_2p5()
-                            .gap_0p5()
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(ui.line)
-                            .bg(theme.secondary)
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(ui.muted)
-                                    .child(format!(
-                                        "exports/{preview_rel} (video/ + audio/) · Category: {linked_cat}"
-                                    )),
-                            )
-                            .child(div().text_xs().text_color(muted).child(preview_path)),
-                    )
-                    .child(labeled_field(
-                        "Description (optional note about what memes belong in this folder)",
-                        Input::new(&app.modal_inputs.vault_desc_input),
-                        muted,
-                    ))
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .pt_2()
-                            .child(
-                                Button::new("modal-cancel-vault")
-                                    .outline()
-                                    .label(tr(lang, "btn.cancel"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("modal-save-vault")
-                                    .primary()
-                                    .label(if is_edit {
-                                        tr(lang, "btn.save")
-                                    } else {
-                                        tr(lang, "btn.create_folder")
-                                    })
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let name = this
-                                            .modal_inputs
-                                            .vault_name_input
-                                            .read(cx)
-                                            .value()
-                                            .to_string();
-                                        let desc = this
-                                            .modal_inputs
-                                            .vault_desc_input
-                                            .read(cx)
-                                            .value()
-                                            .to_string();
-                                        let cur_parent = match &this.active_modal {
-                                            Some(ActiveModal::VaultForm {
-                                                parent_vault_id, ..
-                                            }) => *parent_vault_id,
-                                            _ => selected_parent,
-                                        };
-                                        let res = if let Some(vid) = edit_id {
-                                            this.halt_session_if(|a| a.vault_id == vid, cx);
-                                            this.backend.update_vault(vid, &name, None, &desc)
-                                        } else {
-                                            this.backend
-                                                .create_vault_in_parent(&name, cur_parent, &desc)
-                                                .map(|_| ())
-                                        };
-                                        match res {
-                                            Ok(()) => {
-                                                this.active_modal = None;
-                                                this.reload_snapshot();
-                                                this.toast_success(
-                                                    "Vault saved inside exports/ (video/ + audio/).",
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                            Err(err) => this.toast_error(err, window, cx),
-                                        }
-                                    })),
-                            ),
-                    )
-                    .into_any_element()
-            }
-            ActiveModal::CategoryForm => {
-                let raw = app
-                    .modal_inputs
-                    .category_name_input
-                    .read(cx)
-                    .value()
-                    .to_string();
-                let cat_count = snap.categories.len();
-                let preview = match sanitize_category_name(&raw) {
-                    Ok((upper, _)) => format!("Will save as: {upper}"),
-                    Err(e) if !raw.trim().is_empty() => e,
-                    Err(_) => tr(lang, "cat.hint").to_string(),
-                };
-                v_flex()
-                    .w(px(500.))
-                    .p_6()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.background)
-                    .shadow_lg()
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .items_center()
-                            .child(div().text_lg().font_bold().child(format!(
-                                "{} ({cat_count}/{MAX_CATEGORIES})",
-                                tr(lang, "cat.modal_title")
-                            )))
-                            .child(
-                                Button::new("modal-close-cat")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Close)
-                                    .label(tr(lang, "btn.close"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(labeled_field(
-                        "Category name * (UPPERCASE, letters & numbers only)",
-                        Input::new(&app.modal_inputs.category_name_input),
-                        muted,
-                    ))
-                    .child(div().text_xs().text_color(ui.muted).child(preview))
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .pt_2()
-                            .child(
-                                Button::new("modal-cancel-cat")
-                                    .outline()
-                                    .label(tr(lang, "btn.cancel"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("modal-save-cat")
-                                    .primary()
-                                    .disabled(cat_count >= MAX_CATEGORIES)
-                                    .label(tr(lang, "btn.create_category"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let raw_val = this
-                                            .modal_inputs
-                                            .category_name_input
-                                            .read(cx)
-                                            .value()
-                                            .to_string();
-                                        match this.backend.create_category(&raw_val) {
-                                            Ok(cat) => {
-                                                this.active_modal = None;
-                                                this.reload_snapshot();
-                                                this.toast_success(
-                                                    format!("Category '{}' created.", cat.name),
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                            Err(err) => this.toast_error(err, window, cx),
-                                        }
-                                    })),
-                            ),
-                    )
-                    .into_any_element()
-            }
-            ActiveModal::ManageLibrary {
-                tab,
-                selected_vault_id,
-                target_vault_id,
-                also_delete_disk,
-                selected_category_id,
-                target_category_id,
-            } => {
-                let active_tab = *tab;
-                let cur_vid = *selected_vault_id;
-                let dst_vid = *target_vault_id;
-                let del_disk = *also_delete_disk;
-                let cur_cid = *selected_category_id;
-                let dst_cid = *target_category_id;
-                let can_delete = app.session_delete_enabled;
-                let Highlight {
-                    color: accent,
-                    foreground: accent_fg,
-                    ..
-                } = highlight(app.accent, app.dark);
+    #[test]
+    fn a_refused_change_is_told_in_the_language_of_the_screen() {
+        let exists = local_error(Lang::Pt, "Folder 'games' already exists.");
+        assert!(
+            !exists.is_empty() && !exists.contains("already"),
+            "{exists}"
+        );
+        assert_eq!(local_error(Lang::Pt, "disk full"), "disk full");
+    }
 
-                let sel_vault = cur_vid.and_then(|id| snap.vaults.iter().find(|v| v.id == id));
-                let sel_vault_count = sel_vault.map_or(0, |v| v.asset_count);
-                let sel_cat = cur_cid.and_then(|id| snap.categories.iter().find(|c| c.id == id));
-                let sel_cat_count = cur_cid.map_or(0, |cid| {
-                    snap.assets
-                        .iter()
-                        .filter(|a| a.category_id == Some(cid))
-                        .count()
-                });
+    #[test]
+    fn one_clip_and_many_clips_are_worded_apart() {
+        let one = move_title(Lang::En, 1, "ui.dlg.move_one", "ui.dlg.move_many");
+        let many = move_title(Lang::En, 3, "ui.dlg.move_one", "ui.dlg.move_many");
 
-                let modal_w = (app.display_profile.width as f32 - 80.0).clamp(580.0, 740.0);
-                let modal_max_h = (app.display_profile.height as f32 - 80.0).clamp(520.0, 760.0);
-
-                v_flex()
-                    .w(px(modal_w))
-                    .max_h(px(modal_max_h))
-                    .overflow_y_scrollbar()
-                    .p_6()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.background)
-                    .shadow_lg()
-                    // Modal Header
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .items_center()
-                            .child(
-                                v_flex()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .text_lg()
-                                            .font_bold()
-                                            .child(tr(lang, "lib.manage_title")),
-                                    )
-                                    .child(div().text_xs().text_color(muted).child(
-                                        "Rename playlists/categories, bulk-move items, or transfer items before deleting.",
-                                    )),
-                            )
-                            .child(
-                                Button::new("modal-close-manage")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Close)
-                                    .label(tr(lang, "btn.close"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    // Tab Switcher: Playlists (Folders) | Categories
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("manage-tab-playlists")
-                                    .flex_1()
-                                    .when(active_tab == ManageTab::Playlists, ButtonVariants::primary)
-                                    .when(active_tab != ManageTab::Playlists, |b| b.outline())
-                                    .label(format!(
-                                        "{} / Folders ({})",
-                                        tr(lang, "lib.playlists"),
-                                        snap.vaults.len()
-                                    ))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let vid = match &this.active_modal {
-                                            Some(ActiveModal::ManageLibrary {
-                                                selected_vault_id,
-                                                ..
-                                            }) => *selected_vault_id,
-                                            _ => None,
-                                        }
-                                        .or_else(|| this.snapshot.vaults.first().map(|v| v.id));
-                                        this.open_manage_library_modal(
-                                            ManageTab::Playlists,
-                                            vid,
-                                            None,
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("manage-tab-categories")
-                                    .flex_1()
-                                    .when(
-                                        active_tab == ManageTab::Categories,
-                                        ButtonVariants::primary,
-                                    )
-                                    .when(active_tab != ManageTab::Categories, |b| b.outline())
-                                    .label(format!(
-                                        "Categories ({}/{MAX_CATEGORIES})",
-                                        snap.categories.len()
-                                    ))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let cid = match &this.active_modal {
-                                            Some(ActiveModal::ManageLibrary {
-                                                selected_category_id,
-                                                ..
-                                            }) => *selected_category_id,
-                                            _ => None,
-                                        }
-                                        .or_else(|| this.snapshot.categories.first().map(|c| c.id));
-                                        this.open_manage_library_modal(
-                                            ManageTab::Categories,
-                                            None,
-                                            cid,
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    )
-                    // TAB 1: PLAYLISTS (FOLDERS)
-                    .when(active_tab == ManageTab::Playlists, |modal| {
-                        let other_vaults: Vec<_> = snap
-                            .vaults
-                            .iter()
-                            .filter(|v| Some(v.id) != cur_vid)
-                            .cloned()
-                            .collect();
-                        let src_name = sel_vault
-                            .map(|v| v.name.clone())
-                            .unwrap_or_else(|| "-".into());
-                        let src_cover_path = sel_vault
-                            .filter(|v| !v.cover_image_path.is_empty())
-                            .map(|v| PathBuf::from(&v.cover_image_path))
-                            .filter(|p| p.is_file());
-                        let src_has_cover = src_cover_path.is_some();
-
-                        modal
-                            // 1. Source Playlist Selector
-                            .child(labeled_field(
-                                "1. Select Playlist (exports/ folder)",
-                                h_flex().flex_wrap().gap_1p5().children(snap.vaults.iter().map(
-                                    |v| {
-                                        let vid = v.id;
-                                        let vname = v.name.clone();
-                                        let vdesc = v.description.clone();
-                                        let active = cur_vid == Some(vid);
-                                        Button::new(format!("manage-src-vault-{vid}"))
-                                            .small()
-                                            .when(active, ButtonVariants::primary)
-                                            .when(!active, |b| b.outline())
-                                            .label(format!(
-                                                "{} ({}) · {}",
-                                                v.name,
-                                                v.asset_count,
-                                                format_bytes(v.size_bytes)
-                                            ))
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                let leaf = vname
-                                                    .rsplit('/')
-                                                    .next()
-                                                    .unwrap_or(&vname)
-                                                    .to_string();
-                                                this.modal_inputs
-                                                    .manage_vault_name_input
-                                                    .update(cx, |s, cx| {
-                                                        s.set_value(leaf, window, cx)
-                                                    });
-                                                this.modal_inputs
-                                                    .manage_vault_desc_input
-                                                    .update(cx, |s, cx| {
-                                                        s.set_value(vdesc.clone(), window, cx)
-                                                    });
-                                                let next_dst = this
-                                                    .snapshot
-                                                    .vaults
-                                                    .iter()
-                                                    .find(|o| o.id != vid)
-                                                    .map(|o| o.id);
-                                                if let Some(ActiveModal::ManageLibrary {
-                                                    selected_vault_id,
-                                                    target_vault_id,
-                                                    ..
-                                                }) = &mut this.active_modal
-                                                {
-                                                    *selected_vault_id = Some(vid);
-                                                    *target_vault_id = next_dst;
-                                                }
-                                                cx.notify();
-                                            }))
-                                    },
-                                )),
-                                muted,
-                            ))
-                            // 2. Rename Playlist
-                            .child(
-                                v_flex()
-                                    .p_3p5()
-                                    .gap_2p5()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.secondary)
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_bold()
-                                            .text_color(muted)
-                                            .child(format!(
-                                                "2. RENAME PLAYLIST 'exports/{src_name}/' (snake_case)"
-                                            )),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .gap_2()
-                                            .child(
-                                                Input::new(
-                                                    &app.modal_inputs.manage_vault_name_input,
-                                                )
-                                                .flex_1(),
-                                            )
-                                            .child(
-                                                Input::new(
-                                                    &app.modal_inputs.manage_vault_desc_input,
-                                                )
-                                                .flex_1(),
-                                            ),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .justify_between()
-                                            .items_center()
-                                            .child(div().text_xs().text_color(muted).child(
-                                                "Renames folder on disk under exports/ and updates all SQLite asset paths.",
-                                            ))
-                                            .child(
-                                                Button::new("manage-save-vault-name")
-                                                    .primary()
-                                                    .small()
-                                                    .disabled(cur_vid.is_none())
-                                                    .label(tr(lang, "btn.save"))
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            let Some(vid) = cur_vid else { return };
-                                                            let name = this
-                                                                .modal_inputs
-                                                                .manage_vault_name_input
-                                                                .read(cx)
-                                                                .value()
-                                                                .to_string();
-                                                            let desc = this
-                                                                .modal_inputs
-                                                                .manage_vault_desc_input
-                                                                .read(cx)
-                                                                .value()
-                                                                .to_string();
-                                                            this.halt_session_if(
-                                                                |a| a.vault_id == vid,
-                                                                cx,
-                                                            );
-                                                            match this.backend.update_vault(
-                                                                vid, &name, None, &desc,
-                                                            ) {
-                                                                Ok(()) => {
-                                                                    this.reload_snapshot();
-                                                                    this.toast_success(
-                                                                        "Playlist renamed and disk paths synced.",
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                                Err(err) => this
-                                                                    .toast_error(err, window, cx),
-                                                            }
-                                                        },
-                                                    )),
-                                            ),
-                                    ),
-                            )
-                            // 2b. Playlist Cover / Logo Artwork
-                            .child(
-                                h_flex()
-                                    .p_3p5()
-                                    .gap_3p5()
-                                    .items_center()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.secondary)
-                                    .child(
-                                        div()
-                                            .w(px(64.))
-                                            .h(px(64.))
-                                            .flex_shrink_0()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded_md()
-                                            .overflow_hidden()
-                                            .border_1()
-                                            .border_color(theme.border)
-                                            .bg(accent)
-                                            .text_sm()
-                                            .font_bold()
-                                            .text_color(accent_fg)
-                                            .child(if let Some(cp) = src_cover_path {
-                                                img(cp)
-                                                    .w_full()
-                                                    .h_full()
-                                                    .object_fit(ObjectFit::Cover)
-                                                    .into_any_element()
-                                            } else {
-                                                src_name
-                                                    .chars()
-                                                    .filter(|c| c.is_ascii_alphanumeric())
-                                                    .take(2)
-                                                    .collect::<String>()
-                                                    .to_ascii_uppercase()
-                                                    .into_any_element()
-                                            }),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_1p5()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_bold()
-                                                    .text_color(muted)
-                                                    .child("PLAYLIST COVER / LOGO ARTWORK"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(PLAYLIST_COVER_RECOMMENDATION),
-                                            )
-                                            .child(
-                                                h_flex()
-                                                    .gap_2()
-                                                    .pt_0p5()
-                                                    .child(
-                                                        Button::new("manage-import-cover")
-                                                            .primary()
-                                                            .small()
-                                                            .disabled(cur_vid.is_none())
-                                                            .icon(IconName::FolderOpen)
-                                                            .label(tr(lang, "lib.cover_import"))
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    if let Some(vid) = cur_vid {
-                                                                        pick_and_import_playlist_cover(
-                                                                            this, vid, window, cx,
-                                                                        );
-                                                                    }
-                                                                },
-                                                            )),
-                                                    )
-                                                    .when(src_has_cover, |row| {
-                                                        row.child(
-                                                            Button::new("manage-clear-cover")
-                                                                .outline()
-                                                                .small()
-                                                                .label(tr(
-                                                                    lang,
-                                                                    "lib.cover_remove",
-                                                                ))
-                                                                .on_click(cx.listener(
-                                                                    move |this, _, window, cx| {
-                                                                        if let Some(vid) = cur_vid {
-                                                                            clear_playlist_cover(
-                                                                                this, vid, window,
-                                                                                cx,
-                                                                            );
-                                                                        }
-                                                                    },
-                                                                )),
-                                                        )
-                                                    }),
-                                            ),
-                                    ),
-                            )
-                            // 3. Move All Items to Another Playlist
-                            .child(
-                                v_flex()
-                                    .p_3p5()
-                                    .gap_2p5()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.secondary)
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_bold()
-                                            .text_color(muted)
-                                            .child(format!(
-                                                "3. MOVE ALL ITEMS ({sel_vault_count}) TO ANOTHER PLAYLIST"
-                                            )),
-                                    )
-                                    .child(
-                                        h_flex().flex_wrap().gap_1p5().children(
-                                            other_vaults.into_iter().map(|ov| {
-                                                let oid = ov.id;
-                                                let active = dst_vid == Some(oid);
-                                                Button::new(format!("manage-dst-vault-{oid}"))
-                                                    .small()
-                                                    .when(active, ButtonVariants::primary)
-                                                    .when(!active, |b| b.outline())
-                                                    .label(format!(
-                                                        "exports/{}/ ({})",
-                                                        ov.name, ov.asset_count
-                                                    ))
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if let Some(ActiveModal::ManageLibrary {
-                                                            target_vault_id,
-                                                            ..
-                                                        }) = &mut this.active_modal
-                                                        {
-                                                            *target_vault_id = Some(oid);
-                                                            cx.notify();
-                                                        }
-                                                    }))
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .justify_between()
-                                            .items_center()
-                                            .child(div().text_xs().text_color(muted).child(
-                                                "Moves .mp4 and .mp3 files into the destination folder's video/ and audio/ dirs.",
-                                            ))
-                                            .child(
-                                                h_flex()
-                                                    .id("manage-move-vault-items")
-                                                    .px_3p5()
-                                                    .py_1p5()
-                                                    .rounded_full()
-                                                    .bg(accent)
-                                                    .text_color(accent_fg)
-                                                    .text_xs()
-                                                    .font_bold()
-                                                    .cursor_pointer()
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            let (Some(src), Some(dst)) =
-                                                                (cur_vid, dst_vid)
-                                                            else {
-                                                                this.toast_warning(
-                                                                    "Select both source and destination playlists.",
-                                                                    window,
-                                                                    cx,
-                                                                );
-                                                                return;
-                                                            };
-                                                            match this
-                                                                .backend
-                                                                .move_all_assets_between_vaults(
-                                                                    src, dst,
-                                                                ) {
-                                                                Ok(n) => {
-                                                                    this.reload_snapshot();
-                                                                    this.toast_success(
-                                                                        format!(
-                                                                            "Moved {n} item(s) to destination playlist."
-                                                                        ),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                                Err(err) => this
-                                                                    .toast_error(err, window, cx),
-                                                            }
-                                                        },
-                                                    ))
-                                                    .child(format!(
-                                                        "{} ({sel_vault_count})",
-                                                        tr(lang, "lib.move_items_btn")
-                                                    )),
-                                            ),
-                                    ),
-                            )
-                            // 4. Delete Playlist (Session Delete Guard Strictly Respected)
-                            .when(!can_delete, |col| {
-                                col.child(
-                                    div()
-                                        .p_3()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(theme.border)
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "lib.delete_locked_hint")),
-                                )
-                            })
-                            .when(can_delete && cur_vid.is_some(), |col| {
-                                let vid = cur_vid.unwrap_or(0);
-                                col.child(
-                                    v_flex()
-                                        .p_3p5()
-                                        .gap_2p5()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(ui.danger)
-                                        .bg(theme.secondary)
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(ui.danger)
-                                                .child(format!(
-                                                    "4. TRANSFER & DELETE PLAYLIST '{src_name}'"
-                                                )),
-                                        )
-                                        .child(
-                                            Button::new("manage-toggle-disk-del")
-                                                .small()
-                                                .when(del_disk, ButtonVariants::primary)
-                                                .when(!del_disk, |b| b.outline())
-                                                .label(if del_disk {
-                                                    "☑ Also delete folder from disk"
-                                                } else {
-                                                    "☐ Keep folder on disk (remove from database only)"
-                                                })
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    if let Some(ActiveModal::ManageLibrary {
-                                                        also_delete_disk,
-                                                        ..
-                                                    }) = &mut this.active_modal
-                                                    {
-                                                        *also_delete_disk = !*also_delete_disk;
-                                                        cx.notify();
-                                                    }
-                                                })),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .justify_end()
-                                                .gap_2()
-                                                .when_some(dst_vid, |row, target| {
-                                                    row.child(
-                                                        div()
-                                                            .id("manage-move-and-del-vault")
-                                                            .px_4()
-                                                            .py_2()
-                                                            .rounded_full()
-                                                            .bg(ui.danger)
-                                                            .hover(move |s| s.bg(ui.danger.opacity(0.85)))
-                                                            .text_xs()
-                                                            .font_bold()
-                                                            .text_color(ui.bg)
-                                                            .cursor_pointer()
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    let mode = if del_disk {
-                                                                        VaultDeleteMode::AlsoRemoveDiskFiles
-                                                                    } else {
-                                                                        VaultDeleteMode::DatabaseOnly
-                                                                    };
-                                                                    this.halt_session_if(|a| a.vault_id == vid, cx);
-                                                                    match this
-                                                                        .backend
-                                                                        .delete_vault_with_transfer(
-                                                                            vid,
-                                                                            Some(target),
-                                                                            mode,
-                                                                        ) {
-                                                                        Ok(moved) => {
-                                                                            this.active_modal =
-                                                                                None;
-                                                                            if this
-                                                                                .library_ui
-                                                                                .selected_vault_id
-                                                                                == Some(vid)
-                                                                            {
-                                                                                this.library_ui
-                                                                                    .selected_vault_id =
-                                                                                    Some(target);
-                                                                            }
-                                                                            this.reload_snapshot();
-                                                                            this.toast_success(
-                                                                                format!(
-                                                                                    "Moved {moved} item(s) and deleted playlist."
-                                                                                ),
-                                                                                window,
-                                                                                cx,
-                                                                            );
-                                                                        }
-                                                                        Err(err) => this
-                                                                            .toast_error(
-                                                                                err, window, cx,
-                                                                            ),
-                                                                    }
-                                                                },
-                                                            ))
-                                                            .child(format!(
-                                                                "{} ({sel_vault_count})",
-                                                                tr(lang, "lib.move_and_delete")
-                                                            )),
-                                                    )
-                                                })
-                                                .child(
-                                                    Button::new("manage-del-vault-direct")
-                                                        .outline()
-                                                        .small()
-                                                        .icon(IconName::Delete)
-                                                        .label(tr(lang, "btn.delete"))
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                let mode = if del_disk {
-                                                                    VaultDeleteMode::AlsoRemoveDiskFiles
-                                                                } else {
-                                                                    VaultDeleteMode::DatabaseOnly
-                                                                };
-                                                                this.halt_session_if(|a| a.vault_id == vid, cx);
-                                                                match this
-                                                                    .backend
-                                                                    .delete_vault_with_transfer(
-                                                                        vid, None, mode,
-                                                                    ) {
-                                                                    Ok(_) => {
-                                                                        this.active_modal = None;
-                                                                        if this
-                                                                            .library_ui
-                                                                            .selected_vault_id
-                                                                            == Some(vid)
-                                                                        {
-                                                                            this.library_ui
-                                                                                .selected_vault_id =
-                                                                                None;
-                                                                        }
-                                                                        this.reload_snapshot();
-                                                                        this.toast_success(
-                                                                            "Playlist deleted.",
-                                                                            window,
-                                                                            cx,
-                                                                        );
-                                                                    }
-                                                                    Err(err) => this.toast_error(
-                                                                        err, window, cx,
-                                                                    ),
-                                                                }
-                                                            },
-                                                        )),
-                                                ),
-                                        ),
-                                )
-                            })
-                    })
-                    // TAB 2: CATEGORIES
-                    .when(active_tab == ManageTab::Categories, |modal| {
-                        let other_cats: Vec<_> = snap
-                            .categories
-                            .iter()
-                            .filter(|c| Some(c.id) != cur_cid)
-                            .cloned()
-                            .collect();
-                        let src_cat_name = sel_cat
-                            .map(|c| c.name.clone())
-                            .unwrap_or_else(|| "-".into());
-
-                        modal
-                            // 1. Source Category Selector
-                            .child(labeled_field(
-                                "1. Select Category (UPPERCASE)",
-                                h_flex().flex_wrap().gap_1p5().children(
-                                    snap.categories.iter().map(|c| {
-                                        let cid = c.id;
-                                        let cname = c.name.clone();
-                                        let active = cur_cid == Some(cid);
-                                        let cnt = snap
-                                            .assets
-                                            .iter()
-                                            .filter(|a| a.category_id == Some(cid))
-                                            .count();
-                                        let dot = parse_hex_color(&c.color).unwrap_or(muted);
-                                        h_flex()
-                                            .id(format!("manage-src-cat-{cid}"))
-                                            .px_2p5()
-                                            .py_1()
-                                            .gap_1p5()
-                                            .items_center()
-                                            .rounded_sm()
-                                            .border_1()
-                                            .border_color(if active {
-                                                accent
-                                            } else {
-                                                theme.border
-                                            })
-                                            .bg(if active {
-                                                theme.primary
-                                            } else {
-                                                theme.secondary
-                                            })
-                                            .text_color(if active {
-                                                theme.primary_foreground
-                                            } else {
-                                                theme.foreground
-                                            })
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.modal_inputs
-                                                    .manage_category_name_input
-                                                    .update(cx, |s, cx| {
-                                                        s.set_value(cname.clone(), window, cx)
-                                                    });
-                                                let next_dst = this
-                                                    .snapshot
-                                                    .categories
-                                                    .iter()
-                                                    .find(|o| o.id != cid)
-                                                    .map(|o| o.id);
-                                                if let Some(ActiveModal::ManageLibrary {
-                                                    selected_category_id,
-                                                    target_category_id,
-                                                    ..
-                                                }) = &mut this.active_modal
-                                                {
-                                                    *selected_category_id = Some(cid);
-                                                    *target_category_id = next_dst;
-                                                }
-                                                cx.notify();
-                                            }))
-                                            .child(
-                                                div()
-                                                    .w(px(8.))
-                                                    .h(px(8.))
-                                                    .rounded_full()
-                                                    .bg(dot),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_bold()
-                                                    .child(format!("{} ({cnt})", c.name)),
-                                            )
-                                    }),
-                                ),
-                                muted,
-                            ))
-                            // 2. Rename Category
-                            .child(
-                                v_flex()
-                                    .p_3p5()
-                                    .gap_2p5()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.secondary)
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_bold()
-                                            .text_color(muted)
-                                            .child(format!(
-                                                "2. RENAME CATEGORY '{src_cat_name}' (UPPERCASE alphanumeric only)"
-                                            )),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .gap_2()
-                                            .child(
-                                                Input::new(
-                                                    &app.modal_inputs.manage_category_name_input,
-                                                )
-                                                .flex_1(),
-                                            )
-                                            .child(
-                                                Button::new("manage-save-cat-name")
-                                                    .primary()
-                                                    .small()
-                                                    .disabled(cur_cid.is_none())
-                                                    .label(tr(lang, "btn.save"))
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            let Some(cid) = cur_cid else { return };
-                                                            let raw = this
-                                                                .modal_inputs
-                                                                .manage_category_name_input
-                                                                .read(cx)
-                                                                .value()
-                                                                .to_string();
-                                                            match this
-                                                                .backend
-                                                                .update_category(cid, &raw)
-                                                            {
-                                                                Ok(cat) => {
-                                                                    this.reload_snapshot();
-                                                                    this.toast_success(
-                                                                        format!(
-                                                                            "Category renamed to '{}'.",
-                                                                            cat.name
-                                                                        ),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                                Err(err) => this
-                                                                    .toast_error(err, window, cx),
-                                                            }
-                                                        },
-                                                    )),
-                                            ),
-                                    ),
-                            )
-                            // 3. Move All Items to Another Category
-                            .child(
-                                v_flex()
-                                    .p_3p5()
-                                    .gap_2p5()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.secondary)
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_bold()
-                                            .text_color(muted)
-                                            .child(format!(
-                                                "3. MOVE ALL ITEMS ({sel_cat_count}) TO ANOTHER CATEGORY"
-                                            )),
-                                    )
-                                    .child(
-                                        h_flex().flex_wrap().gap_1p5().children(
-                                            other_cats.into_iter().map(|oc| {
-                                                let oid = oc.id;
-                                                let active = dst_cid == Some(oid);
-                                                Button::new(format!("manage-dst-cat-{oid}"))
-                                                    .small()
-                                                    .when(active, ButtonVariants::primary)
-                                                    .when(!active, |b| b.outline())
-                                                    .label(oc.name.clone())
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if let Some(ActiveModal::ManageLibrary {
-                                                            target_category_id,
-                                                            ..
-                                                        }) = &mut this.active_modal
-                                                        {
-                                                            *target_category_id = Some(oid);
-                                                            cx.notify();
-                                                        }
-                                                    }))
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .justify_end()
-                                            .child(
-                                                h_flex()
-                                                    .id("manage-move-cat-items")
-                                                    .px_3p5()
-                                                    .py_1p5()
-                                                    .rounded_full()
-                                                    .bg(accent)
-                                                    .text_color(accent_fg)
-                                                    .text_xs()
-                                                    .font_bold()
-                                                    .cursor_pointer()
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            let (Some(src), Some(dst)) =
-                                                                (cur_cid, dst_cid)
-                                                            else {
-                                                                this.toast_warning(
-                                                                    "Select both source and destination categories.",
-                                                                    window,
-                                                                    cx,
-                                                                );
-                                                                return;
-                                                            };
-                                                            match this
-                                                                .backend
-                                                                .move_all_assets_between_categories(
-                                                                    src,
-                                                                    Some(dst),
-                                                                ) {
-                                                                Ok(n) => {
-                                                                    this.reload_snapshot();
-                                                                    this.toast_success(
-                                                                        format!(
-                                                                            "Moved {n} item(s) to destination category."
-                                                                        ),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                                Err(err) => this
-                                                                    .toast_error(err, window, cx),
-                                                            }
-                                                        },
-                                                    ))
-                                                    .child(format!(
-                                                        "{} ({sel_cat_count})",
-                                                        tr(lang, "lib.move_items_btn")
-                                                    )),
-                                            ),
-                                    ),
-                            )
-                            // 4. Delete Category (Session Delete Guard Strictly Respected)
-                            .when(!can_delete, |col| {
-                                col.child(
-                                    div()
-                                        .p_3()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(theme.border)
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "lib.delete_locked_hint")),
-                                )
-                            })
-                            .when(can_delete && cur_cid.is_some(), |col| {
-                                let cid = cur_cid.unwrap_or(0);
-                                col.child(
-                                    v_flex()
-                                        .p_3p5()
-                                        .gap_2p5()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(ui.danger)
-                                        .bg(theme.secondary)
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_bold()
-                                                .text_color(ui.danger)
-                                                .child(format!(
-                                                    "4. TRANSFER & DELETE CATEGORY '{src_cat_name}'"
-                                                )),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .justify_end()
-                                                .gap_2()
-                                                .when_some(dst_cid, |row, target| {
-                                                    row.child(
-                                                        div()
-                                                            .id("manage-move-and-del-cat")
-                                                            .px_4()
-                                                            .py_2()
-                                                            .rounded_full()
-                                                            .bg(ui.danger)
-                                                            .hover(move |s| s.bg(ui.danger.opacity(0.85)))
-                                                            .text_xs()
-                                                            .font_bold()
-                                                            .text_color(ui.bg)
-                                                            .cursor_pointer()
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    match this
-                                                                        .backend
-                                                                        .delete_category(
-                                                                            cid,
-                                                                            Some(target),
-                                                                        ) {
-                                                                        Ok(moved) => {
-                                                                            this.active_modal =
-                                                                                None;
-                                                                            if this
-                                                                                .library_ui
-                                                                                .selected_category_id
-                                                                                == Some(cid)
-                                                                            {
-                                                                                this.library_ui
-                                                                                    .selected_category_id =
-                                                                                    Some(target);
-                                                                            }
-                                                                            this.reload_snapshot();
-                                                                            this.toast_success(
-                                                                                format!(
-                                                                                    "Moved {moved} item(s) and deleted category."
-                                                                                ),
-                                                                                window,
-                                                                                cx,
-                                                                            );
-                                                                        }
-                                                                        Err(err) => this
-                                                                            .toast_error(
-                                                                                err, window, cx,
-                                                                            ),
-                                                                    }
-                                                                },
-                                                            ))
-                                                            .child(format!(
-                                                                "{} ({sel_cat_count})",
-                                                                tr(lang, "lib.move_and_delete")
-                                                            )),
-                                                    )
-                                                })
-                                                .child(
-                                                    Button::new("manage-del-cat-direct")
-                                                        .outline()
-                                                        .small()
-                                                        .icon(IconName::Delete)
-                                                        .label(tr(lang, "btn.delete"))
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                match this
-                                                                    .backend
-                                                                    .delete_category(cid, None)
-                                                                {
-                                                                    Ok(_) => {
-                                                                        this.active_modal = None;
-                                                                        if this
-                                                                            .library_ui
-                                                                            .selected_category_id
-                                                                            == Some(cid)
-                                                                        {
-                                                                            this.library_ui
-                                                                                .selected_category_id =
-                                                                                None;
-                                                                        }
-                                                                        this.reload_snapshot();
-                                                                        this.toast_success(
-                                                                            "Category deleted.",
-                                                                            window,
-                                                                            cx,
-                                                                        );
-                                                                    }
-                                                                    Err(err) => this.toast_error(
-                                                                        err, window, cx,
-                                                                    ),
-                                                                }
-                                                            },
-                                                        )),
-                                                ),
-                                        ),
-                                )
-                            })
-                    })
-                    .into_any_element()
-            }
-            ActiveModal::AssetEdit {
-                asset_id,
-                selected_category_id,
-                selected_vault_id,
-            } => {
-                let aid = *asset_id;
-                let cur_cat = *selected_category_id;
-                let cur_vault = *selected_vault_id;
-                v_flex()
-                    .w(px(560.))
-                    .p_6()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.background)
-                    .shadow_lg()
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_bold()
-                                    .child(tr(lang, "btn.rename_edit")),
-                            )
-                            .child(
-                                Button::new("modal-close-asset")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Close)
-                                    .label(tr(lang, "btn.close"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(labeled_field(
-                        "Asset Name * (4–128 chars — same title & file name on disk)",
-                        Input::new(&app.modal_inputs.asset_name_input),
-                        muted,
-                    ))
-                    .child(labeled_field(
-                        tr(lang, "dl.vault_label"),
-                        h_flex().flex_wrap().gap_1p5().children(snap.vaults.iter().map(|v| {
-                            let vid = v.id;
-                            let active = cur_vault == vid;
-                            Button::new(format!("modal-asset-vault-{vid}"))
-                                .small()
-                                .when(active, ButtonVariants::primary)
-                                .when(!active, |b| b.outline())
-                                .label(v.name.clone())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(ActiveModal::AssetEdit {
-                                        selected_vault_id, ..
-                                    }) = &mut this.active_modal
-                                    {
-                                        *selected_vault_id = vid;
-                                        cx.notify();
-                                    }
-                                }))
-                        })),
-                        muted,
-                    ))
-                    .child(labeled_field(
-                        tr(lang, "dl.category_label"),
-                        h_flex().flex_wrap().gap_1p5().children(snap.categories.iter().map(|c| {
-                            let cid = c.id;
-                            let active = cur_cat == Some(cid);
-                            Button::new(format!("modal-asset-cat-{cid}"))
-                                .small()
-                                .when(active, ButtonVariants::primary)
-                                .when(!active, |b| b.outline())
-                                .label(c.name.clone())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(ActiveModal::AssetEdit {
-                                        selected_category_id,
-                                        ..
-                                    }) = &mut this.active_modal
-                                    {
-                                        *selected_category_id = Some(cid);
-                                        cx.notify();
-                                    }
-                                }))
-                        })),
-                        muted,
-                    ))
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .pt_2()
-                            .child(
-                                Button::new("modal-cancel-asset")
-                                    .outline()
-                                    .label(tr(lang, "btn.cancel"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("modal-save-asset")
-                                    .primary()
-                                    .label(tr(lang, "btn.save"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let unified_name = this
-                                            .modal_inputs
-                                            .asset_name_input
-                                            .read(cx)
-                                            .value()
-                                            .to_string();
-                                        let (cat_id, vault_id) = match &this.active_modal {
-                                            Some(ActiveModal::AssetEdit {
-                                                selected_category_id,
-                                                selected_vault_id,
-                                                ..
-                                            }) => (*selected_category_id, Some(*selected_vault_id)),
-                                            _ => (cur_cat, Some(cur_vault)),
-                                        };
-                                        this.halt_session_if(|a| a.id == aid, cx);
-                                        match this.backend.edit_asset_full(
-                                            aid,
-                                            &unified_name,
-                                            Some(unified_name.as_str()),
-                                            cat_id,
-                                            vault_id,
-                                        ) {
-                                            Ok(()) => {
-                                                this.active_modal = None;
-                                                this.reload_snapshot();
-                                                this.toast_success(
-                                                    "Asset updated and moved cleanly.",
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                            Err(err) => this.toast_error(err, window, cx),
-                                        }
-                                    })),
-                            ),
-                    )
-                    .into_any_element()
-            }
-            ActiveModal::ConfirmDeleteAsset {
-                asset_id,
-                title,
-                file_name,
-            } => {
-                let aid = *asset_id;
-                v_flex()
-                    .w(px(460.))
-                    .p_6()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(ui.danger)
-                    .bg(theme.background)
-                    .shadow_lg()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_bold()
-                            .text_color(ui.danger)
-                            .child(tr(lang, "btn.confirm_delete")),
-                    )
-                    .child(div().text_sm().child(format!(
-                        "\"{title}\" ({file_name})"
-                    )))
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .pt_2()
-                            .child(
-                                Button::new("modal-cancel-del-asset")
-                                    .outline()
-                                    .label(tr(lang, "btn.cancel"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("modal-confirm-del-asset")
-                                    .px_4()
-                                    .py_2()
-                                    .rounded_full()
-                                    .bg(ui.danger)
-                                    .hover(move |s| s.bg(ui.danger.opacity(0.85)))
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(ui.bg)
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.halt_session_if(|a| a.id == aid, cx);
-                                        match this.backend.delete_asset(aid) {
-                                            Ok(()) => {
-                                                this.active_modal = None;
-                                                if this
-                                                    .preview
-                                                    .asset
-                                                    .as_ref()
-                                                    .is_some_and(|p| p.id == aid)
-                                                {
-                                                    this.preview.clear();
-                                                }
-                                                this.reload_snapshot();
-                                                this.toast_success("Asset deleted.", window, cx);
-                                            }
-                                            Err(err) => {
-                                                this.active_modal = None;
-                                                this.toast_error(err, window, cx);
-                                            }
-                                        }
-                                    }))
-                                    .child(tr(lang, "btn.confirm_delete")),
-                            ),
-                    )
-                    .into_any_element()
-            }
-            ActiveModal::ConfirmDeleteVault {
-                vault_id,
-                name,
-                folder_path,
-                also_delete_disk,
-            } => {
-                let vid = *vault_id;
-                let del_disk = *also_delete_disk;
-                v_flex()
-                    .w(px(500.))
-                    .p_6()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(ui.danger)
-                    .bg(theme.background)
-                    .shadow_lg()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_bold()
-                            .text_color(ui.danger)
-                            .child(tr(lang, "btn.confirm_delete")),
-                    )
-                    .child(div().text_sm().child(format!("Vault: \"{name}\"")))
-                    .child(div().text_xs().text_color(muted).child(folder_path.clone()))
-                    .child(
-                        Button::new("modal-toggle-disk-del")
-                            .small()
-                            .when(del_disk, ButtonVariants::primary)
-                            .when(!del_disk, |b| b.outline())
-                            .label(if del_disk {
-                                "☑ Also delete files from disk"
-                            } else {
-                                "☐ Keep files on disk (remove from database only)"
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(ActiveModal::ConfirmDeleteVault {
-                                    also_delete_disk,
-                                    ..
-                                }) = &mut this.active_modal
-                                {
-                                    *also_delete_disk = !*also_delete_disk;
-                                    cx.notify();
-                                }
-                            })),
-                    )
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .pt_2()
-                            .child(
-                                Button::new("modal-cancel-del-vault")
-                                    .outline()
-                                    .label(tr(lang, "btn.cancel"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_modal = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("modal-confirm-del-vault")
-                                    .px_4()
-                                    .py_2()
-                                    .rounded_full()
-                                    .bg(ui.danger)
-                                    .hover(move |s| s.bg(ui.danger.opacity(0.85)))
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(ui.bg)
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let mode = if del_disk {
-                                            VaultDeleteMode::AlsoRemoveDiskFiles
-                                        } else {
-                                            VaultDeleteMode::DatabaseOnly
-                                        };
-                                        this.halt_session_if(|a| a.vault_id == vid, cx);
-                                        match this.backend.delete_vault(vid, mode) {
-                                            Ok(()) => {
-                                                this.active_modal = None;
-                                                this.reload_snapshot();
-                                                this.toast_success("Vault deleted.", window, cx);
-                                            }
-                                            Err(err) => {
-                                                this.active_modal = None;
-                                                this.toast_error(err, window, cx);
-                                            }
-                                        }
-                                    }))
-                                    .child(tr(lang, "btn.confirm_delete")),
-                            ),
-                    )
-                    .into_any_element()
-            }
-        })
+        assert!(!one.contains("{n}") && many.contains('3'), "{one} / {many}");
+    }
 }
