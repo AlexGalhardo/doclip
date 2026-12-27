@@ -1804,7 +1804,7 @@ fn extract_available_qualities(
             f.filesize.or(f.filesize_approx).or_else(|| {
                 let tbr = f.tbr?;
                 (duration_secs > 0.0 && tbr > 0.0)
-                    .then(|| (tbr * 1000.0 / 8.0 * duration_secs) as u64)
+                    .then_some((tbr * 1000.0 / 8.0 * duration_secs) as u64)
             })
         })
         .max()
@@ -1824,7 +1824,8 @@ fn extract_available_qualities(
         let video_only = fmt.acodec.as_deref() == Some("none");
         let stream_bytes = fmt.filesize.or(fmt.filesize_approx).or_else(|| {
             let tbr = fmt.tbr?;
-            (duration_secs > 0.0 && tbr > 0.0).then(|| (tbr * 1000.0 / 8.0 * duration_secs) as u64)
+            (duration_secs > 0.0 && tbr > 0.0)
+                .then_some((tbr * 1000.0 / 8.0 * duration_secs) as u64)
         });
         let est = stream_bytes.map(|b| {
             if video_only {
