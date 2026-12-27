@@ -8,6 +8,22 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-27
+
+### Added
+
+- **learn:** Explain video, audio and subtitle formats, with a subtitle tutorial, in English, Portuguese and Spanish ([8ff169a](https://github.com/AlexGalhardo/doclip/commit/8ff169a6fc6110ba479c139b37483aedc5d25f99))
+- **desktop:** Add the Learn screen about video, audio and subtitle formats to the sidebar ([6614727](https://github.com/AlexGalhardo/doclip/commit/661472745cc6b0d1da544dfff6a1979b268bf108))
+- **web:** Add the Learn page about video, audio and subtitle formats to the sidebar ([6d08e59](https://github.com/AlexGalhardo/doclip/commit/6d08e59f965345539a622a9e8b58f70e68e988ae))
+- **mobile:** Add the Learn screen about video, audio and subtitle formats to Settings ([1f5e8c4](https://github.com/AlexGalhardo/doclip/commit/1f5e8c431c10e5f7303928407dc0bf7bf8b17632))
+- **desktop:** Add a Repeat button that plays the same video or audio again ([0c11593](https://github.com/AlexGalhardo/doclip/commit/0c11593a27e3b7d5c7f46094db63444717b7acb6))
+- **web:** Add a Repeat button that plays the same video or audio again ([3dfa42b](https://github.com/AlexGalhardo/doclip/commit/3dfa42b4363935f27d11c1020d94ce3ba794dd95))
+- **mobile:** Add a Repeat button that plays the same video or audio again ([07b9e4f](https://github.com/AlexGalhardo/doclip/commit/07b9e4f6ff7ac0242184b409c8c8ffa245c19735))
+
+### Fixed
+
+- **mobile:** Leave Settings with the back button after visiting the Changelog ([3bd1eb7](https://github.com/AlexGalhardo/doclip/commit/3bd1eb78a50b21fbe936c0a91c89ee978368abde))
+
 ## [0.17.1] - 2026-12-27
 
 ### Fixed
@@ -390,7 +406,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.17.2...HEAD
+[0.17.2]: https://github.com/AlexGalhardo/doclip/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/AlexGalhardo/doclip/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/AlexGalhardo/doclip/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/AlexGalhardo/doclip/compare/v0.15.0...v0.16.0
