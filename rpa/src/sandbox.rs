@@ -27,8 +27,21 @@ pub struct Binaries {
 }
 
 impl Binaries {
+    /// Uses an explicit path to `doclip-desktop.exe`.
+    pub fn from_app(app: PathBuf) -> Result<Self> {
+        if app.is_file() {
+            return Ok(Self { app });
+        }
+
+        bail!("doclip-desktop.exe not found at {}", app.display())
+    }
+
     /// Locates `doclip-desktop.exe` built by `rpa/run.ps1` or Cargo.
     pub fn of(repo: &Path) -> Result<Self> {
+        if let Some(app) = std::env::var_os("DOCLIP_RPA_APP") {
+            return Self::from_app(PathBuf::from(app));
+        }
+
         let mut candidates = Vec::new();
         if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
             let base = PathBuf::from(target_dir);
@@ -44,7 +57,7 @@ impl Binaries {
         }
 
         bail!(
-            "doclip-desktop.exe is missing under {}: build with rpa/run.ps1",
+            "doclip-desktop.exe is missing under {}: pass --app <path>, set DOCLIP_RPA_APP, or build with rpa/run.ps1",
             repo.display()
         )
     }

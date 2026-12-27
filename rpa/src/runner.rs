@@ -193,12 +193,18 @@ impl Context<'_> {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// Signs in from the DoClip sign-in screen with the account as it stands.
+    /// Signs in from the DoClip sign-in screen (or completes first-run setup if no account exists yet).
     pub fn sign_in(&mut self) -> Result<()> {
         let (username, password) = (self.username.clone(), self.password.clone());
         self.ui.replace(&field("Username"), 40, &username)?;
         self.ui.replace(&field("Password"), 64, &password)?;
-        self.ui.click(&button("Sign in"))?;
+        if self.ui.has(&button("Create account")) && !self.ui.has(&button("Sign in")) {
+            self.ui.click(&button("Create account"))?;
+            self.see(&button("Enter DoClip"))?;
+            self.ui.click(&button("Enter DoClip"))?;
+        } else {
+            self.ui.click(&button("Sign in"))?;
+        }
         self.signed_in()
     }
 

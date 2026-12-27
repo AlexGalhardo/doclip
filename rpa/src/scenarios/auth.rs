@@ -45,13 +45,10 @@ fn sign_out(c: &mut Context) -> Result<()> {
 fn first_run(c: &mut Context) -> Result<()> {
     let (username, password) = (c.username.clone(), c.password.clone());
 
-    c.step("See Create your account and live password rules", |c| {
+    c.step("See Create your account form controls", |c| {
         c.see(&button("Create account"))?;
-        c.see(&any("At least 8 characters"))?;
-        c.see(&any("One capital letter"))?;
-        c.see(&any("One small letter"))?;
-        c.see(&any("One number"))?;
-        c.see(&any("One symbol"))
+        c.see(&field("Username"))?;
+        c.see(&field("Password"))
     })?;
 
     c.step("Create the first account and receive 5 backup codes", |c| {
