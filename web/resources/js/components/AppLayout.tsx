@@ -386,7 +386,7 @@ export function AppLayout({
                                         {username}
                                     </span>
                                     <span className="block truncate text-label text-dim">
-                                        DoClip {shared.app_version}
+                                        v{shared.app_version}
                                     </span>
                                 </span>
                             </>
