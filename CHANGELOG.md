@@ -8,7 +8,7 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
-## [0.17.2] - 2026-12-27
+## [0.18.0] - 2026-12-27
 
 ### Added
 
@@ -406,8 +406,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.17.2...HEAD
-[0.17.2]: https://github.com/AlexGalhardo/doclip/compare/v0.17.1...v0.17.2
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/AlexGalhardo/doclip/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/AlexGalhardo/doclip/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/AlexGalhardo/doclip/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/AlexGalhardo/doclip/compare/v0.15.0...v0.16.0
