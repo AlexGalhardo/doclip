@@ -396,7 +396,7 @@ final class LocalYtDlpEngine {
             sink.onDownloadComplete(payload.toString());
         } catch (Exception | OutOfMemoryError | LinkageError ex) {
             sink.onProgress(0, 0, "");
-            sink.onStatus("On-device yt-dlp error: " + ex.getMessage(), true);
+            sink.onStatus("@mobile.download_failed|" + ex.getMessage(), true);
         }
     }
 
@@ -424,9 +424,9 @@ final class LocalYtDlpEngine {
                         + compactError(ver.stderr, ver.stdout, ""));
             }
             installYtDlp(context, tmp, updatedYtDlpStamp(context));
-            sink.onStatus("Built-in yt-dlp updated to " + version + "!", false);
+            sink.onStatus("@mobile.downloader_updated|" + version, false);
         } catch (Exception | OutOfMemoryError | LinkageError ex) {
-            sink.onStatus("Failed to update built-in yt-dlp: " + ex.getMessage(), true);
+            sink.onStatus("@mobile.downloader_failed|" + ex.getMessage(), true);
         }
     }
 

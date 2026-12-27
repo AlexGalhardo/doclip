@@ -8,17 +8,20 @@ use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel, Weak};
 
+pub mod display;
 mod reports;
 pub mod screens;
+pub mod text;
 
 use crate::auth;
+use crate::design;
 #[cfg(target_os = "android")]
 use crate::domain::validate_duration;
 use crate::domain::{
     AccentColor, AppPrefs, CreatedAccount, DEFAULT_VOLUME_PCT, DownloadFormat, HistoryEntry,
-    MediaPlatform, VaultSnapshot, format_bytes, format_duration, hex_color,
-    normalize_auto_logout_mins, normalize_zoom_pct, plan_60s_splits, sanitize_filename,
-    split_part_stem, validate_asset_name, vault_media_subdir,
+    MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultSnapshot, format_duration, hex_color,
+    normalize_auto_logout_mins, plan_60s_splits, sanitize_filename, split_part_stem,
+    validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 #[cfg(target_os = "android")]
@@ -30,6 +33,13 @@ use crate::{
     AccentOption, AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, SplitPartData,
     VaultItemData,
 };
+use display::{category_title, size_label, total_size_label};
+
+const DOWNLOAD_TAB: i32 = 1;
+const SETTINGS_TAB: i32 = 8;
+const HISTORY_TAB: i32 = 9;
+/// Shown where there is nothing to choose from.
+const NONE: &str = "—";
 
 /// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
 pub trait PlatformBridge {
@@ -69,6 +79,8 @@ pub trait PlatformBridge {
         Ok(())
     }
     fn check_github_release(&self) {}
+    /// Colors of the screen under the status and navigation bars; `light` asks for dark icons.
+    fn set_system_bars(&self, _status: &str, _navigation: &str, _light: bool) {}
     fn open_url(&self, _url: &str) -> Result<(), String> {
         Ok(())
     }
@@ -337,7 +349,7 @@ impl MobileBackend {
             "pause": tr(lang, "btn.pause"),
             "replay": tr(lang, "player.replay"),
             "close": tr(lang, "btn.close"),
-            "seek": tr(lang, "player.timeline_hint"),
+            "seek": tr(lang, "mobile.seek"),
             "volumeLabel": tr(lang, "player.volume"),
             "mute": tr(lang, "player.mute"),
             "unmute": tr(lang, "player.unmute"),
@@ -346,6 +358,9 @@ impl MobileBackend {
             "minimize": tr(lang, "mobile.minimize"),
             "stop": tr(lang, "mobile.stop_playback"),
             "expand": tr(lang, "mobile.expand_player"),
+            "nowPlaying": tr(lang, "mobile.now_playing"),
+            "speed": tr(lang, "mobile.speed"),
+            "decimal": if matches!(lang, Lang::Pt | Lang::Es) { "," } else { "." },
         })
         .to_string()
     }
@@ -674,7 +689,6 @@ struct PickedVideo {
     path: String,
     title: String,
     duration_secs: f64,
-    size_bytes: u64,
     /// Folder of a library asset; `None` for a file just picked from the phone.
     vault_id: Option<i64>,
 }
@@ -690,8 +704,11 @@ pub(crate) struct UiController {
     manage_src_cat_id: i64,
     manage_dst_cat_id: i64,
     library_active_asset_id: Option<i64>,
-    /// Category chosen for the running download, which may not be the selected one when it ends.
+    /// Category of the running download, which may not be the selected one when it ends.
     download_category_id: Option<i64>,
+    /// Playlist and category picked on the Download screen; 0 follows the Library.
+    download_vault_pick: i64,
+    download_category_pick: i64,
     format_filter: String,
     history_filter: String,
     search: String,
@@ -736,6 +753,25 @@ impl UiController {
         }
     }
 
+    /// Where the next download goes: the playlist picked for it, else the one of the Library.
+    fn download_vault(&self) -> Option<(i64, String)> {
+        self.snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id == self.download_vault_pick)
+            .map(|v| (v.id, v.folder_path.clone()))
+            .or_else(|| self.active_target_vault())
+    }
+
+    fn download_category(&self) -> Option<i64> {
+        self.snapshot
+            .categories
+            .iter()
+            .find(|c| c.id == self.download_category_pick)
+            .map(|c| c.id)
+            .or_else(|| self.active_target_category())
+    }
+
     /// Folder and category of a finished job, from where its file was written.
     fn job_destination(
         &self,
@@ -757,53 +793,63 @@ impl UiController {
         ))
     }
 
-    fn update_download_dest_path(&self, ui: &DoClipWindow) {
-        let raw_name = ui.get_download_name().to_string();
-        let stem = if raw_name.trim().is_empty() {
-            "<nome_do_arquivo>".to_string()
+    /// A clip as the lists and the actions sheet show it. `with_poster` asks for its picture.
+    fn asset_item(&self, a: &MediaAsset, lang: Lang, with_poster: bool) -> AssetItemData {
+        let is_video = !a.format.eq_ignore_ascii_case("mp3");
+        let (has_thumb, thumb) = if with_poster && Path::new(&a.file_path).is_file() {
+            self.thumbnail(&a.file_path)
         } else {
-            sanitize_filename(&raw_name, "meme")
+            (false, slint::Image::default())
         };
-        let ext = if ui.get_download_is_mp3() {
-            "mp3"
-        } else {
-            "mp4"
-        };
-        let full = if let Some((_, dir)) = self.active_target_vault() {
-            vault_media_subdir(Path::new(&dir), ext)
-                .join(format!("{stem}.{ext}"))
-                .display()
-                .to_string()
-        } else {
-            "Create a Vault folder first.".into()
-        };
-        ui.set_download_dest_path(full.into());
+        let size = size_label(a.size_bytes, lang);
+        let mut details = Vec::new();
+        let short_side = a.width.min(a.height);
+        if short_side > 0 {
+            details.push(format!("{short_side}p"));
+        }
+        details.push(a.created_at.clone());
+        if a.compressed {
+            details.push(tr(lang, "lbl.compressed").to_string());
+        }
+        AssetItemData {
+            id: i32::try_from(a.id).unwrap_or(0),
+            title: a.title.clone().into(),
+            category_name: category_title(&a.category_name).into(),
+            duration_label: format_duration(a.duration_secs).into(),
+            is_video,
+            has_thumb,
+            thumb,
+            category_id: a
+                .category_id
+                .and_then(|id| i32::try_from(id).ok())
+                .unwrap_or(0),
+            category_color: css_color(&a.category_color),
+            can_split: is_video && a.duration_secs > SPLIT_CHUNK_SECS,
+            source_url: a.source_url.clone().into(),
+            row_line: format!("{} · {size}", a.vault_name).into(),
+            details: details.join(" · ").into(),
+        }
     }
 
     fn reset_media_preview_context(&mut self, ui: &DoClipWindow) {
-        if !ui.get_edit_busy() {
+        if !ui.app().get_edit_busy() {
             self.clear_edit_source(ui);
         }
-        if !ui.get_split_busy() {
+        if !ui.app().get_split_busy() {
             self.clear_split_source(ui);
         }
         self.reset_picker(ui);
-        ui.set_vault_open_dropdown("".into());
-        if ui.get_download_stage() == 0 {
-            ui.set_download_url("".into());
-            ui.set_download_name("".into());
-            ui.set_download_open_dropdown("".into());
-            ui.set_download_progress(0);
-            ui.set_download_progress_label("".into());
-            self.update_download_dest_path(ui);
+        // A failed download keeps its link, so it can be tried again.
+        if ui.app().get_download_stage() == 0 && ui.app().get_download_error_title().is_empty() {
+            ui.app().set_download_url("".into());
+            ui.app().set_download_name("".into());
+            ui.app().set_download_site("".into());
+            ui.app().set_download_progress(0);
         }
     }
 
     fn sync_window(&self, ui: &DoClipWindow) {
-        ui.set_total_size_label(format_bytes(self.snapshot.total_size_bytes).into());
-        self.update_download_dest_path(ui);
-
-        let lang = Lang::from_code(ui.get_lang().as_str());
+        let lang = Lang::from_code(ui.app().get_lang().as_str());
         let load_cover = |cover_path: &str| -> (bool, slint::Image) {
             if !cover_path.is_empty() {
                 let p = Path::new(cover_path);
@@ -815,12 +861,18 @@ impl UiController {
             }
             (false, slint::Image::default())
         };
+        let clips = |count: usize| {
+            if count == 1 {
+                tr(lang, "mobile.clip_count_one").to_string()
+            } else {
+                tr(lang, "mobile.clip_count").replace("{}", &count.to_string())
+            }
+        };
         let mut vault_items = vec![VaultItemData {
             id: 0,
             name: tr(lang, "vault.all_folders").into(),
-            path: String::new().into(),
-            count_label: self.snapshot.assets.len().to_string().into(),
-            size_label: format_bytes(self.snapshot.total_size_bytes).into(),
+            count_label: clips(self.snapshot.assets.len()).into(),
+            size_label: total_size_label(self.snapshot.total_size_bytes, lang).into(),
             selected: self.selected_vault_id == 0,
             has_cover: false,
             cover_image: slint::Image::default(),
@@ -830,30 +882,32 @@ impl UiController {
             vault_items.push(VaultItemData {
                 id: i32::try_from(v.id).unwrap_or(0),
                 name: v.name.clone().into(),
-                path: v.folder_path.clone().into(),
-                count_label: v.asset_count.to_string().into(),
-                size_label: format_bytes(v.size_bytes).into(),
+                count_label: clips(v.asset_count).into(),
+                size_label: total_size_label(v.size_bytes, lang).into(),
                 selected: self.selected_vault_id == v.id,
                 has_cover,
                 cover_image,
             });
         }
-        ui.set_vaults(ModelRc::new(VecModel::from(vault_items)));
+        ui.app()
+            .set_vaults(ModelRc::new(VecModel::from(vault_items)));
 
         let mut cat_items = vec![CategoryItemData {
             id: 0,
-            name: "Todas Categorias".into(),
+            name: tr(lang, "mobile.all_categories").into(),
             selected: self.selected_category_id == 0,
         }];
         for c in &self.snapshot.categories {
             cat_items.push(CategoryItemData {
                 id: i32::try_from(c.id).unwrap_or(0),
-                name: c.name.clone().into(),
+                name: category_title(&c.name).into(),
                 selected: self.selected_category_id == c.id,
             });
         }
-        ui.set_categories(ModelRc::new(VecModel::from(cat_items)));
+        ui.app()
+            .set_categories(ModelRc::new(VecModel::from(cat_items)));
 
+        let active_tab = ui.app().get_active_tab();
         let q = self.search.trim().to_lowercase();
         let asset_items: Vec<AssetItemData> = self
             .snapshot
@@ -881,135 +935,85 @@ impl UiController {
                 }
                 true
             })
-            .map(|a| AssetItemData {
-                id: i32::try_from(a.id).unwrap_or(0),
-                title: a.title.clone().into(),
-                subtitle: a.file_name.clone().into(),
-                vault_name: a.vault_name.clone().into(),
-                category_name: a.category_name.clone().into(),
-                size_label: format_bytes(a.size_bytes).into(),
-                duration_label: format_duration(a.duration_secs).into(),
-                created_at: a.created_at.clone().into(),
-                format: a.format.clone().into(),
-                compressed: a.compressed,
+            .map(|a| {
+                let visible = active_tab == 0 && !a.format.eq_ignore_ascii_case("mp3");
+                self.asset_item(a, lang, visible)
             })
             .collect();
-        ui.set_assets(ModelRc::new(VecModel::from(asset_items)));
+        ui.app()
+            .set_assets(ModelRc::new(VecModel::from(asset_items)));
 
-        ui.set_selected_vault_id(i32::try_from(self.selected_vault_id).unwrap_or(0));
-        ui.set_selected_category_id(i32::try_from(self.selected_category_id).unwrap_or(0));
-        let vault_filter_label = self
-            .snapshot
-            .vaults
-            .iter()
-            .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id)
-            .map_or_else(|| tr(lang, "vault.all_folders"), |v| v.name.as_str());
-        ui.set_vault_folder_filter_label(vault_filter_label.into());
+        ui.app()
+            .set_selected_vault_id(i32::try_from(self.selected_vault_id).unwrap_or(0));
+        ui.app()
+            .set_selected_category_id(i32::try_from(self.selected_category_id).unwrap_or(0));
         let selected_vault = self
             .snapshot
             .vaults
             .iter()
             .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id);
-        let scope_assets: Vec<_> = self
+        let (count, bytes) = selected_vault.map_or(
+            (self.snapshot.assets.len(), self.snapshot.total_size_bytes),
+            |v| (v.asset_count, v.size_bytes),
+        );
+        ui.app().set_library_summary(
+            format!("{} · {}", clips(count), total_size_label(bytes, lang)).into(),
+        );
+        ui.app().set_selected_has_cover(
+            selected_vault.is_some_and(|v| load_cover(&v.cover_image_path).0),
+        );
+        let uncompressed = self
             .snapshot
             .assets
             .iter()
-            .filter(|a| self.selected_vault_id == 0 || a.vault_id == self.selected_vault_id)
-            .collect();
-        let mp4_cnt = scope_assets
-            .iter()
-            .filter(|a| !a.format.eq_ignore_ascii_case("mp3"))
+            .filter(|a| selected_vault.is_none_or(|v| a.vault_id == v.id))
+            .filter(|a| !a.compressed)
             .count();
-        let mp3_cnt = scope_assets
-            .iter()
-            .filter(|a| a.format.eq_ignore_ascii_case("mp3"))
-            .count();
-        let scope_bytes = selected_vault.map_or(self.snapshot.total_size_bytes, |v| v.size_bytes);
-        if let Some(v) = selected_vault {
-            ui.set_library_hero_title(v.name.clone().into());
-            ui.set_library_hero_eyebrow(format!("PLAYLIST · exports/{}/", v.name).into());
-            let (has_cover, cover_img) = load_cover(&v.cover_image_path);
-            ui.set_library_hero_has_cover(has_cover);
-            ui.set_library_hero_cover(cover_img);
+        ui.app()
+            .set_library_uncompressed_count(i32::try_from(uncompressed).unwrap_or(0));
+        let compress_label = if uncompressed == 0 {
+            tr(lang, "mobile.compress_done").to_string()
         } else {
-            ui.set_library_hero_title(tr(lang, "lib.all_playlists").into());
-            ui.set_library_hero_eyebrow("LIBRARY · exports/".into());
-            ui.set_library_hero_has_cover(false);
-            ui.set_library_hero_cover(slint::Image::default());
-        }
-        ui.set_library_hero_stats(
-            format!(
-                "{} items ({mp4_cnt} .mp4 · {mp3_cnt} .mp3) · {}",
-                scope_assets.len(),
-                format_bytes(scope_bytes)
-            )
-            .into(),
-        );
-        let uncompressed_cnt = scope_assets.iter().filter(|a| !a.compressed).count();
-        ui.set_library_uncompressed_count(i32::try_from(uncompressed_cnt).unwrap_or(0));
+            tr(lang, "mobile.compress").replace("{}", &uncompressed.to_string())
+        };
+        ui.app().set_library_compress_label(compress_label.into());
 
-        let active_lib_asset = self
+        // Highlighted only once the user played it.
+        let playing = self
             .library_active_asset_id
-            .and_then(|aid| scope_assets.iter().copied().find(|a| a.id == aid))
-            .or_else(|| {
-                scope_assets
-                    .iter()
-                    .copied()
-                    .find(|a| !a.format.eq_ignore_ascii_case("mp3"))
-            })
-            .or_else(|| scope_assets.first().copied());
-        if let Some(a) = active_lib_asset {
-            let is_mp4 = !a.format.eq_ignore_ascii_case("mp3");
-            ui.set_library_active_id(i32::try_from(a.id).unwrap_or(0));
-            ui.set_library_active_title(a.file_name.clone().into());
-            ui.set_library_active_is_mp4(is_mp4);
-            ui.set_library_active_meta(
-                format!(
-                    "exports/{}/{}/ · {} · {} · {}",
-                    a.vault_name,
-                    if is_mp4 { "video" } else { "audio" },
-                    a.category_name,
-                    format_duration(a.duration_secs),
-                    format_bytes(a.size_bytes)
-                )
-                .into(),
-            );
-        } else {
-            ui.set_library_active_id(0);
-            ui.set_library_active_title("".into());
-            ui.set_library_active_meta("".into());
-            ui.set_library_active_is_mp4(true);
-        }
+            .filter(|id| self.snapshot.assets.iter().any(|a| a.id == *id));
+        ui.app()
+            .set_library_active_id(playing.and_then(|id| i32::try_from(id).ok()).unwrap_or(0));
 
         let src_v_label = self
             .snapshot
             .vaults
             .iter()
             .find(|v| v.id == self.manage_src_vault_id)
-            .map(|v| format!("exports/{}/ ({})", v.name, v.asset_count))
-            .unwrap_or_else(|| "Select".into());
+            .map(|v| format!("{} ({})", v.name, v.asset_count))
+            .unwrap_or_else(|| NONE.into());
         let dst_v_label = self
             .snapshot
             .vaults
             .iter()
             .find(|v| v.id == self.manage_dst_vault_id)
-            .map(|v| format!("exports/{}/ ({})", v.name, v.asset_count))
-            .unwrap_or_else(|| "Select".into());
+            .map(|v| format!("{} ({})", v.name, v.asset_count))
+            .unwrap_or_else(|| NONE.into());
         let src_c_label = self
             .snapshot
             .categories
             .iter()
             .find(|c| c.id == self.manage_src_cat_id)
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Select".into());
+            .map(|c| category_title(&c.name))
+            .unwrap_or_else(|| NONE.into());
         let dst_c_label = self
             .snapshot
             .categories
             .iter()
             .find(|c| c.id == self.manage_dst_cat_id)
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Select".into());
-        ui.set_manage_src_vault_label(src_v_label.into());
+            .map(|c| category_title(&c.name))
+            .unwrap_or_else(|| NONE.into());
+        ui.app().set_manage_src_vault_label(src_v_label.into());
         let (manage_has_cover, manage_cover_img) = self
             .snapshot
             .vaults
@@ -1018,75 +1022,152 @@ impl UiController {
             .map_or((false, slint::Image::default()), |v| {
                 load_cover(&v.cover_image_path)
             });
-        ui.set_manage_vault_has_cover(manage_has_cover);
-        ui.set_manage_vault_cover(manage_cover_img);
-        ui.set_manage_dst_vault_label(dst_v_label.into());
-        ui.set_manage_src_cat_label(src_c_label.into());
-        ui.set_manage_dst_cat_label(dst_c_label.into());
-        let cat_filter_label = self
-            .snapshot
-            .categories
-            .iter()
-            .find(|c| self.selected_category_id > 0 && c.id == self.selected_category_id)
-            .map_or_else(|| tr(lang, "vault.all_categories"), |c| c.name.as_str());
-        ui.set_vault_category_filter_label(cat_filter_label.into());
-
-        let active_vault_label = self
-            .active_target_vault()
-            .and_then(|(vid, _)| self.snapshot.vaults.iter().find(|v| v.id == vid))
-            .map(|v| format!("exports/{}/", v.name))
-            .unwrap_or_else(|| "Select folder".into());
-        ui.set_download_vault_label(active_vault_label.into());
-
-        let active_cat_label = self
-            .active_target_category()
-            .and_then(|cid| self.snapshot.categories.iter().find(|c| c.id == cid))
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Select category".into());
-        ui.set_download_category_label(active_cat_label.into());
-
-        let active_tab = ui.get_active_tab();
-        let active_platform_slug = if (1..=5).contains(&active_tab) {
-            Some(tab_to_platform(active_tab).as_str())
-        } else {
-            None
+        ui.app().set_manage_vault_has_cover(manage_has_cover);
+        ui.app().set_manage_vault_cover(manage_cover_img);
+        ui.app().set_manage_dst_vault_label(dst_v_label.into());
+        ui.app().set_manage_src_cat_label(src_c_label.into());
+        ui.app().set_manage_dst_cat_label(dst_c_label.into());
+        let category_name = |id: i64| {
+            self.snapshot
+                .categories
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| category_title(&c.name))
         };
-        let recent_dl_items: Vec<AssetItemData> = active_platform_slug
-            .map(|slug| {
-                self.snapshot
-                    .assets
-                    .iter()
-                    .filter(|a| a.platform.eq_ignore_ascii_case(slug))
-                    .take(8)
-                    .map(|a| AssetItemData {
-                        id: i32::try_from(a.id).unwrap_or(0),
-                        title: a.title.clone().into(),
-                        subtitle: a.file_name.clone().into(),
-                        vault_name: a.vault_name.clone().into(),
-                        category_name: a.category_name.clone().into(),
-                        size_label: format_bytes(a.size_bytes).into(),
-                        duration_label: format_duration(a.duration_secs).into(),
-                        created_at: a.created_at.clone().into(),
-                        format: a.format.clone().into(),
-                        compressed: a.compressed,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        ui.set_download_recent_assets(ModelRc::new(VecModel::from(recent_dl_items)));
+        let cat_filter_label = category_name(self.selected_category_id)
+            .unwrap_or_else(|| tr(lang, "mobile.all_categories").into());
+        ui.app()
+            .set_vault_category_filter_label(cat_filter_label.into());
 
-        let history_visible = ui.get_active_tab() == 9;
+        let vault_id = self.download_vault().map_or(0, |(id, _)| id);
+        let vault_label = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id == vault_id)
+            .map_or_else(|| NONE.to_string(), |v| v.name.clone());
+        ui.app()
+            .set_download_vault_id(i32::try_from(vault_id).unwrap_or(0));
+        ui.app().set_download_vault_label(vault_label.into());
+        let category_id = self.download_category().unwrap_or(0);
+        ui.app()
+            .set_download_category_id(i32::try_from(category_id).unwrap_or(0));
+        ui.app().set_download_category_label(
+            category_name(category_id)
+                .unwrap_or_else(|| NONE.into())
+                .into(),
+        );
+        set_download_site(ui);
+
+        let recent: Vec<AssetItemData> = if active_tab == DOWNLOAD_TAB {
+            self.snapshot
+                .assets
+                .iter()
+                .filter(|a| {
+                    MediaPlatform::download_platforms()
+                        .iter()
+                        .any(|p| a.platform.eq_ignore_ascii_case(p.as_str()))
+                })
+                .take(8)
+                .map(|a| self.asset_item(a, lang, !a.format.eq_ignore_ascii_case("mp3")))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        ui.app()
+            .set_download_recent_assets(ModelRc::new(VecModel::from(recent)));
+
+        let history_visible = active_tab == HISTORY_TAB;
+        let today = chrono::Local::now().date_naive();
+        let mut previous_day = String::new();
         let hist_items: Vec<HistoryItemData> = self
             .history
             .iter()
             .filter(|h| matches_history_filter(&h.action, &self.history_filter))
-            .map(|h| self.history_card(h, history_visible))
+            .map(|h| {
+                let mut row = self.history_card(h, lang, history_visible);
+                let day = display::day_heading(&h.created_at, today, lang);
+                if day != previous_day {
+                    previous_day.clone_from(&day);
+                    row.day = day.into();
+                }
+                row
+            })
             .collect();
-        ui.set_history_entries(ModelRc::new(VecModel::from(hist_items)));
-        ui.set_history_filter(self.history_filter.clone().into());
-        ui.set_format_filter(self.format_filter.clone().into());
+        ui.app()
+            .set_history_entries(ModelRc::new(VecModel::from(hist_items)));
+        ui.app()
+            .set_history_filter(self.history_filter.clone().into());
+        ui.app()
+            .set_format_filter(self.format_filter.clone().into());
         self.sync_media(ui);
     }
+}
+
+fn current_lang(ui: &DoClipWindow) -> Lang {
+    Lang::from_code(ui.app().get_lang().as_str())
+}
+
+/// Shows a translated success message; `value` fills the `{}` of the text.
+fn notify(ui: &DoClipWindow, key: &str, value: &str) {
+    ui.app().set_status_is_error(false);
+    ui.app()
+        .set_status_message(tr(current_lang(ui), key).replace("{}", value).into());
+}
+
+fn show_error(ui: &DoClipWindow, message: impl Into<SharedString>) {
+    ui.app().set_status_is_error(true);
+    ui.app().set_status_message(message.into());
+}
+
+/// An error whose text is in the language of the app.
+fn refuse(ui: &DoClipWindow, key: &str) {
+    show_error(ui, tr(current_lang(ui), key));
+}
+
+/// A success about one clip: the message gets a button that plays it.
+fn notify_clip(ui: &DoClipWindow, message: String, clip_id: i64) {
+    ui.app().set_status_is_error(false);
+    ui.app()
+        .set_status_clip(i32::try_from(clip_id).unwrap_or(0));
+    ui.app().set_status_clip_message(message.as_str().into());
+    ui.app().set_status_message(message.into());
+}
+
+/// Says on the Download screen what went wrong, and in the message bar when another tab is open.
+fn show_download_error(ui: &DoClipWindow, title: &str, detail: &str, retry: bool) {
+    ui.app().set_download_error_title(title.into());
+    ui.app().set_download_error_text(detail.into());
+    ui.app().set_download_retry(retry);
+    if ui.app().get_active_tab() != DOWNLOAD_TAB {
+        show_error(ui, title);
+    }
+}
+
+fn clear_download_error(ui: &DoClipWindow) {
+    ui.app().set_download_error_title("".into());
+    ui.app().set_download_error_text("".into());
+    ui.app().set_download_retry(false);
+}
+
+/// The site the typed link belongs to, empty when it is none of the five.
+fn set_download_site(ui: &DoClipWindow) {
+    let site = MediaPlatform::detect_from_url(&ui.app().get_download_url())
+        .map_or("", MediaPlatform::display_name);
+    ui.app().set_download_site(site.into());
+}
+
+/// A message from the Java side, translated. A failed download is shown where it was started.
+pub(crate) fn handle_status_message(ui: &DoClipWindow, raw: &str, is_error: bool) {
+    let lang = current_lang(ui);
+    let (key, message) = display::java_message(raw, lang);
+    if key == "mobile.download_failed" {
+        let detail = raw.split_once('|').map_or("", |(_, detail)| detail);
+        show_download_error(ui, &message, detail, true);
+        return;
+    }
+    ui.app().set_status_is_error(is_error);
+    ui.app().set_status_message(message.into());
 }
 
 /// Saves a change of the preferences, or shows on screen why it was not saved.
@@ -1098,8 +1179,8 @@ fn save_prefs_or_show(
     backend
         .update_prefs(change)
         .inspect_err(|err| {
-            ui.set_status_is_error(true);
-            ui.set_status_message(err.into());
+            ui.app().set_status_is_error(true);
+            ui.app().set_status_message(err.into());
         })
         .ok()
 }
@@ -1125,23 +1206,20 @@ pub fn matches_history_filter(action: &str, filter: &str) -> bool {
 
 /// What the user reads after "Compress": nothing to do, what was saved and what failed.
 #[must_use]
-pub fn compression_message(summary: &CompressionBatchSummary) -> String {
+pub fn compression_message(summary: &CompressionBatchSummary, lang: Lang) -> String {
     if summary.compressed_count == 0 && summary.failed_count == 0 {
-        return "All videos & .mp3 audios here are already compressed.".into();
+        return tr(lang, "mobile.compress_none").into();
     }
-    let done = format!(
-        "Compressed {} item(s) · Saved {} (skipped {} already done).",
-        summary.compressed_count,
-        format_bytes(summary.saved_bytes),
-        summary.skipped_already_compressed
-    );
+    let done = tr(lang, "mobile.compress_summary")
+        .replace("{done}", &summary.compressed_count.to_string())
+        .replace("{saved}", &size_label(summary.saved_bytes, lang))
+        .replace("{skipped}", &summary.skipped_already_compressed.to_string());
     if summary.failed_count == 0 {
         done
     } else {
-        format!(
-            "{} item(s) could not be compressed. {done}",
-            summary.failed_count
-        )
+        let failed =
+            tr(lang, "mobile.compress_failed").replace("{}", &summary.failed_count.to_string());
+        format!("{failed} {done}")
     }
 }
 
@@ -1171,27 +1249,14 @@ pub fn build_split_part_rows(base_name: &str, duration_secs: f64) -> Vec<SplitPa
         .collect()
 }
 
-fn tab_to_platform(tab: i32) -> MediaPlatform {
-    match tab {
-        1 => MediaPlatform::YouTube,
-        2 => MediaPlatform::X,
-        3 => MediaPlatform::Reddit,
-        4 => MediaPlatform::Instagram,
-        5 => MediaPlatform::TikTok,
-        _ => MediaPlatform::YouTube,
-    }
-}
-
-#[cfg(target_os = "android")]
-fn platform_to_tab(p: MediaPlatform) -> i32 {
-    match p {
-        MediaPlatform::YouTube => 1,
-        MediaPlatform::X => 2,
-        MediaPlatform::Reddit => 3,
-        MediaPlatform::Instagram => 4,
-        MediaPlatform::TikTok => 5,
-        _ => 1,
-    }
+/// `#rrggbb` of a category; transparent when it is not one.
+fn css_color(css: &str) -> slint::Color {
+    css.strip_prefix('#')
+        .filter(|hex| hex.len() == 6)
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .map_or_else(slint::Color::default, |rgb| {
+            slint::Color::from_argb_encoded(0xff00_0000 | rgb)
+        })
 }
 
 fn accent_option(accent: AccentColor, lang: Lang) -> AccentOption {
@@ -1216,45 +1281,51 @@ fn accent_option(accent: AccentColor, lang: Lang) -> AccentOption {
 }
 
 fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
-    ui.set_lang(lang.code().into());
+    ui.app().set_lang(lang.code().into());
     let accents: Vec<_> = AccentColor::ALL
         .into_iter()
         .map(|accent| accent_option(accent, lang))
         .collect();
-    ui.set_accent_options(ModelRc::new(VecModel::from(accents)));
-    ui.set_lbl_accent_title(tr(lang, "cfg.accent_title").into());
-    ui.set_lbl_accent_desc(tr(lang, "cfg.accent_desc").into());
-    ui.set_media_text(screens::media_text(lang));
-    ui.set_report_text(reports::text(lang));
-    ui.set_lbl_home(tr(lang, "nav.home").into());
-    ui.set_lbl_library(tr(lang, "nav.library").into());
-    ui.set_lbl_edit_video(tr(lang, "nav.edit_video").into());
-    ui.set_lbl_split60(tr(lang, "nav.split60").into());
-    ui.set_lbl_history(tr(lang, "nav.history").into());
-    ui.set_lbl_settings(tr(lang, "nav.settings").into());
-    ui.set_lbl_login_btn(tr(lang, "login.submit").into());
-    ui.set_lbl_user(tr(lang, "login.username").into());
-    ui.set_lbl_pass(tr(lang, "login.password").into());
-    ui.set_lbl_logout(tr(lang, "auth.logout").into());
-    ui.set_lbl_watch(tr(lang, "btn.watch").into());
-    ui.set_lbl_rename(tr(lang, "btn.rename_edit").into());
-    ui.set_lbl_delete(tr(lang, "btn.delete").into());
-    ui.set_lbl_update_title(tr(lang, "upd.available_title").into());
-    ui.set_lbl_update_body(tr(lang, "upd.available_body").into());
-    ui.set_lbl_update_cta(tr(lang, "upd.cta_to").into());
-    ui.set_lbl_create_account(tr(lang, "auth.create_account").into());
-    ui.set_lbl_setup_title(tr(lang, "auth.setup_title").into());
-    ui.set_lbl_back_to_login(tr(lang, "auth.back_to_login").into());
-    ui.set_lbl_forgot_backup(tr(lang, "auth.forgot_backup").into());
-    ui.set_lbl_backup_title(tr(lang, "auth.backup_codes_title").into());
-    ui.set_lbl_backup_hint(tr(lang, "auth.backup_codes_hint").into());
-    ui.set_lbl_auto_logout_title(tr(lang, "cfg.auto_logout_title").into());
-    ui.set_lbl_auto_logout_desc(tr(lang, "cfg.auto_logout_desc").into());
-    ui.set_lbl_auto_logout_never(tr(lang, "cfg.auto_logout_never").into());
-    ui.set_lbl_auto_logout_5m(tr(lang, "cfg.auto_logout_5m").into());
-    ui.set_lbl_auto_logout_15m(tr(lang, "cfg.auto_logout_15m").into());
-    ui.set_lbl_auto_logout_30m(tr(lang, "cfg.auto_logout_30m").into());
-    ui.set_lbl_auto_logout_60m(tr(lang, "cfg.auto_logout_60m").into());
+    ui.app()
+        .set_accent_options(ModelRc::new(VecModel::from(accents)));
+    ui.app().set_text(text::ui_text(lang));
+    ui.app().set_report_text(reports::text(lang));
+}
+
+/// Sends the system the colors of the screen under its bars.
+fn apply_system_bars(ui: &DoClipWindow, bridge: &dyn PlatformBridge) {
+    let dark = ui.app().get_dark_mode();
+    let palette = if dark { design::DARK } else { design::LIGHT };
+    // Under the navigation bar there is the tab bar once signed in.
+    let bottom = if ui.app().get_logged_in() {
+        palette.side
+    } else {
+        palette.bg
+    };
+    bridge.set_system_bars(&hex_color(palette.bg), &hex_color(bottom), !dark);
+}
+
+/// Text follows the font size of the phone, from its normal size up to 130%.
+pub(crate) fn apply_font_scale(ui: &DoClipWindow, percent: i32) {
+    let percent = u16::try_from(percent.clamp(100, 130)).unwrap_or(100);
+    ui.app().set_font_scale(f32::from(percent) / 100.0);
+}
+
+/// Text of the first rule a new username or password breaks.
+fn broken_account_rule(username: &str, password: &str) -> Option<&'static str> {
+    if auth::validate_username(username).is_err() {
+        return Some("mobile.username_hint");
+    }
+    let checks = auth::evaluate_password_strength(password);
+    [
+        (checks.min_len, "mobile.rule_length"),
+        (checks.has_upper, "mobile.rule_upper"),
+        (checks.has_lower, "mobile.rule_lower"),
+        (checks.has_digit, "mobile.rule_digit"),
+        (checks.has_special, "mobile.rule_special"),
+    ]
+    .into_iter()
+    .find_map(|(met, key)| (!met).then_some(key))
 }
 
 /// Runs the DoClip Slint mobile UI backed by SQLite and the platform bridge.
@@ -1289,10 +1360,10 @@ impl ActiveWindow {
 
 /// Playing or processing media is use of the app, even without touching it.
 fn is_working(ui: &DoClipWindow) -> bool {
-    ui.get_player_playing()
-        || ui.get_download_stage() != 0
-        || ui.get_edit_busy()
-        || ui.get_split_busy()
+    ui.app().get_player_playing()
+        || ui.app().get_download_stage() != 0
+        || ui.app().get_edit_busy()
+        || ui.app().get_split_busy()
 }
 
 /// Library behind a wired window. Its periodic jobs stop when this is dropped.
@@ -1308,6 +1379,16 @@ impl WiredWindow {
     pub fn finish_media_job(&self, ui: &DoClipWindow, kind: &str, json_payload: &str) {
         handle_media_job_finished(&self.state, ui, kind, json_payload);
     }
+
+    /// The same handling that the font size of the phone gets through JNI.
+    pub fn font_scale_from_java(&self, ui: &DoClipWindow, percent: i32) {
+        apply_font_scale(ui, percent);
+    }
+
+    /// The same handling that the status messages of Java get through JNI.
+    pub fn status_from_java(&self, ui: &DoClipWindow, message: &str, is_error: bool) {
+        handle_status_message(ui, message, is_error);
+    }
 }
 
 /// Fills the window from the library and connects its callbacks, without showing it.
@@ -1321,43 +1402,60 @@ pub fn wire(
     let prefs = backend.load_prefs().unwrap_or_default();
 
     bridge.configure(window.as_weak());
-    window.set_build_display(crate::BUILD_DISPLAY.into());
-    window.set_app_version(env!("CARGO_PKG_VERSION").into());
-    window.set_dark_mode(prefs.theme != "light");
+    window.app().set_build_display(crate::BUILD_DISPLAY.into());
+    window
+        .app()
+        .set_app_version(env!("CARGO_PKG_VERSION").into());
+    window.app().set_dark_mode(prefs.theme != "light");
     apply_lang_to_window(window, Lang::from_code(&prefs.lang));
-    window.set_accent(accent_option(prefs.accent, Lang::from_code(&prefs.lang)));
-    window.set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
-    window.set_auto_upgrade(prefs.auto_upgrade);
+    window
+        .app()
+        .set_accent(accent_option(prefs.accent, Lang::from_code(&prefs.lang)));
+    window.app().set_auto_upgrade(prefs.auto_upgrade);
     let initial_auto_logout = normalize_auto_logout_mins(prefs.auto_logout_mins);
-    window.set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
-    window.set_session_delete_enabled(false);
+    window
+        .app()
+        .set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
+    window.app().set_session_delete_enabled(false);
 
     let initial_users = backend.list_users().unwrap_or_default();
     let is_first_setup = !prefs.setup_completed && initial_users.len() <= 1;
-    window.set_first_setup(is_first_setup);
     if is_first_setup {
-        window.set_auth_mode("register".into());
-        window.set_login_username("".into());
-        window.set_login_password("".into());
-        window.set_login_remember(false);
+        window.app().set_auth_mode("register".into());
+        window.app().set_login_username("".into());
+        window.app().set_login_password("".into());
+        window.app().set_login_remember(false);
     } else {
-        window.set_auth_mode("login".into());
+        window.app().set_auth_mode("login".into());
         if let Some(saved) = backend.load_saved_login() {
-            window.set_login_username(saved.username.into());
-            window.set_login_password(saved.password.into());
-            window.set_login_remember(true);
+            window.app().set_login_username(saved.username.into());
+            window.app().set_login_password(saved.password.into());
+            window.app().set_login_remember(true);
         } else {
-            window.set_login_username("".into());
-            window.set_login_password("".into());
-            window.set_login_remember(false);
+            window.app().set_login_username("".into());
+            window.app().set_login_password("".into());
+            window.app().set_login_remember(false);
         }
     }
 
     if !auth::enabled() {
-        window.set_logged_in(true);
-        window.set_current_user("alex".into());
-        window.set_totp_enabled(backend.is_totp_enabled("alex").unwrap_or(false));
+        window.app().set_logged_in(true);
+        window.app().set_current_user("alex".into());
+        window
+            .app()
+            .set_totp_enabled(backend.is_totp_enabled("alex").unwrap_or(false));
     }
+
+    {
+        let br = Rc::clone(bridge);
+        let weak = window.as_weak();
+        window.app().on_system_bars_changed(move || {
+            if let Some(ui) = weak.upgrade() {
+                apply_system_bars(&ui, br.as_ref());
+            }
+        });
+    }
+    apply_system_bars(window, bridge.as_ref());
 
     let last_activity = Rc::new(Cell::new(Instant::now()));
     let user = ActiveWindow {
@@ -1382,6 +1480,8 @@ pub fn wire(
         manage_dst_cat_id: 0,
         library_active_asset_id: None,
         download_category_id: None,
+        download_vault_pick: 0,
+        download_category_pick: 0,
         format_filter: "all".into(),
         history_filter: "all".into(),
         search: String::new(),
@@ -1403,17 +1503,17 @@ pub fn wire(
     {
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_open_update_url(move || {
+        window.app().on_open_update_url(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let url = ui.get_remote_update_url().to_string();
+            let url = ui.app().get_remote_update_url().to_string();
             let target = if url.trim().is_empty() {
                 crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL.to_string()
             } else {
                 url
             };
             if let Err(err) = br.open_url(&target) {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                ui.app().set_status_is_error(true);
+                ui.app().set_status_message(err.into());
             }
         });
     }
@@ -1421,50 +1521,50 @@ pub fn wire(
     // Auth: live lowercase username sanitization & strong password checklist
     {
         let weak = user.clone();
-        window.on_auth_inputs_changed(move || {
+        window.app().on_auth_inputs_changed(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let raw_user = ui.get_login_username().to_string();
+            let raw_user = ui.app().get_login_username().to_string();
             let clean_user = auth::sanitize_username_input(&raw_user);
             if clean_user != raw_user {
-                ui.set_login_username(clean_user.into());
+                ui.app().set_login_username(clean_user.into());
             }
-            let pw = ui.get_login_password().to_string();
+            let pw = ui.app().get_login_password().to_string();
             let checks = auth::evaluate_password_strength(&pw);
-            ui.set_pw_has_len(checks.min_len);
-            ui.set_pw_has_upper(checks.has_upper);
-            ui.set_pw_has_lower(checks.has_lower);
-            ui.set_pw_has_digit(checks.has_digit);
-            ui.set_pw_has_special(checks.has_special);
+            ui.app().set_pw_has_len(checks.min_len);
+            ui.app().set_pw_has_upper(checks.has_upper);
+            ui.app().set_pw_has_lower(checks.has_lower);
+            ui.app().set_pw_has_digit(checks.has_digit);
+            ui.app().set_pw_has_special(checks.has_special);
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_switch_auth_mode(move |mode| {
+        window.app().on_switch_auth_mode(move |mode| {
             let Some(ui) = weak.upgrade() else { return };
-            ui.set_auth_mode(mode.clone());
-            ui.set_login_error("".into());
-            ui.set_login_totp_code("".into());
-            ui.set_recover_backup_code("".into());
-            ui.set_pw_has_len(false);
-            ui.set_pw_has_upper(false);
-            ui.set_pw_has_lower(false);
-            ui.set_pw_has_digit(false);
-            ui.set_pw_has_special(false);
+            ui.app().set_auth_mode(mode.clone());
+            ui.app().set_login_error("".into());
+            ui.app().set_login_totp_code("".into());
+            ui.app().set_recover_backup_code("".into());
+            ui.app().set_pw_has_len(false);
+            ui.app().set_pw_has_upper(false);
+            ui.app().set_pw_has_lower(false);
+            ui.app().set_pw_has_digit(false);
+            ui.app().set_pw_has_special(false);
             if mode.as_str() == "login" {
                 if let Some(saved) = st.borrow().backend.load_saved_login() {
-                    ui.set_login_username(saved.username.into());
-                    ui.set_login_password(saved.password.into());
-                    ui.set_login_remember(true);
+                    ui.app().set_login_username(saved.username.into());
+                    ui.app().set_login_password(saved.password.into());
+                    ui.app().set_login_remember(true);
                 } else {
-                    ui.set_login_username("".into());
-                    ui.set_login_password("".into());
-                    ui.set_login_remember(false);
+                    ui.app().set_login_username("".into());
+                    ui.app().set_login_password("".into());
+                    ui.app().set_login_remember(false);
                 }
             } else {
-                ui.set_login_password("".into());
+                ui.app().set_login_password("".into());
                 if mode.as_str() == "register" {
-                    ui.set_login_username("".into());
+                    ui.app().set_login_username("".into());
                 }
             }
         });
@@ -1475,11 +1575,11 @@ pub fn wire(
         let st = Rc::clone(&state);
         let pending_2fa = Rc::clone(&pending_totp_session);
         let weak = user.clone();
-        window.on_login_submit(move || {
+        window.app().on_login_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let user = auth::sanitize_username_input(&ui.get_login_username());
-            let pass = ui.get_login_password().to_string();
-            let remember = ui.get_login_remember();
+            let user = auth::sanitize_username_input(&ui.app().get_login_username());
+            let pass = ui.app().get_login_password().to_string();
+            let remember = ui.app().get_login_remember();
             let users = st.borrow().backend.list_users().unwrap_or_default();
             if let Some(session) = auth::authenticate_with_users(&user, &pass, &users) {
                 let _ = st.borrow().backend.mark_setup_completed();
@@ -1495,21 +1595,21 @@ pub fn wire(
                     .unwrap_or(false);
                 if totp_on {
                     *pending_2fa.borrow_mut() = Some(session);
-                    ui.set_login_error("".into());
-                    ui.set_login_totp_code("".into());
-                    ui.set_auth_mode("totp".into());
+                    ui.app().set_login_error("".into());
+                    ui.app().set_login_totp_code("".into());
+                    ui.app().set_auth_mode("totp".into());
                 } else {
-                    ui.set_first_setup(false);
-                    ui.set_logged_in(true);
-                    ui.set_current_user(session.username.into());
-                    ui.set_totp_enabled(false);
-                    ui.set_login_error("".into());
-                    ui.set_login_password("".into());
+                    ui.app().set_logged_in(true);
+                    ui.app().set_current_user(session.username.into());
+                    ui.app().set_totp_enabled(false);
+                    ui.app().set_login_error("".into());
+                    ui.app().set_login_password("".into());
                     st.borrow().sync_window(&ui);
                 }
             } else {
-                ui.set_login_error("Invalid username or password.".into());
-                ui.set_login_password("".into());
+                ui.app()
+                    .set_login_error(tr(current_lang(&ui), "mobile.wrong_login").into());
+                ui.app().set_login_password("".into());
             }
         });
     }
@@ -1519,13 +1619,13 @@ pub fn wire(
         let st = Rc::clone(&state);
         let pending_2fa = Rc::clone(&pending_totp_session);
         let weak = user.clone();
-        window.on_totp_login_submit(move || {
+        window.app().on_totp_login_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
             let Some(session) = pending_2fa.borrow().clone() else {
-                ui.set_auth_mode("login".into());
+                ui.app().set_auth_mode("login".into());
                 return;
             };
-            let code = ui.get_login_totp_code().to_string();
+            let code = ui.app().get_login_totp_code().to_string();
             let ok = st
                 .borrow()
                 .backend
@@ -1533,18 +1633,18 @@ pub fn wire(
                 .unwrap_or(false);
             if ok {
                 *pending_2fa.borrow_mut() = None;
-                ui.set_first_setup(false);
-                ui.set_logged_in(true);
-                ui.set_current_user(session.username.into());
-                ui.set_totp_enabled(true);
-                ui.set_login_error("".into());
-                ui.set_login_totp_code("".into());
-                ui.set_login_password("".into());
-                ui.set_auth_mode("login".into());
+                ui.app().set_logged_in(true);
+                ui.app().set_current_user(session.username.into());
+                ui.app().set_totp_enabled(true);
+                ui.app().set_login_error("".into());
+                ui.app().set_login_totp_code("".into());
+                ui.app().set_login_password("".into());
+                ui.app().set_auth_mode("login".into());
                 st.borrow().sync_window(&ui);
             } else {
-                ui.set_login_error("Invalid 2FA code. Check your authenticator app.".into());
-                ui.set_login_totp_code("".into());
+                ui.app()
+                    .set_login_error(tr(current_lang(&ui), "auth.2fa_invalid").into());
+                ui.app().set_login_totp_code("".into());
             }
         });
     }
@@ -1553,29 +1653,26 @@ pub fn wire(
     {
         let secret_rc = Rc::clone(&pending_totp_secret);
         let weak = user.clone();
-        window.on_totp_start_setup(move || {
+        window.app().on_totp_start_setup(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let uname = ui.get_current_user().to_string();
-            if !ui.get_logged_in() || uname.trim().is_empty() {
-                ui.set_status_is_error(true);
-                ui.set_status_message(
-                    "Sign in with an existing account before configuring 2FA.".into(),
-                );
+            let uname = ui.app().get_current_user().to_string();
+            if !ui.app().get_logged_in() || uname.trim().is_empty() {
+                refuse(&ui, "mobile.sign_in_first");
                 return;
             }
             match auth::build_totp_setup(&uname) {
                 Ok(setup) => {
                     *secret_rc.borrow_mut() = setup.secret_base32.clone();
-                    ui.set_totp_manual_key(setup.formatted_secret.into());
-                    ui.set_totp_verify_code("".into());
+                    ui.app().set_totp_manual_key(setup.formatted_secret.into());
+                    ui.app().set_totp_verify_code("".into());
                     if let Some(img) = build_slint_qr_image(setup.qr_width, &setup.qr_modules) {
-                        ui.set_totp_qr_image(img);
+                        ui.app().set_totp_qr_image(img);
                     }
-                    ui.set_totp_setup_open(true);
+                    ui.app().set_totp_setup_open(true);
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -1583,24 +1680,23 @@ pub fn wire(
     {
         let secret_rc = Rc::clone(&pending_totp_secret);
         let weak = user.clone();
-        window.on_totp_cancel_setup(move || {
+        window.app().on_totp_cancel_setup(move || {
             let Some(ui) = weak.upgrade() else { return };
             secret_rc.borrow_mut().clear();
-            ui.set_totp_setup_open(false);
-            ui.set_totp_verify_code("".into());
+            ui.app().set_totp_setup_open(false);
+            ui.app().set_totp_verify_code("".into());
         });
     }
     {
         let br = Rc::clone(bridge);
         let secret_rc = Rc::clone(&pending_totp_secret);
         let weak = user.clone();
-        window.on_totp_copy_key(move || {
+        window.app().on_totp_copy_key(move || {
             let Some(ui) = weak.upgrade() else { return };
             let key = secret_rc.borrow().clone();
             if !key.is_empty() {
                 let _ = br.copy_to_clipboard(&key);
-                ui.set_status_is_error(false);
-                ui.set_status_message("2FA setup key copied.".into());
+                notify(&ui, "mobile.key_copied", "");
             }
         });
     }
@@ -1608,24 +1704,23 @@ pub fn wire(
         let st = Rc::clone(&state);
         let secret_rc = Rc::clone(&pending_totp_secret);
         let weak = user.clone();
-        window.on_totp_confirm_setup(move || {
+        window.app().on_totp_confirm_setup(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let uname = ui.get_current_user().to_string();
+            let uname = ui.app().get_current_user().to_string();
             let secret = secret_rc.borrow().clone();
-            let code = ui.get_totp_verify_code().to_string();
+            let code = ui.app().get_totp_verify_code().to_string();
             let result = st.borrow().backend.enable_user_totp(&uname, &secret, &code);
             match result {
                 Ok(()) => {
                     secret_rc.borrow_mut().clear();
-                    ui.set_totp_enabled(true);
-                    ui.set_totp_setup_open(false);
-                    ui.set_totp_verify_code("".into());
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("2FA (Google Authenticator) enabled.".into());
+                    ui.app().set_totp_enabled(true);
+                    ui.app().set_totp_setup_open(false);
+                    ui.app().set_totp_verify_code("".into());
+                    notify(&ui, "mobile.two_step_enabled", "");
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -1633,21 +1728,20 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_totp_disable(move || {
+        window.app().on_totp_disable(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let uname = ui.get_current_user().to_string();
-            let cred = ui.get_totp_disable_input().to_string();
+            let uname = ui.app().get_current_user().to_string();
+            let cred = ui.app().get_totp_disable_input().to_string();
             let result = st.borrow().backend.disable_user_totp(&uname, &cred);
             match result {
                 Ok(()) => {
-                    ui.set_totp_enabled(false);
-                    ui.set_totp_disable_input("".into());
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("2FA disabled.".into());
+                    ui.app().set_totp_enabled(false);
+                    ui.app().set_totp_disable_input("".into());
+                    notify(&ui, "mobile.two_step_disabled", "");
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -1658,26 +1752,26 @@ pub fn wire(
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_logout(move || {
+        window.app().on_logout(move || {
             if let Some(ui) = weak.upgrade() {
                 if let Err(err) = br.player_command("stop", "") {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
-                ui.set_logged_in(false);
-                ui.set_current_user("".into());
-                ui.set_session_delete_enabled(false);
-                ui.set_totp_enabled(false);
-                ui.set_totp_setup_open(false);
-                ui.set_auth_mode("login".into());
+                ui.app().set_logged_in(false);
+                ui.app().set_current_user("".into());
+                ui.app().set_session_delete_enabled(false);
+                ui.app().set_totp_enabled(false);
+                ui.app().set_totp_setup_open(false);
+                ui.app().set_auth_mode("login".into());
                 if let Some(saved) = st.borrow().backend.load_saved_login() {
-                    ui.set_login_username(saved.username.into());
-                    ui.set_login_password(saved.password.into());
-                    ui.set_login_remember(true);
+                    ui.app().set_login_username(saved.username.into());
+                    ui.app().set_login_password(saved.password.into());
+                    ui.app().set_login_remember(true);
                 } else {
-                    ui.set_login_username("".into());
-                    ui.set_login_password("".into());
-                    ui.set_login_remember(false);
+                    ui.app().set_login_username("".into());
+                    ui.app().set_login_password("".into());
+                    ui.app().set_login_remember(false);
                 }
             }
         });
@@ -1687,7 +1781,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_set_language(move |code| {
+        window.app().on_set_language(move |code| {
             let Some(ui) = weak.upgrade() else { return };
             let lang = Lang::from_code(code.as_str());
             apply_lang_to_window(&ui, lang);
@@ -1698,32 +1792,32 @@ pub fn wire(
                 return;
             }
             st.borrow().sync_window(&ui);
-            ui.set_status_is_error(false);
-            ui.set_status_is_warning(false);
-            ui.set_status_message(format!("Language: {}", lang.label()).into());
+            ui.app().set_status_is_warning(false);
+            notify(&ui, "mobile.language_set", lang.label());
         });
     }
     // Theme toggle, accent color, Session Delete guard, Auto-upgrade & Zoom
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_set_accent(move |code| {
+        window.app().on_set_accent(move |code| {
             let Some(ui) = weak.upgrade() else { return };
             let accent = AccentColor::parse(&code).unwrap_or_default();
             let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
                 prefs.accent = accent;
             });
             let Some(prefs) = saved else { return };
-            ui.set_accent(accent_option(accent, Lang::from_code(&prefs.lang)));
+            ui.app()
+                .set_accent(accent_option(accent, Lang::from_code(&prefs.lang)));
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_toggle_theme(move || {
+        window.app().on_toggle_theme(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let next = !ui.get_dark_mode();
-            ui.set_dark_mode(next);
+            let next = !ui.app().get_dark_mode();
+            ui.app().set_dark_mode(next);
             save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
                 prefs.theme = if next { "dark" } else { "light" }.into();
             });
@@ -1731,29 +1825,26 @@ pub fn wire(
     }
     {
         let weak = user.clone();
-        window.on_toggle_session_delete(move || {
+        window.app().on_toggle_session_delete(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let next = !ui.get_session_delete_enabled();
-            ui.set_session_delete_enabled(next);
-            ui.set_status_is_error(false);
-            ui.set_status_message(
-                if next {
-                    "Exclusão ATIVADA apenas para esta sessão."
-                } else {
-                    "Exclusão DESATIVADA nesta sessão (protegido)."
-                }
-                .into(),
-            );
+            let next = !ui.app().get_session_delete_enabled();
+            ui.app().set_session_delete_enabled(next);
+            let key = if next {
+                "mobile.delete_now_on"
+            } else {
+                "mobile.delete_now_off"
+            };
+            notify(&ui, key, "");
         });
     }
     {
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_toggle_auto_upgrade(move || {
+        window.app().on_toggle_auto_upgrade(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let next = !ui.get_auto_upgrade();
-            ui.set_auto_upgrade(next);
+            let next = !ui.app().get_auto_upgrade();
+            ui.app().set_auto_upgrade(next);
             let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
                 prefs.auto_upgrade = next;
             });
@@ -1763,48 +1854,31 @@ pub fn wire(
             if next {
                 br.check_github_release();
             } else {
-                ui.set_remote_update_available(false);
+                ui.app().set_remote_update_available(false);
             }
-            ui.set_status_is_error(false);
-            ui.set_status_message(
-                if next {
-                    "Auto-upgrade ativado (verifica GitHub Releases ao iniciar e a cada 1 hora)."
-                } else {
-                    "Auto-upgrade desativado."
-                }
-                .into(),
-            );
+            let key = if next {
+                "mobile.upgrade_on"
+            } else {
+                "mobile.upgrade_off"
+            };
+            notify(&ui, key, "");
         });
     }
-    {
-        let st = Rc::clone(&state);
-        let weak = user.clone();
-        window.on_set_zoom_pct(move |pct| {
-            let Some(ui) = weak.upgrade() else { return };
-            let normalized = normalize_zoom_pct(u16::try_from(pct.max(80)).unwrap_or(100));
-            ui.set_zoom_pct(i32::from(normalized));
-            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
-                prefs.zoom_pct = normalized;
-            });
-            if saved.is_none() {
-                return;
-            }
-            ui.set_status_is_error(false);
-            ui.set_status_message(format!("Zoom salvo: {normalized}%.").into());
-        });
-    }
-
     // Register new account (strong password + 5 backup recovery codes)
     {
         let st = Rc::clone(&state);
         let codes_rc = Rc::clone(&pending_backup_codes);
         let user_rc = Rc::clone(&pending_created_user);
         let weak = user.clone();
-        window.on_register_submit(move || {
+        window.app().on_register_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let user = auth::sanitize_username_input(&ui.get_login_username());
-            ui.set_login_username(user.clone().into());
-            let pass = ui.get_login_password().to_string();
+            let user = auth::sanitize_username_input(&ui.app().get_login_username());
+            ui.app().set_login_username(user.clone().into());
+            let pass = ui.app().get_login_password().to_string();
+            if let Some(key) = broken_account_rule(&user, &pass) {
+                ui.app().set_login_error(tr(current_lang(&ui), key).into());
+                return;
+            }
             let result = st.borrow().backend.register_user_account(&user, &pass);
             match result {
                 Ok(created) => {
@@ -1812,14 +1886,14 @@ pub fn wire(
                     *user_rc.borrow_mut() = created.session.username;
                     let model_codes: Vec<SharedString> =
                         created.backup_codes.into_iter().map(Into::into).collect();
-                    ui.set_generated_backup_codes(ModelRc::new(VecModel::from(model_codes)));
-                    ui.set_first_setup(false);
-                    ui.set_login_error("".into());
-                    ui.set_login_password("".into());
-                    ui.set_auth_mode("backup-codes".into());
+                    ui.app()
+                        .set_generated_backup_codes(ModelRc::new(VecModel::from(model_codes)));
+                    ui.app().set_login_error("".into());
+                    ui.app().set_login_password("".into());
+                    ui.app().set_auth_mode("backup-codes".into());
                 }
                 Err(err) => {
-                    ui.set_login_error(err.into());
+                    ui.app().set_login_error(err.into());
                 }
             }
         });
@@ -1829,14 +1903,13 @@ pub fn wire(
         let codes_rc = Rc::clone(&pending_backup_codes);
         let user_rc = Rc::clone(&pending_created_user);
         let weak = user.clone();
-        window.on_copy_backup_codes(move || {
+        window.app().on_copy_backup_codes(move || {
             let Some(ui) = weak.upgrade() else { return };
             let codes = codes_rc.borrow();
             let uname = user_rc.borrow();
-            let text = format!("DoClip Backup Codes (@{}):\n{}", *uname, codes.join("\n"));
-            let _ = br.copy_to_clipboard(&text);
-            ui.set_status_is_error(false);
-            ui.set_status_message("5 backup codes copied.".into());
+            let header = tr(current_lang(&ui), "mobile.codes_header").replace("{}", &uname);
+            let _ = br.copy_to_clipboard(&format!("{header}\n{}", codes.join("\n")));
+            notify(&ui, "mobile.codes_copied", "");
         });
     }
     {
@@ -1844,16 +1917,17 @@ pub fn wire(
         let user_rc = Rc::clone(&pending_created_user);
         let codes_rc = Rc::clone(&pending_backup_codes);
         let weak = user.clone();
-        window.on_finish_backup_codes(move || {
+        window.app().on_finish_backup_codes(move || {
             let Some(ui) = weak.upgrade() else { return };
             let uname = user_rc.borrow().clone();
             codes_rc.borrow_mut().clear();
-            ui.set_generated_backup_codes(ModelRc::new(VecModel::<SharedString>::default()));
-            ui.set_current_user(uname.into());
-            ui.set_totp_enabled(false);
-            ui.set_totp_setup_open(false);
-            ui.set_auth_mode("login".into());
-            ui.set_logged_in(true);
+            ui.app()
+                .set_generated_backup_codes(ModelRc::new(VecModel::<SharedString>::default()));
+            ui.app().set_current_user(uname.into());
+            ui.app().set_totp_enabled(false);
+            ui.app().set_totp_setup_open(false);
+            ui.app().set_auth_mode("login".into());
+            ui.app().set_logged_in(true);
             st.borrow().sync_window(&ui);
         });
     }
@@ -1861,29 +1935,33 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_recover_submit(move || {
+        window.app().on_recover_submit(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let user = auth::sanitize_username_input(&ui.get_login_username());
-            let code = ui.get_recover_backup_code().to_string();
-            let new_pw = ui.get_login_password().to_string();
+            let user = auth::sanitize_username_input(&ui.app().get_login_username());
+            let code = ui.app().get_recover_backup_code().to_string();
+            let new_pw = ui.app().get_login_password().to_string();
+            if let Some(key) = broken_account_rule(&user, &new_pw) {
+                ui.app().set_login_error(tr(current_lang(&ui), key).into());
+                return;
+            }
             let result = st
                 .borrow()
                 .backend
                 .reset_password_with_backup_code(&user, &code, &new_pw);
             match result {
                 Ok(session) => {
-                    ui.set_current_user(session.username.into());
-                    ui.set_totp_enabled(false);
-                    ui.set_totp_setup_open(false);
-                    ui.set_login_error("".into());
-                    ui.set_login_password("".into());
-                    ui.set_recover_backup_code("".into());
-                    ui.set_auth_mode("login".into());
-                    ui.set_logged_in(true);
+                    ui.app().set_current_user(session.username.into());
+                    ui.app().set_totp_enabled(false);
+                    ui.app().set_totp_setup_open(false);
+                    ui.app().set_login_error("".into());
+                    ui.app().set_login_password("".into());
+                    ui.app().set_recover_backup_code("".into());
+                    ui.app().set_auth_mode("login".into());
+                    ui.app().set_logged_in(true);
                     st.borrow().sync_window(&ui);
                 }
                 Err(err) => {
-                    ui.set_login_error(err.into());
+                    ui.app().set_login_error(err.into());
                 }
             }
         });
@@ -1892,11 +1970,11 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_set_auto_logout_mins(move |mins| {
+        window.app().on_set_auto_logout_mins(move |mins| {
             let Some(ui) = weak.upgrade() else { return };
             let normalized = normalize_auto_logout_mins(u32::try_from(mins).unwrap_or(30));
-            ui.set_auto_logout_mins(i32::try_from(normalized).unwrap_or(30));
-            ui.set_auto_logout_dropdown_open(false);
+            ui.app()
+                .set_auto_logout_mins(i32::try_from(normalized).unwrap_or(30));
             let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
                 prefs.auto_logout_mins = normalized;
             });
@@ -1909,8 +1987,7 @@ pub fn wire(
                 30 => tr(lang, "cfg.auto_logout_30m"),
                 _ => tr(lang, "cfg.auto_logout_60m"),
             };
-            ui.set_status_is_error(false);
-            ui.set_status_message(format!("{}: {label}", tr(lang, "cfg.auto_logout_title")).into());
+            notify(&ui, "mobile.auto_logout_set", label);
         });
     }
 
@@ -1918,15 +1995,18 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_select_tab(move |tab| {
+        window.app().on_select_tab(move |tab| {
             if let Some(ui) = weak.upgrade() {
-                let prev_tab = ui.get_active_tab();
+                let prev_tab = ui.app().get_active_tab();
                 if prev_tab != tab {
                     st.borrow_mut().reset_media_preview_context(&ui);
                 }
-                ui.set_active_tab(tab);
-                ui.set_status_message("".into());
-                if tab == 9 {
+                if tab == SETTINGS_TAB && prev_tab != SETTINGS_TAB {
+                    ui.app().set_return_tab(prev_tab);
+                }
+                ui.app().set_active_tab(tab);
+                ui.app().set_status_message("".into());
+                if tab == HISTORY_TAB {
                     st.borrow_mut().reload();
                 }
                 st.borrow().sync_window(&ui);
@@ -1936,7 +2016,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_refresh_history(move || {
+        window.app().on_refresh_history(move || {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().reload();
             st.borrow().sync_window(&ui);
@@ -1945,16 +2025,15 @@ pub fn wire(
     {
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_copy_history_link(move |url| {
+        window.app().on_copy_history_link(move |url| {
             let Some(ui) = weak.upgrade() else { return };
             match br.copy_to_clipboard(url.as_str()) {
                 Ok(()) => {
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("Download link copied.".into());
+                    notify(&ui, "mobile.link_copied", "");
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -1962,32 +2041,33 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_view_history_asset_in_folder(move |vid, _aid| {
-            let Some(ui) = weak.upgrade() else { return };
-            let mut ctrl = st.borrow_mut();
-            ctrl.reload();
-            ctrl.selected_vault_id = i64::from(vid);
-            ctrl.selected_category_id = 0;
-            ctrl.format_filter = "all".into();
-            ctrl.search.clear();
-            ui.set_search_query("".into());
-            ui.set_active_tab(0);
-            ctrl.sync_window(&ui);
-            let folder_name = ctrl
-                .snapshot
-                .vaults
-                .iter()
-                .find(|v| v.id == i64::from(vid))
-                .map(|v| v.name.clone())
-                .unwrap_or_else(|| "Vault".into());
-            ui.set_status_is_error(false);
-            ui.set_status_message(format!("Showing folder: exports/{folder_name}/").into());
-        });
+        window
+            .app()
+            .on_view_history_asset_in_folder(move |vid, _aid| {
+                let Some(ui) = weak.upgrade() else { return };
+                let mut ctrl = st.borrow_mut();
+                ctrl.reload();
+                ctrl.selected_vault_id = i64::from(vid);
+                ctrl.selected_category_id = 0;
+                ctrl.format_filter = "all".into();
+                ctrl.search.clear();
+                ui.app().set_search_query("".into());
+                ui.app().set_active_tab(0);
+                ctrl.sync_window(&ui);
+                let folder_name = ctrl
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .find(|v| v.id == i64::from(vid))
+                    .map(|v| v.name.clone())
+                    .unwrap_or_default();
+                notify(&ui, "mobile.showing_playlist", &folder_name);
+            });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_select_format_filter(move |fmt| {
+        window.app().on_select_format_filter(move |fmt| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().format_filter = fmt.to_string();
             st.borrow().sync_window(&ui);
@@ -1996,7 +2076,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_select_history_filter(move |flt| {
+        window.app().on_select_history_filter(move |flt| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().history_filter = flt.to_string();
             st.borrow().sync_window(&ui);
@@ -2007,7 +2087,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_select_vault(move |vid| {
+        window.app().on_select_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().selected_vault_id = i64::from(vid);
             st.borrow().sync_window(&ui);
@@ -2016,7 +2096,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_select_category(move |cid| {
+        window.app().on_select_category(move |cid| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().selected_category_id = i64::from(cid);
             st.borrow().sync_window(&ui);
@@ -2025,7 +2105,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_search_changed(move |q| {
+        window.app().on_search_changed(move |q| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().search = q.to_string();
             st.borrow().sync_window(&ui);
@@ -2036,68 +2116,48 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_create_vault(move |name| {
-            let Some(ui) = weak.upgrade() else { return };
-            let res = st.borrow().backend.create_vault(name.as_str());
-            match res {
-                Ok(()) => {
-                    st.borrow_mut().reload();
-                    st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(format!("Pasta '{name}' criada!").into());
+        window
+            .app()
+            .on_create_vault_in_parent(move |name, as_subfolder| {
+                let Some(ui) = weak.upgrade() else { return };
+                let parent_id = if as_subfolder {
+                    let sel = st.borrow().selected_vault_id;
+                    if sel > 0 { Some(sel) } else { None }
+                } else {
+                    None
+                };
+                let res = st
+                    .borrow()
+                    .backend
+                    .create_vault_in_parent(name.as_str(), parent_id);
+                match res {
+                    Ok(()) => {
+                        st.borrow_mut().reload();
+                        st.borrow().sync_window(&ui);
+                        notify(&ui, "mobile.playlist_created", &name);
+                    }
+                    Err(err) => {
+                        ui.app().set_status_is_error(true);
+                        ui.app().set_status_message(err.into());
+                    }
                 }
-                Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
-                }
-            }
-        });
+            });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_create_vault_in_parent(move |name, as_subfolder| {
-            let Some(ui) = weak.upgrade() else { return };
-            let parent_id = if as_subfolder {
-                let sel = st.borrow().selected_vault_id;
-                if sel > 0 { Some(sel) } else { None }
-            } else {
-                None
-            };
-            let res = st
-                .borrow()
-                .backend
-                .create_vault_in_parent(name.as_str(), parent_id);
-            match res {
-                Ok(()) => {
-                    st.borrow_mut().reload();
-                    st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(format!("Pasta '{name}' criada!").into());
-                }
-                Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
-                }
-            }
-        });
-    }
-    {
-        let st = Rc::clone(&state);
-        let weak = user.clone();
-        window.on_create_category(move |name| {
+        window.app().on_create_category(move |name| {
             let Some(ui) = weak.upgrade() else { return };
             let result = st.borrow().backend.create_category(name.as_str());
             match result {
                 Ok(upper) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(format!("Category '{upper}' created!").into());
+                    notify(&ui, "mobile.category_created", &category_title(&upper));
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2105,14 +2165,12 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_request_delete_vault(move |vid| {
+        window.app().on_request_delete_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
-            if !ui.get_session_delete_enabled() {
-                ui.set_status_is_error(true);
-                ui.set_status_message(
-                    "Exclusão desativada nesta sessão. Ative em Configurações: 'Deletar itens nessa sessão?'."
-                        .into(),
-                );
+            if !ui.app().get_session_delete_enabled() {
+                ui.app().set_status_is_error(true);
+                ui.app()
+                    .set_status_message(tr(current_lang(&ui), "mobile.delete_off").into());
                 return;
             }
             let name = st
@@ -2122,16 +2180,16 @@ pub fn wire(
                 .iter()
                 .find(|v| v.id == i64::from(vid))
                 .map(|v| v.name.clone())
-                .unwrap_or_else(|| "Pasta".into());
-            ui.set_modal_target_id(vid);
-            ui.set_modal_target_label(name.into());
-            ui.set_modal_kind("confirm-delete-vault".into());
+                .unwrap_or_default();
+            ui.app().set_modal_target_id(vid);
+            ui.app().set_modal_target_label(name.into());
+            ui.app().set_modal_kind("confirm-delete-vault".into());
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_confirm_delete_vault(move |vid| {
+        window.app().on_confirm_delete_vault(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             let res = st.borrow().backend.delete_vault(i64::from(vid));
             match res {
@@ -2142,12 +2200,11 @@ pub fn wire(
                     }
                     ctrl.reload();
                     ctrl.sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("Pasta removida.".into());
+                    notify(&ui, "mobile.playlist_deleted", "");
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2157,11 +2214,11 @@ pub fn wire(
     {
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_import_local_video(move |purpose| {
+        window.app().on_import_local_video(move |purpose| {
             let Some(ui) = weak.upgrade() else { return };
             if let Err(err) = br.pick_video(purpose.as_str()) {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                ui.app().set_status_is_error(true);
+                ui.app().set_status_message(err.into());
             }
         });
     }
@@ -2171,7 +2228,7 @@ pub fn wire(
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_play_asset(move |aid| {
+        window.app().on_play_asset(move |aid| {
             let asset = {
                 let mut ctrl = st.borrow_mut();
                 ctrl.library_active_asset_id = Some(i64::from(aid));
@@ -2189,88 +2246,44 @@ pub fn wire(
                 && let Err(err) = br.play_video(&a.file_path, &a.title, &options)
                 && let Some(ui) = weak.upgrade()
             {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                ui.app().set_status_is_error(true);
+                ui.app().set_status_message(err.into());
             }
         });
     }
 
-    // Move asset to next vault
+    // Category of a clip
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_move_asset_next(move |aid| {
+        window.app().on_set_asset_category(move |aid, cid| {
             let Some(ui) = weak.upgrade() else { return };
-            let (target_opt, target_name) = {
+            let (title, category) = {
                 let ctrl = st.borrow();
                 let asset = ctrl.snapshot.assets.iter().find(|a| a.id == i64::from(aid));
-                let Some(a) = asset else { return };
-                if ctrl.snapshot.vaults.len() < 2 {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message("Crie outra pasta (Vault) para mover vídeos.".into());
-                    return;
-                }
-                let pos = ctrl
+                let category = ctrl
                     .snapshot
-                    .vaults
+                    .categories
                     .iter()
-                    .position(|v| v.id == a.vault_id)
-                    .unwrap_or(0);
-                let next = &ctrl.snapshot.vaults[(pos + 1) % ctrl.snapshot.vaults.len()];
-                (Some(next.id), next.name.clone())
-            };
-            if let Some(tid) = target_opt {
-                let result = st.borrow().backend.move_asset(i64::from(aid), tid);
-                match result {
-                    Ok(()) => {
-                        st.borrow_mut().reload();
-                        st.borrow().sync_window(&ui);
-                        ui.set_status_is_error(false);
-                        ui.set_status_message(format!("Movido para '{target_name}'.").into());
-                    }
-                    Err(err) => {
-                        ui.set_status_is_error(true);
-                        ui.set_status_message(err.into());
-                    }
-                }
-            }
-        });
-    }
-
-    // Cycle asset category
-    {
-        let st = Rc::clone(&state);
-        let weak = user.clone();
-        window.on_cycle_asset_category(move |aid| {
-            let Some(ui) = weak.upgrade() else { return };
-            let (title, next_cat) = {
-                let ctrl = st.borrow();
-                let Some(a) = ctrl.snapshot.assets.iter().find(|a| a.id == i64::from(aid)) else {
+                    .find(|c| c.id == i64::from(cid));
+                let (Some(asset), Some(category)) = (asset, category) else {
                     return;
                 };
-                if ctrl.snapshot.categories.is_empty() {
-                    return;
-                }
-                let idx = a
-                    .category_id
-                    .and_then(|cid| ctrl.snapshot.categories.iter().position(|c| c.id == cid))
-                    .map_or(0, |p| (p + 1) % ctrl.snapshot.categories.len());
-                (a.title.clone(), ctrl.snapshot.categories[idx].clone())
+                (asset.title.clone(), category.clone())
             };
             let result =
                 st.borrow()
                     .backend
-                    .update_asset(i64::from(aid), &title, Some(next_cat.id));
+                    .update_asset(i64::from(aid), &title, Some(category.id));
             match result {
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(format!("Categoria: {}", next_cat.name).into());
+                    notify(&ui, "mobile.category_set", &category_title(&category.name));
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2280,7 +2293,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_open_edit_asset(move |aid| {
+        window.app().on_open_edit_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             let found = st
                 .borrow()
@@ -2295,60 +2308,74 @@ pub fn wire(
                     .and_then(|s| s.to_str())
                     .unwrap_or(&a.title)
                     .to_string();
-                ui.set_modal_target_id(aid);
-                ui.set_edit_asset_title(a.title.into());
-                ui.set_edit_asset_stem(stem.into());
-                ui.set_modal_kind("edit-asset".into());
+                ui.app().set_modal_target_id(aid);
+                ui.app().set_edit_asset_stem(stem.into());
+                ui.app()
+                    .set_edit_asset_vault_id(i32::try_from(a.vault_id).unwrap_or(0));
+                ui.app().set_modal_kind("edit-asset".into());
             }
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_save_edit_asset(move |aid, title, stem| {
-            let Some(ui) = weak.upgrade() else { return };
-            let (cat_id, vault_id) = st
-                .borrow()
-                .snapshot
-                .assets
-                .iter()
-                .find(|a| a.id == i64::from(aid))
-                .map(|a| (a.category_id, Some(a.vault_id)))
-                .unwrap_or((None, None));
-            let result = st.borrow().backend.edit_asset_full(
-                i64::from(aid),
-                title.as_str(),
-                Some(stem.as_str()),
-                cat_id,
-                vault_id,
-            );
-            match result {
-                Ok(()) => {
-                    st.borrow_mut().reload();
-                    st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("Asset renomeado / atualizado!".into());
+        window
+            .app()
+            .on_save_edit_asset(move |aid, title, stem, vault| {
+                let Some(ui) = weak.upgrade() else { return };
+                let found = st
+                    .borrow()
+                    .snapshot
+                    .assets
+                    .iter()
+                    .find(|a| a.id == i64::from(aid))
+                    .map(|a| (a.category_id, a.vault_id));
+                let Some((cat_id, current_vault)) = found else {
+                    return;
+                };
+                // A different playlist moves the file along with the new name.
+                let vault_id = Some(i64::from(vault)).filter(|id| *id > 0);
+                let moved_to = st
+                    .borrow()
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .find(|v| Some(v.id) == vault_id && v.id != current_vault)
+                    .map(|v| v.name.clone());
+                let result = st.borrow().backend.edit_asset_full(
+                    i64::from(aid),
+                    title.as_str(),
+                    Some(stem.as_str()),
+                    cat_id,
+                    vault_id,
+                );
+                match result {
+                    Ok(()) => {
+                        st.borrow_mut().reload();
+                        st.borrow().sync_window(&ui);
+                        match &moved_to {
+                            Some(name) => notify(&ui, "mobile.moved_to", name),
+                            None => notify(&ui, "mobile.clip_saved", ""),
+                        }
+                    }
+                    Err(err) => {
+                        ui.app().set_status_is_error(true);
+                        ui.app().set_status_message(err.into());
+                    }
                 }
-                Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
-                }
-            }
-        });
+            });
     }
 
     // Request & Confirm Delete asset (guarded by session_delete_enabled)
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_request_delete_asset(move |aid| {
+        window.app().on_request_delete_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
-            if !ui.get_session_delete_enabled() {
-                ui.set_status_is_error(true);
-                ui.set_status_message(
-                    "Exclusão desativada nesta sessão. Ative em Configurações: 'Deletar itens nessa sessão?'."
-                        .into(),
-                );
+            if !ui.app().get_session_delete_enabled() {
+                ui.app().set_status_is_error(true);
+                ui.app()
+                    .set_status_message(tr(current_lang(&ui), "mobile.delete_off").into());
                 return;
             }
             let title = st
@@ -2358,41 +2385,58 @@ pub fn wire(
                 .iter()
                 .find(|a| a.id == i64::from(aid))
                 .map(|a| a.title.clone())
-                .unwrap_or_else(|| "Asset".into());
-            ui.set_modal_target_id(aid);
-            ui.set_modal_target_label(title.into());
-            ui.set_modal_kind("confirm-delete-asset".into());
+                .unwrap_or_default();
+            ui.app().set_modal_target_id(aid);
+            ui.app().set_modal_target_label(title.into());
+            ui.app().set_modal_kind("confirm-delete-asset".into());
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_confirm_delete_asset(move |aid| {
+        window.app().on_confirm_delete_asset(move |aid| {
             let Some(ui) = weak.upgrade() else { return };
             let result = st.borrow().backend.delete_asset(i64::from(aid));
             match result {
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("Vídeo excluído.".into());
+                    notify(&ui, "mobile.clip_deleted", "");
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
     }
 
-    // Live update download destination path
+    // The download form: the site follows the link, and an old error leaves once it is edited.
+    {
+        let weak = user.clone();
+        window.app().on_download_inputs_changed(move || {
+            if let Some(ui) = weak.upgrade() {
+                clear_download_error(&ui);
+                set_download_site(&ui);
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_download_inputs_changed(move || {
-            if let Some(ui) = weak.upgrade() {
-                st.borrow().update_download_dest_path(&ui);
-            }
+        window.app().on_select_download_vault(move |vid| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().download_vault_pick = i64::from(vid);
+            st.borrow().sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_select_download_category(move |cid| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().download_category_pick = i64::from(cid);
+            st.borrow().sync_window(&ui);
         });
     }
 
@@ -2401,48 +2445,44 @@ pub fn wire(
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_start_download(move || {
+        window.app().on_start_download(move || {
             let Some(ui) = weak.upgrade() else { return };
-            if ui.get_download_stage() != 0 {
-                ui.set_status_is_error(true);
-                ui.set_status_message(
-                    "A download is already running. Wait for it to finish.".into(),
-                );
+            let lang = current_lang(&ui);
+            if ui.app().get_download_stage() != 0 {
+                refuse(&ui, "mobile.download_running");
                 return;
             }
-            let platform = tab_to_platform(ui.get_active_tab());
-            let url = ui.get_download_url().to_string();
-            if let Err(err) = platform.validate_url(&url) {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+            clear_download_error(&ui);
+            let url = ui.app().get_download_url().trim().to_string();
+            set_download_site(&ui);
+            let Some(platform) = MediaPlatform::detect_from_url(&url) else {
+                let key = if url.is_empty() {
+                    "mobile.link_empty"
+                } else {
+                    "mobile.link_unknown"
+                };
+                show_download_error(&ui, tr(lang, key), "", false);
                 return;
-            }
-            let custom_name = match validate_asset_name(&ui.get_download_name()) {
-                Ok(name) => name,
-                Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
-                    return;
-                }
+            };
+            let Ok(custom_name) = validate_asset_name(&ui.app().get_download_name()) else {
+                show_download_error(&ui, tr(lang, "mobile.name_rule"), "", false);
+                return;
             };
             if screens::name_taken(&st.borrow().snapshot.assets, &custom_name) {
                 // The download would overwrite that file, or fail to be saved in the library.
-                let lang = Lang::from_code(ui.get_lang().as_str());
-                ui.set_status_is_error(true);
-                ui.set_status_message(tr(lang, "mobile.name_taken").into());
+                show_download_error(&ui, tr(lang, "mobile.name_taken"), "", false);
                 return;
             }
-            let Some((vault_id, folder_path)) = st.borrow().active_target_vault() else {
-                ui.set_status_is_error(true);
-                ui.set_status_message("Crie uma pasta (Vault) antes de baixar.".into());
+            let Some((vault_id, folder_path)) = st.borrow().download_vault() else {
+                show_download_error(&ui, tr(lang, "mobile.need_playlist"), "", false);
                 return;
             };
-            let format = if ui.get_download_is_mp3() {
+            let format = if ui.app().get_download_is_mp3() {
                 DownloadFormat::Mp3
             } else {
                 DownloadFormat::Mp4
             };
-            let category_id = st.borrow().active_target_category();
+            let category_id = st.borrow().download_category();
             st.borrow_mut().download_category_id = category_id;
             let payload = serde_json::json!({
                 "platform": platform.as_str(),
@@ -2454,22 +2494,15 @@ pub fn wire(
             })
             .to_string();
 
-            ui.set_download_stage(1);
-            ui.set_download_progress(15);
-            ui.set_download_progress_label(
-                "Stage 1/2: Inspecting URL on device (built-in yt-dlp)...".into(),
-            );
-            ui.set_status_is_error(false);
-            ui.set_status_message(
-                "Starting standalone on-device download (yt-dlp + Python + FFmpeg)...".into(),
-            );
+            ui.app().set_download_stage(1);
+            ui.app().set_download_progress(15);
+            ui.app().set_status_message("".into());
             let target_dir = vault_media_subdir(Path::new(&folder_path), format.extension());
             let _ = std::fs::create_dir_all(&target_dir);
             let target_dir_str = target_dir.to_string_lossy().to_string();
             if let Err(err) = br.local_download(&payload, &target_dir_str) {
-                ui.set_download_stage(0);
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                ui.app().set_download_stage(0);
+                show_download_error(&ui, tr(lang, "mobile.download_failed"), &err, true);
             }
         });
     }
@@ -2478,13 +2511,12 @@ pub fn wire(
     {
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_update_ytdlp(move || {
+        window.app().on_update_ytdlp(move || {
             let Some(ui) = weak.upgrade() else { return };
-            ui.set_status_is_error(false);
-            ui.set_status_message("Updating built-in yt-dlp from GitHub Releases...".into());
+            notify(&ui, "mobile.downloader_updating", "");
             if let Err(err) = br.update_ytdlp() {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                ui.app().set_status_is_error(true);
+                ui.app().set_status_message(err.into());
             }
         });
     }
@@ -2495,18 +2527,16 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_back(move || {
+        window.app().on_back(move || {
             if let Some(ui) = weak.upgrade() {
-                if !ui.get_modal_kind().is_empty() {
-                    ui.set_modal_kind("".into());
-                } else if ui.get_menu_open() {
-                    ui.set_menu_open(false);
-                } else if ui.get_target_open() {
-                    ui.set_target_open(false);
+                if !ui.app().get_modal_kind().is_empty() {
+                    ui.app().set_modal_kind("".into());
+                } else if ui.app().get_active_tab() == SETTINGS_TAB {
+                    ui.app().invoke_select_tab(ui.app().get_return_tab());
                 } else if !st.borrow_mut().leave_source(&ui) {
-                    if ui.get_active_tab() != 0 {
+                    if ui.app().get_active_tab() != 0 {
                         st.borrow_mut().reset_media_preview_context(&ui);
-                        ui.set_active_tab(0);
+                        ui.app().set_active_tab(0);
                     } else {
                         let _ = ui.hide();
                     }
@@ -2519,7 +2549,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_open_manage_modal(move |tab| {
+        window.app().on_open_manage_modal(move |tab| {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
             let src_vid = if ctrl.selected_vault_id > 0 {
@@ -2550,20 +2580,20 @@ pub fn wire(
             ctrl.manage_dst_cat_id = dst_cid;
             if let Some(v) = ctrl.snapshot.vaults.iter().find(|v| v.id == src_vid) {
                 let leaf = v.name.rsplit('/').next().unwrap_or(&v.name);
-                ui.set_manage_vault_name(leaf.into());
+                ui.app().set_manage_vault_name(leaf.into());
             }
             if let Some(c) = ctrl.snapshot.categories.iter().find(|c| c.id == src_cid) {
-                ui.set_manage_cat_name(c.name.clone().into());
+                ui.app().set_manage_cat_name(c.name.clone().into());
             }
-            ui.set_manage_tab(tab);
-            ui.set_modal_kind("manage-library".into());
+            ui.app().set_manage_tab(tab);
+            ui.app().set_modal_kind("manage-library".into());
             ctrl.sync_window(&ui);
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_cycle_src_vault(move || {
+        window.app().on_manage_cycle_src_vault(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
             if ctrl.snapshot.vaults.is_empty() {
@@ -2592,14 +2622,14 @@ pub fn wire(
                     .find(|v| v.id != next_id)
                     .map_or(0, |v| v.id);
             }
-            ui.set_manage_vault_name(leaf.into());
+            ui.app().set_manage_vault_name(leaf.into());
             ctrl.sync_window(&ui);
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_cycle_dst_vault(move || {
+        window.app().on_manage_cycle_dst_vault(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
             let others: Vec<i64> = ctrl
@@ -2623,7 +2653,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_rename_vault(move |new_name| {
+        window.app().on_manage_rename_vault(move |new_name| {
             let Some(ui) = weak.upgrade() else { return };
             let (vid, desc) = {
                 let ctrl = st.borrow();
@@ -2644,12 +2674,11 @@ pub fn wire(
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("Playlist renamed cleanly.".into());
+                    notify(&ui, "mobile.playlist_renamed", "");
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2657,7 +2686,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_move_vault_items(move || {
+        window.app().on_manage_move_vault_items(move || {
             let Some(ui) = weak.upgrade() else { return };
             let (src, dst) = {
                 let ctrl = st.borrow();
@@ -2668,14 +2697,11 @@ pub fn wire(
                 Ok(n) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(
-                        format!("Moved {n} item(s) to destination playlist.").into(),
-                    );
+                    notify(&ui, "mobile.items_moved", &n.to_string());
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2683,9 +2709,9 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_delete_vault(move |transfer_first| {
+        window.app().on_manage_delete_vault(move |transfer_first| {
             let Some(ui) = weak.upgrade() else { return };
-            if !ui.get_session_delete_enabled() {
+            if !ui.app().get_session_delete_enabled() {
                 return;
             }
             let (src, dst) = {
@@ -2708,19 +2734,15 @@ pub fn wire(
                     }
                     ctrl.reload();
                     ctrl.sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(
-                        if moved > 0 {
-                            format!("Moved {moved} item(s) and deleted playlist.")
-                        } else {
-                            "Playlist deleted.".into()
-                        }
-                        .into(),
-                    );
+                    if moved > 0 {
+                        notify(&ui, "mobile.items_moved", &moved.to_string());
+                    } else {
+                        notify(&ui, "mobile.playlist_deleted", "");
+                    }
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2729,7 +2751,7 @@ pub fn wire(
         let st = Rc::clone(&state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_pick_playlist_cover(move |vid| {
+        window.app().on_pick_playlist_cover(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             let target_id = if vid > 0 {
                 i64::from(vid)
@@ -2740,15 +2762,15 @@ pub fn wire(
                 return;
             }
             if let Err(err) = br.pick_image(target_id) {
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                ui.app().set_status_is_error(true);
+                ui.app().set_status_message(err.into());
             }
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_compress_library_media(move || {
+        window.app().on_compress_library_media(move || {
             let Some(ui) = weak.upgrade() else { return };
             let target_vid = {
                 let id = st.borrow().selected_vault_id;
@@ -2759,12 +2781,13 @@ pub fn wire(
                 Ok(s) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(s.failed_count > 0);
-                    ui.set_status_message(compression_message(&s).into());
+                    ui.app().set_status_is_error(s.failed_count > 0);
+                    ui.app()
+                        .set_status_message(compression_message(&s, current_lang(&ui)).into());
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2772,7 +2795,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_clear_playlist_cover(move |vid| {
+        window.app().on_clear_playlist_cover(move |vid| {
             let Some(ui) = weak.upgrade() else { return };
             let target_id = if vid > 0 {
                 i64::from(vid)
@@ -2787,12 +2810,11 @@ pub fn wire(
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message("Playlist cover reverted to default.".into());
+                    notify(&ui, "mobile.cover_removed", "");
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2800,7 +2822,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_cycle_src_cat(move || {
+        window.app().on_manage_cycle_src_cat(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
             if ctrl.snapshot.categories.is_empty() {
@@ -2824,14 +2846,14 @@ pub fn wire(
                     .find(|c| c.id != next_id)
                     .map_or(0, |c| c.id);
             }
-            ui.set_manage_cat_name(next_name.into());
+            ui.app().set_manage_cat_name(next_name.into());
             ctrl.sync_window(&ui);
         });
     }
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_cycle_dst_cat(move || {
+        window.app().on_manage_cycle_dst_cat(move || {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
             let others: Vec<i64> = ctrl
@@ -2855,7 +2877,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_rename_cat(move |new_name| {
+        window.app().on_manage_rename_cat(move |new_name| {
             let Some(ui) = weak.upgrade() else { return };
             let cid = st.borrow().manage_src_cat_id;
             let result = st.borrow().backend.update_category(cid, new_name.as_str());
@@ -2863,12 +2885,11 @@ pub fn wire(
                 Ok(saved) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(format!("Category renamed to '{saved}'.").into());
+                    notify(&ui, "mobile.category_renamed", &category_title(&saved));
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2876,7 +2897,7 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_move_cat_items(move || {
+        window.app().on_manage_move_cat_items(move || {
             let Some(ui) = weak.upgrade() else { return };
             let (src, dst) = {
                 let ctrl = st.borrow();
@@ -2897,14 +2918,11 @@ pub fn wire(
                 Ok(n) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(
-                        format!("Moved {n} item(s) to destination category.").into(),
-                    );
+                    notify(&ui, "mobile.items_moved", &n.to_string());
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2912,9 +2930,9 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.on_manage_delete_cat(move |transfer_first| {
+        window.app().on_manage_delete_cat(move |transfer_first| {
             let Some(ui) = weak.upgrade() else { return };
-            if !ui.get_session_delete_enabled() {
+            if !ui.app().get_session_delete_enabled() {
                 return;
             }
             let (src, dst) = {
@@ -2937,19 +2955,15 @@ pub fn wire(
                     }
                     ctrl.reload();
                     ctrl.sync_window(&ui);
-                    ui.set_status_is_error(false);
-                    ui.set_status_message(
-                        if moved > 0 {
-                            format!("Moved {moved} item(s) and deleted category.")
-                        } else {
-                            "Category deleted.".into()
-                        }
-                        .into(),
-                    );
+                    if moved > 0 {
+                        notify(&ui, "mobile.items_moved", &moved.to_string());
+                    } else {
+                        notify(&ui, "mobile.category_deleted", "");
+                    }
                 }
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                 }
             }
         });
@@ -2965,10 +2979,10 @@ pub fn wire(
             Duration::from_secs(15),
             move || {
                 let Some(ui) = weak.upgrade() else { return };
-                if !auth::enabled() || !ui.get_logged_in() {
+                if !auth::enabled() || !ui.app().get_logged_in() {
                     return;
                 }
-                let mins = u64::try_from(ui.get_auto_logout_mins().max(0)).unwrap_or(0);
+                let mins = u64::try_from(ui.app().get_auto_logout_mins().max(0)).unwrap_or(0);
                 if mins == 0 {
                     return;
                 }
@@ -2977,14 +2991,13 @@ pub fn wire(
                     return;
                 }
                 if last_activity.get().elapsed() >= Duration::from_secs(mins * 60) {
-                    ui.set_logged_in(false);
-                    ui.set_auth_mode("login".into());
-                    ui.set_current_user("".into());
-                    ui.set_session_delete_enabled(false);
-                    ui.set_menu_open(false);
-                    ui.set_modal_kind("".into());
+                    ui.app().set_logged_in(false);
+                    ui.app().set_auth_mode("login".into());
+                    ui.app().set_current_user("".into());
+                    ui.app().set_session_delete_enabled(false);
+                    ui.app().set_modal_kind("".into());
                     if let Err(err) = br.player_command("stop", "") {
-                        ui.set_login_error(err.into());
+                        ui.app().set_login_error(err.into());
                     }
                 }
             },
@@ -3035,12 +3048,9 @@ pub(crate) fn handle_video_picked(
         height,
         size_bytes,
     } = file;
-    if duration_secs > 0.0
-        && let Err(err) = validate_duration(duration_secs)
-    {
+    if duration_secs > 0.0 && validate_duration(duration_secs).is_err() {
         let _ = std::fs::remove_file(&path);
-        ui.set_status_is_error(true);
-        ui.set_status_message(err.into());
+        refuse(ui, "mobile.err_too_long");
         return;
     }
 
@@ -3056,21 +3066,20 @@ pub(crate) fn handle_video_picked(
                 path,
                 title,
                 duration_secs,
-                size_bytes,
                 vault_id: None,
             };
             let tab = if purpose == "edit" { 6 } else { 7 };
             let mut ctrl = ctrl_rc.borrow_mut();
             let replaced = if purpose == "edit" {
-                replaced_copy(ctrl.edit_source.as_ref(), ui.get_edit_busy())
+                replaced_copy(ctrl.edit_source.as_ref(), ui.app().get_edit_busy())
             } else {
-                replaced_copy(ctrl.split_source.as_ref(), ui.get_split_busy())
+                replaced_copy(ctrl.split_source.as_ref(), ui.app().get_split_busy())
             };
-            let unused = match ctrl.load_source(ui, tab, source) {
+            let unused = match screens::load_checked(&mut ctrl, ui, tab, source) {
                 Ok(()) => replaced,
                 Err(err) => {
-                    ui.set_status_is_error(true);
-                    ui.set_status_message(err.into());
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
                     Some(copy)
                 }
             };
@@ -3085,6 +3094,7 @@ pub(crate) fn handle_video_picked(
                 let ctrl = ctrl_rc.borrow();
                 let Some((vid, dir)) = ctrl.active_target_vault() else {
                     let _ = std::fs::remove_file(&path);
+                    refuse(ui, "mobile.need_folder");
                     return;
                 };
                 (vid, dir, ctrl.active_target_category())
@@ -3124,16 +3134,18 @@ pub(crate) fn handle_video_picked(
                 thumbnail_path: String::new(),
             };
             let created = ctrl_rc.borrow().backend.create_asset(&rec);
-            if let Err(err) = created {
-                let _ = std::fs::remove_file(&final_path);
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
-                return;
-            }
+            let id = match created {
+                Ok(id) => id,
+                Err(err) => {
+                    let _ = std::fs::remove_file(&final_path);
+                    show_error(ui, err);
+                    return;
+                }
+            };
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.set_status_is_error(false);
-            ui.set_status_message(format!("Vídeo '{name}' importado para o Vault!").into());
+            let message = tr(current_lang(ui), "mobile.imported").replace("{}", &stem);
+            notify_clip(ui, message, id);
         }
     }
 }
@@ -3149,8 +3161,8 @@ pub(crate) fn handle_media_job_finished(
         return;
     };
     match kind {
-        "edit" | "edit_failed" => ui.set_edit_busy(false),
-        "split60" | "split60_failed" => ui.set_split_busy(false),
+        "edit" | "edit_failed" => ui.app().set_edit_busy(false),
+        "split60" | "split60_failed" => ui.app().set_split_busy(false),
         _ => {}
     }
     let destination = ctrl_rc.borrow().job_destination(kind, &val);
@@ -3168,10 +3180,11 @@ pub(crate) fn handle_media_job_finished(
             let duration_secs = val["duration_secs"].as_f64().unwrap_or(0.0);
             let size_bytes = val["size_bytes"].as_u64().unwrap_or(0);
             let output = file_path.clone();
+            let title = display::clip_title(&file_name).to_string();
             let rec = NewAssetRecord {
                 vault_id,
                 category_id,
-                title: file_name.trim_end_matches(".mp4").to_string(),
+                title: title.clone(),
                 file_name,
                 file_path,
                 format: "mp4".into(),
@@ -3184,22 +3197,24 @@ pub(crate) fn handle_media_job_finished(
                 thumbnail_path: String::new(),
             };
             let created = ctrl_rc.borrow().backend.create_asset(&rec);
-            if let Err(err) = created {
-                let _ = std::fs::remove_file(&output);
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
-                return;
-            }
+            let id = match created {
+                Ok(id) => id,
+                Err(err) => {
+                    let _ = std::fs::remove_file(&output);
+                    show_error(ui, err);
+                    return;
+                }
+            };
             ctrl_rc.borrow_mut().reload();
             let ctrl = ctrl_rc.borrow();
             if let Some(source) = &ctrl.edit_source {
-                ui.set_edit_output_name(
+                ui.app().set_edit_output_name(
                     screens::free_asset_name(&ctrl.snapshot.assets, &source.title).into(),
                 );
             }
             ctrl.sync_window(ui);
-            ui.set_status_is_error(false);
-            ui.set_status_message("Corte salvo no Vault! Toque em Assistir na aba Vault.".into());
+            let message = tr(current_lang(ui), "mobile.saved_clip").replace("{}", &title);
+            notify_clip(ui, message, id);
         }
         "split60" => {
             let clips = val["clips"].as_array().cloned().unwrap_or_default();
@@ -3232,12 +3247,10 @@ pub(crate) fn handle_media_job_finished(
             }
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.set_status_is_error(failure.is_some());
-            ui.set_status_message(
-                failure
-                    .unwrap_or_else(|| format!("{count} partes de 60s salvas no Vault!"))
-                    .into(),
-            );
+            match failure {
+                Some(err) => show_error(ui, err),
+                None => notify(ui, "mobile.split_saved", &count.to_string()),
+            }
         }
         "download" => {
             let rec = NewAssetRecord {
@@ -3262,7 +3275,7 @@ pub(crate) fn handle_media_job_finished(
                 thumbnail_path: String::new(),
             };
             let created = ctrl_rc.borrow().backend.create_asset(&rec);
-            if let Err(err) = created {
+            if let Err(err) = &created {
                 // The name may have been taken meanwhile by an item that lives at this very path.
                 let in_library = ctrl_rc
                     .borrow()
@@ -3273,16 +3286,24 @@ pub(crate) fn handle_media_job_finished(
                 if !in_library {
                     let _ = std::fs::remove_file(&rec.file_path);
                 }
-                ui.set_status_is_error(true);
-                ui.set_status_message(err.into());
+                show_download_error(
+                    ui,
+                    tr(current_lang(ui), "mobile.download_failed"),
+                    err,
+                    true,
+                );
                 return;
             }
+            ui.app().set_download_url("".into());
+            ui.app().set_download_name("".into());
+            clear_download_error(ui);
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.set_download_url("".into());
-            ui.set_download_name("".into());
-            ui.set_status_is_error(false);
-            ui.set_status_message("Download salvo no Vault do celular!".into());
+            let lang = current_lang(ui);
+            let message = tr(lang, "mobile.downloaded")
+                .replace("{name}", &rec.title)
+                .replace("{size}", &size_label(rec.size_bytes, lang));
+            notify_clip(ui, message, created.unwrap_or_default());
         }
         _ => {}
     }
@@ -3303,24 +3324,14 @@ pub(crate) fn handle_image_picked(
         .set_vault_cover_from_file(vault_id, src);
     let _ = std::fs::remove_file(src);
     match res {
-        Ok((vault, info)) => {
+        Ok((vault, _)) => {
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.set_status_is_error(false);
-            ui.set_status_message(
-                format!(
-                    "Cover updated for '{}' ({}×{} .{}).",
-                    vault.name,
-                    info.width,
-                    info.height,
-                    info.format.extension()
-                )
-                .into(),
-            );
+            notify(ui, "mobile.cover_updated", &vault.name);
         }
         Err(err) => {
-            ui.set_status_is_error(true);
-            ui.set_status_message(err.into());
+            ui.app().set_status_is_error(true);
+            ui.app().set_status_message(err.into());
         }
     }
 }
@@ -3328,8 +3339,8 @@ pub(crate) fn handle_image_picked(
 /// Called by Android JNI when a background GitHub `/releases/latest` check returns JSON.
 #[cfg(target_os = "android")]
 pub(crate) fn handle_github_release_json(ui: &DoClipWindow, json_body: &str) {
-    if !ui.get_auto_upgrade() {
-        ui.set_remote_update_available(false);
+    if !ui.app().get_auto_upgrade() {
+        ui.app().set_remote_update_available(false);
         return;
     }
     if let Ok(Some(info)) =
@@ -3340,11 +3351,11 @@ pub(crate) fn handle_github_release_json(ui: &DoClipWindow, json_body: &str) {
         } else {
             info.download_url
         };
-        ui.set_remote_update_available(true);
-        ui.set_remote_update_version(info.version.into());
-        ui.set_remote_update_url(url.into());
+        ui.app().set_remote_update_available(true);
+        ui.app().set_remote_update_version(info.version.into());
+        ui.app().set_remote_update_url(url.into());
     } else {
-        ui.set_remote_update_available(false);
+        ui.app().set_remote_update_available(false);
     }
 }
 
@@ -3356,26 +3367,26 @@ pub(crate) fn handle_volume_changed(
     volume_pct: i32,
 ) {
     if let Err(err) = ctrl_rc.borrow().backend.save_volume(volume_pct) {
-        ui.set_status_is_error(true);
-        ui.set_status_message(err.into());
+        ui.app().set_status_is_error(true);
+        ui.app().set_status_message(err.into());
     }
 }
 
 /// Called by Android JNI when a URL is shared into DoClip via Android Share sheet.
 #[cfg(target_os = "android")]
 pub(crate) fn handle_shared_link(ui: &DoClipWindow, url: &str) {
-    if let Some(platform) = MediaPlatform::detect_from_url(url) {
-        ui.set_active_tab(platform_to_tab(platform));
-        ui.set_download_url(url.into());
-        ui.set_status_is_error(false);
-        ui.set_status_message(
-            format!(
-                "Link do {} recebido! Toque em Baixar.",
-                platform.display_name()
-            )
-            .into(),
-        );
+    if MediaPlatform::detect_from_url(url).is_none() {
+        return;
     }
+    if ui.app().get_logged_in() {
+        ui.app().invoke_select_tab(DOWNLOAD_TAB);
+    } else {
+        ui.app().set_active_tab(DOWNLOAD_TAB);
+    }
+    clear_download_error(ui);
+    ui.app().set_download_url(url.into());
+    set_download_site(ui);
+    notify(ui, "mobile.shared_link", "");
 }
 
 /// Renders an offline QR code boolean matrix into a crisp black-on-white `slint::Image`.
@@ -3417,7 +3428,6 @@ mod tests {
             path: "uploads/pick_1.mp4".into(),
             title: "clip".into(),
             duration_secs: 90.0,
-            size_bytes: 1,
             vault_id,
         };
         let copy = Some(PathBuf::from("uploads/pick_1.mp4"));

@@ -1,0 +1,140 @@
+import { ScrollView } from "std-widgets.slint";
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { Chip, IconButton, Pressable } from "../widgets.slint";
+
+export component HistoryScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 8px;
+
+    ScrollView {
+        height: Tokens.touch;
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: always-off;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for filter in [
+                { id: "all", name: AppState.text.history-all },
+                { id: "download", name: AppState.text.history-downloads },
+                { id: "edit", name: AppState.text.history-edits },
+                { id: "split60", name: AppState.text.history-splits },
+                { id: "vault", name: AppState.text.history-folders },
+                { id: "delete", name: AppState.text.history-deletions },
+            ]: Chip {
+                text: filter.name;
+                active: AppState.history-filter == filter.id;
+                clicked => { AppState.select-history-filter(filter.id); }
+            }
+        }
+    }
+
+    if AppState.history-entries.length == 0: Text {
+        text: AppState.text.history-empty;
+        font-size: Tokens.text-body;
+        color: Tokens.muted;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    for h in AppState.history-entries: VerticalLayout {
+        spacing: 6px;
+        if h.day != "": Text {
+            text: h.day;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.muted;
+        }
+        Rectangle {
+            height: 68px;
+
+            // Tapping a clip plays it; anything else is in the sheet.
+            Pressable {
+                x: 0px;
+                width: parent.width - Tokens.touch;
+                height: 100%;
+                accessible-name: h.title + ", " + h.note;
+                clicked => {
+                    if (h.asset-exists) {
+                        AppState.play-asset(h.asset-id);
+                    } else {
+                        AppState.sheet-history = h;
+                        AppState.modal-kind = "history-actions";
+                    }
+                }
+            }
+            Rectangle {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: 106px;
+                height: 60px;
+                border-radius: 5px;
+                background: h.is-event ? transparent : Tokens.raised;
+                clip: true;
+                if h.has-thumb: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: h.thumb;
+                    image-fit: cover;
+                }
+                if !h.has-thumb: Symbol {
+                    width: 100%;
+                    height: 100%;
+                    glyph: h.is-event ? AppGlyphs.folder() : h.is-video ? AppGlyphs.play() : AppGlyphs.audio-lines();
+                    size: h.is-event ? 22px : 24px;
+                    ink: Tokens.muted;
+                }
+                if h.duration != "": Rectangle {
+                    x: parent.width - self.width - 5px;
+                    y: parent.height - self.height - 5px;
+                    width: badge.preferred-width + 12px;
+                    height: 20px;
+                    border-radius: 4px;
+                    background: #000000cc;
+                    badge := Text {
+                        width: 100%;
+                        height: 100%;
+                        text: h.duration;
+                        font-size: Tokens.text-caption;
+                        font-weight: 600;
+                        color: #ffffff;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            VerticalLayout {
+                x: 118px;
+                width: parent.width - self.x - Tokens.touch - 4px;
+                height: 100%;
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: h.title;
+                    font-size: h.is-event ? Tokens.text-support : Tokens.text-body;
+                    font-weight: h.is-event ? 400 : 600;
+                    color: h.is-event ? Tokens.muted : Tokens.text;
+                    wrap: h.is-event ? word-wrap : no-wrap;
+                    overflow: elide;
+                }
+                Text {
+                    text: h.note;
+                    font-size: h.is-event ? Tokens.text-caption : Tokens.text-support;
+                    color: Tokens.muted;
+                    overflow: elide;
+                }
+            }
+            if !h.is-event: IconButton {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                icon: AppGlyphs.ellipsis();
+                accessible-name: AppState.text.clip-actions + ": " + h.title;
+                clicked => {
+                    AppState.sheet-history = h;
+                    AppState.modal-kind = "history-actions";
+                }
+            }
+        }
+    }
+}

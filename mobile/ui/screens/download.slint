@@ -1,0 +1,178 @@
+import { ControlSize, KitTextField, TextPurpose } from "@kit";
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { Button, ButtonKind, Chip, Card, SelectField, ClipRow, Notice, SectionTitle } from "../widgets.slint";
+
+// One screen for the five sites: the link says which one it is.
+export component DownloadScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    KitTextField {
+        theme: AppState.theme;
+        control-size: ControlSize.comfortable;
+        purpose: TextPurpose.url;
+        leading-icon: AppGlyphs.link();
+        placeholder: AppState.text.paste-link;
+        accessible-name: AppState.text.video-link;
+        text <=> AppState.download-url;
+        edited(_) => { AppState.download-inputs-changed(); }
+        commit-requested(_) => {
+            if (AppState.download-stage == 0) { AppState.start-download(); }
+        }
+    }
+
+    // The recognised site, or a warning as soon as the link is not one of the five.
+    if AppState.download-url != "": HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Symbol {
+            glyph: AppState.download-site != "" ? AppGlyphs.circle-check() : AppGlyphs.triangle-alert();
+            size: 18px;
+            ink: AppState.download-site != "" ? Tokens.ok : Tokens.warn;
+        }
+        Text {
+            text: AppState.download-site != "" ? AppState.download-site : AppState.text.link-unknown;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: AppState.download-site != "" ? Tokens.ok : Tokens.warn;
+            vertical-alignment: center;
+        }
+    }
+
+    // A failed download stays here until the next attempt.
+    if AppState.download-error-title != "": Notice {
+        title: AppState.download-error-title;
+        text: AppState.download-error-text;
+        if AppState.download-retry: HorizontalLayout {
+            alignment: start;
+            padding-top: 4px;
+            Button {
+                text: AppState.text.try-again;
+                clicked => { AppState.start-download(); }
+            }
+        }
+    }
+
+    if AppState.download-stage > 0: Card {
+        inner-spacing: 8px;
+        Text {
+            text: AppState.download-name;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.text;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: AppState.download-stage == 1 ? AppState.text.reading-link : AppState.text.downloading;
+                font-size: Tokens.text-support;
+                color: Tokens.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if AppState.download-stage > 1: Text {
+                text: AppState.download-progress + "%";
+                font-size: Tokens.text-body;
+                font-weight: 700;
+                color: Tokens.acc;
+            }
+        }
+        Rectangle {
+            height: 8px;
+            border-radius: 4px;
+            background: Tokens.bg;
+            accessible-role: progress-indicator;
+            accessible-label: AppState.text.downloading;
+            accessible-value: AppState.download-progress + "%";
+            Rectangle {
+                x: 0px;
+                width: parent.width * max(4, min(100, AppState.download-progress)) / 100;
+                height: 100%;
+                border-radius: 4px;
+                background: Tokens.acc;
+            }
+        }
+        Text {
+            text: AppState.text.keep-open;
+            font-size: Tokens.text-caption;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+    }
+
+    if AppState.download-stage == 0: Card {
+        KitTextField {
+            theme: AppState.theme;
+            control-size: ControlSize.comfortable;
+            label: AppState.text.name;
+            description: AppState.text.name-hint;
+            text <=> AppState.download-name;
+            edited(_) => { AppState.download-inputs-changed(); }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            SelectField {
+                label: AppState.text.playlist;
+                value: AppState.download-vault-label;
+                clicked => { AppState.modal-kind = "download-playlist"; }
+            }
+            SelectField {
+                label: AppState.text.category;
+                value: AppState.download-category-label;
+                clicked => { AppState.modal-kind = "download-category"; }
+            }
+        }
+    }
+
+    if AppState.download-stage == 0: HorizontalLayout {
+        spacing: 8px;
+        Chip {
+            horizontal-stretch: 1;
+            text: AppState.text.video-mp4;
+            active: !AppState.download-is-mp3;
+            clicked => { AppState.download-is-mp3 = false; }
+        }
+        Chip {
+            horizontal-stretch: 1;
+            text: AppState.text.audio-mp3;
+            active: AppState.download-is-mp3;
+            clicked => { AppState.download-is-mp3 = true; }
+        }
+    }
+
+    if AppState.download-stage == 0: Button {
+        height: 56px;
+        kind: ButtonKind.primary;
+        icon: AppGlyphs.download();
+        text: AppState.download-is-mp3 ? AppState.text.download-audio : AppState.text.download-video;
+        clicked => { AppState.start-download(); }
+    }
+
+    Text {
+        text: AppState.text.continues-here;
+        font-size: Tokens.text-support;
+        color: Tokens.muted;
+        wrap: word-wrap;
+    }
+
+    if AppState.download-recent-assets.length > 0: SectionTitle {
+        text: AppState.text.recent-downloads;
+        font-size: Tokens.text-section;
+        color: Tokens.text;
+    }
+    VerticalLayout {
+        spacing: 4px;
+        for item in AppState.download-recent-assets: ClipRow {
+            item: item;
+            subtitle: item.row-line;
+            action-icon: AppGlyphs.play();
+            more-name: AppState.text.watch + ": " + item.title;
+            open => { AppState.play-asset(item.id); }
+            more => { AppState.play-asset(item.id); }
+        }
+    }
+}

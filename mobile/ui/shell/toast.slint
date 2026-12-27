@@ -1,0 +1,90 @@
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { Button, IconButton, ButtonKind } from "../widgets.slint";
+
+// Message bar above the tabs, with an action when there is one. It is as tall as its text, never more than three lines.
+export component Toast inherits Rectangle {
+    property <color> tone: AppState.status-is-error ? Tokens.danger
+        : AppState.status-is-warning ? Tokens.warn : Tokens.info;
+
+    height: bar.preferred-height;
+    border-radius: Tokens.radius-panel;
+    background: AppState.status-is-error ? Tokens.danger-soft
+        : AppState.status-is-warning ? Tokens.warn-soft : Tokens.info-soft;
+    clip: true;
+
+    // Keeps taps on the bar from reaching what it covers.
+    TouchArea {}
+    Rectangle {
+        x: 0px;
+        width: 4px;
+        height: 100%;
+        background: root.tone;
+    }
+    bar := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 4px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 10px;
+
+        Symbol {
+            width: 22px;
+            glyph: AppState.status-is-error || AppState.status-is-warning ? AppGlyphs.triangle-alert() : AppGlyphs.info();
+            size: 22px;
+            ink: root.tone;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            // A layout would give a wrapped text all its lines: the height is bounded here, and the
+            // text is cut with an ellipsis after the third one.
+            Rectangle {
+                height: label.height;
+                label := Text {
+                    width: 100%;
+                    height: min(self.preferred-height, 58px);
+                    text: AppState.status-message;
+                    font-size: Tokens.text-support;
+                    color: Tokens.text;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+        }
+        if AppState.report-url != "" && AppState.status-message == AppState.report-text.prompt: VerticalLayout {
+            alignment: center;
+            Button {
+                text: AppState.report-text.action;
+                kind: ButtonKind.quiet;
+                clicked => {
+                    AppState.status-message = "";
+                    AppState.open-report(AppState.report-url);
+                }
+            }
+        }
+        // The clip that was just saved.
+        if AppState.status-clip > 0 && AppState.status-message == AppState.status-clip-message: VerticalLayout {
+            alignment: center;
+            Button {
+                text: AppState.text.watch;
+                kind: ButtonKind.quiet;
+                clicked => {
+                    AppState.status-message = "";
+                    AppState.play-asset(AppState.status-clip);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: AppGlyphs.x();
+                accessible-name: AppState.text.close;
+                clicked => { AppState.status-message = ""; }
+            }
+        }
+    }
+}

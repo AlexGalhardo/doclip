@@ -353,14 +353,14 @@ fn compression_failures_are_never_reported_as_already_compressed() {
         skipped_already_compressed: 3,
         ..CompressionBatchSummary::default()
     };
-    assert!(compression_message(&summary).contains("already compressed"));
+    assert!(compression_message(&summary, app::i18n::Lang::En).contains("already compressed"));
     summary.failed_count = 2;
-    let message = compression_message(&summary);
-    assert!(message.starts_with("2 item(s) could not be compressed."));
+    let message = compression_message(&summary, app::i18n::Lang::En);
+    assert!(message.starts_with("Files that could not be compressed: 2."));
     assert!(!message.contains("already compressed"));
     summary.failed_count = 0;
     summary.compressed_count = 1;
-    assert!(compression_message(&summary).starts_with("Compressed 1 item(s)"));
+    assert!(compression_message(&summary, app::i18n::Lang::En).starts_with("Files compressed: 1."));
 }
 
 #[test]
@@ -377,8 +377,11 @@ fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
     assert_eq!(player_clock(0, 848_900), "00:00 / 14:08");
     assert_eq!(player_clock(3_725_999, 7_200_000), "01:02:05 / 02:00:00");
 
-    assert_eq!(media_meta(1080, 1920, 0), "1080p · 0 B");
-    assert_eq!(media_meta(0, 0, 0), "0 B");
+    assert_eq!(
+        media_meta(1080, 1920, 0, app::i18n::Lang::En),
+        "1080p · 0 B"
+    );
+    assert_eq!(media_meta(0, 0, 0, app::i18n::Lang::En), "0 B");
 }
 
 #[test]
@@ -431,6 +434,8 @@ fn leftover_picked_copies_are_swept_but_library_and_recent_files_stay() {
 #[derive(Default)]
 struct FakeDownloads {
     folders: std::cell::RefCell<Vec<String>>,
+    player: std::cell::RefCell<Vec<String>>,
+    bars: std::cell::RefCell<Vec<(String, String, bool)>>,
 }
 
 #[cfg(windows)]
@@ -453,6 +458,15 @@ impl app::mobile::PlatformBridge for FakeDownloads {
         Ok(())
     }
     fn update_ytdlp(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn set_system_bars(&self, status: &str, navigation: &str, light: bool) {
+        self.bars
+            .borrow_mut()
+            .push((status.into(), navigation.into(), light));
+    }
+    fn player_command(&self, command: &str, _: &str) -> Result<(), String> {
+        self.player.borrow_mut().push(command.into());
         Ok(())
     }
 }
@@ -515,113 +529,294 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     let bridge: Rc<dyn PlatformBridge> = Rc::<FakeDownloads>::clone(&downloads);
     let wired = wire(&window, backend.clone(), &bridge);
     let expect_success = |action: &str| {
-        let message = window.get_status_message();
-        assert!(!window.get_status_is_error(), "{action}: {message}");
+        let message = window.app().get_status_message();
+        assert!(!window.app().get_status_is_error(), "{action}: {message}");
         assert!(!message.is_empty(), "{action} reports nothing");
-        window.set_status_message("".into());
+        window.app().set_status_message("".into());
     };
 
-    window.invoke_create_category("ui category".into());
+    window.app().invoke_create_category("ui category".into());
     expect_success("create category");
     let created = category("UI CATEGORY").expect("created category");
 
-    window.invoke_save_edit_asset(
+    let row = || {
+        use slint::Model as _;
+        window
+            .app()
+            .get_assets()
+            .iter()
+            .find(|row| row.id == ui_id(asset_id))
+            .expect("row of the clip")
+    };
+    // The line under the title counts the selected playlist, or the whole library.
+    let second_id = vault("second_list").expect("second playlist").id;
+    window.app().invoke_select_vault(ui_id(second_id));
+    assert_eq!(window.app().get_library_summary(), "0 clips · 0 B");
+    window.app().invoke_select_vault(0);
+    assert_eq!(window.app().get_library_summary(), "1 clip · 64 B");
+    assert_eq!(row().row_line, "first_list · 64 B");
+    assert!(!row().can_split, "30 seconds cannot be split");
+    assert_eq!(
+        window.app().get_library_active_id(),
+        0,
+        "nothing played yet"
+    );
+    window.app().invoke_play_asset(ui_id(asset_id));
+    assert_eq!(window.app().get_library_active_id(), ui_id(asset_id));
+
+    window.app().invoke_save_edit_asset(
         ui_id(asset_id),
         "renamed_clip".into(),
         "renamed_clip".into(),
+        ui_id(first.id),
     );
     expect_success("rename asset");
     assert_eq!(asset().expect("asset").title, "renamed_clip");
+    assert_eq!(asset().expect("asset").vault_id, first.id);
 
-    window.invoke_move_asset_next(ui_id(asset_id));
+    let second = vault("second_list").expect("second playlist");
+    window.app().invoke_save_edit_asset(
+        ui_id(asset_id),
+        "renamed_clip".into(),
+        "renamed_clip".into(),
+        ui_id(second.id),
+    );
     expect_success("move asset");
-    assert_ne!(asset().expect("asset").vault_id, first.id);
+    assert_eq!(asset().expect("asset").vault_id, second.id);
 
-    window.invoke_select_category(ui_id(created.id));
-    window.invoke_select_vault(ui_id(first.id));
-    window.invoke_open_manage_modal("folders".into());
-    window.invoke_manage_rename_vault("renamed_list".into());
+    window
+        .app()
+        .invoke_set_asset_category(ui_id(asset_id), ui_id(created.id));
+    expect_success("change category");
+    assert_eq!(asset().expect("asset").category_id, Some(created.id));
+
+    window.app().invoke_select_category(ui_id(created.id));
+    window.app().invoke_select_vault(ui_id(first.id));
+    window.app().invoke_open_manage_modal("folders".into());
+    window
+        .app()
+        .invoke_manage_rename_vault("renamed_list".into());
     expect_success("rename playlist");
     assert_eq!(vault("renamed_list").expect("renamed").id, first.id);
-    window.invoke_manage_move_vault_items();
+    window.app().invoke_manage_move_vault_items();
     expect_success("move playlist items");
-    window.invoke_clear_playlist_cover(ui_id(first.id));
+    window.app().invoke_clear_playlist_cover(ui_id(first.id));
     expect_success("clear cover");
 
-    window.invoke_manage_rename_cat("ui renamed".into());
+    window.app().invoke_manage_rename_cat("ui renamed".into());
     expect_success("rename category");
     assert_eq!(category("UI RENAMED").expect("renamed").id, created.id);
-    window.invoke_manage_move_cat_items();
+    window.app().invoke_manage_move_cat_items();
     expect_success("move category items");
 
-    window.invoke_toggle_session_delete();
-    window.invoke_manage_delete_cat(true);
+    window.app().invoke_toggle_session_delete();
+    window.app().invoke_manage_delete_cat(true);
     expect_success("delete category");
     assert!(category("UI RENAMED").is_none());
-    window.invoke_manage_delete_vault(true);
+    window.app().invoke_manage_delete_vault(true);
     expect_success("delete playlist");
     assert!(vault("renamed_list").is_none());
 
     // A download is saved where it was written, not in the folder selected when it ends.
     let target = vault("second_list").expect("second playlist");
-    window.invoke_create_category("chosen category".into());
+    window
+        .app()
+        .invoke_create_category("chosen category".into());
     expect_success("create the download category");
     let chosen = category("CHOSEN CATEGORY").expect("chosen category");
-    window.invoke_select_vault(ui_id(target.id));
-    window.invoke_select_category(ui_id(chosen.id));
-    window.invoke_select_tab(1);
-    window.set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
-    window.set_download_name("late_download".into());
-    window.invoke_start_download();
-    expect_success("start download");
-    assert_eq!(window.get_download_stage(), 1);
-    window.invoke_start_download();
-    assert!(window.get_status_is_error(), "a second download must wait");
+    window.app().invoke_select_vault(ui_id(target.id));
+    window.app().invoke_select_category(ui_id(chosen.id));
+    window.app().set_modal_kind("".into());
+    window.app().set_logged_in(true);
+    window.app().invoke_select_tab(1);
+    // The floating video would cover the buttons of this screen.
+    slint::platform::update_timers_and_animations();
+    assert_eq!(window.app().get_floating_video(), "hide");
+    assert_eq!(
+        downloads.player.borrow().last().map(String::as_str),
+        Some("hide")
+    );
+    // What is wrong with the form is said on the screen itself.
+    window.app().invoke_start_download();
+    assert_eq!(
+        window.app().get_download_error_title(),
+        "Paste the link first."
+    );
+    window
+        .app()
+        .set_download_url("https://example.com/video".into());
+    window.app().invoke_download_inputs_changed();
+    assert_eq!(window.app().get_download_error_title(), "");
+    window.app().invoke_start_download();
+    assert_eq!(
+        window.app().get_download_error_title(),
+        "Link not recognised"
+    );
+    window
+        .app()
+        .set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
+    window.app().invoke_download_inputs_changed();
+    assert_eq!(window.app().get_download_site(), "YouTube");
+    window.app().set_download_name("late_download".into());
+    window.app().invoke_start_download();
+    assert_eq!(window.app().get_download_error_title(), "");
+    assert!(!window.app().get_status_is_error());
+    assert_eq!(window.app().get_download_stage(), 1);
+    window.app().invoke_start_download();
+    assert!(
+        window.app().get_status_is_error(),
+        "a second download must wait"
+    );
     assert_eq!(downloads.folders.borrow().len(), 1);
-    window.set_status_is_error(false);
+    window.app().set_status_is_error(false);
     let folder = downloads.folders.borrow()[0].clone();
-    window.invoke_select_vault(0);
-    window.invoke_select_category(0);
+    window.app().invoke_select_vault(0);
+    window.app().invoke_select_category(0);
 
     let finish = |name: &str| {
         let file = std::path::Path::new(&folder).join(format!("{name}.mp4"));
         std::fs::write(&file, [0_u8; 32]).expect("downloaded file");
-        window.set_download_stage(0);
+        window.app().set_download_stage(0);
         let payload = serde_json::json!({
             "title": name,
             "file_name": format!("{name}.mp4"),
             "local_file_path": file.to_string_lossy(),
             "format": "mp4",
+            "local_size_bytes": 32,
         });
         wired.finish_media_job(&window, "download", &payload.to_string());
         file
     };
     let saved = finish("late_download");
+    let done = window.app().get_status_message();
+    assert_eq!(done, "late_download saved (32 B).");
+    assert_eq!(window.app().get_status_clip_message(), done);
     expect_success("finish download");
     let snap = backend.load_snapshot().expect("snapshot");
     let late = snap.assets.iter().find(|a| a.title == "late_download");
     let late = late.expect("saved download");
     assert_eq!(late.vault_id, target.id);
     assert_eq!(late.category_id, Some(chosen.id));
+    assert_eq!(window.app().get_status_clip(), ui_id(late.id));
 
     // Refused because of its name: the leftover goes away, a library file never does.
+    let failed = "The download did not finish";
     let leftover = finish("bad");
-    assert!(window.get_status_is_error());
+    assert_eq!(window.app().get_download_error_title(), failed);
+    assert!(window.app().get_download_retry());
     assert!(!leftover.exists());
     finish("late_download");
-    assert!(window.get_status_is_error());
+    assert_eq!(window.app().get_download_error_title(), failed);
     assert!(saved.exists());
 
-    window.set_status_is_error(false);
-    window.invoke_confirm_delete_asset(ui_id(late.id));
+    // A failure reported by Java stays on the screen, with the link to try again.
+    window.app().invoke_download_inputs_changed();
+    window
+        .app()
+        .set_download_url("https://youtu.be/aqz-KE-bpKQ".into());
+    wired.status_from_java(&window, "@mobile.download_failed|Video unavailable", true);
+    assert_eq!(window.app().get_download_error_title(), failed);
+    assert_eq!(window.app().get_download_error_text(), "Video unavailable");
+    window.app().invoke_select_tab(9);
+    window.app().invoke_select_tab(1);
+    assert_eq!(
+        window.app().get_download_url(),
+        "https://youtu.be/aqz-KE-bpKQ"
+    );
+    wired.status_from_java(&window, "@mobile.err_cut", true);
+    assert_eq!(
+        window.app().get_status_message(),
+        "The clip could not be saved."
+    );
+    window.app().set_status_is_error(false);
+    window.app().invoke_confirm_delete_asset(ui_id(late.id));
     expect_success("delete asset");
     assert!(!saved.exists());
-    window.invoke_confirm_delete_asset(ui_id(late.id));
-    assert!(window.get_status_is_error(), "a failed deletion is shown");
-    assert!(!window.get_status_message().is_empty());
+    window.app().invoke_confirm_delete_asset(ui_id(late.id));
+    assert!(
+        window.app().get_status_is_error(),
+        "a failed deletion is shown"
+    );
+    assert!(!window.app().get_status_message().is_empty());
+    window.app().set_status_is_error(false);
+
+    // The parts of a long video, every one of them at once or none.
+    let long = std::path::Path::new(&folder).join("long_clip.mp4");
+    std::fs::write(&long, [0_u8; 64]).expect("video file");
+    let long_id = backend
+        .create_asset(&app::store::NewAssetRecord {
+            vault_id: target.id,
+            category_id: None,
+            title: "long_clip".into(),
+            file_name: "long_clip.mp4".into(),
+            file_path: long.to_string_lossy().to_string(),
+            format: "mp4".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 200.0,
+            width: 0,
+            height: 0,
+            size_bytes: 64,
+            thumbnail_path: String::new(),
+        })
+        .expect("create asset");
+    window.app().invoke_open_history_asset(ui_id(long_id), 7);
+    assert_eq!(window.app().get_split_source_label(), "long_clip · 03:20");
+    assert_eq!(window.app().get_split_selected_label(), "4 of 4 selected");
+    window.app().invoke_set_all_split_parts(false);
+    assert_eq!(window.app().get_split_selected_count(), 0);
+    assert_eq!(window.app().get_split_selected_label(), "0 of 4 selected");
+
+    // The History names the day and says what happened, without paths.
+    window.app().invoke_select_tab(9);
+    {
+        use slint::Model as _;
+        let entries = window.app().get_history_entries();
+        let first = entries.row_data(0).expect("an entry");
+        assert_eq!(first.day, "Today");
+        assert!(
+            entries
+                .iter()
+                .all(|e| !e.note.contains('/') && !e.title.contains('/'))
+        );
+    }
+
+    // Back closes the open sheet first, then leaves Settings for the tab it was opened from.
+    window.app().invoke_select_tab(9);
+    window.app().invoke_select_tab(8);
+    window.app().set_modal_kind("create-category".into());
+    window.app().invoke_back();
+    assert_eq!(window.app().get_modal_kind(), "");
+    assert_eq!(window.app().get_active_tab(), 8);
+    window.app().invoke_back();
+    assert_eq!(window.app().get_active_tab(), 9);
+    window.app().invoke_back();
+    assert_eq!(window.app().get_active_tab(), 0);
+
+    // The system bars take the colors of the screen, and dark icons in the light theme.
+    window.app().invoke_toggle_theme();
+    slint::platform::update_timers_and_animations();
+    let bars = downloads.bars.borrow().last().cloned();
+    assert_eq!(bars, Some(("#f4f6f8".into(), "#ffffff".into(), true)));
+    window.app().invoke_toggle_theme();
+    slint::platform::update_timers_and_animations();
+    // Text follows the font size of the phone, within what the screens hold.
+    for (percent, scale) in [(85, 1.0), (115, 1.15), (200, 1.3)] {
+        wired.font_scale_from_java(&window, percent);
+        assert!((window.app().get_font_scale() - scale).abs() < 0.001);
+    }
 
     // Deletion was turned on above; the next session starts protected again.
-    assert!(window.get_session_delete_enabled());
-    window.invoke_logout();
-    assert!(!window.get_session_delete_enabled());
+    assert!(window.app().get_session_delete_enabled());
+    window.app().invoke_logout();
+    assert!(!window.app().get_session_delete_enabled());
+}
+
+#[test]
+fn every_text_of_the_screens_exists_in_the_three_languages() {
+    for &lang in app::i18n::Lang::all() {
+        for key in app::mobile::text::UI_TEXT_KEYS {
+            assert!(!app::i18n::tr(lang, key).is_empty(), "{lang:?}: {key}");
+        }
+    }
 }
