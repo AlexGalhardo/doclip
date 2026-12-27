@@ -1,0 +1,261 @@
+//! History, Assistants (MCP configs + HTTP /health), and Settings (every section and row).
+
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use serde_json::{Value, json};
+
+use super::Scenario;
+use crate::driver::{Press, any, button, field, menu_item};
+use crate::mcp;
+use crate::runner::Context;
+
+pub const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        id: "history",
+        screen: "History",
+        title: "History: filters, search, preview clip, menu actions and deleted-file entry",
+        run: history,
+    },
+    Scenario {
+        id: "assistants",
+        screen: "Assistants",
+        title: "Assistants: every assistant config, clipboard JSON check and HTTP /health",
+        run: assistants,
+    },
+    Scenario {
+        id: "settings",
+        screen: "Settings",
+        title: "Settings: theme, 6 colours, text size, 3 languages, fullscreen, logout, tools, updates, reports",
+        run: settings,
+    },
+];
+
+fn history(c: &mut Context) -> Result<()> {
+    c.step("Open History and cycle all 7 filter chips", |c| {
+        c.nav("History")?;
+        for label in [
+            "Downloads",
+            "Edits",
+            "60 seconds",
+            "Audio",
+            "Sent files",
+            "Organisation",
+            "All",
+        ] {
+            c.click(&button(label).containing())?;
+        }
+        c.click(&button("Refresh"))
+    })?;
+
+    c.step(
+        "Search History, inspect clip menu, and check gone-file entry",
+        |c| {
+            c.fill("Search", "qa_")?;
+            c.ui.pause(Duration::from_millis(600))?;
+            c.ui.replace(&field("Search"), 20, "")?;
+
+            // Click a media entry and open its "..." menu if available.
+            if c.ui.has(&button("More actions for ").containing()) {
+                c.click(&button("More actions for ").containing())?;
+                c.see(&menu_item("Copy file path"))?;
+                c.click(&menu_item("Copy file path"))?;
+            }
+
+            // Verify deleted-clip history entry displays cleanly without crashing.
+            if c.ui.has(&any("qa_delete_target")) {
+                c.click(&any("qa_delete_target"))?;
+                c.see(&any("no longer in the library").containing())?;
+            }
+            Ok(())
+        },
+    )
+}
+
+fn assistants(c: &mut Context) -> Result<()> {
+    c.step(
+        "Select each assistant and validate copied config on clipboard",
+        |c| {
+            c.nav("Assistants")?;
+
+            for (label, expect_json) in [
+                ("Claude Desktop", true),
+                ("Claude Code", false),
+                ("Cursor", true),
+                ("VS Code", true),
+                ("Other", true),
+            ] {
+                c.click(&any(label))?;
+                c.click(&button("Copy"))?;
+                c.ui.pause(Duration::from_millis(400))?;
+                let clip = c.clipboard()?;
+                if expect_json {
+                    let parsed: Value = serde_json::from_str(&clip).map_err(|err| {
+                        anyhow::anyhow!(
+                            "{label} setup on clipboard is not valid JSON ({err}): {clip}"
+                        )
+                    })?;
+                    if parsed.get("mcpServers").is_none() && parsed.get("servers").is_none() {
+                        bail!("{label} JSON missing mcpServers/servers key: {parsed}");
+                    }
+                } else if !clip.contains("claude mcp add doclip") {
+                    bail!("Claude Code clipboard command unexpected: {clip}");
+                }
+            }
+            Ok(())
+        },
+    )?;
+
+    c.step(
+        "Copy example request and expand/collapse MCP tools reference",
+        |c| {
+            c.click(&button("Copy this request"))?;
+            c.click(&button("Show"))?;
+            c.see(&button("Hide"))?;
+            c.click(&button("Hide"))
+        },
+    )?;
+
+    c.step(
+        "Toggle Access over HTTP on, verify GET /health, then turn off",
+        |c| {
+            c.click(&any("Access over HTTP"))?;
+            c.ui.pause(Duration::from_secs(1))?;
+            let health = mcp::http_health(7337)?;
+            if health["status"] != json!("ok") || health["server"] != json!("doclip-mcp") {
+                bail!("unexpected MCP /health response: {health}");
+            }
+            c.click(&button("Copy the address"))?;
+            let addr = c.clipboard()?;
+            if !addr.contains("127.0.0.1:7337/mcp") {
+                bail!("unexpected HTTP address on clipboard: {addr}");
+            }
+            c.click(&button("Copy HTTP setup"))?;
+            // Turn HTTP access back off cleanly.
+            c.click(&any("Access over HTTP"))?;
+            c.ui.pause(Duration::from_millis(600))
+        },
+    )
+}
+
+fn settings(c: &mut Context) -> Result<()> {
+    c.step(
+        "Appearance: theme, all 6 accent colours, text size and fullscreen",
+        |c| {
+            c.nav("Settings")?;
+            c.click(&any("Appearance & Display"))?;
+
+            // Theme switch
+            c.click(&button("Light"))?;
+            c.mcp_until("get_settings", json!({}), "theme not light", |v| {
+                v["prefs"]["theme"] == json!("light")
+            })?;
+            c.click(&button("Dark"))?;
+            c.mcp_until("get_settings", json!({}), "theme not dark", |v| {
+                v["prefs"]["theme"] == json!("dark")
+            })?;
+
+            // All 6 accent swatches
+            for (label, code) in [
+                ("Blue", "blue"),
+                ("Red", "red"),
+                ("Orange", "orange"),
+                ("Black/white", "mono"),
+                ("Purple", "purple"),
+                ("Green (default)", "green"),
+            ] {
+                c.click(&any(label))?;
+                c.mcp_until(
+                    "get_settings",
+                    json!({}),
+                    &format!("accent not {code}"),
+                    |v| v["prefs"]["accent"] == json!(code),
+                )?;
+            }
+
+            // Text size zoom
+            for (pct_label, pct_num) in [("80%", 80), ("120%", 120), ("100%", 100)] {
+                c.click(&button("Text size"))?;
+                c.click(&menu_item(pct_label))?;
+                c.mcp_until(
+                    "get_settings",
+                    json!({}),
+                    &format!("zoom_pct not {pct_num}"),
+                    |v| v["prefs"]["zoom_pct"] == json!(pct_num),
+                )?;
+            }
+
+            // Fullscreen toggle on and back off
+            c.click(&any("Full screen"))?;
+            c.ui.pause(Duration::from_millis(600))?;
+            c.click(&any("Full screen"))?;
+            c.ui.pause(Duration::from_millis(600))
+        },
+    )?;
+
+    c.step(
+        "Languages: switch English -> Português -> Español -> English and verify UI text",
+        |c| {
+            c.click(&button("Language"))?;
+            c.click(&menu_item("Português"))?;
+            c.see(&any("Configurações").in_sidebar())?;
+            c.mcp_until("get_settings", json!({}), "lang not pt", |v| {
+                v["prefs"]["lang"] == json!("pt")
+            })?;
+
+            c.click(&button("Idioma"))?;
+            c.click(&menu_item("Español"))?;
+            c.see(&any("Configuración").in_sidebar())?;
+            c.mcp_until("get_settings", json!({}), "lang not es", |v| {
+                v["prefs"]["lang"] == json!("es")
+            })?;
+
+            c.click(&button("Idioma"))?;
+            c.click(&menu_item("English"))?;
+            c.see(&any("Settings").in_sidebar())?;
+            c.mcp_until("get_settings", json!({}), "lang not en", |v| {
+                v["prefs"]["lang"] == json!("en")
+            })?;
+            Ok(())
+        },
+    )?;
+
+    c.step("Account: auto-logout choices", |c| {
+        c.click(&any("Account and security"))?;
+        for (label, mins) in [("15 minutes", 15), ("Never", 0)] {
+            c.click(&button("Auto-logout"))?;
+            c.click(&menu_item(label))?;
+            c.mcp_until(
+                "get_settings",
+                json!({}),
+                &format!("auto_logout_mins not {mins}"),
+                |v| v["prefs"]["auto_logout_mins"] == json!(mins),
+            )?;
+        }
+        Ok(())
+    })?;
+
+    c.step(
+        "Folders & tools, Updates, and Automatic error reports",
+        |c| {
+            c.click(&any("Folders and tools"))?;
+            c.click(&button("Check again"))?;
+            c.click(&button("Copy file path"))?;
+            if c.clipboard()?.trim().is_empty() {
+                bail!("Settings Copy file path left clipboard empty");
+            }
+            c.click(&button("Reddit cookies"))?;
+            c.press(Press::Escape)?;
+
+            c.click(&any("Updates"))?;
+            c.click(&any("Automatic updates"))?;
+            c.click(&any("Automatic updates"))?;
+            c.click(&button("Check now"))?;
+            c.ui.pause(Duration::from_secs(2))?;
+
+            c.click(&any("Automatic error reports"))?;
+            c.click(&any("Automatic error reports").nth(1))?;
+            c.click(&any("Automatic error reports").nth(1))
+        },
+    )
+}

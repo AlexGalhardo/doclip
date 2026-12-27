@@ -65,3 +65,7 @@ telemetry_token
 telemetry_state.json
 telemetry_pending_crash.json
 .doclip_local.key
+
+# Local verification logs (site-check and QA robot)
+logs/
+rpa/logs/
