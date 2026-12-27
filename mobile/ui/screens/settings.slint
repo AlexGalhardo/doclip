@@ -240,6 +240,15 @@ export component SettingsScreen inherits VerticalLayout {
                 toggled => { AppState.toggle-auto-upgrade(); }
             }
         }
+        Divider {}
+        SettingLink {
+            title: AppState.learn.title;
+            description: AppState.learn.entry-hint;
+            clicked => {
+                AppState.learn-tab = 0;
+                AppState.select-tab(11);
+            }
+        }
     }
 
     // Automatic error reports

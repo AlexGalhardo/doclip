@@ -2,6 +2,7 @@ use app::auth;
 use app::domain::{
     DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
 };
+use app::i18n::Lang;
 use app::media::CompressionBatchSummary;
 use app::mobile::screens::{
     PickerFilter, free_asset_name, free_split_base, job_output, media_meta, name_taken,
@@ -812,6 +813,26 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     assert_eq!(window.app().get_active_tab(), 9);
     window.app().invoke_back();
     assert_eq!(window.app().get_active_tab(), 0);
+
+    // Back leaves Learn for Settings, and Settings still returns where it was opened from.
+    window.app().invoke_select_tab(9);
+    window.app().invoke_select_tab(8);
+    window.app().invoke_select_tab(11);
+    window.app().invoke_back();
+    assert_eq!(window.app().get_active_tab(), 8);
+    window.app().invoke_back();
+    assert_eq!(window.app().get_active_tab(), 9);
+    window.app().invoke_back();
+
+    // The texts of Learn follow the language.
+    for lang in [Lang::Pt, Lang::En] {
+        window.app().invoke_set_language(lang.code().into());
+        assert_eq!(
+            window.app().get_learn().entry_hint,
+            app::learn::content(lang).entry_hint
+        );
+    }
+    window.app().set_status_message("".into());
 
     // The system bars take the colors of the screen, and dark icons in the light theme.
     window.app().invoke_toggle_theme();

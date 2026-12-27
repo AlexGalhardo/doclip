@@ -1,0 +1,622 @@
+// Explains video, audio and subtitle formats. Every text comes from `shared/learn.rs`.
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { LearnNote } from "../types.slint";
+import { Button, ButtonKind, Card, Chip } from "../widgets.slint";
+
+// The six tabs, in a row that scrolls sideways.
+export component LearnTabs inherits Flickable {
+    height: Tokens.touch + 8px;
+    content-width: row.preferred-width;
+    content-height: self.height;
+
+    row := HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: self.preferred-width;
+        height: parent.height;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        alignment: start;
+
+        for name[index] in AppState.learn.tabs: Chip {
+            text: name;
+            active: index == AppState.learn-tab;
+            clicked => { AppState.learn-tab = index; }
+        }
+    }
+}
+
+component Heading inherits Text {
+    font-size: Tokens.text-section;
+    font-weight: 700;
+    color: Tokens.text;
+    wrap: word-wrap;
+}
+
+component Body inherits Text {
+    font-size: Tokens.text-support;
+    color: Tokens.muted;
+    wrap: word-wrap;
+}
+
+component Strong inherits Text {
+    font-size: Tokens.text-body;
+    font-weight: 600;
+    color: Tokens.text;
+    wrap: word-wrap;
+}
+
+// A small accented remark, such as "Recommended".
+component Tag inherits Text {
+    font-size: Tokens.text-caption;
+    font-weight: 600;
+    color: Tokens.acc;
+    wrap: word-wrap;
+}
+
+// The name of a format and what comes beside it.
+component Extension inherits Text {
+    font-size: Tokens.text-section;
+    font-weight: 700;
+    color: Tokens.text;
+    vertical-alignment: center;
+    horizontal-stretch: 0;
+}
+
+// A line marked by an icon.
+component Marked inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> ink: Tokens.text;
+    in property <color> mark: Tokens.ok;
+    in property <bool> warning;
+
+    spacing: 8px;
+
+    VerticalLayout {
+        alignment: start;
+        Symbol {
+            glyph: root.warning ? AppGlyphs.triangle-alert() : AppGlyphs.check();
+            size: 16px;
+            ink: root.mark;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        Text {
+            text: root.text;
+            font-size: Tokens.text-support;
+            color: root.ink;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component Callout inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+
+    border-radius: Tokens.radius-panel;
+    background: Tokens.warn-soft;
+
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: start;
+            Symbol {
+                glyph: AppGlyphs.triangle-alert();
+                size: 22px;
+                ink: Tokens.warn;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            Strong {
+                text: root.title;
+                color: Tokens.warn;
+            }
+            Body {
+                text: root.text;
+                color: Tokens.text;
+            }
+        }
+    }
+}
+
+// An explanation with its icon, and an optional tag under the title.
+component NoteCard inherits Card {
+    in property <LearnNote> note;
+    in property <string> tag;
+
+    inner-padding: 14px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: start;
+            Symbol {
+                glyph: AppGlyphs.named(root.note.icon);
+                size: 22px;
+                ink: Tokens.acc;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Strong { text: root.note.title; }
+            if root.tag != "": Tag { text: root.tag; }
+            Body { text: root.note.body; }
+        }
+    }
+}
+
+// One row of the drawing of the box: the name of the track and what it carries.
+component Track inherits Rectangle {
+    in property <string> label;
+
+    border-radius: Tokens.radius-control;
+    background: Tokens.card;
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+
+        Text {
+            width: Tokens.text-support * 5.5;
+            text: root.label;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.muted;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        @children
+    }
+}
+
+component Picture inherits Rectangle {
+    in property <image> source;
+
+    border-radius: 5px;
+    clip: true;
+    // The pictures are 16:9.
+    height: self.width * 9 / 16;
+    horizontal-stretch: 1;
+
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+component Basics inherits VerticalLayout {
+    // The original, then the 1st, 3rd and 10th new compression.
+    property <[image]> copies: [
+        @image-url("../../../shared/assets/learn/frame_1.jpg"),
+        @image-url("../../../shared/assets/learn/copy_1.jpg"),
+        @image-url("../../../shared/assets/learn/copy_3.jpg"),
+        @image-url("../../../shared/assets/learn/copy_10.jpg"),
+    ];
+    property <[image]> frames: [
+        @image-url("../../../shared/assets/learn/frame_1.jpg"),
+        @image-url("../../../shared/assets/learn/frame_2.jpg"),
+        @image-url("../../../shared/assets/learn/frame_3.jpg"),
+    ];
+    // Heights of the bars that stand for the sound.
+    property <[int]> wave: [8, 14, 22, 15, 10, 18, 28, 20, 11, 7, 17, 25, 21, 13, 9, 14, 24, 17, 10, 15, 9, 14, 22, 15];
+
+    spacing: 10px;
+
+    Heading { text: AppState.learn.basics.heading; }
+    Body { text: AppState.learn.basics.intro; }
+
+    // The file drawn as a box with its tracks inside.
+    Rectangle {
+        border-width: 2px;
+        border-color: Tokens.acc;
+        border-radius: Tokens.radius-panel;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Symbol {
+                        glyph: AppGlyphs.package();
+                        size: 24px;
+                        ink: Tokens.acc;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Strong { text: AppState.learn.basics.file-name; }
+                }
+            }
+            Track {
+                label: AppState.learn.basics.track-picture;
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    alignment: stretch;
+                    for frame in root.frames: VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Picture { source: frame; }
+                    }
+                }
+            }
+            Track {
+                label: AppState.learn.basics.track-sound;
+                waveform := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 36px;
+                    for bar[index] in root.wave: Rectangle {
+                        x: index * waveform.width / root.wave.length;
+                        y: (waveform.height - self.height) / 2;
+                        width: waveform.width / root.wave.length * 0.55;
+                        height: bar * 1px;
+                        border-radius: self.width / 2;
+                        background: Tokens.acc;
+                    }
+                }
+            }
+            Track {
+                label: AppState.learn.basics.track-subtitle;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: Tokens.radius-control;
+                    background: Tokens.raised;
+                    HorizontalLayout {
+                        padding: 10px;
+                        Text {
+                            text: AppState.learn.basics.subtitle-sample;
+                            font-size: Tokens.text-support;
+                            color: Tokens.text;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Strong { text: AppState.learn.basics.copies-heading; }
+    HorizontalLayout {
+        spacing: 6px;
+        for label[index] in AppState.learn.basics.copies: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: 4px;
+            Picture { source: root.copies[index]; }
+            Text {
+                text: label;
+                font-size: Tokens.text-caption;
+                color: Tokens.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Body {
+        text: AppState.learn.basics.copies-note;
+        font-size: Tokens.text-caption;
+    }
+    Callout {
+        title: AppState.learn.basics.warning-title;
+        text: AppState.learn.basics.warning-body;
+    }
+    Body {
+        text: AppState.learn.basics.credit;
+        font-size: Tokens.text-caption;
+    }
+}
+
+component Video inherits VerticalLayout {
+    spacing: 10px;
+
+    for format in AppState.learn.video.formats: Card {
+        inner-spacing: 6px;
+        edge: format.recommended ? Tokens.acc : Tokens.line;
+        border-width: format.recommended ? 2px : 1px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            Extension {
+                text: "." + format.ext;
+                min-width: Tokens.text-title * 3.2;
+                font-size: Tokens.text-title;
+                color: format.recommended ? Tokens.acc : Tokens.text;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Strong {
+                    text: format.headline;
+                    font-size: Tokens.text-support;
+                }
+                if format.recommended: Tag { text: AppState.learn.video.recommended; }
+            }
+        }
+        for usage in format.uses: Marked { text: usage; }
+        Marked {
+            text: format.caution;
+            warning: true;
+            mark: Tokens.warn;
+            ink: Tokens.muted;
+        }
+    }
+    Strong {
+        text: AppState.learn.video.summary;
+        font-size: Tokens.text-support;
+    }
+    Strong {
+        text: AppState.learn.video.cut-title;
+        font-size: Tokens.text-support;
+    }
+    Body { text: AppState.learn.video.cut-body; }
+}
+
+component Audio inherits VerticalLayout {
+    spacing: 8px;
+
+    Strong {
+        text: AppState.learn.audio.chart-title;
+        font-size: Tokens.text-support;
+    }
+    Body {
+        text: AppState.learn.audio.chart-note;
+        font-size: Tokens.text-caption;
+    }
+
+    for format in AppState.learn.audio.formats: Card {
+        inner-padding: 14px;
+        inner-spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            Extension {
+                text: "." + format.ext;
+                min-width: Tokens.text-section * 3.4;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: format.quality;
+                font-size: Tokens.text-caption;
+                font-weight: 600;
+                color: format.lossless ? Tokens.ok : Tokens.info;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        Body { text: format.what; }
+        chart := Rectangle {
+            height: Tokens.text-caption * 1.5;
+
+            bar := Rectangle {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                // Room is kept after the longest bar for the size.
+                width: max(8px, (chart.width - Tokens.text-caption * 6) * format.share);
+                height: 10px;
+                border-radius: 4px;
+                background: Tokens.acc;
+            }
+            Text {
+                x: bar.width + 8px;
+                height: 100%;
+                text: format.size;
+                font-size: Tokens.text-caption;
+                font-weight: 600;
+                color: Tokens.text;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component Choose inherits VerticalLayout {
+    spacing: 8px;
+
+    Heading { text: AppState.learn.choose.heading; }
+
+    for wish in AppState.learn.choose.wishes: Card {
+        inner-padding: 12px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Symbol {
+                    glyph: AppGlyphs.named(wish.icon);
+                    size: 22px;
+                    ink: Tokens.acc;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Strong {
+                    text: wish.text;
+                    font-size: Tokens.text-support;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: max(70px, format.preferred-width + 20px);
+                    height: max(36px, format.preferred-height + 12px);
+                    border-radius: self.height / 2;
+                    border-width: 1px;
+                    border-color: Tokens.acc;
+                    background: Tokens.soft;
+                    format := Text {
+                        width: 100%;
+                        height: 100%;
+                        text: wish.format;
+                        font-size: Tokens.text-support;
+                        font-weight: 700;
+                        color: Tokens.acc;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+    Button {
+        kind: ButtonKind.primary;
+        icon: AppGlyphs.download();
+        text: AppState.learn.choose.button;
+        clicked => { AppState.select-tab(1); }
+    }
+}
+
+component Subtitles inherits VerticalLayout {
+    spacing: 10px;
+
+    Heading { text: AppState.learn.subtitles.heading; }
+    Body { text: AppState.learn.subtitles.intro; }
+
+    Strong { text: AppState.learn.subtitles.sample-title; }
+    Rectangle {
+        border-radius: Tokens.radius-panel;
+        border-width: 1px;
+        border-color: Tokens.line;
+        background: Tokens.raised;
+        VerticalLayout {
+            padding: 14px;
+            Text {
+                text: AppState.learn.subtitles.sample;
+                font-family: Tokens.kit.typography.family-monospace;
+                font-size: Tokens.text-support;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Strong { text: AppState.learn.subtitles.formats-heading; }
+    for kind in AppState.learn.subtitles.formats: Card {
+        inner-padding: 14px;
+        inner-spacing: 6px;
+        edge: kind.recommended ? Tokens.acc : Tokens.line;
+        border-width: kind.recommended ? 2px : 1px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            Extension {
+                text: "." + kind.ext;
+                min-width: Tokens.text-section * 2.8;
+                color: kind.recommended ? Tokens.acc : Tokens.text;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Body { text: kind.name; }
+                if kind.recommended: Tag { text: AppState.learn.subtitles.recommended; }
+            }
+        }
+        Body {
+            text: kind.what;
+            color: Tokens.text;
+        }
+        Marked {
+            text: kind.when-to-use;
+            ink: Tokens.muted;
+        }
+    }
+
+    Strong { text: AppState.learn.subtitles.ways-heading; }
+    for way[index] in AppState.learn.subtitles.ways: NoteCard {
+        note: way;
+        // DoClip saves the first way: a separate file.
+        tag: index == 0 ? AppState.learn.subtitles.doclip-saves : "";
+    }
+
+    Strong { text: AppState.learn.subtitles.origins-heading; }
+    for origin in AppState.learn.subtitles.origins: NoteCard { note: origin; }
+}
+
+component Tutorial inherits VerticalLayout {
+    spacing: 10px;
+
+    Heading { text: AppState.learn.tutorial.heading; }
+
+    for step[index] in AppState.learn.tutorial.steps: Card {
+        inner-padding: 14px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: start;
+                spacing: 8px;
+                Rectangle {
+                    width: max(28px, number.preferred-height + 8px);
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: Tokens.soft;
+                    number := Text {
+                        width: 100%;
+                        height: 100%;
+                        text: index + 1;
+                        font-size: Tokens.text-support;
+                        font-weight: 700;
+                        color: Tokens.acc;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Symbol {
+                    glyph: AppGlyphs.named(step.icon);
+                    size: 20px;
+                    ink: Tokens.muted;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Strong { text: step.title; }
+                Body { text: step.body; }
+            }
+        }
+    }
+    Button {
+        kind: ButtonKind.primary;
+        icon: AppGlyphs.download();
+        text: AppState.learn.tutorial.button;
+        clicked => { AppState.select-tab(1); }
+    }
+
+    Strong { text: AppState.learn.tutorial.watch-heading; }
+    for item in AppState.learn.tutorial.watch: NoteCard { note: item; }
+
+    Callout {
+        title: AppState.learn.tutorial.limit-title;
+        text: AppState.learn.tutorial.limit-body;
+    }
+}
+
+// The body of the chosen tab; `LearnTabs` picks it.
+export component LearnScreen inherits VerticalLayout {
+    alignment: start;
+
+    if AppState.learn-tab == 0: Basics {}
+    if AppState.learn-tab == 1: Video {}
+    if AppState.learn-tab == 2: Audio {}
+    if AppState.learn-tab == 3: Choose {}
+    if AppState.learn-tab == 4: Subtitles {}
+    if AppState.learn-tab == 5: Tutorial {}
+}

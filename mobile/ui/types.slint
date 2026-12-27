@@ -309,3 +309,115 @@ export struct UiText {
     rule-digit: string,
     rule-special: string,
 }
+
+// The Learn screen, filled from `shared/learn.rs` by `learn::content`.
+export struct LearnNote {
+    icon: string,
+    title: string,
+    body: string,
+}
+
+export struct LearnVideoFormat {
+    ext: string,
+    headline: string,
+    uses: [string],
+    caution: string,
+    recommended: bool,
+}
+
+export struct LearnAudioFormat {
+    ext: string,
+    what: string,
+    quality: string,
+    lossless: bool,
+    size: string,
+    // Length of the size bar, from 0 to 1 of the biggest file.
+    share: float,
+}
+
+export struct LearnWish {
+    icon: string,
+    text: string,
+    format: string,
+}
+
+export struct LearnSubtitleKind {
+    ext: string,
+    name: string,
+    what: string,
+    when-to-use: string,
+    recommended: bool,
+}
+
+export struct LearnBasics {
+    heading: string,
+    intro: string,
+    file-name: string,
+    track-picture: string,
+    track-sound: string,
+    track-subtitle: string,
+    subtitle-sample: string,
+    copies-heading: string,
+    copies: [string],
+    copies-note: string,
+    warning-title: string,
+    warning-body: string,
+    credit: string,
+}
+
+export struct LearnVideo {
+    recommended: string,
+    formats: [LearnVideoFormat],
+    summary: string,
+    cut-title: string,
+    cut-body: string,
+}
+
+export struct LearnAudio {
+    chart-title: string,
+    chart-note: string,
+    formats: [LearnAudioFormat],
+}
+
+export struct LearnChoose {
+    heading: string,
+    wishes: [LearnWish],
+    button: string,
+}
+
+export struct LearnSubtitles {
+    heading: string,
+    intro: string,
+    sample-title: string,
+    sample: string,
+    formats-heading: string,
+    recommended: string,
+    formats: [LearnSubtitleKind],
+    ways-heading: string,
+    ways: [LearnNote],
+    doclip-saves: string,
+    origins-heading: string,
+    origins: [LearnNote],
+}
+
+export struct LearnTutorial {
+    heading: string,
+    steps: [LearnNote],
+    button: string,
+    watch-heading: string,
+    watch: [LearnNote],
+    limit-title: string,
+    limit-body: string,
+}
+
+export struct LearnContent {
+    title: string,
+    entry-hint: string,
+    tabs: [string],
+    basics: LearnBasics,
+    video: LearnVideo,
+    audio: LearnAudio,
+    choose: LearnChoose,
+    subtitles: LearnSubtitles,
+    tutorial: LearnTutorial,
+}

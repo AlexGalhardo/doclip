@@ -1,6 +1,8 @@
 fn main() {
     println!("cargo:rerun-if-changed=ui");
     println!("cargo:rerun-if-changed=assets/logo.png");
+    // Embedded in the interface by `ui/screens/learn.slint`.
+    println!("cargo:rerun-if-changed=../shared/assets/learn");
     println!("cargo:rerun-if-changed=database/migrations");
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=Cargo.toml");
