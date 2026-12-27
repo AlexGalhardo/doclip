@@ -167,9 +167,7 @@ ui_texts! {
     auto_upgrade_hint: "mobile.auto_upgrade_hint",
     // Sign in
     sign_in_title: "mobile.sign_in_title",
-    sign_in_note: "mobile.sign_in_note",
     create_title: "mobile.create_title",
-    create_note: "mobile.create_note",
     recover_title: "mobile.recover_title",
     recover_note: "mobile.recover_note",
     two_factor_prompt: "auth.2fa_prompt",

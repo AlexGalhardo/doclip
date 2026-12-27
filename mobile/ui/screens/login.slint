@@ -98,11 +98,10 @@ export component LoginScreen inherits Rectangle {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
-                Text {
-                    text: AppState.auth-mode == "register" ? AppState.text.create-note :
-                          AppState.auth-mode == "recover" ? AppState.text.recover-note :
-                          AppState.auth-mode == "totp" ? AppState.text.two-factor-prompt :
-                          AppState.auth-mode == "backup-codes" ? AppState.text.codes-hint : AppState.text.sign-in-note;
+                // A line of explanation only where the step asks for something unusual.
+                if AppState.auth-mode != "login" && AppState.auth-mode != "register": Text {
+                    text: AppState.auth-mode == "recover" ? AppState.text.recover-note :
+                          AppState.auth-mode == "totp" ? AppState.text.two-factor-prompt : AppState.text.codes-hint;
                     font-size: Tokens.text-body;
                     color: Tokens.muted;
                     horizontal-alignment: center;
