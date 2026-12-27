@@ -12,31 +12,38 @@ import {
 } from "../../types";
 import { Field, Select } from "../ui/Field";
 import { FormDialog } from "../ui/FormDialog";
+import { Segmented } from "../ui/Segmented";
 import { categoryTitle } from "../../library";
+
+type NewVaultKind = "artist" | "playlist";
 
 export function NewPlaylistDialog({
     lang,
     vaults,
+    initialParentId = null,
     onClose,
 }: {
     lang: Lang;
     vaults: readonly VaultFolder[];
+    initialParentId?: number | null;
     onClose: () => void;
 }): React.JSX.Element {
-    const [parentId, setParentId] = useState<number | null>(null);
-    const [name, setName] = useState("");
-    const [description, setDescription] = useState("");
     // Playlists go two levels deep at most.
     const parents = vaults.filter((vault) => !vault.name.includes("/"));
-    const parent = parents.find((vault) => vault.id === parentId);
+    const [kind, setKind] = useState<NewVaultKind>(initialParentId ? "playlist" : "artist");
+    const [parentId, setParentId] = useState<number | null>(initialParentId);
+    const [name, setName] = useState("");
+    const [description, setDescription] = useState("");
+    const effectiveParentId = kind === "playlist" ? (parentId ?? parents[0]?.id ?? null) : null;
+    const parent = parents.find((vault) => vault.id === effectiveParentId);
     const clean = sanitizeVaultFolderName(name);
     const path = parent ? `${parent.name}/${clean}` : clean;
 
     return (
         <FormDialog
             lang={lang}
-            title={t(lang, "lib.new_playlist")}
-            submitLabel={t(lang, "playlist.create")}
+            title={t(lang, kind === "playlist" ? "lib.new_playlist" : "lib.new_artist")}
+            submitLabel={t(lang, kind === "playlist" ? "playlist.create" : "playlist.create_artist")}
             onClose={onClose}
             onSubmit={async () => {
                 if (!clean) throw new ApiError("refused", t(lang, "playlist.name_needed"));
@@ -46,13 +53,42 @@ export function NewPlaylistDialog({
                         name: clean,
                         folder_path: "",
                         description,
-                        parent_vault_id: parentId,
+                        parent_vault_id: effectiveParentId,
                     })
                 );
                 pushToast("success", t(lang, "msg.playlist_created").replace("{name}", () => path));
                 router.reload();
             }}
         >
+            {parents.length > 0 && (
+                <Segmented<NewVaultKind>
+                    label={t(lang, "playlist.parent")}
+                    value={kind}
+                    onChange={(next) => {
+                        setKind(next);
+                        if (next === "playlist" && parentId === null && parents[0]) {
+                            setParentId(parents[0].id);
+                        }
+                    }}
+                    options={[
+                        { value: "artist", label: t(lang, "playlist.kind_artist") },
+                        { value: "playlist", label: t(lang, "playlist.kind_playlist") },
+                    ]}
+                />
+            )}
+            {kind === "playlist" && parents.length > 0 && (
+                <Select
+                    label={t(lang, "playlist.parent")}
+                    value={effectiveParentId ?? ""}
+                    onChange={(e) => setParentId(e.target.value ? Number(e.target.value) : null)}
+                >
+                    {parents.map((vault) => (
+                        <option key={vault.id} value={vault.id}>
+                            {vault.name}
+                        </option>
+                    ))}
+                </Select>
+            )}
             <Field
                 label={t(lang, "form.name")}
                 hint={
@@ -65,18 +101,6 @@ export function NewPlaylistDialog({
                 onChange={(e) => setName(e.target.value)}
                 data-autofocus
             />
-            <Select
-                label={t(lang, "playlist.parent")}
-                value={parentId ?? ""}
-                onChange={(e) => setParentId(e.target.value ? Number(e.target.value) : null)}
-            >
-                <option value="">{t(lang, "playlist.top")}</option>
-                {parents.map((vault) => (
-                    <option key={vault.id} value={vault.id}>
-                        {vault.name}
-                    </option>
-                ))}
-            </Select>
             <Field
                 label={t(lang, "form.description_optional")}
                 value={description}

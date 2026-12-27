@@ -1059,6 +1059,36 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Nova playlist",
         es: "Nueva playlist",
     },
+    "lib.new_artist": {
+        en: "New artist / folder",
+        pt: "Novo artista / pasta",
+        es: "Nuevo artista / carpeta",
+    },
+    "lib.new_playlist_in": {
+        en: "New playlist inside",
+        pt: "Nova playlist dentro",
+        es: "Nueva playlist dentro",
+    },
+    "lib.playlists_one": {
+        en: "{n} playlist",
+        pt: "{n} playlist",
+        es: "{n} playlist",
+    },
+    "lib.playlists_many": {
+        en: "{n} playlists",
+        pt: "{n} playlists",
+        es: "{n} playlists",
+    },
+    "lib.expand_folder": {
+        en: "Show playlists",
+        pt: "Mostrar playlists",
+        es: "Mostrar playlists",
+    },
+    "lib.collapse_folder": {
+        en: "Hide playlists",
+        pt: "Ocultar playlists",
+        es: "Ocultar playlists",
+    },
     "lib.playlist_actions": {
         en: "Actions for the playlist {name}",
         pt: "Ações da playlist {name}",
@@ -1394,15 +1424,30 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Descrição (opcional)",
         es: "Descripción (opcional)",
     },
+    "playlist.kind_artist": {
+        en: "Artist / folder",
+        pt: "Artista / pasta",
+        es: "Artista / carpeta",
+    },
+    "playlist.kind_playlist": {
+        en: "Playlist inside artist",
+        pt: "Playlist dentro de artista",
+        es: "Playlist dentro de artista",
+    },
     "playlist.parent": {
-        en: "Inside",
-        pt: "Dentro de",
-        es: "Dentro de",
+        en: "Artist / parent folder",
+        pt: "Artista / pasta pai",
+        es: "Artista / carpeta padre",
     },
     "playlist.top": {
-        en: "No other playlist",
-        pt: "Nenhuma outra playlist",
-        es: "Ninguna otra playlist",
+        en: "None (create as Artist / folder)",
+        pt: "Nenhum (criar como Artista / pasta)",
+        es: "Ninguno (crear como Artista / carpeta)",
+    },
+    "playlist.create_artist": {
+        en: "Create artist",
+        pt: "Criar artista",
+        es: "Crear artista",
     },
     "playlist.folder": {
         en: "Folder on your computer: {path}",

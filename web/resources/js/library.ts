@@ -1,5 +1,5 @@
 /** Rules behind the Library screen. */
-import { AUDIO_FORMATS, VIDEO_FORMATS, type MediaAsset } from "./types";
+import { AUDIO_FORMATS, VIDEO_FORMATS, type MediaAsset, type VaultFolder } from "./types";
 
 export type FormatFilter = "all" | "mp4" | "mp3";
 
@@ -35,14 +35,68 @@ export function isAudioClip(asset: Pick<MediaAsset, "format">): boolean {
     return isAudioFormat(asset.format);
 }
 
-/** Clips of the chosen playlist and category, before the format and the search. */
+export function vaultParentName(name: string): string | null {
+    const idx = name.indexOf("/");
+    return idx > 0 ? name.slice(0, idx) : null;
+}
+
+export function vaultLeafName(name: string): string {
+    const idx = name.lastIndexOf("/");
+    return idx >= 0 ? name.slice(idx + 1) : name;
+}
+
+/** Vault IDs covered by `vaultId`: itself plus any direct child playlists nested inside it. */
+export function vaultScopeIds(
+    vaults: readonly Pick<VaultFolder, "id" | "name">[],
+    vaultId: number
+): Set<number> {
+    const ids = new Set<number>([vaultId]);
+    const selected = vaults.find((v) => v.id === vaultId);
+    if (selected && !selected.name.includes("/")) {
+        const prefix = `${selected.name}/`;
+        for (const v of vaults) {
+            if (v.name.startsWith(prefix)) ids.add(v.id);
+        }
+    }
+    return ids;
+}
+
+export interface VaultGroup {
+    parent: VaultFolder;
+    children: VaultFolder[];
+    totalAssets: number;
+}
+
+/** Groups a flat vault list into top-level artist/parent folders with their nested playlists. */
+export function groupVaults(vaults: readonly VaultFolder[]): VaultGroup[] {
+    const groups: VaultGroup[] = vaults
+        .filter((v) => !v.name.includes("/"))
+        .map((parent) => ({ parent, children: [], totalAssets: parent.asset_count }));
+
+    for (const vault of vaults.filter((v) => v.name.includes("/"))) {
+        const parentName = vaultParentName(vault.name);
+        const group = parentName ? groups.find((g) => g.parent.name === parentName) : undefined;
+        if (group) {
+            group.children.push(vault);
+            group.totalAssets += vault.asset_count;
+        } else {
+            groups.push({ parent: vault, children: [], totalAssets: vault.asset_count });
+        }
+    }
+
+    return groups;
+}
+
+/** Clips of the chosen playlist (and any child playlists) and category, before format and search. */
 export function clipsInScope(
     assets: readonly MediaAsset[],
-    { vaultId, categoryId }: Pick<ClipFilter, "vaultId" | "categoryId">
+    { vaultId, categoryId }: Pick<ClipFilter, "vaultId" | "categoryId">,
+    vaults?: readonly Pick<VaultFolder, "id" | "name">[]
 ): MediaAsset[] {
+    const scope = vaultId === "all" ? null : vaults ? vaultScopeIds(vaults, vaultId) : new Set([vaultId]);
     return assets.filter(
         (asset) =>
-            (vaultId === "all" || asset.vault_id === vaultId) &&
+            (scope === null || scope.has(asset.vault_id)) &&
             (categoryId === "all" || asset.category_id === categoryId)
     );
 }

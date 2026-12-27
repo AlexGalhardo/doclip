@@ -5,6 +5,7 @@ import {
     clipsInScope,
     detectPlatform,
     formatTotalDuration,
+    groupVaults,
     isAudioClip,
     isAudioFormat,
     isVideoFormat,
@@ -14,8 +15,11 @@ import {
     shortLink,
     isWebLink,
     categoryTitle,
+    vaultLeafName,
+    vaultParentName,
+    vaultScopeIds,
 } from "../resources/js/library";
-import { formatBytes, type MediaAsset } from "../resources/js/types";
+import { formatBytes, type MediaAsset, type VaultRecord } from "../resources/js/types";
 
 function clip(id: number, vaultId: number, categoryId: number | null, title: string, format = "mp4") {
     return {
@@ -159,4 +163,65 @@ test("categories stored in capitals read as on the desktop", () => {
     expect(categoryTitle("SCI FI")).toBe("Sci fi");
     expect(categoryTitle("ANIMATION")).toBe("Animation");
     expect(categoryTitle("")).toBe("");
+});
+
+describe("artist folders and playlist accordion grouping", () => {
+    function vault(id: number, name: string, assetCount: number, sizeBytes: number): VaultRecord {
+        return {
+            id,
+            name,
+            folder_path: `exports/${name}`,
+            category_id: null,
+            category_name: "",
+            cover_image_path: "",
+            asset_count: assetCount,
+            size_bytes: sizeBytes,
+            created_at: "",
+        };
+    }
+
+    const vaults: VaultRecord[] = [
+        vault(1, "musicas", 2, 200),
+        vault(2, "two_steps_from_hell", 0, 1500),
+        vault(3, "two_steps_from_hell/battlecry", 1, 800),
+        vault(4, "two_steps_from_hell/unleashed", 1, 700),
+        vault(5, "orphan/hits", 1, 100),
+    ];
+
+    test("splits parent and leaf folder names", () => {
+        expect(vaultParentName("two_steps_from_hell")).toBeNull();
+        expect(vaultParentName("two_steps_from_hell/unleashed")).toBe("two_steps_from_hell");
+        expect(vaultLeafName("two_steps_from_hell")).toBe("two_steps_from_hell");
+        expect(vaultLeafName("two_steps_from_hell/unleashed")).toBe("unleashed");
+    });
+
+    test("groups nested playlists under their parent artist folder and keeps orphans visible", () => {
+        const groups = groupVaults(vaults);
+        expect(groups.map((g) => g.parent.name)).toEqual([
+            "musicas",
+            "two_steps_from_hell",
+            "orphan/hits",
+        ]);
+        expect(groups[1].children.map((c) => vaultLeafName(c.name))).toEqual([
+            "battlecry",
+            "unleashed",
+        ]);
+        expect(groups[1].totalAssets).toBe(2);
+    });
+
+    test("includes child playlist clips when the parent artist folder is selected", () => {
+        expect(vaultScopeIds(vaults, 2)).toEqual(new Set([2, 3, 4]));
+        expect(vaultScopeIds(vaults, 3)).toEqual(new Set([3]));
+        const nestedClips = [
+            clip(10, 1, 7, "standalone"),
+            clip(11, 3, 7, "victory"),
+            clip(12, 4, 7, "impossible"),
+        ];
+        expect(
+            ids(clipsInScope(nestedClips, { vaultId: 2, categoryId: "all" }, vaults)),
+        ).toEqual([11, 12]);
+        expect(
+            ids(clipsInScope(nestedClips, { vaultId: 3, categoryId: "all" }, vaults)),
+        ).toEqual([11]);
+    });
 });
