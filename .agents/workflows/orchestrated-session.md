@@ -30,6 +30,7 @@ Only the orchestrator pushes, opens or changes a PR, and prepares a release. The
 - Follow the plan and its STOP conditions. Report problems outside its scope instead of fixing them.
 - Make micro-commits as in `.agents/rules/changelog.md`, with the hooks on. No push, no new dependency, no subagents.
 - Do not edit `plans/`, `CHANGELOG.md`, `STATUS.md` or version numbers.
+- A change of the interface brings its change in `design/v2/` in the same delivery (via the FigCraft scripts in `design/v2/`, never hand-edited outputs).
 - Run one cargo command at a time, with the same `CARGO_TARGET_DIR` for every agent, so that cargo's lock makes the builds take turns. Leave no process running.
 - Report each step with the result that was really seen, and say what failed or was skipped.
 

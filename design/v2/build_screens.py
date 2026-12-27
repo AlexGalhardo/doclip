@@ -121,7 +121,7 @@ def phone(board: Board, pattern: re.Pattern | None) -> None:
 
 
 def extras(board: Board, pattern: re.Pattern | None) -> None:
-    """The design system, and the light theme of three screens."""
+    """The design system, and the light theme of key screens."""
     board.x, board.y = 0, board.y + board.row + 160
     ds.FLOOR[0] = 12
     if not pattern or pattern.search("design-system"):
@@ -129,12 +129,16 @@ def extras(board: Board, pattern: re.Pattern | None) -> None:
         lint("design-system", nodes, system.W, system.H)
         board.frame("design-system", nodes, system.W, system.H, HERE / "00-design-system.png")
     ds.theme(True)
-    for name, build in [s for s in desktop.SCREENS if s[0][:2] in ("01", "02", "03")]:
+    for name, build in [s for s in desktop.SCREENS if s[0][:2] in ("01", "02", "03") or s[0] == "08-entrar"]:
         if not pattern or pattern.search(f"claro-{name}"):
-            board.frame(f"claro-{name}", desktop_nodes(build, 2560, 1080, 1)[0], 2560, 1080, HERE / "tema-claro" / f"{name}.png")
-    for name, build in [s for s in mobile.SCREENS if s[0][8:10] in ("02", "05")]:
+            nodes, lw, lh = desktop_nodes(build, 2560, 1080, 1)
+            lint(f"claro-{name}", nodes, lw, lh)
+            board.frame(f"claro-{name}", nodes, 2560, 1080, HERE / "tema-claro" / f"{name}.png")
+    for name, build in [s for s in mobile.SCREENS if s[0] in ("android-01-entrar", "android-02-biblioteca", "android-05-baixar")]:
         if not pattern or pattern.search(f"claro-{name}"):
-            board.frame(f"claro-{name}", build(), mobile.W, mobile.H, HERE / "tema-claro" / f"{name}.png", 2)
+            nodes = build()
+            lint(f"claro-{name}", nodes, mobile.W, mobile.H)
+            board.frame(f"claro-{name}", nodes, mobile.W, mobile.H, HERE / "tema-claro" / f"{name}.png", 2)
     ds.theme(False)
 
 
@@ -155,6 +159,14 @@ def main(mode: str, only: int = 0) -> int:
         ds.FLOOR[0] = 12
         for name, build in mobile.SCREENS:
             issues += lint(name, build(), mobile.W, mobile.H)
+        issues += lint("design-system", system.build(), system.W, system.H)
+        ds.theme(True)
+        for name, build in [s for s in desktop.SCREENS if s[0][:2] in ("01", "02", "03") or s[0] == "08-entrar"]:
+            nodes, lw, lh = desktop_nodes(build, 2560, 1080, 1)
+            issues += lint(f"claro-{name}", nodes, lw, lh)
+        for name, build in [s for s in mobile.SCREENS if s[0] in ("android-01-entrar", "android-02-biblioteca", "android-05-baixar")]:
+            issues += lint(f"claro-{name}", build(), mobile.W, mobile.H)
+        ds.theme(False)
         return issues
     pattern = None if mode in ("main", "monitors") else re.compile(mode)
     for rank, w, h, k in sizes:

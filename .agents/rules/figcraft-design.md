@@ -14,3 +14,4 @@ description: Rules for designing DoClip screens with the FigCraft MCP before imp
 6. **MCP scope:** run `figcraft-cli mcp --headless` with both automation roots set to `design/`. Do not widen the roots.
 7. **Permissions belong to the user:** never turn on ArtCraft Launcher or FigCraft AI-agent switches, and never open `figcraft.exe --control <port>` without the user's explicit authorization for that session. The headless CLI MCP needs neither.
 8. **Placeholder data only:** mockups use invented titles and gradient thumbnails, never the user's real media, URLs, or account data.
+9. **Keep `design/v2/` in sync with every delivery:** a change of the interface brings its change in `design/v2/` in the same delivery (edit the generator scripts, run `python build_screens.py check`, `main`, `monitors`, and `overview.py`, and update `design/v2/README.md`).
