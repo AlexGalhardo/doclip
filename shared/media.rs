@@ -789,9 +789,9 @@ fn download_preview_thumbnail(
     ffmpeg: Option<&Path>,
 ) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(thumb_dir);
-    let ts = chrono::Local::now().timestamp_millis();
-    let raw_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.img"));
-    let jpg_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{ts}.jpg"));
+    let token = unique_token();
+    let raw_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{token}.img"));
+    let jpg_file = thumb_dir.join(format!("{PREVIEW_PREFIX}{token}.jpg"));
 
     let ok = new_hidden_command(&system_tool("curl.exe", "curl"))
         .args(["-fSL", "--max-time", "12"])
@@ -911,17 +911,28 @@ fn probe_output(tools: &MediaTools, path: &Path) -> Result<MediaProbe, String> {
     })
 }
 
-/// Path for the poster of a new clip. It does not contain the title: a clip keeps its poster when it
-/// is renamed, so the next clip with that title would overwrite it.
+/// Part of a file name that no other call gets: the clock tells runs of the program apart, and the
+/// counter tells apart the jobs that ask at the same instant.
 #[must_use]
-pub fn new_poster_path(thumb_dir: &Path) -> PathBuf {
-    static NEXT_POSTER: AtomicU64 = AtomicU64::new(0);
+pub fn unique_token() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
 
     let nanos = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
-    let count = NEXT_POSTER.fetch_add(1, Ordering::Relaxed);
-    thumb_dir.join(format!("poster_{nanos}_{count}.jpg"))
+    format!("{nanos}_{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Path for the poster of a new clip. It does not contain the title: a clip keeps its poster when it
+/// is renamed, so the next clip with that title would overwrite it.
+#[must_use]
+pub fn new_poster_path(thumb_dir: &Path) -> PathBuf {
+    thumb_dir.join(format!("poster_{}.jpg", unique_token()))
+}
+
+/// A file being written in `dir`, hidden from folder scans and removed later if left behind.
+fn work_file_path(dir: &Path, ext: &str) -> PathBuf {
+    dir.join(format!("{COMPRESSION_FILE_PREFIX}{}.{ext}", unique_token()))
 }
 
 /// Where to look for a poster: past the intro, which is often black, but inside short clips too.
@@ -1800,11 +1811,7 @@ pub fn compress_media_in_place(
     }
     let original_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let ts = chrono::Local::now().timestamp_millis();
-    let tmp_path = parent.join(format!(
-        "{COMPRESSION_FILE_PREFIX}{ts}.{}",
-        format.extension()
-    ));
+    let tmp_path = work_file_path(parent, format.extension());
 
     let outcome = encode_compressed_copy(ffmpeg, path, &tmp_path, format).and_then(|()| {
         let tmp_bytes = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
@@ -2051,6 +2058,30 @@ mod tests {
             None
         );
         assert_eq!(find_in_dirs([PathBuf::from(".")], "Cargo", &[]), None);
+    }
+
+    #[test]
+    fn two_jobs_at_the_same_instant_get_their_own_temporary_files() {
+        let dir = Path::new("folder");
+        let names: std::collections::HashSet<PathBuf> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        (0..200)
+                            .map(|_| work_file_path(dir, "mp3"))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .flat_map(|job| job.join().expect("thread"))
+                .collect()
+        });
+
+        assert_eq!(names.len(), 8 * 200);
+        assert!(names.iter().all(|name| {
+            is_work_file(&name.file_name().unwrap_or_default().to_string_lossy())
+        }));
     }
 
     #[test]
