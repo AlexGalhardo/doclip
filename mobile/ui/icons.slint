@@ -41,6 +41,43 @@ export global AppGlyphs {
     public pure function circle-check() -> IconGlyph { return { stroke: "M2.0 12.0a10.0 10.0 0 1 0 20.0 0a10.0 10.0 0 1 0 -20.0 0 M9 12l2 2 4-4", fill: "", viewbox: 24 }; }
     public pure function circle() -> IconGlyph { return { stroke: "M2.0 12.0a10.0 10.0 0 1 0 20.0 0a10.0 10.0 0 1 0 -20.0 0", fill: "", viewbox: 24 }; }
     public pure function maximize() -> IconGlyph { return { stroke: "M8 3H5a2 2 0 0 0-2 2v3 M21 8V5a2 2 0 0 0-2-2h-3 M3 16v3a2 2 0 0 0 2 2h3 M16 21h3a2 2 0 0 0 2-2v-3", fill: "", viewbox: 24 }; }
+    public pure function package() -> IconGlyph { return { stroke: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z M12 22V12 M3.29 7 12 12l8.71-5 M7.5 4.27l9 5.15", fill: "", viewbox: 24 }; }
+    public pure function minimize-2() -> IconGlyph { return { stroke: "M4 14h6v6 M20 10h-6V4 M14 10l7-7 M3 21l7-7", fill: "", viewbox: 24 }; }
+    public pure function monitor() -> IconGlyph { return { stroke: "M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8 21h8 M12 17v4", fill: "", viewbox: 24 }; }
+    public pure function film() -> IconGlyph { return { stroke: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M7 3v18 M3 7.5h4 M3 12h18 M3 16.5h4 M17 3v18 M17 7.5h4 M17 16.5h4", fill: "", viewbox: 24 }; }
+    public pure function message-circle() -> IconGlyph { return { stroke: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z", fill: "", viewbox: 24 }; }
+    public pure function headphones() -> IconGlyph { return { stroke: "M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3", fill: "", viewbox: 24 }; }
+    public pure function hard-drive() -> IconGlyph { return { stroke: "M22 12H2 M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z M6 16h.01 M10 16h.01", fill: "", viewbox: 24 }; }
+    public pure function captions() -> IconGlyph { return { stroke: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 15h4 M15 15h2 M7 11h2 M13 11h4", fill: "", viewbox: 24 }; }
+    public pure function globe() -> IconGlyph { return { stroke: "M2.0 12.0a10.0 10.0 0 1 0 20.0 0a10.0 10.0 0 1 0 -20.0 0 M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20 M2 12h20", fill: "", viewbox: 24 }; }
+    public pure function archive() -> IconGlyph { return { stroke: "M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8 M10 12h4", fill: "", viewbox: 24 }; }
+    public pure function file-text() -> IconGlyph { return { stroke: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M10 9H8 M16 13H8 M16 17H8", fill: "", viewbox: 24 }; }
+    public pure function bot() -> IconGlyph { return { stroke: "M12 8V4H8 M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z M2 14h2 M20 14h2 M15 13v2 M9 13v2", fill: "", viewbox: 24 }; }
+    // The glyph of a Lucide name, for content that names its icons (`shared/learn.rs`).
+    public pure function named(name: string) -> IconGlyph {
+        return
+            name == "package" ? root.package() :
+            name == "minimize-2" ? root.minimize-2() :
+            name == "monitor" ? root.monitor() :
+            name == "film" ? root.film() :
+            name == "message-circle" ? root.message-circle() :
+            name == "headphones" ? root.headphones() :
+            name == "hard-drive" ? root.hard-drive() :
+            name == "captions" ? root.captions() :
+            name == "globe" ? root.globe() :
+            name == "archive" ? root.archive() :
+            name == "file-text" ? root.file-text() :
+            name == "bot" ? root.bot() :
+            name == "audio-lines" ? root.audio-lines() :
+            name == "scissors" ? root.scissors() :
+            name == "image" ? root.image() :
+            name == "user" ? root.user() :
+            name == "link" ? root.link() :
+            name == "download" ? root.download() :
+            name == "refresh-cw" ? root.refresh-cw() :
+            name == "upload" ? root.upload() :
+            root.info();
+    }
 }
 
 // An icon centered in the space it gets. Icons are drawn because the Android font has no glyph for

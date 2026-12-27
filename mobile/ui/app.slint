@@ -12,12 +12,14 @@ import { SplitScreen, SplitFooter } from "screens/split.slint";
 import { HistoryScreen } from "screens/history.slint";
 import { SettingsScreen } from "screens/settings.slint";
 import { ChangelogScreen } from "screens/changelog.slint";
+import { LearnScreen, LearnTabs } from "screens/learn.slint";
 import { LibraryScreen } from "screens/library.slint";
 import { Toast } from "shell/toast.slint";
 import { Modals } from "shell/modals.slint";
 
 export { AppState } from "state.slint";
 export { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, ChangelogItemData, AccentOption, UiText } from "types.slint";
+export { LearnContent, LearnBasics, LearnVideo, LearnAudio, LearnChoose, LearnSubtitles, LearnTutorial, LearnNote, LearnVideoFormat, LearnAudioFormat, LearnWish, LearnSubtitleKind } from "types.slint";
 
 export component DoClipWindow inherits Window {
     title: "DoClip";
@@ -63,6 +65,8 @@ export component DoClipWindow inherits Window {
                     || (AppState.active-tab == 7 && AppState.split-ready && !AppState.split-busy);
                 property <bool> picking: (AppState.active-tab == 6 && !AppState.edit-ready)
                     || (AppState.active-tab == 7 && !AppState.split-ready);
+                // Settings and the screens opened from it show the back arrow instead of the gear.
+                property <bool> has-back: AppState.active-tab == 8 || AppState.active-tab == 10 || AppState.active-tab == 11;
 
                 VerticalLayout {
                     width: 100%;
@@ -72,11 +76,11 @@ export component DoClipWindow inherits Window {
                     // Screen title and its actions
                     HorizontalLayout {
                         height: max(72px, Tokens.text-title + Tokens.text-support + 26px);
-                        padding-left: (AppState.active-tab == 8 || AppState.active-tab == 10) ? 4px : 16px;
+                        padding-left: has-back ? 4px : 16px;
                         padding-right: 8px;
                         spacing: 4px;
 
-                        if AppState.active-tab == 8 || AppState.active-tab == 10: VerticalLayout {
+                        if has-back: VerticalLayout {
                             alignment: center;
                             IconButton {
                                 icon: AppGlyphs.arrow-left();
@@ -95,13 +99,14 @@ export component DoClipWindow inherits Window {
                                       AppState.active-tab == 6 ? AppState.text.tab-edit :
                                       AppState.active-tab == 7 ? AppState.text.split-title :
                                       AppState.active-tab == 9 ? AppState.text.history :
-                                      AppState.active-tab == 10 ? AppState.text.changelog : AppState.text.settings;
+                                      AppState.active-tab == 10 ? AppState.text.changelog :
+                                      AppState.active-tab == 11 ? AppState.learn.title : AppState.text.settings;
                                 font-size: Tokens.text-title;
                                 font-weight: 700;
                                 color: Tokens.text;
                                 overflow: elide;
                             }
-                            if AppState.active-tab != 8 && AppState.active-tab != 9: Text {
+                            if AppState.active-tab != 8 && AppState.active-tab != 9 && AppState.active-tab != 11: Text {
                                 text: AppState.active-tab == 0 ? AppState.library-summary :
                                       AppState.active-tab == 1 ? AppState.text.download-sources :
                                       AppState.active-tab == 6 ? (AppState.edit-ready ? AppState.edit-source-label : AppState.text.edit-subtitle) :
@@ -136,7 +141,7 @@ export component DoClipWindow inherits Window {
                                 clicked => { AppState.change-source(); }
                             }
                         }
-                        if !can-change-source && AppState.active-tab != 8 && AppState.active-tab != 10: VerticalLayout {
+                        if !can-change-source && !has-back: VerticalLayout {
                             alignment: center;
                             IconButton {
                                 icon: AppGlyphs.settings();
@@ -156,12 +161,16 @@ export component DoClipWindow inherits Window {
                         }
                     }
 
+                    // Stays in place while the chosen tab scrolls.
+                    if AppState.active-tab == 11: LearnTabs {}
+
                     scroll := ScrollView {
                         vertical-stretch: 1;
                         horizontal-scrollbar-policy: always-off;
                         content-width: self.visible-width;
 
-                        property <int> screen-key: AppState.active-tab + (AppState.edit-ready ? 100 : 0) + (AppState.split-ready ? 200 : 0);
+                        property <int> screen-key: AppState.active-tab + (AppState.edit-ready ? 100 : 0) + (AppState.split-ready ? 200 : 0)
+                            + AppState.learn-tab * 1000;
                         changed screen-key => { self.content-y = 0px; }
 
                         VerticalLayout {
@@ -186,6 +195,7 @@ export component DoClipWindow inherits Window {
                             if AppState.active-tab == 9: HistoryScreen {}
                             if AppState.active-tab == 8: SettingsScreen {}
                             if AppState.active-tab == 10: ChangelogScreen {}
+                            if AppState.active-tab == 11: LearnScreen {}
                         }
                     }
 

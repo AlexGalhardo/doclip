@@ -10,6 +10,7 @@ use laravel::testing::MakesConsoleRequests as _;
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel, Weak};
 
 pub mod display;
+mod learn;
 mod reports;
 pub mod screens;
 pub mod text;
@@ -41,6 +42,7 @@ const DOWNLOAD_TAB: i32 = 1;
 const SETTINGS_TAB: i32 = 8;
 const HISTORY_TAB: i32 = 9;
 const CHANGELOG_TAB: i32 = 10;
+const LEARN_TAB: i32 = 11;
 /// Shown where there is nothing to choose from.
 const NONE: &str = "—";
 
@@ -1535,6 +1537,7 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
         .set_accent_options(ModelRc::new(VecModel::from(accents)));
     ui.app().set_text(text::ui_text(lang));
     ui.app().set_report_text(reports::text(lang));
+    ui.app().set_learn(learn::content(lang));
     let releases = build_changelog_items(changelog::all_releases(), lang);
     ui.app()
         .set_changelog_items(ModelRc::new(VecModel::from(releases)));
@@ -2307,7 +2310,9 @@ pub fn wire(
                     st.borrow_mut().reset_media_preview_context(&ui);
                 }
                 // Coming back from a screen opened by Settings keeps where Settings returns to.
-                if tab == SETTINGS_TAB && !matches!(prev_tab, SETTINGS_TAB | CHANGELOG_TAB) {
+                if tab == SETTINGS_TAB
+                    && !matches!(prev_tab, SETTINGS_TAB | CHANGELOG_TAB | LEARN_TAB)
+                {
                     ui.app().set_return_tab(prev_tab);
                 }
                 ui.app().set_active_tab(tab);
@@ -3050,7 +3055,7 @@ pub fn wire(
             if let Some(ui) = weak.upgrade() {
                 if !ui.app().get_modal_kind().is_empty() {
                     ui.app().set_modal_kind("".into());
-                } else if ui.app().get_active_tab() == CHANGELOG_TAB {
+                } else if matches!(ui.app().get_active_tab(), CHANGELOG_TAB | LEARN_TAB) {
                     ui.app().invoke_select_tab(SETTINGS_TAB);
                 } else if ui.app().get_active_tab() == SETTINGS_TAB {
                     ui.app().invoke_select_tab(ui.app().get_return_tab());
