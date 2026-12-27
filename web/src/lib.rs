@@ -11,6 +11,8 @@ pub mod domain;
 pub mod http;
 #[path = "../../shared/i18n.rs"]
 pub mod i18n;
+#[path = "../../shared/learn.rs"]
+pub mod learn;
 #[path = "../../shared/media.rs"]
 pub mod media;
 pub mod routes;
