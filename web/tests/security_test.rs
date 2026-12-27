@@ -489,6 +489,18 @@ async fn the_font_and_its_licence_are_served_before_signing_in() {
         .assert_status(404);
 }
 
+const NEW_PASSWORD: &str = "NewClips#2026";
+
+/// Posts from the app's own page, as the browser does.
+async fn post_as(application: &Application, cookie: &str, uri: &str, body: Value) -> TestResponse {
+    application
+        .post(uri)
+        .cookie(SESSION_COOKIE, cookie)
+        .header("sec-fetch-site", "same-origin")
+        .json(body)
+        .await
+}
+
 #[tokio::test]
 async fn a_password_change_ends_every_other_session_and_keeps_its_own() {
     let tmp = tempfile::tempdir().expect("temp dir");
