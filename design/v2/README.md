@@ -1,20 +1,29 @@
-# UI v2 (approved on 2026-12-26)
+# UI v2 (approved on 2026-12-26, synced with the app on 2026-12-27)
 
-Proposal of 2026-12-26 for every screen of DoClip, made with the FigCraft MCP (0.21.0). It goes into the app in v0.17.0 (plans 026 to 029).
+Proposal of 2026-12-26 for every screen of DoClip, made with the FigCraft MCP (0.21.0) and refreshed on **2026-12-27** (plan 035) to match the current desktop, web, and Android interface decisions for v0.17.0:
+
+- **Sign in, create account, recovery, and backup codes (desktop, web, Android):** centred form alone on the background (no film stills, no card), centred logo and title, no subtitle in Sign in or Create account, first run as "Create your account" without sign-in or recovery links, and footer with theme toggle and version.
+- **Sidebar (desktop, web):** theme toggle on its own line (sun or moon on the left), followed by the user with the version below the name (`v0.16.0`) and the sign-out icon on the right (no `...` menu).
+- **Full-height panels and floating video (desktop, web):** panels reach the bottom of the window on every screen, including when the floating video covers only the bottom end of the right-hand panel (`02-baixar-vazio`).
+- **Download (desktop, web):** empty state panel (`02-baixar-vazio`) with download icon and message before pasting a link, plus full-height form panel when a link is pasted (`02-baixar`).
+- **Dialogs (desktop, web):** centred and sized to their content (`09-editar-playlist`).
+- **Settings:** "Language" without "(i18n)", language names without "(Default)", theme hint pointing to the foot of the sidebar, and change password + backup codes rows.
+- **Assistants (desktop):** includes the plan 031 channel playlist request ("Download every playlist of this channel as MP3") and full-height columns with the collapsed tools reference.
+- **Android:** single Download tab, Edit without framing buttons, vertical 60-second parts list, Settings behind the gear, floating video window on Library, and the native full-screen player (`PlayerDialog`) as built.
 
 | Path | Content |
 | :--- | :--- |
 | `00-design-system.png` | Colours, text, components, states, icons, words and measures |
-| `desktop-2560x1080/` | The ten desktop and web screens, and the editable `.figcraft` with every frame, Android included |
-| `android-412x915/` | The ten Android screens |
-| `tema-claro/` | Light theme samples |
-| `monitors/` | The same screens, in JPG, with an editable `.figcraft` for each size, on the ten most used desktop sizes (StatCounter, November 2026), plus 3440x1440 and 3840x2160 |
+| `desktop-2560x1080/` | The 14 desktop and web screens, contact sheet, and the editable `.figcraft` with every frame, Android included |
+| `android-412x915/` | The 11 Android screens and contact sheet |
+| `tema-claro/` | Light theme samples (desktop and Android, including sign-in) |
+| `monitors/` | The desktop/web screens in JPG, contact sheets, and an editable `.figcraft` for each size, on the ten most used desktop sizes (StatCounter, November 2026), plus 3440x1440 and 3840x2160 |
 | `antes-e-depois/` | v0.16.0 and the proposal side by side, both at 1440x900 |
 
 ## Rebuild
 
 ```bash
-python build_screens.py check         # looks for text outside the window or over other text, in every size
+python build_screens.py check         # looks for text outside the window or over other text, in every size and theme
 python build_screens.py main          # design system, 2560x1080, Android and light theme
 python build_screens.py monitors [n]  # all the monitor sizes, or one
 python overview.py                    # contact sheets

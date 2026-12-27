@@ -1,6 +1,32 @@
 """Desktop and web screens of the UI v2 round. Every screen lays itself out for the size it is given."""
 
-from ds import ON_VIDEO, B, C, I, M, R, T, Node, audio, button, check, chips, field, fit, handle, hr, iconbtn, panel, player, segmented, switch, tag, thumb, tw
+from ds import (
+    ON_VIDEO,
+    B,
+    C,
+    I,
+    M,
+    R,
+    T,
+    Node,
+    audio,
+    button,
+    check,
+    chips,
+    field,
+    fit,
+    handle,
+    hr,
+    iconbtn,
+    is_light,
+    panel,
+    player,
+    segmented,
+    switch,
+    tag,
+    thumb,
+    tw,
+)
 
 CLIPS = [
     ("sintel_open_movie", "animation", "ANIMATION", "#2dd4a7", "14:48", "179,9 MB", "sintel", "YouTube", "872p"),
@@ -50,7 +76,8 @@ class View:
 
 def chrome(v: View, active: str, title: str | None = None, sub: str | None = None) -> list[Node]:
     out = [R(0, 0, v.w, v.h, "bg", 0), R(0, 0, v.side, v.h, "side", 0), R(v.side, 0, 1, v.h, "line", 0),
-           R(20, 20, 36, 36, None, 0, img="logo.png"), M(66, 38, "DoClip", 21, "text", 2)]
+           R(20, 20, 36, 36, None, 0, img="logo.png"), M(66, 38, "DoClip", 21, "text", 2),
+           *iconbtn(v.side - 48, 20, "panel-left-close", 36, "muted")]
 
     def item(y: float, label: str, icon: str) -> None:
         on = label == active
@@ -61,10 +88,12 @@ def chrome(v: View, active: str, title: str | None = None, sub: str | None = Non
 
     for i, (label, icon) in enumerate(NAV):
         item(84 + i * 50, label, icon)
-    for i, (label, icon) in enumerate(NAV2):
-        item(v.h - 190 + i * 50, label, icon)
-    out += [hr(12, v.h - 78, v.side - 24), R(20, v.h - 60, 36, 36, "raised", 18), M(20, v.h - 42, "D", 16, "text", 1, 36, "center"),
-            M(66, v.h - 42, "demo", 16, "text", 1), I(v.side - 42, v.h - 53, "ellipsis", 22, "muted")]
+    foot_items = [*NAV2, ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")]
+    for i, (label, icon) in enumerate(foot_items):
+        item(v.h - 230 + i * 50, label, icon)
+    out += [hr(12, v.h - 76, v.side - 24), R(20, v.h - 56, 36, 36, "raised", 18), M(20, v.h - 38, "D", 16, "text", 1, 36, "center"),
+            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.16.0", 13, "dim", 0, v.side - 114),
+            I(v.side - 40, v.h - 49, "log-out", 20, "muted")]
     if title:
         out.append(T(v.x, 20, title, 27, "text", 2))
         if sub:
@@ -215,6 +244,66 @@ def clip_panel(v: View, x: float, y: float, w: float, extra: bool = True) -> lis
     return out
 
 
+def floating_video(v: View) -> tuple[list[Node], float]:
+    """Floating player in the bottom-right corner; panels behind it still reach the bottom."""
+    mw = round(min(420, max(320, v.aside() - 16)))
+    stage_h = round(mw * 9 / 16)
+    bar_h = 66
+    mh = stage_h + bar_h
+    mx, my = v.w - 16 - mw, v.h - 16 - mh
+    cy = my + stage_h + 24
+    out = [
+        R(mx, my, mw, mh, "card", 8, ON_VIDEO, 2, name="floating-video"),
+        R(mx + 2, my + 2, mw - 4, stage_h, "#000000", 6, img="sintel_big.jpg"),
+        R(mx + mw - 38, my + 10, 28, 28, "#000000b3", 5),
+        I(mx + mw - 32, my + 16, "x", 16, "#ffffff"),
+        I(mx + 12, cy - 9, "pause", 18, "text", solid=True),
+        M(mx + 40, cy, "sintel_open_movie", 14, "text", 1, mw - 148),
+        M(mx + mw - 102, cy, "Abrir", 13, "acc", 1),
+        I(mx + mw - 36, cy - 9, "maximize", 18, "text"),
+        R(mx + 12, my + mh - 14, mw - 24, 4, "raised", 2),
+        R(mx + 12, my + mh - 14, (mw - 24) * 0.284, 4, "acc", 2),
+    ]
+    return out, my
+
+
+def _recent_downloads(v: View, rx: float, cw: float, limit_y: float) -> list[Node]:
+    out = [panel(rx, v.top, cw, v.bottom - v.top), M(rx + 20, v.top + 30, "Baixados recentemente", 18, "text", 1)]
+    ry = v.top + 60
+    for name, lst, _c, _k, dur, size, img, src, _q in [c for c in CLIPS if c[7] == "YouTube"]:
+        if ry + 78 > limit_y:
+            break
+        out += thumb(rx + 20, ry + 4, 116, 66, f"{img}.jpg", dur)
+        out += [T(rx + 152, ry + 14, name, 16, "text", 1, cw - 226), T(rx + 152, ry + 38, f"{lst} · {size}", 14, "muted", 0, cw - 226),
+                *iconbtn(rx + cw - 60, ry + 15, "play", 44, "text")]
+        ry += 80
+    return out
+
+
+def download_empty(v: View) -> list[Node]:
+    """Download before pasting a link, with the floating video covering only the end of the right panel."""
+    out = chrome(v, "Baixar", "Baixar", "Cole o link. O DoClip reconhece o site e já preenche o resto.")
+    cw = v.aside()
+    x, w = v.x, v.right - cw - v.pad - v.x
+    y = v.top
+    hint = "Cole um link do YouTube, X, Reddit, Instagram ou TikTok"
+    if tw(hint, 18) > w - 220:
+        hint = "Cole o link de um vídeo"
+    out += field(x, y, w - 150, None, hint, "link", 58, 18, placeholder=True)
+    out += B(x + w - 142, y, "Limpar", "x", "disabled", 58, w=142)
+    y += 76
+    out.append(M(x, y + 16, "Funciona com YouTube, X, Reddit, Instagram e TikTok, em vídeos de até 2 horas", 15, "muted", 0, w))
+    y += 50
+    ph = v.bottom - y
+    out.append(panel(x, y, w, ph))
+    cx, cy = x + w / 2, y + ph / 2
+    out += [I(cx - 20, cy - 36, "download", 40, "dim"),
+            M(x + 24, cy + 24, "O vídeo e o formulário aparecem aqui quando você colar um link", 17, "muted", 0, w - 48, "center")]
+    rx = v.right - cw
+    mini, mini_top = floating_video(v)
+    return out + _recent_downloads(v, rx, cw, mini_top - 10) + mini
+
+
 def download(v: View) -> list[Node]:
     out = chrome(v, "Baixar", "Baixar", "Cole o link. O DoClip reconhece o site e já preenche o resto.")
     cw = v.aside()
@@ -230,7 +319,7 @@ def download(v: View) -> list[Node]:
     split = iw > 860
     vw = min(round(iw * 0.56), round((v.bottom - y - 130) * 16 / 9)) if split else min(iw, 400)
     vh = round(vw * 9 / 16)
-    ph = min(v.bottom - y, max(vh + 122, 548) if split else vh + 372)
+    ph = v.bottom - y
     out.append(panel(x, y, w, ph))
     out += player(ix, y + 24, vw, vh, "bunny_big.jpg", "00:00", "10:35", 0.0, playing=False)
     if split:
@@ -257,18 +346,12 @@ def download(v: View) -> list[Node]:
         out += field(fx, fy, fw, "Nome", "big_buck_bunny", hint="Letras minúsculas, números e _")
         out += field(fx, fy + 120, half, "Playlist", "animation", select=True)
         out += field(fx + half + 16, fy + 120, half, "Categoria", "Animation", select=True)
-        out += B(fx, fy + 226, "Baixar vídeo", "download", "primary", 58, 19, fw)
+        by = fy + 226
+        out += B(fx, by, "Baixar vídeo", "download", "primary", 58, 19, fw)
+        if by + 92 < y + ph:
+            out.append(T(fx, by + 70, "Vai para animation\\video\\big_buck_bunny.mp4", 14, "muted", 0, fw))
     rx = v.right - cw
-    out += [panel(rx, v.top, cw, v.bottom - v.top), M(rx + 20, v.top + 30, "Baixados recentemente", 18, "text", 1)]
-    ry = v.top + 60
-    for name, lst, _c, _k, dur, size, img, src, _q in [c for c in CLIPS if c[7] == "YouTube"]:
-        if ry + 78 > v.bottom - 6:
-            break
-        out += thumb(rx + 20, ry + 4, 116, 66, f"{img}.jpg", dur)
-        out += [T(rx + 152, ry + 14, name, 16, "text", 1, cw - 226), T(rx + 152, ry + 38, f"{lst} · {size}", 14, "muted", 0, cw - 226),
-                *iconbtn(rx + cw - 60, ry + 15, "play", 44, "text")]
-        ry += 80
-    return out
+    return out + _recent_downloads(v, rx, cw, v.bottom - 6)
 
 
 def source_strip(v: View, x: float, w: float, name: str, img: str, note: str) -> list[Node]:
@@ -455,10 +538,12 @@ def assistants(v: View) -> list[Node]:
     out = chrome(v, "Assistentes", "Assistentes", "Peça em uma frase e o seu assistente de IA baixa, corta e organiza os clipes.")
     full = v.right - v.x
     cw = min(600, round(full * 0.34))
-    w = min(1500, full - cw - v.pad)
+    w = full - cw - v.pad
     x, y = v.x, v.top
-    avail = v.bottom - y
-    out += [panel(x, y, w, min(avail, 568)), M(x + 24, y + 32, "1. Escolha o seu assistente", 18, "text", 1)]
+    ref_h = 64
+    ref_y = v.bottom - ref_h
+    steps_h = ref_y - v.pad - y
+    out += [panel(x, y, w, steps_h), M(x + 24, y + 32, "1. Escolha o seu assistente", 18, "text", 1)]
     names = ["Claude Desktop", "Claude Code", "Cursor", "VS Code", "Outro"]
     bw = (w - 48 - 4 * 10) / 5
     for i, name in enumerate(names):
@@ -477,21 +562,29 @@ def assistants(v: View) -> list[Node]:
     out += B(x + w - 24 - 12 - 116, cy + 78, "Copiar", "copy", "primary", 44, 16, 116)
     y3 = cy + 66 + ch + 26
     out += [M(x + 24, y3 + 12, "3. Reinicie o assistente e faça um pedido", 18, "text", 1)]
-    if y3 + 48 + 64 < v.bottom:
+    if y3 + 74 < ref_y - v.pad - 8:
         out += [*tag(x + 24, y3 + 40, "Funciona mesmo com o DoClip fechado", "ok", "circle-check", 15, 34)]
+    show_w = button(0, 0, "Mostrar", None, "quiet", 40, 15)[1]
+    out += [panel(x, ref_y, w, ref_h), M(x + 24, ref_y + ref_h / 2, "29 ferramentas disponíveis", 17, "text", 1, w - show_w - 64),
+            *B(x + w - 20 - show_w, ref_y + 12, "Mostrar", None, "quiet", 40, 15)]
     rx, rw = x + w + v.pad, min(cw, v.right - (x + w + v.pad))
-    sh = 156
-    ah = min(avail - sh - v.pad, 318)
+    asks = [
+        "Baixe este link na playlist shorts",
+        "Corte de 0:36 a 1:00 em 9:16",
+        "Divida o último vídeo em 60 s",
+        "Renomeie os clipes sem categoria",
+        "Baixe todas as playlists deste canal em MP3",
+    ]
+    row_h, row_gap = 46, 8
+    ah = 60 + len(asks) * (row_h + row_gap) + 10
     out += [panel(rx, y, rw, ah), M(rx + 22, y + 32, "Experimente pedir", 18, "text", 1)]
-    asks = ["Baixe este link na playlist shorts", "Corte de 0:36 a 1:00 em 9:16", "Divida o último vídeo em 60 s", "Renomeie os clipes sem categoria"]
-    qy = y + 60
+    qy = y + 58
     for ask in asks:
-        if qy + 56 > y + ah:
-            break
-        out += [R(rx + 22, qy, rw - 44, 52, "bg", 6, "line"), M(rx + 38, qy + 26, ask, 16, "text", 0, rw - 116), I(rx + rw - 58, qy + 16, "copy", 20, "muted")]
-        qy += 62
+        out += [R(rx + 22, qy, rw - 44, row_h, "bg", 6, "line"), M(rx + 36, qy + row_h / 2, ask, 15, "text", 0, rw - 112),
+                I(rx + rw - 54, qy + (row_h - 20) / 2, "copy", 20, "muted")]
+        qy += row_h + row_gap
     sy = y + ah + v.pad
-    out += [panel(rx, sy, rw, sh), M(rx + 22, sy + 34, "Acesso por HTTP", 18, "text", 1), *switch(rx + rw - 72, sy + 20, False),
+    out += [panel(rx, sy, rw, v.bottom - sy), M(rx + 22, sy + 34, "Acesso por HTTP", 18, "text", 1), *switch(rx + rw - 72, sy + 20, False),
             T(rx + 22, sy + 62, "Só para assistentes que não abrem programas. Vale apenas neste computador e desliga quando o DoClip fecha.", 15, "muted", 0, rw - 44, lh=23)]
     return out
 
@@ -520,7 +613,7 @@ def settings(v: View) -> list[Node]:
         ix, w = px + 24, pw - 48
         out.extend([panel(px, py, pw, h), M(ix, py + 32, "Aparência", 20, "text", 2)])
         ry = py + 54
-        out.extend(setting_row(ix, ry, w - 250, "Tema", "Também dá para trocar pelo menu do usuário"))
+        out.extend(setting_row(ix, ry, w - 250, "Tema", "Também dá para trocar no rodapé da barra lateral"))
         seg, sw = segmented(0, 0, ["Escuro", "Claro"], 0)
         out.extend(segmented(px + pw - 24 - sw, ry + 16, ["Escuro", "Claro"], 0)[0] + [hr(ix, ry + 82, w)])
         ry += 84
@@ -539,38 +632,41 @@ def settings(v: View) -> list[Node]:
         out.extend(field(px + pw - 24 - 170, ry + 16, 170, None, "Português", None, 46, 16, select=True))
         return py + h + v.pad
 
-    def account(px: float, py: float) -> float:
-        rows = [("Senha", "Vale para entrar neste computador", "Trocar senha", None), ("Verificação em duas etapas", "Desligada. Peça um código do celular ao entrar", "Ativar", None),
-                ("Códigos de recuperação", "5 disponíveis para quando esquecer a senha", "Gerar novos", None), ("Sair sozinho", "Depois de um tempo sem uso", None, "Nunca"),
+    def account(px: float, py: float, fill_bottom: bool) -> float:
+        rows = [("Senha", "Vale para entrar neste computador", "Trocar senha", None),
+                ("Códigos de recuperação", "5 disponíveis para quando esquecer a senha", "Gerar novos", None),
+                ("Verificação em duas etapas", "Desligada. Peça um código do celular ao entrar", "Ativar", None),
+                ("Sair sozinho", "Depois de um tempo sem uso", None, "Nunca"),
                 ("Permitir apagar clipes", "Volta a ficar bloqueado quando o DoClip fecha", None, "switch")]
-        shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 < v.bottom + 4]
-        h = 58 + len(shown) * 80
-        ix, w = px + 24, pw - 48
+        head = 76
+        shown = [r for i, r in enumerate(rows) if py + head + (i + 1) * 78 <= v.bottom + 2]
         if len(shown) < 1:
             return py
-        out.extend([panel(px, py, pw, h), M(ix, py + 32, "Conta e segurança", 20, "text", 2)])
+        h = (v.bottom - py) if fill_bottom else (head + len(shown) * 78 + 8)
+        ix, w = px + 24, pw - 48
+        out.extend([panel(px, py, pw, h), M(ix, py + 30, "Conta e segurança", 20, "text", 2),
+                    T(ix, py + 48, "Conectado como demo", 14, "muted", 0, w)])
         for i, (title, desc, action, value) in enumerate(shown):
-            ry = py + 50 + i * 80
-            if i:
-                out.append(hr(ix, ry, w))
+            ry = py + head + i * 78
+            out.append(hr(ix, ry, w))
             out.extend(setting_row(ix, ry, w - 200, title, desc))
             if action:
                 bw = button(0, 0, action)[1]
-                out.extend(B(px + pw - 24 - bw, ry + 17, action))
+                out.extend(B(px + pw - 24 - bw, ry + 16, action))
             elif value == "switch":
-                out.extend(switch(px + pw - 24 - 50, ry + 25, False))
+                out.extend(switch(px + pw - 24 - 50, ry + 24, False))
             else:
-                out.extend(field(px + pw - 24 - 150, ry + 16, 150, None, value or "", None, 46, 16, select=True))
+                out.extend(field(px + pw - 24 - 150, ry + 15, 150, None, value or "", None, 46, 16, select=True))
         return py + h + v.pad
 
     def extras(px: float, py: float) -> float:
         rows = [("Pasta dos clipes", "C:\\DoClip\\exports", "Abrir"), ("Ferramentas de vídeo", "yt-dlp e FFmpeg encontrados e atualizados", "Verificar"),
                 ("Atualizações automáticas", "Versão 0.16.0, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
-        shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 < v.bottom + 4]
+        shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 <= v.bottom + 2]
         if not shown:
             return py
         ix, w = px + 24, pw - 48
-        out.extend([panel(px, py, pw, 58 + len(shown) * 80), M(ix, py + 32, "Programa", 20, "text", 2)])
+        out.extend([panel(px, py, pw, v.bottom - py), M(ix, py + 32, "Programa", 20, "text", 2)])
         for i, (title, desc, action) in enumerate(shown):
             ry = py + 50 + i * 80
             if i:
@@ -578,68 +674,124 @@ def settings(v: View) -> list[Node]:
             out.extend(setting_row(ix, ry, w - 190, title, desc))
             bw = button(0, 0, action)[1]
             out.extend(B(px + pw - 24 - bw, ry + 17, action))
-        return py + 58 + len(shown) * 80 + v.pad
+        return v.bottom + v.pad
 
     end = appearance(cx, v.top)
     if two:
         extras(cx, end)
-        account(cx + pw + v.pad, v.top)
+        account(cx + pw + v.pad, v.top, True)
     else:
-        account(cx, end)
+        account(cx, end, True)
     return out
 
 
-def login(v: View) -> list[Node]:
-    lw = min(760, max(560, v.w * 0.38))
-    out = [R(0, 0, v.w, v.h, "bg", 0)]
-    imgs = ["bunny_big", "llama_big", "spring_big", "sintel_big", "agent_big", "wing_ship", "coffee_bar", "penguin", "wing_sky", "coffee_run", "squirrel", "charge"]
-    cols = 3 if v.w > 2200 else 2
-    gw = v.w - lw
-    cw = (gw - 14 * (cols + 1)) / cols
-    ih = cw * 9 / 16
-    k = 0
-    for c in range(cols):
-        y = 14 - (ih * 0.45 if c % 2 else 0)
-        while y < v.h - 14:
-            top, bot = max(y, 14), min(y + ih, v.h - 14)
-            if bot - top > 20:
-                out.append(R(lw + 14 + c * (cw + 14), top, cw, bot - top, "raised", 8, img=f"{imgs[k % 12]}.jpg"))
-            k += 1
-            y += ih + 14
+def _auth_shell(v: View, title: str, note: str | None, body_h: float) -> tuple[list[Node], float, float, float]:
+    """Centred form alone on the background: no film stills, no card, footer at the bottom."""
     fw = 400
-    x, y = (lw - fw) / 2, max(60, v.h / 2 - 300)
-    out += [R(x, y, 52, 52, None, 0, img="logo.png"), T(x, y + 74, "Entre na sua biblioteca", 29, "text", 2),
-            T(x, y + 116, "Seus vídeos ficam só neste computador.", 16, "muted")]
-    out += field(x, y + 166, fw, "Usuário", "demo", "user", 52) + field(x, y + 266, fw, "Senha", "••••••••••••", "lock", 52)
-    out += iconbtn(x + fw - 48, y + 298, "eye", 44)
-    out += check(x, y + 370, True) + [M(x + 36, y + 382, "Lembrar meu usuário", 16, "text")]
-    out += B(x, y + 420, "Entrar", None, "primary", 56, 18, fw)
-    out += [M(x, y + 510, "Criar conta", 16, "acc", 1), M(x, y + 510, "Esqueci a senha", 16, "acc", 1, fw, "right")]
+    x = (v.w - fw) / 2
+    head_h = 112 + (36 if note else 0)
+    total_h = head_h + body_h
+    fy = v.h - 56
+    y = max(32, (fy - 16 - total_h) / 2)
+    out = [R(0, 0, v.w, v.h, "bg", 0), R(x + (fw - 56) / 2, y, 56, 56, None, 0, img="logo.png"),
+           T(x, y + 70, title, 28, "text", 2, fw, "center")]
+    if note:
+        out.append(T(x, y + 108, note, 15, "muted", 0, fw, "center"))
+    theme_label, theme_icon = ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")
+    out += B(x, fy, theme_label, theme_icon, "quiet", 40, 15)
+    out.append(M(x, fy + 20, "DoClip 0.16.0", 14, "dim", 0, fw, "right"))
+    return out, x, y + head_h + 12, fw
+
+
+def _password_rules(x: float, y: float, met_count: int = 5) -> tuple[list[Node], float]:
+    rules = ["Pelo menos 8 caracteres", "Uma letra maiúscula", "Uma letra minúscula", "Um número", "Um caractere especial"]
+    out = []
+    for i, label in enumerate(rules):
+        met = i < met_count
+        ink = "ok" if met else "muted"
+        out += [I(x, y + 2, "circle-check" if met else "circle", 16, ink), M(x + 24, y + 10, label, 14, ink)]
+        y += 22
+    return out, y
+
+
+def login(v: View) -> list[Node]:
+    out, x, y, fw = _auth_shell(v, "Entre na sua biblioteca", None, 376)
+    out += field(x, y, fw, "Usuário", "demo", "user", 52) + field(x, y + 96, fw, "Senha", "••••••••••••", "lock", 52)
+    out += iconbtn(x + fw - 48, y + 128, "eye", 44)
+    out += check(x, y + 196, True) + [M(x + 36, y + 208, "Lembrar meu usuário", 16, "text")]
+    out += B(x, y + 246, "Entrar", None, "primary", 56, 18, fw)
+    out += [M(x, y + 332, "Criar conta", 16, "acc", 1), M(x, y + 332, "Esqueci a senha", 16, "acc", 1, fw, "right")]
+    return out
+
+
+def create_account(v: View) -> list[Node]:
+    """First run: Create your account, without subtitle or links to sign in or recover."""
+    out, x, y, fw = _auth_shell(v, "Crie sua conta", None, 412)
+    out += field(x, y, fw, "Usuário", "demo", "user", 52, hint="De 3 a 16 letras minúsculas")
+    out += field(x, y + 116, fw, "Senha", "••••••••••••", "lock", 52) + iconbtn(x + fw - 48, y + 148, "eye", 44)
+    rules, ry = _password_rules(x, y + 216, 5)
+    out += rules + B(x, ry + 14, "Criar conta", None, "primary", 56, 18, fw)
+    return out
+
+
+def recover(v: View) -> list[Node]:
+    out, x, y, fw = _auth_shell(v, "Recupere sua conta", "Use um código de recuperação para trocar a senha.", 520)
+    out += field(x, y, fw, "Usuário", "demo", "user", 48)
+    out += field(x, y + 90, fw, "Código de recuperação", "ABCD-1234", "key-round", 48)
+    out += field(x, y + 180, fw, "Nova senha", "••••••••••••", "lock", 48) + iconbtn(x + fw - 46, y + 210, "eye", 42)
+    rules, ry = _password_rules(x, y + 274, 5)
+    out += rules + B(x, ry + 12, "Recuperar conta", None, "primary", 54, 18, fw)
+    out += [I(x, ry + 84, "arrow-left", 16, "acc"), M(x + 24, ry + 92, "Voltar para entrar", 15, "acc", 1)]
+    return out
+
+
+def backup_codes(v: View) -> list[Node]:
+    out, x, y, fw = _auth_shell(v, "Códigos de recuperação", "Guarde em lugar seguro. Eles aparecem só desta vez.", 336)
+    codes = ["K7M2-P9Q4", "R4T8-W2X6", "B5N9-V3C7", "D8F2-H6J4", "L3P7-M9Z5"]
+    out.append(R(x, y, fw, 178, "card", 6, "line"))
+    for i, code in enumerate(codes):
+        out += [M(x + 18, y + 23 + i * 33, f"{i + 1}.", 15, "muted"), M(x + 48, y + 23 + i * 33, code, 17, "text", 1)]
+    out += B(x, y + 194, "Copiar os códigos", "copy", "secondary", 48, 16, fw)
+    out += B(x, y + 256, "Entrar no DoClip", None, "primary", 56, 18, fw)
     return out
 
 
 def dialog(v: View) -> list[Node]:
     out = library(v)
-    w, h = 680, 656
+    w, h = 680, 640
     x, y = (v.w - w) / 2, (v.h - h) / 2
     ix, iw = x + 28, w - 56
     out += [R(0, 0, v.w, v.h, "scrim", 0), R(x, y, w, h, "card", 10, "line"), M(ix, y + 40, "Editar playlist", 23, "text", 2), *iconbtn(x + w - 64, y + 18, "x", 44)]
     out += [R(ix, y + 84, 148, 148, "raised", 8, img="cover_animation.jpg"), *B(ix, y + 242, "Trocar capa", "upload", h=42, size=15, w=148)]
     out += field(ix + 172, y + 80, iw - 172, "Nome", "animation", hint="A pasta no computador muda junto")
     out += field(ix + 172, y + 200, iw - 172, "Descrição", "Filmes abertos da Blender")
-    out += [hr(ix, y + 328, iw), T(ix, y + 346, "Mover os 4 clipes para outra playlist", 17, "text", 1)]
+    out += [hr(ix, y + 320, iw), T(ix, y + 338, "Mover os 4 clipes para outra playlist", 17, "text", 1)]
     mw = button(0, 0, "Mover", "arrow-right", h=48)[1]
-    out += field(ix, y + 378, iw - mw - 12, None, "Escolha a playlist", placeholder=True, select=True) + B(ix + iw - mw, y + 378, "Mover", "arrow-right", h=48)
-    out += [hr(ix, y + 450, iw), T(ix, y + 468, "Apagar playlist", 17, "text", 1),
-            T(ix, y + 494, "Você escolhe antes se os clipes vão junto ou não.", 15, "muted", 0, iw - 150)]
+    out += field(ix, y + 370, iw - mw - 12, None, "Escolha a playlist", placeholder=True, select=True) + B(ix + iw - mw, y + 370, "Mover", "arrow-right", h=48)
+    out += [hr(ix, y + 442, iw), T(ix, y + 460, "Apagar playlist", 17, "text", 1),
+            T(ix, y + 486, "Você escolhe antes se os clipes vão junto ou não.", 15, "muted", 0, iw - 150)]
     dw = button(0, 0, "Apagar", "trash-2", "danger")[1]
-    out += B(ix + iw - dw, y + 468, "Apagar", "trash-2", "danger")
-    out.append(hr(x, y + h - 88, w))
+    out += B(ix + iw - dw, y + 460, "Apagar", "trash-2", "danger")
+    out.append(hr(x, y + h - 84, w))
     sw = button(0, 0, "Salvar", None, "primary", 50)[1] + 30
-    out += B(ix + iw - sw, y + h - 69, "Salvar", None, "primary", 50, 17, sw) + B(ix + iw - sw - 130, y + h - 69, "Cancelar", None, "quiet", 50, 17, 118)
+    out += B(ix + iw - sw, y + h - 66, "Salvar", None, "primary", 50, 17, sw) + B(ix + iw - sw - 130, y + h - 66, "Cancelar", None, "quiet", 50, 17, 118)
     return out
 
 
-SCREENS = [("01-biblioteca", library), ("02-baixar", download), ("03-editar-escolher", pick), ("03-editar-video", edit), ("04-60-segundos", split60), ("05-historico", history),
-           ("06-assistentes", assistants), ("07-configuracoes", settings), ("08-entrar", login), ("09-editar-playlist", dialog)]
+SCREENS = [
+    ("01-biblioteca", library),
+    ("02-baixar-vazio", download_empty),
+    ("02-baixar", download),
+    ("03-editar-escolher", pick),
+    ("03-editar-video", edit),
+    ("04-60-segundos", split60),
+    ("05-historico", history),
+    ("06-assistentes", assistants),
+    ("07-configuracoes", settings),
+    ("08-entrar", login),
+    ("08-criar-conta", create_account),
+    ("08-recuperar", recover),
+    ("08-codigos", backup_codes),
+    ("09-editar-playlist", dialog),
+]
 __all__ = ["C", "SCREENS", "View", "fit"]

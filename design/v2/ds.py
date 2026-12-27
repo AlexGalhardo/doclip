@@ -66,6 +66,10 @@ def theme(light: bool) -> None:
     C.update(LIGHT if light else DARK)
 
 
+def is_light() -> bool:
+    return C["bg"] == LIGHT["bg"]
+
+
 FLOOR = [12.0]
 
 
