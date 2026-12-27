@@ -116,7 +116,6 @@ fn main() -> ExitCode {
             );
         }
         println!("Banco SQLite: {}", db_path.display());
-        println!("Login inicial: alex / alex123");
 
         // The peer address decides what only this computer may do.
         let router = application.into_router();

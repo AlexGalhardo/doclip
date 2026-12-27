@@ -72,6 +72,8 @@ pub struct LoginForm {
     /// What the text sizes were last set for, to set them again when the window changes.
     display: DisplayProfile,
     error_msg: Option<String>,
+    /// No account exists yet, so there is nothing to sign in to or recover.
+    first_run: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -80,9 +82,9 @@ impl DesktopRoot {
         let state = if !auth::enabled() {
             Self::open_app(backend, AuthSession::direct_access(), false, window, cx)
         } else {
-            let prefs = backend.load_prefs().unwrap_or_default();
-            let users = backend.list_users().unwrap_or_default();
-            let initial_mode = if !prefs.setup_completed && users.len() <= 1 {
+            // A read that fails is not a first run: it opens sign-in.
+            let first_run = backend.list_users().is_ok_and(|users| users.is_empty());
+            let initial_mode = if first_run {
                 AuthMode::Register
             } else {
                 AuthMode::Login
@@ -246,6 +248,8 @@ impl DesktopRoot {
             username.update(cx, |input, cx| input.focus(window, cx));
         }
 
+        // Account creation is only opened this way when there is no account.
+        let first_run = matches!(mode, AuthMode::Register);
         RootState::Auth(Box::new(LoginForm {
             backend,
             mode,
@@ -260,6 +264,7 @@ impl DesktopRoot {
             zoom_pct: prefs.zoom_pct,
             display,
             error_msg: None,
+            first_run,
             _subs: vec![user_change, pass_sub, totp_sub, code_sub],
         }))
     }
@@ -671,25 +676,27 @@ impl DesktopRoot {
                         tr(lang, "ui.auth.create"),
                         cx,
                     ))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .justify_between()
-                            .child(link(
-                                look,
-                                "reg-goto-login",
-                                tr(lang, "ui.auth.back"),
-                                AuthMode::Login,
-                                cx,
-                            ))
-                            .child(link(
-                                look,
-                                "reg-goto-recover",
-                                tr(lang, "ui.auth.forgot"),
-                                AuthMode::Recover,
-                                cx,
-                            )),
-                    );
+                    .when(!form.first_run, |col| {
+                        col.child(
+                            h_flex()
+                                .w_full()
+                                .justify_between()
+                                .child(link(
+                                    look,
+                                    "reg-goto-login",
+                                    tr(lang, "ui.auth.back"),
+                                    AuthMode::Login,
+                                    cx,
+                                ))
+                                .child(link(
+                                    look,
+                                    "reg-goto-recover",
+                                    tr(lang, "ui.auth.forgot"),
+                                    AuthMode::Recover,
+                                    cx,
+                                )),
+                        )
+                    });
                 (
                     tr(lang, "ui.auth.create_title").to_string(),
                     String::new(),

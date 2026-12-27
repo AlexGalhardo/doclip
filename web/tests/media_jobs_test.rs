@@ -19,7 +19,7 @@ struct Studio {
 }
 
 fn session() -> Value {
-    json!({ "auth_user": { "username": "alex", "is_admin": true } })
+    json!({ "auth_user": { "username": "media_owner", "is_admin": true } })
 }
 
 impl Studio {
@@ -35,6 +35,7 @@ impl Studio {
         let vault = app
             .scope(async || {
                 store::ensure_seeded(&root).await?;
+                store::register_user_account("media_owner", "Media#Owner2026").await?;
                 store::create_vault("clips", None, "", &root).await
             })
             .await

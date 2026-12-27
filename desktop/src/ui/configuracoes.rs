@@ -291,26 +291,31 @@ fn account_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
         )
         .on_click(cx.listener(|this, _, window, cx| this.toggle_session_delete(window, cx)));
 
-    vec![
-        div()
-            .w_full()
-            .py(look.px(12.0))
-            .border_t_1()
-            .border_color(look.ui.line)
-            .child(render_two_factor_row(app, cx)),
-        setting_row(
-            look,
-            tr(lang, "cfg.auto_logout_title"),
-            tr(lang, "cfg.auto_logout_desc"),
-            logout,
-        ),
-        setting_row(
-            look,
-            tr(lang, "ui.cfg.delete_title"),
-            tr(lang, "ui.cfg.delete_hint"),
-            deletion,
-        ),
-    ]
+    let mut rows = Vec::new();
+    // With accounts turned off there is no account to protect.
+    if app.auth_enabled {
+        rows.push(
+            div()
+                .w_full()
+                .py(look.px(12.0))
+                .border_t_1()
+                .border_color(look.ui.line)
+                .child(render_two_factor_row(app, cx)),
+        );
+    }
+    rows.push(setting_row(
+        look,
+        tr(lang, "cfg.auto_logout_title"),
+        tr(lang, "cfg.auto_logout_desc"),
+        logout,
+    ));
+    rows.push(setting_row(
+        look,
+        tr(lang, "ui.cfg.delete_title"),
+        tr(lang, "ui.cfg.delete_hint"),
+        deletion,
+    ));
+    rows
 }
 
 /// A folder or file of the library, with the ways to copy its path and to open it.

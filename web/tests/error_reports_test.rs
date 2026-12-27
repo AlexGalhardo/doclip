@@ -29,10 +29,13 @@ async fn the_token_needs_a_session_and_is_never_sent_back() {
     let migrate = application.command("migrate --force").await;
     assert_eq!(migrate.exit_code(), 0, "{}", migrate.error_output());
     application
-        .scope(async || store::ensure_seeded(&vault_root).await)
+        .scope(async || {
+            store::ensure_seeded(&vault_root).await?;
+            store::register_user_account("report_owner", "Report#Owner2026").await
+        })
         .await
-        .expect("seed");
-    let session = json!({ "auth_user": { "username": "alex", "is_admin": true } });
+        .expect("seed and account");
+    let session = json!({ "auth_user": { "username": "report_owner", "is_admin": true } });
     // The address printed at startup must work; other host names are refused (DNS rebinding).
     for (host, status) in [("127.0.0.1:8080", 200), ("192.168.0.5:8080", 400)] {
         application

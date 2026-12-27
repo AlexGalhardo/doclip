@@ -121,9 +121,8 @@ pub async fn login_page(request: Request) -> laravel::Result<Response> {
     if or_error_page(require_auth(&request).await)?.is_some() {
         return Ok(Redirect::to("/biblioteca").into_response());
     }
-    let prefs = or_error_page(store::load_prefs().await)?;
-    let users = or_error_page(store::list_users().await)?;
-    let first_setup = !prefs.setup_completed && users.len() <= 1;
+    // With no account yet, the screen creates the first one.
+    let first_setup = or_error_page(store::list_users().await)?.is_empty();
     Ok(render_login(None, first_setup, false, String::new()))
 }
 
@@ -163,10 +162,10 @@ pub async fn login_submit(
     AxumJson(payload): AxumJson<LoginPayload>,
 ) -> laravel::Result<Response> {
     let refuse = |message: &str| Ok(render_login(Some(message), false, false, String::new()));
-    // The seeded password is public, so it must not open the server to the network. It is refused
-    // before the check, so that sending it cannot clear the failures counted for the account.
-    if payload.password == auth::DEFAULT_PASSWORD && !peer.ip().to_canonical().is_loopback() {
-        return refuse("The default password only works on the computer running DoClip.");
+    // A public password must not open the server to the network. It is refused before the check, so
+    // that sending it cannot clear the failures counted for the account.
+    if payload.password == auth::OLD_PUBLIC_PASSWORD && !peer.ip().to_canonical().is_loopback() {
+        return refuse("This password is public, so it only works on the computer running DoClip.");
     }
     let session_user =
         match store::sign_in_with_password(&payload.username, &payload.password).await {

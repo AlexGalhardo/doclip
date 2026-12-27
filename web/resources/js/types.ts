@@ -230,9 +230,11 @@ export interface SharedProps {
     auth: {
         username: string;
         is_admin: boolean;
-        /** Signed in with the public password of the built-in account. */
+        /** Signed in with the public password that versions before 0.17 came with. */
         default_password?: boolean;
     } | null;
+    /** `false` in a build with accounts turned off, which has no password or codes to change. */
+    accounts_enabled: boolean;
     app_version?: string;
     build_tag: string;
     build_display: string;

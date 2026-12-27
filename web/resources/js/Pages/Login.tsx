@@ -343,7 +343,8 @@ export default function Login({
                                         {t(lang, "auth.forgot")}
                                     </LinkButton>
                                 </div>
-                            ) : (
+                            ) : first_setup && mode === "register" ? null : (
+                                // With no account yet there is nothing to sign in to.
                                 <div>
                                     <LinkButton onClick={() => switchMode("login")}>
                                         <span className="inline-flex items-center gap-1.5">

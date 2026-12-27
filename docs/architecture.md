@@ -22,7 +22,7 @@ vault/
 
 Each target includes `shared/` modules via `#[path = "../../shared/..."]` inside its crate root (`src/lib.rs`):
 
-- `shared/auth.rs`: PBKDF2-HMAC-SHA256 (`ring`) hashing and verification (`alex` / `alex123` initial seed).
+- `shared/auth.rs`: PBKDF2-HMAC-SHA256 (`ring`) hashing and verification. No account is seeded.
 - `shared/domain.rs`: Pure domain types (`MediaPlatform`, `DownloadFormat`, `VaultFolder`, `Category`, `MediaAsset`, `AppPrefs`, `TrimRange`, `CropRect`, `SplitSegment`), `snake_case` Vault normalization, UPPERCASE alphanumeric category validation (max 20), 4–128 char unified asset naming, and the 2-hour (`7200s`) duration ceiling.
 - `shared/i18n.rs`: Tri-lingual UI dictionary (`en` default, `pt`, `es`).
 - `shared/store.rs`: SQLite persistence via `laravel-rust`, auto-seeding 12 default vaults + 12 linked UPPERCASE categories, automatic Vault-to-Category linking, global asset name uniqueness, duplicate MP3 extraction blocking, and workspace-relative `exports/` / `uploads/` resolution.
@@ -39,7 +39,9 @@ Each target includes `shared/` modules via `#[path = "../../shared/..."]` inside
 - The server listens on `127.0.0.1:8080`. `--host` / `DOCLIP_HOST` and `--port` / `DOCLIP_PORT` override it; an address that cannot be bound stops the startup.
 - Only the `localhost` and `127.0.0.1` host names are accepted, which also blocks DNS rebinding. The `Host` header is chosen by the client, so this is not what protects the data.
 - `/api/v1/*`, `/media`, `/thumb`, `/filmstrip`, `/vault-cover` and `/telemetry` need a signed-in session (`401` without one). State-changing requests also need the same origin or the CSRF token (`403`); the frontend uses `apiFetch` (`web/resources/js/api.ts`).
-- Creating an account and signing in with the seeded `alex123` password work only from the computer running the server.
+- No account comes with the app. Creating one works only from the computer running the server, so the first account of a server has to be created there.
+- Databases from before 0.17 may still use the public password those versions came with: it works only from the computer running the server.
+- A password change, or a reset with a backup code, ends the sessions opened before (`session_version`, checked on every request); five wrong passwords or codes in a row make the account wait, up to a minute.
 - The server never sends or stores a password for the "remember" option: the browser keeps the username in `localStorage` and its password manager keeps the password.
 - Enabling 2FA needs the current password; an active secret can only be replaced after disabling it (enforced in `shared/store.rs` for all targets).
-- A build with `AUTH_ENABLED=false` skips the session requirement.
+- A build with `AUTH_ENABLED=false` skips the session requirement. It shows the user as `local`, needs no account and hides the password, backup code and two-factor settings.

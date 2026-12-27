@@ -215,7 +215,7 @@ export component LoginScreen inherits Rectangle {
                         text: AppState.text.create-account;
                         clicked => { AppState.register-submit(); }
                     }
-                    HorizontalLayout {
+                    if !AppState.first-setup: HorizontalLayout {
                         alignment: space-between;
                         Button {
                             horizontal-stretch: 0;

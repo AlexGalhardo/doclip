@@ -44,7 +44,7 @@ Migrations in `desktop/database/migrations/`, `web/database/migrations/`, and `m
 
 ### `users`
 Stores local user accounts authenticated via PBKDF2-HMAC-SHA256 (`ring`, 600,000 iterations for new hashes; older hashes are upgraded on sign-in).
-- Seeded default admin: `alex` / `alex123`.
+- No account is seeded. Every account created by the app is an administrator; databases from before 0.17 keep the `alex` account those versions created.
 
 ### `user_security`
 Per-user security state (`user_id` primary key with `ON DELETE CASCADE` to `users(id)`). A missing row means all zeros.

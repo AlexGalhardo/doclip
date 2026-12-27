@@ -108,8 +108,8 @@ export component SettingsScreen inherits VerticalLayout {
                 }
             }
         }
-        Divider {}
-        SettingRow {
+        if AppState.accounts-enabled: Divider {}
+        if AppState.accounts-enabled: SettingRow {
             title: AppState.text.two-step;
             description: AppState.totp-enabled ? AppState.text.two-step-on-hint : AppState.text.two-step-off-hint;
             Switch {
@@ -127,7 +127,7 @@ export component SettingsScreen inherits VerticalLayout {
                 }
             }
         }
-        if AppState.totp-setup-open: VerticalLayout {
+        if AppState.accounts-enabled && AppState.totp-setup-open: VerticalLayout {
             padding: 16px;
             padding-top: 4px;
             spacing: 10px;
@@ -181,7 +181,7 @@ export component SettingsScreen inherits VerticalLayout {
                 }
             }
         }
-        if AppState.totp-enabled && root.disabling-two-step: VerticalLayout {
+        if AppState.accounts-enabled && AppState.totp-enabled && root.disabling-two-step: VerticalLayout {
             padding: 16px;
             padding-top: 4px;
             spacing: 10px;
