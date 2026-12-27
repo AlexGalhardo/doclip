@@ -1,6 +1,6 @@
 # 038 — Expanded media formats, HLS/DASH streaming input, and subtitles
 
-- Priority: P1 (asked by the owner on 2026-12-27, for v0.17.0). Effort: L. Risk: MED.
+- Priority: P1 (asked by the owner on 2026-12-27, for v0.18.0). Effort: L. Risk: MED.
 - Depends on: 036 (cancel), 037 (quality probe), 034 (Reddit/site check).
 - Surfaces: `shared/domain.rs`, `shared/media.rs`, `shared/store.rs`, `shared/i18n.rs`, `desktop/`, `web/`, `mobile/`.
 

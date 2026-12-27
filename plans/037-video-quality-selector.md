@@ -1,6 +1,6 @@
 # 037 — Video quality selector probed per video (360p to 2160p)
 
-- Priority: P1 (asked by the owner on 2026-12-27, for v0.17.0). Effort: M. Risk: LOW.
+- Priority: P1 (asked by the owner on 2026-12-27, for v0.18.0). Effort: M. Risk: LOW.
 - Surfaces: `shared/domain.rs`, `shared/media.rs`, `shared/i18n.rs`, `desktop/`, `web/`, `mobile/`.
 
 ## Why

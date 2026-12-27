@@ -47,9 +47,9 @@ The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.m
 | [033](033-human-qa-robot.md) | QA robot that uses DoClip like a person | P1 | L | 018, 028, 031, 032, 034 | TODO |
 | [034](034-links-work-without-setup.md) | Reddit without cookies; a site check that can be audited | P1 | M | 031 | TODO (`senior-b`, after 031) |
 | [035](035-design-files-match-the-app.md) | The design files match the app again | P2 | M | 028, 029, 031, 032 | TODO |
-| [036](036-cancel-active-download.md) | Cancel an active download before it finishes | P1 | M | 029, 032 | TODO |
-| [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | TODO |
-| [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | TODO |
+| [036](036-cancel-active-download.md) | Cancel an active download before it finishes | P1 | M | v0.17.0 | TODO (v0.18.0) |
+| [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | TODO (v0.18.0) |
+| [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | TODO (v0.18.0) |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with the reason), REJECTED (with the reason),
 STANDBY (kept for later; starts only when the owner asks for that plan by name).
