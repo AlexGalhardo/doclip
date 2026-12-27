@@ -40,17 +40,17 @@ def build() -> list[Node]:
         nodes, bw = ds.button(bx, cy, label, icon, kind)
         out += nodes
         bx += bw + 12
-    out += field(b + 24, cy + 62, 350, "Nome", "big_buck_bunny", focus=True, hint="Letras minúsculas, números e _")
-    out += field(b + 398, cy + 62, 358, "Playlist", "animation", select=True)
+    out += field(b + 24, cy + 62, 350, "Nome", "astronaut_bloom", focus=True, hint="Letras minúsculas, números e _")
+    out += field(b + 398, cy + 62, 358, "Playlist", "cinematic", select=True)
     out += segmented(b + 24, cy + 186, ["Tudo", "Vídeos", "Áudios"], 0)[0] + chips(b + 300, cy + 190, ["Tudo", "Downloads", "Edições"], 0)
     out += switch(b + 610, cy + 194, True) + switch(b + 676, cy + 194, False)
-    out += [R(b + 24, cy + 250, 520, 74, "soft", 6), handle(b + 24, cy + 268, 38), *thumb(b + 40, cy + 259, 100, 56, "sintel.jpg", "14:48"),
+    out += [R(b + 24, cy + 250, 520, 74, "soft", 6), handle(b + 24, cy + 268, 38), *thumb(b + 40, cy + 259, 100, 56, "neon.jpg", "14:48"),
             T(b + 156, cy + 264, "Alça: a marca da seleção", 17, "text", 1), T(b + 156, cy + 289, "A mesma peça que corta o vídeo na linha do tempo", 14, "muted", 0, 380)]
     out += check(b + 570, cy + 274, True) + check(b + 610, cy + 274, False) + iconbtn(b + 650, cy + 264, "ellipsis", 44, "text", "raised")
     # states
     out += [panel(c, y, w, 420), M(c + 24, y + 32, "Estados: cada um com cor, ícone e saída", 22, "text", 2)]
-    states = [("ok", "circle-check", "Clipe salvo em shorts", "Ver"), ("info", "download", "Baixando 62%, falta cerca de 1 min", "Cancelar"),
-              ("warn", "triangle-alert", "Este nome já existe. Vamos salvar como big_buck_bunny_2", "Trocar"), ("danger", "triangle-alert", "O post é privado ou foi apagado", "Tentar de novo")]
+    states = [("ok", "circle-check", "Clipe salvo em food", "Ver"), ("info", "download", "Baixando 62%, falta cerca de 1 min", "Cancelar"),
+              ("warn", "triangle-alert", "Este nome já existe. Vamos salvar como astronaut_bloom_2", "Trocar"), ("danger", "triangle-alert", "O post é privado ou foi apagado", "Tentar de novo")]
     for i, (tone, icon, label, act) in enumerate(states):
         sy = y + 66 + i * 84
         out += [R(c + 24, sy, w - 48, 70, f"{tone}soft", 6), R(c + 24, sy, 5, 70, tone, 2.5), I(c + 48, sy + 23, icon, 24, tone), M(c + 88, sy + 35, label, 17, "text", 0, 480),

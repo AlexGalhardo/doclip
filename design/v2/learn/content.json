@@ -1,0 +1,555 @@
+{
+  "title": "Learn",
+  "entry_hint": "Entenda os formatos de vídeo, áudio e legenda",
+  "tabs": [
+    {
+      "id": "basics",
+      "label": "O básico",
+      "short": "Básico",
+      "subtitle": "Entenda os formatos de vídeo e áudio sem complicação."
+    },
+    {
+      "id": "video",
+      "label": "Vídeo",
+      "short": "Vídeo",
+      "subtitle": "Os 4 formatos de vídeo do DoClip. Na dúvida, escolha MP4."
+    },
+    {
+      "id": "audio",
+      "label": "Áudio",
+      "short": "Áudio",
+      "subtitle": "Os 7 formatos de áudio do DoClip. Na dúvida, escolha MP3."
+    },
+    {
+      "id": "choose",
+      "label": "Qual escolher?",
+      "short": "Escolher",
+      "subtitle": "Diga o que você quer fazer e veja o formato certo."
+    },
+    {
+      "id": "subtitles",
+      "label": "Legendas",
+      "short": "Legendas",
+      "subtitle": "Os tipos de legenda e para que serve cada um."
+    },
+    {
+      "id": "tutorial",
+      "label": "Tutorial",
+      "short": "Tutorial",
+      "subtitle": "Como colocar legendas nos vídeos que você baixa com o DoClip."
+    }
+  ],
+  "basics": {
+    "heading": "Um arquivo é como uma caixa",
+    "intro": "A extensão, o final do nome (.mp4, .mp3), diz que tipo de caixa é. Dentro dela vão a imagem, o som e, às vezes, as legendas.",
+    "file_name": "astronaut_bloom.mp4",
+    "track_picture": "Imagem",
+    "track_sound": "Som",
+    "track_subtitle": "Legenda",
+    "subtitle_sample": "[música suave]",
+    "notes": [
+      {
+        "icon": "package",
+        "title": "Extensão = a caixa",
+        "body": "Define quais programas e aparelhos conseguem abrir o arquivo."
+      },
+      {
+        "icon": "minimize-2",
+        "title": "Codec = como foi dobrado",
+        "body": "O método que encolhe imagem e som para caber, como dobrar roupa na mala."
+      },
+      {
+        "icon": "monitor",
+        "title": "Resolução = a nitidez",
+        "body": "720p, 1080p, 4K: mais pontos na tela, mais espaço no disco."
+      }
+    ],
+    "examples_heading": "Duas caixas diferentes",
+    "examples": [
+      {
+        "icon": "audio-lines",
+        "title": "musica.mp3",
+        "body": "Só o som. Por isso é pequeno."
+      },
+      {
+        "icon": "film",
+        "title": "filme.mkv",
+        "body": "Imagem, áudio em 2 idiomas e 3 legendas."
+      }
+    ],
+    "loss_heading": "Com perdas ou sem perdas?",
+    "loss_intro": "Para ficar menor, a maioria dos formatos joga fora detalhes que quase ninguém nota. Sem perdas, nada é jogado fora, e o arquivo fica bem maior.",
+    "copies_heading": "Cópia da cópia: cada nova compressão perde um pouco mais",
+    "copies": [
+      "Original",
+      "1ª vez",
+      "3ª vez",
+      "10ª vez"
+    ],
+    "copies_note": "Simulação exagerada, para dar para ver a diferença.",
+    "lossy": {
+      "title": "Com perdas",
+      "formats": "MP3, M4A, AAC, OGG, OPUS e quase todo vídeo",
+      "note": "Pequeno e ótimo para o dia a dia"
+    },
+    "lossless": {
+      "title": "Sem perdas",
+      "formats": "FLAC e WAV",
+      "note": "Grande, ideal para editar e arquivar"
+    },
+    "warning_title": "O erro mais comum",
+    "warning_body": "Baixar do YouTube em FLAC ou WAV não melhora o som: o site já entrega com perdas. O arquivo só fica bem maior.",
+    "credit": "Imagens geradas com IA."
+  },
+  "video": {
+    "recommended": "Recomendado",
+    "use_for": "Use para",
+    "formats": [
+      {
+        "ext": "mp4",
+        "headline": "O que funciona em quase tudo",
+        "body": "É o formato mais aceito por celulares, TVs, computadores e redes sociais.",
+        "uses": [
+          "Mandar no WhatsApp",
+          "Postar no Instagram, TikTok ou YouTube"
+        ],
+        "caution": "Do YouTube costuma vir em AV1, um codec novo que celulares e TVs antigos não tocam.",
+        "opens": "Abre em quase tudo",
+        "recommended": true
+      },
+      {
+        "ext": "mkv",
+        "headline": "A caixa que cabe tudo",
+        "body": "Leva vários áudios e várias legendas no mesmo arquivo. O DoClip pega as melhores faixas do site.",
+        "uses": [
+          "Guardar filmes e aulas",
+          "Ter a melhor imagem disponível"
+        ],
+        "caution": "Muitos celulares, TVs e redes sociais não abrem.",
+        "opens": "Computador e players como o VLC",
+        "recommended": false
+      },
+      {
+        "ext": "webm",
+        "headline": "Feito para a internet",
+        "body": "Formato aberto criado pelo Google. Costuma ficar menor que um MP4 comum.",
+        "uses": [
+          "Colocar vídeo num site",
+          "Economizar espaço"
+        ],
+        "caution": "Alguns editores e aparelhos antigos não abrem.",
+        "opens": "Navegadores e Android",
+        "recommended": false
+      },
+      {
+        "ext": "mov",
+        "headline": "O formato da Apple",
+        "body": "No DoClip é o mesmo conteúdo do MP4 em outra caixa: a qualidade não muda.",
+        "uses": [
+          "Editar no iMovie ou Final Cut",
+          "Trabalhar no Mac"
+        ],
+        "caution": "Não é melhor que o MP4, só diferente.",
+        "opens": "Mac, iPhone e editores",
+        "recommended": false
+      }
+    ],
+    "chart_title": "O que mais pesa é a resolução, não a extensão",
+    "chart_note": "10 minutos de uma animação do YouTube. Cenas com muito movimento pesam mais.",
+    "sizes": [
+      {
+        "label": "480p",
+        "mb": 35,
+        "shown": "35 MB"
+      },
+      {
+        "label": "720p (HD)",
+        "mb": 80,
+        "shown": "80 MB"
+      },
+      {
+        "label": "1080p (Full HD)",
+        "mb": 140,
+        "shown": "140 MB"
+      },
+      {
+        "label": "2160p (4K)",
+        "mb": 670,
+        "shown": "670 MB"
+      }
+    ],
+    "cut_title": "Cortar e dividir sempre gera MP4",
+    "cut_body": "Qualquer que seja o formato de origem, os cortes e as partes de 60 segundos saem em MP4, prontos para postar.",
+    "rename_tip": "Renomear video.webm para video.mp4 não converte nada: é como trocar a etiqueta da caixa. Escolha o formato na hora de baixar."
+  },
+  "audio": {
+    "columns": [
+      "Formato",
+      "O que é",
+      "Escolha quando quiser",
+      "Qualidade"
+    ],
+    "formats": [
+      {
+        "ext": "mp3",
+        "what": "O mais conhecido. Toca em qualquer aparelho.",
+        "when": "Ouvir no celular, no carro, numa caixa de som",
+        "lossless": false
+      },
+      {
+        "ext": "m4a",
+        "what": "Sucessor do MP3. O DoClip grava em qualidade alta, por isso pesa mais.",
+        "when": "Biblioteca de música no iPhone ou no Mac",
+        "lossless": false
+      },
+      {
+        "ext": "aac",
+        "what": "O som que vai dentro do M4A. No DoClip o arquivo sai como .m4a.",
+        "when": "Um programa ou aparelho pedir AAC",
+        "lossless": false
+      },
+      {
+        "ext": "ogg",
+        "what": "Alternativa aberta e gratuita.",
+        "when": "Jogos, Linux e programas de código aberto",
+        "lossless": false
+      },
+      {
+        "ext": "opus",
+        "what": "O mais moderno: som melhor em menos espaço.",
+        "when": "Voz, podcasts e economizar espaço",
+        "lossless": false
+      },
+      {
+        "ext": "flac",
+        "what": "Comprime sem jogar nada fora, como um ZIP.",
+        "when": "Guardar um original de alta qualidade",
+        "lossless": true
+      },
+      {
+        "ext": "wav",
+        "what": "Sem compressão nenhuma. Arquivos enormes.",
+        "when": "Editar áudio em programas profissionais",
+        "lossless": true
+      }
+    ],
+    "lossy": "Com perdas",
+    "lossless": "Sem perdas",
+    "chart_title": "Quanto pesam 3 minutos de som",
+    "chart_note": "Medido com as opções do DoClip na trilha de um filme. Barra menor, arquivo menor.",
+    "sizes": [
+      {
+        "label": "MP3",
+        "mb": 3,
+        "shown": "3 MB"
+      },
+      {
+        "label": "OPUS",
+        "mb": 3,
+        "shown": "3 MB"
+      },
+      {
+        "label": "OGG",
+        "mb": 3,
+        "shown": "3 MB"
+      },
+      {
+        "label": "M4A",
+        "mb": 9,
+        "shown": "9 MB"
+      },
+      {
+        "label": "AAC",
+        "mb": 9,
+        "shown": "9 MB"
+      },
+      {
+        "label": "FLAC",
+        "mb": 31,
+        "shown": "31 MB"
+      },
+      {
+        "label": "WAV",
+        "mb": 35,
+        "shown": "35 MB"
+      }
+    ],
+    "warning_title": "Mais MB não é sempre som melhor",
+    "warning_body": "Se o original já tem perdas, como o áudio do YouTube, converter para FLAC ou WAV não traz nada de volta.",
+    "tip": "Para ouvir no dia a dia, MP3 resolve. Se o espaço é curto, OPUS soa melhor com o mesmo tamanho."
+  },
+  "choose": {
+    "heading": "Eu quero...",
+    "wishes": [
+      {
+        "icon": "message-circle",
+        "text": "Mandar um vídeo no WhatsApp ou postar numa rede",
+        "format": "MP4",
+        "reason": "abre em quase tudo"
+      },
+      {
+        "icon": "headphones",
+        "text": "Ouvir música no celular ou no carro",
+        "format": "MP3",
+        "reason": "toca em qualquer aparelho"
+      },
+      {
+        "icon": "hard-drive",
+        "text": "Ocupar o menor espaço sem som ruim",
+        "format": "OPUS",
+        "reason": "melhor som por MB"
+      },
+      {
+        "icon": "captions",
+        "text": "Guardar um filme com legendas e outros idiomas",
+        "format": "MKV",
+        "reason": "várias faixas num arquivo"
+      },
+      {
+        "icon": "scissors",
+        "text": "Editar vídeo no iMovie ou no Final Cut",
+        "format": "MOV",
+        "reason": "o formato da Apple"
+      },
+      {
+        "icon": "audio-lines",
+        "text": "Editar o áudio de um podcast",
+        "format": "WAV",
+        "reason": "sem compressão"
+      },
+      {
+        "icon": "globe",
+        "text": "Colocar um vídeo num site",
+        "format": "WEBM",
+        "reason": "leve e aberto"
+      },
+      {
+        "icon": "archive",
+        "text": "Arquivar um original que já é sem perdas",
+        "format": "FLAC",
+        "reason": "idêntico e menor que WAV"
+      }
+    ],
+    "button": "Ir para Baixar",
+    "table_title": "Comparação rápida",
+    "columns": [
+      "Formato",
+      "Onde abre",
+      "Tamanho",
+      "Qualidade"
+    ],
+    "rows": [
+      {
+        "ext": "mp4",
+        "opens": "Quase tudo",
+        "size": "Médio",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "mkv",
+        "opens": "Computador, algumas TVs",
+        "size": "Médio a grande",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "webm",
+        "opens": "Navegadores, Android",
+        "size": "Menor",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "mov",
+        "opens": "Mac, iPhone, editores",
+        "size": "Médio",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "mp3",
+        "opens": "Quase tudo",
+        "size": "Pequeno",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "m4a",
+        "opens": "Quase tudo",
+        "size": "Médio",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "aac",
+        "opens": "A maioria",
+        "size": "Médio",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "ogg",
+        "opens": "Android, computador, jogos",
+        "size": "Pequeno",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "opus",
+        "opens": "Apps atuais, navegadores",
+        "size": "Pequeno",
+        "quality": "Com perdas",
+        "lossless": false
+      },
+      {
+        "ext": "flac",
+        "opens": "Aparelhos atuais",
+        "size": "Grande",
+        "quality": "Sem perdas",
+        "lossless": true
+      },
+      {
+        "ext": "wav",
+        "opens": "Quase tudo",
+        "size": "Muito grande",
+        "quality": "Sem perdas",
+        "lossless": true
+      }
+    ]
+  },
+  "subtitles": {
+    "heading": "Legenda é um texto com relógio",
+    "intro": "Cada fala diz quando aparece, quando some e o que está escrito. Pode ser um arquivo pequeno ao lado do vídeo.",
+    "sample_title": "Dentro de um arquivo .srt",
+    "sample": [
+      "1",
+      "00:00:01,000 --> 00:00:04,000",
+      "[música suave]",
+      "",
+      "2",
+      "00:00:05,500 --> 00:00:08,000",
+      "Olha aquilo!"
+    ],
+    "formats_heading": "Formatos de legenda",
+    "recommended": "Recomendado",
+    "formats": [
+      {
+        "ext": "srt",
+        "name": "SubRip",
+        "what": "Texto simples com os tempos. Sem cores nem posição.",
+        "when": "Quase sempre: players, TVs, YouTube e editores leem",
+        "recommended": true
+      },
+      {
+        "ext": "vtt",
+        "name": "WebVTT",
+        "what": "Feito para páginas da internet. Permite posição e estilo simples.",
+        "when": "Colocar um vídeo legendado num site",
+        "recommended": false
+      },
+      {
+        "ext": "ass",
+        "name": "Advanced SubStation Alpha",
+        "what": "Fontes, cores, posições e efeitos de karaokê.",
+        "when": "Legendas estilizadas, comuns em animes",
+        "recommended": false
+      },
+      {
+        "ext": "ssa",
+        "name": "SubStation Alpha",
+        "what": "A versão antiga do ASS, com menos recursos.",
+        "when": "Só se um programa antigo pedir",
+        "recommended": false
+      }
+    ],
+    "ways_heading": "Três jeitos de o vídeo levar legenda",
+    "ways": [
+      {
+        "icon": "file-text",
+        "title": "Arquivo separado",
+        "body": "Ao lado do vídeo, com o mesmo nome. Dá para desligar ou trocar."
+      },
+      {
+        "icon": "package",
+        "title": "Dentro da caixa",
+        "body": "Vai no mesmo arquivo do vídeo, em geral MKV. Ainda dá para desligar."
+      },
+      {
+        "icon": "image",
+        "title": "Gravada na imagem",
+        "body": "Vira parte da imagem. Aparece em todo lugar e não dá para desligar."
+      }
+    ],
+    "doclip_saves": "É o que o DoClip salva",
+    "origins_heading": "Quem escreveu",
+    "origins": [
+      {
+        "icon": "user",
+        "title": "Feita por pessoas",
+        "body": "Enviada por quem publicou o vídeo. Costuma estar certa."
+      },
+      {
+        "icon": "bot",
+        "title": "Automática (auto)",
+        "body": "Escrita pelo computador do site. Pode errar palavras e nomes."
+      }
+    ]
+  },
+  "tutorial": {
+    "heading": "Baixe um vídeo com legenda",
+    "steps": [
+      {
+        "icon": "link",
+        "title": "Cole o link",
+        "body": "Abra Baixar, cole o endereço do vídeo e espere a prévia."
+      },
+      {
+        "icon": "captions",
+        "title": "Escolha o idioma",
+        "body": "Em Legendas, clique num idioma. Se esse campo não aparecer, o site não tem legenda para esse vídeo."
+      },
+      {
+        "icon": "file-text",
+        "title": "Deixe em SRT",
+        "body": "Em Formato da legenda, o SRT funciona em quase tudo."
+      },
+      {
+        "icon": "download",
+        "title": "Baixe",
+        "body": "O vídeo e a legenda ficam lado a lado: nome.mp4 e nome.pt.srt."
+      },
+      {
+        "icon": "refresh-cw",
+        "title": "Já tinha o vídeo?",
+        "body": "Cole o mesmo link, use o mesmo nome e a mesma playlist e marque Só legenda."
+      }
+    ],
+    "watch_heading": "Agora é só assistir",
+    "watch": [
+      {
+        "icon": "monitor",
+        "title": "No computador, com o VLC",
+        "body": "Abra o vídeo no VLC: a legenda com o mesmo nome, na mesma pasta, entra sozinha."
+      },
+      {
+        "icon": "globe",
+        "title": "Na versão web",
+        "body": "Abaixo do player há links para baixar o arquivo da legenda."
+      },
+      {
+        "icon": "upload",
+        "title": "No YouTube",
+        "body": "Ao publicar seu vídeo, envie o .srt na parte Legendas do YouTube Studio."
+      },
+      {
+        "icon": "message-circle",
+        "title": "WhatsApp, Instagram e TikTok",
+        "body": "Eles ignoram o arquivo separado. Grave na imagem com o HandBrake, que é grátis: aba Subtitles, importe o .srt e marque Burn In."
+      }
+    ],
+    "limit_title": "O que o DoClip ainda não faz",
+    "limit_body": "Os players dele não mostram a legenda na tela, e ele não grava a legenda dentro do vídeo.",
+    "button": "Ir para Baixar"
+  }
+}

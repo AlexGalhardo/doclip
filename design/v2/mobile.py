@@ -77,7 +77,7 @@ def _auth_footer() -> list[Node]:
     return [
         *B(16, H - 112, "Português", "languages", "quiet", 48, 14, 140),
         *B(W - 156, H - 112, theme_label, theme_icon, "quiet", 48, 14, 140),
-        M(16, H - 44, "DoClip 0.16.0", 13, "muted", 0, W - 32, "center"),
+        M(16, H - 44, "DoClip 0.17.2", 13, "muted", 0, W - 32, "center"),
         R(W / 2 - 60, H - 9, 120, 4, "muted", 2),
     ]
 
@@ -121,7 +121,7 @@ def _mini_video_window() -> list[Node]:
     mx, my = W - 12 - mw, H - 88 - 12 - mh
     out = [
         R(mx, my, mw, mh, "#000000", 8, ON_VIDEO, 2, name="mini-video"),
-        R(mx + 2, my + 2, mw - 4, mh - 4, "#000000", 6, img="sintel_big.jpg"),
+        R(mx + 2, my + 2, mw - 4, mh - 4, "#000000", 6, img="neon_big.jpg"),
         # Expand (top-left), Close (top-right), Pause (center) in dark circles.
         R(mx + 6, my + 6, 36, 36, "#00000096", 18),
         I(mx + 15, my + 15, "maximize", 18, "#ffffff"),
@@ -157,7 +157,7 @@ def actions() -> list[Node]:
     out = library()
     top = 318
     out += [R(0, 0, W, H, "scrim", 0), {**R(0, top, W, H - top, "card", 0), "props": {"fills": [C["card"]], "cornerRadius": [16, 16, 0, 0]}}, R(W / 2 - 20, top + 10, 40, 4, "dim", 2)]
-    out += row(16, top + 30, W - 32, CLIPS[1], "animation · 12,2 MB · 1080p", None) + [hr(16, top + 108, W - 32)]
+    out += row(16, top + 30, W - 32, CLIPS[1], "cinematic · 12,2 MB · 1080p", None) + [hr(16, top + 108, W - 32)]
     y = top + 116
     items = [("Assistir", "play"), ("Editar", "scissors"), ("Dividir em 60 segundos", "timer"), ("Renomear ou mover", "pencil"), ("Mudar categoria", "tag"),
              ("Copiar link de origem", "copy"), ("Apagar", "trash-2")]
@@ -168,7 +168,7 @@ def actions() -> list[Node]:
             y += 8
         out += [I(24, y + 13, icon, 24, "danger" if bad else "muted"), M(66, y + 25, label, 16, "danger" if bad else "text", 1 if bad else 0)]
         if label == "Mudar categoria":
-            out += [R(W - 116, y + 20, 10, 10, "#2dd4a7", 5), M(16, y + 25, "Animation", 14, "muted", 0, W - 32, "right")]
+            out += [R(W - 116, y + 20, 10, 10, "#2dd4a7", 5), M(16, y + 25, "Cinematic", 14, "muted", 0, W - 32, "right")]
         y += 52
     return out + [R(W / 2 - 60, H - 9, 120, 4, "muted", 2)]
 
@@ -176,13 +176,13 @@ def actions() -> list[Node]:
 def download() -> list[Node]:
     """One Download tab (`download.slint`): URL, recognised site, form card, format chips, CTA and recents."""
     out = base("Baixar", "Baixar", "YouTube, X, Reddit, Instagram e TikTok")
-    out += field(16, 104, W - 32, None, "youtube.com/watch?v=aqz-KE-bpKQ", "link", 52, 15, focus=True)
+    out += field(16, 104, W - 32, None, "youtube.com/watch?v=demo-video", "link", 52, 15, focus=True)
     out += [I(16, 168, "circle-check", 18, "ok"), M(42, 177, "YouTube", 14, "ok", 1)]
     out += [panel(16, 198, W - 32, 206)]
-    out += field(32, 214, W - 64, "Nome", "big_buck_bunny", h=46, size=15, hint="Letras minúsculas, números e _")
+    out += field(32, 214, W - 64, "Nome", "astronaut_bloom", h=46, size=15, hint="Letras minúsculas, números e _")
     half = (W - 64 - 12) / 2
-    out += field(32, 314, half, "Playlist", "animation", h=46, size=15, select=True)
-    out += field(32 + half + 12, 314, half, "Categoria", "Animation", h=46, size=15, select=True)
+    out += field(32, 314, half, "Playlist", "cinematic", h=46, size=15, select=True)
+    out += field(32 + half + 12, 314, half, "Categoria", "Cinematic", h=46, size=15, select=True)
     chip_w = (W - 40) / 2
     out += [
         R(16, 418, chip_w, 44, "soft", 22, "acc", name="chip"),
@@ -206,7 +206,7 @@ def progress() -> list[Node]:
     out += field(16, 104, W - 32, None, "Cole outro link depois deste", "link", 52, 15, placeholder=True)
     out += [
         panel(16, 170, W - 32, 134),
-        T(32, 184, "big_buck_bunny", 16, "text", 1, W - 64),
+        T(32, 184, "astronaut_bloom", 16, "text", 1, W - 64),
         M(32, 218, "Baixando o vídeo", 14, "muted"),
         M(32, 218, "62%", 16, "acc", 1, W - 64, "right"),
         R(32, 238, W - 64, 8, "bg", 4),
@@ -226,13 +226,13 @@ def progress() -> list[Node]:
 
 def edit() -> list[Node]:
     """Edit without framing buttons (`edit.slint`): poster stage with play/fullscreen, handles, times, name, playlist."""
-    out = base("Editar", "Editar", "caminandes_llamigos · 02:30", None)
+    out = base("Editar", "Editar", "snow_fox_leap · 02:30", None)
     bw = button(0, 0, "Trocar", None, h=48, size=15)[1]
     out += B(W - 16 - bw, 44, "Trocar", None, h=48, size=15)
     # 16:9 stage with 16dp side margin, play circle in center, fullscreen bottom-right.
     sx, sy, sw, sh = 16, 108, W - 32, round((W - 32) * 9 / 16)
     out += [
-        R(sx, sy, sw, sh, "#000000", 6, img="llama_big.jpg", name="edit-stage"),
+        R(sx, sy, sw, sh, "#000000", 6, img="fox.jpg", name="edit-stage"),
         R(sx + (sw - 56) / 2, sy + (sh - 56) / 2, 56, 56, "#000000aa", 28),
         I(sx + (sw - 22) / 2 + 2, sy + (sh - 22) / 2, "play", 22, "#ffffff", solid=True),
         I(sx + sw - 36, sy + sh - 36, "maximize", 22, "#ffffff"),
@@ -240,21 +240,21 @@ def edit() -> list[Node]:
     out += [M(16, sy + sh + 26, "Arraste as alças", 16, "text", 1), M(16, sy + sh + 26, "24 segundos", 16, "acc", 1, W - 32, "right")]
     x, w, y, h = 24, W - 48, sy + sh + 48, 64
     for i in range(7):
-        out.append(R(x + i * w / 7, y, w / 7 - 2, h, "raised", 3, img=["llama.jpg", "penguin.jpg"][i % 2]))
+        out.append(R(x + i * w / 7, y, w / 7 - 2, h, "raised", 3, img="fox.jpg"))
     a, b = x + w * 0.24, x + w * 0.58
     out += [R(x, y, a - x, h, "#000000b3", 3), R(b, y, x + w - b, h, "#000000b3", 3), R(a, y - 3, b - a, h + 6, None, 6, "acc", 3), R(a - 11, y - 3, 18, h + 6, "acc", 5),
             R(b - 7, y - 3, 18, h + 6, "acc", 5), R(a - 3, y + 20, 2, 24, "onacc", 1), R(b + 1, y + 20, 2, 24, "onacc", 1)]
     fy = y + h + 18
     half = (W - 44) / 2
     out += field(16, fy, half, "Início", "00:36", h=48, size=16) + field(28 + half, fy, half, "Fim", "01:00", h=48, size=16)
-    out += field(16, fy + 86, W - 32, "Nome", "llama_chase_reel", h=48, size=16)
-    out += field(16, fy + 172, W - 32, "Playlist", "shorts", h=48, size=16, select=True)
+    out += field(16, fy + 86, W - 32, "Nome", "snow_fox_jump", h=48, size=16)
+    out += field(16, fy + 172, W - 32, "Playlist", "travel", h=48, size=16, select=True)
     return out + B(16, fy + 262, "Salvar clipe de 24 s", "check", "primary", 56, 17, W - 32)
 
 
 def split() -> list[Node]:
     """60 seconds (`split.slint`): vertical list of checked part rows and pinned footer."""
-    out = base("60 s", "60 segundos", "sintel_open_movie · 14:48", None)
+    out = base("60 s", "60 segundos", "neon_night_walk · 14:48", None)
     bw = button(0, 0, "Trocar", None, h=48, size=15)[1]
     out += B(W - 16 - bw, 44, "Trocar", None, h=48, size=15)
     out += [M(16, 128, "14 de 15 marcadas", 16, "text", 1), *iconbtn(W - 154, 104, "play", 48, "muted"),
@@ -270,7 +270,7 @@ def split() -> list[Node]:
         y += 62
     out += [R(0, 672, W, 155, "bg", 0), hr(0, 672, W)]
     half = (W - 44) / 2
-    out += field(16, 682, half, "Nome base", "sintel_parte", h=44, size=15) + field(28 + half, 682, half, "Playlist", "shorts", h=44, size=15, select=True)
+    out += field(16, 682, half, "Nome base", "neon_night_walk_parte", h=44, size=15) + field(28 + half, 682, half, "Playlist", "fashion", h=44, size=15, select=True)
     return out + B(16, 760, "Criar 14 clipes", "timer", "primary", 56, 17, W - 32)
 
 
@@ -317,7 +317,7 @@ def settings() -> list[Node]:
 
     y = card(y + rh * 3 + 12, "Conta e segurança", 6)
     out_w = button(0, 0, "Sair", "log-out", h=38, size=14)[1]
-    item(y, "demo", "DoClip 0.16.0", B(W - 32 - out_w, y + 9, "Sair", "log-out", h=38, size=14))
+    item(y, "demo", "DoClip 0.17.2", B(W - 32 - out_w, y + 9, "Sair", "log-out", h=38, size=14))
     item(y + rh, "Trocar senha", None, go(y + rh))
     item(y + rh * 2, "Códigos de recuperação", "5 disponíveis", go(y + rh * 2))
     item(y + rh * 3, "Verificação em duas etapas", "Pede um código ao entrar", switch(W - 82, y + rh * 3 + 14, False))
@@ -327,7 +327,7 @@ def settings() -> list[Node]:
     y = card(y + rh * 6 + 12, "Programa", 2)
     item(y, "Atualizar baixador", "Resolve links que pararam de abrir", go(y))
     item(y + rh, "Atualizações automáticas", "Verifica novas versões ao abrir", switch(W - 82, y + rh + 14, True))
-    return out + [M(16, H - 30, "DoClip 0.16.0", 13, "dim", 0, W - 32, "center")]
+    return out + [M(16, H - 30, "DoClip 0.17.2", 13, "dim", 0, W - 32, "center")]
 
 
 def watch() -> list[Node]:
@@ -345,10 +345,10 @@ def watch() -> list[Node]:
     vid_y = stage_y + (stage_h - vid_h) / 2
     out += [
         R(0, stage_y, W, stage_h, "#000000", 0),
-        R(0, vid_y, W, vid_h, "#000000", 0, img="sintel_big.jpg", name="player-stage"),
+        R(0, vid_y, W, vid_h, "#000000", 0, img="neon_big.jpg", name="player-stage"),
     ]
     # Title below stage.
-    out.append(T(16, stage_y + stage_h + 14, "sintel_open_movie", 18, fg, 2, W - 32))
+    out.append(T(16, stage_y + stage_h + 14, "neon_night_walk", 18, fg, 2, W - 32))
     # Timeline row (SeekBar + clock).
     tcy = stage_y + stage_h + 64
     clock_str = "04:12 / 14:48"
@@ -369,6 +369,7 @@ def watch() -> list[Node]:
         R(102, bcy - 2, 134 * 0.8, 4, acc, 2),
         R(102 + 134 * 0.8 - 6, bcy - 6, 12, 12, acc, 6),
         M(248, bcy, "80", 12, muted),
+        I(276, bcy - 11, "repeat", 22, fg),
         M(286, bcy, "1x", 14, fg, 2, 56, "center"),
         I(W - 42, bcy - 11, "maximize", 22, fg),
         R(W / 2 - 60, H - 9, 120, 4, muted, 2),

@@ -577,6 +577,8 @@ def player(
     out.append(
         M(x + w - 18 - k - 18 - tw("1x", size, True), cy, "1x", size, "#ffffff", 1)
     )
+    # Repeat: starts the same video or audio again when it ends.
+    out.append(I(x + w - 18 - 2 * k - 36 - tw("1x", size, True), cy - k / 2, "repeat", k, "#ffffff"))
     return out
 
 
