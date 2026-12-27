@@ -270,7 +270,7 @@ fn desktop_subfolders_depth_two_history_and_mcp_server() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 25, "expected all 25 MCP tools");
+    assert_eq!(tools.len(), 29, "expected all 29 MCP tools");
 
     let res_list = app::services::mcp::handle_jsonrpc_request(
         &backend,

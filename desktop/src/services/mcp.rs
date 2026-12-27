@@ -11,8 +11,10 @@ use crate::domain::{
     AccentColor, CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, TrimRange,
     format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct,
 };
+use crate::media::{self, Collection, CollectionItems};
 use crate::services::backend::DesktopBackend;
 use crate::services::display::detect_primary_monitor;
+use crate::services::playlist_jobs::{self, JobRequest, THROTTLE_PAUSE};
 use crate::store::VaultDeleteMode;
 
 pub const DEFAULT_MCP_HTTP_PORT: u16 = 7337;
@@ -58,7 +60,7 @@ pub const MCP_RESOURCES: &[McpResourceSpec] = &[
     },
 ];
 
-/// Returns the canonical list of all autonomous DoClip MCP tools (25 tools).
+/// Returns the canonical list of all autonomous DoClip MCP tools (29 tools).
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn tool_specs() -> Vec<McpToolSpec> {
@@ -259,6 +261,53 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                     "category_id": { "type": "integer", "description": "Optional Category ID" }
                 },
                 "required": ["platform", "url", "custom_name", "vault_id"]
+            }),
+        },
+        McpToolSpec {
+            name: "list_playlist",
+            description: "Look at a YouTube playlist, the /playlists page of a channel, or a channel before downloading: title, owner, kind ('playlist' holds videos, 'playlists' holds playlists), the real count and up to 200 items. Downloads nothing.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "YouTube playlist or channel URL" }
+                },
+                "required": ["url"]
+            }),
+        },
+        McpToolSpec {
+            name: "download_playlist",
+            description: "Download every video of a YouTube playlist, or every playlist of a channel, into exports/<channel>/<playlist>/, in parallel and already compressed. Returns a job id at once and keeps working: then call get_download_job with wait_secs 45 again and again until state is 'finished' (or 'cancelled' or 'failed'), and report the failures to the user. Repeating the same request downloads only what is missing. One job at a time.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "YouTube playlist, channel /playlists page or channel URL" },
+                    "format": { "type": "string", "enum": ["mp3", "mp4"], "default": "mp3" },
+                    "parent_name": { "type": "string", "description": "Folder that holds the playlists (default: the channel name)" },
+                    "category_id": { "type": "integer", "description": "Category of every clip (default: one named after the parent folder, when the library has room)" },
+                    "parallel": { "type": "integer", "description": "Downloads at once, from 1 to the number of cores (default: all cores for mp3, a quarter for mp4)" }
+                },
+                "required": ["url"]
+            }),
+        },
+        McpToolSpec {
+            name: "get_download_job",
+            description: "Progress of a download_playlist job: state (listing, running, cancelling, finished, cancelled, failed), playlists and videos (total, done, skipped, copied, failed, unavailable), current names, each failure with title, URL and reason (first 50), bytes and seconds elapsed. With wait_secs it answers as soon as the job ends, or after that many seconds. While state is not finished, cancelled or failed, call it again.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "integer", "description": "Job ID (default: the latest job)" },
+                    "wait_secs": { "type": "integer", "minimum": 0, "maximum": 50, "default": 0 }
+                }
+            }),
+        },
+        McpToolSpec {
+            name: "cancel_download_job",
+            description: "Stop a download_playlist job from taking new videos. The downloads in progress finish first; what is missing comes with the same request later.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "integer", "description": "Job ID (default: the latest job)" }
+                }
             }),
         },
         McpToolSpec {
@@ -715,6 +764,56 @@ fn crop_from_args(
     }
 }
 
+/// Longest wait of `get_download_job`: clients give up on calls of about a minute.
+const MAX_WAIT_SECS: u32 = 50;
+/// Items `list_playlist` shows; the reply says how many there are.
+const MAX_LISTED_ITEMS: usize = 200;
+
+fn opt_job_id(args: &Value) -> Result<Option<u64>, String> {
+    opt_arg(args, "job_id", "a positive integer", |value| {
+        integer(value).and_then(|number| u64::try_from(number).ok())
+    })
+}
+
+fn listing_payload(listing: &Collection) -> Value {
+    let (kind, count, items): (_, _, Vec<Value>) = match &listing.items {
+        CollectionItems::Videos(videos) => (
+            "playlist",
+            videos.len(),
+            videos
+                .iter()
+                .take(MAX_LISTED_ITEMS)
+                .map(|video| {
+                    json!({
+                        "id": video.id,
+                        "url": video.url,
+                        "title": video.title,
+                        "duration_secs": video.duration_secs,
+                        "live": video.is_live,
+                    })
+                })
+                .collect(),
+        ),
+        CollectionItems::Playlists(playlists) => (
+            "playlists",
+            playlists.len(),
+            playlists
+                .iter()
+                .take(MAX_LISTED_ITEMS)
+                .map(|playlist| json!({ "title": playlist.title, "url": playlist.url }))
+                .collect(),
+        ),
+    };
+    json!({
+        "title": listing.title,
+        "owner": listing.owner,
+        "kind": kind,
+        "count": count,
+        "unavailable": listing.unavailable,
+        "items": items,
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Value, String> {
     if !args.is_object() && !args.is_null() {
@@ -938,6 +1037,35 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             )?;
             Ok(json!({ "asset": asset }))
         }
+        "list_playlist" => {
+            let url = req_str(args, "url")?;
+            let listing = media::list_collection(&backend.discover_tools(), url)?;
+            Ok(listing_payload(&listing))
+        }
+        "download_playlist" => {
+            let format: DownloadFormat = opt_str(args, "format")?.unwrap_or("mp3").parse()?;
+            let request = JobRequest {
+                url: req_str(args, "url")?.to_string(),
+                format,
+                parent_name: opt_str(args, "parent_name")?.map(str::to_string),
+                category_id: opt_i64(args, "category_id")?,
+                parallel: opt_u32(args, "parallel")?
+                    .map(|n| usize::try_from(n).unwrap_or(usize::MAX)),
+                throttle_pause: THROTTLE_PAUSE,
+            };
+            Ok(json!(playlist_jobs::start(backend, request)?))
+        }
+        "get_download_job" => {
+            let wait = opt_u32(args, "wait_secs")?.unwrap_or(0).min(MAX_WAIT_SECS);
+            let status = backend
+                .playlist_jobs()
+                .status(opt_job_id(args)?, Duration::from_secs(u64::from(wait)))?;
+            Ok(json!(status))
+        }
+        "cancel_download_job" => {
+            let status = backend.playlist_jobs().cancel(opt_job_id(args)?)?;
+            Ok(json!({ "job_id": status.job_id, "state": status.state }))
+        }
         "extract_audio_mp3" => {
             let asset_id = req_i64(args, "asset_id")?;
             let audio = backend.extract_asset_audio_mp3(asset_id)?;
@@ -1097,6 +1225,8 @@ pub fn run_stdio_server(backend: DesktopBackend) {
             let _ = stdout.flush();
         }
     }
+    // The assistant is gone. A download cut in half would stay behind as a broken file.
+    backend.playlist_jobs().cancel_and_wait();
 }
 
 /// Local HTTP JSON-RPC 2.0 MCP server (`http://127.0.0.1:<port>/mcp`) controllable from the Desktop UI.

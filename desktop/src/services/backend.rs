@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,6 +16,7 @@ use crate::media::{
     self, DownloadRequest, EditRequest, MediaProbe, MediaTools, ProcessedMedia, RemoteProbe,
     Split60Request,
 };
+use crate::services::playlist_jobs::PlaylistJobs;
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::telemetry;
 
@@ -32,6 +34,7 @@ pub struct DesktopBackend {
     db_path: PathBuf,
     default_vault_root: PathBuf,
     thumb_dir: PathBuf,
+    playlist_jobs: PlaylistJobs,
 }
 
 impl DesktopBackend {
@@ -90,7 +93,14 @@ impl DesktopBackend {
             db_path,
             default_vault_root,
             thumb_dir,
+            playlist_jobs: PlaylistJobs::default(),
         })
+    }
+
+    /// The downloads of playlists and channels of this process.
+    #[must_use]
+    pub fn playlist_jobs(&self) -> &PlaylistJobs {
+        &self.playlist_jobs
     }
 
     #[must_use]
@@ -150,7 +160,7 @@ impl DesktopBackend {
     }
 
     /// Registers a finished file in the library, or removes it when that fails.
-    fn save_output(
+    pub(crate) fn save_output(
         &self,
         output: &ProcessedMedia,
         vault_id: i64,
@@ -486,6 +496,53 @@ impl DesktopBackend {
                 store::create_vault_in_parent(name, parent_vault_id, description, &root).await
             }))
             .map_err(|err| err.to_string())
+    }
+
+    /// A folder of a batch download, which does not get a category of its own.
+    pub(crate) fn create_vault_without_category(
+        &self,
+        name: &str,
+        parent_vault_id: Option<i64>,
+        description: &str,
+    ) -> Result<VaultFolder, String> {
+        let root = self.default_vault_root.clone();
+        watch_db(self.rt.block_on(self.app.scope(async || {
+            store::create_vault_without_category(name, parent_vault_id, description, &root).await
+        })))
+    }
+
+    /// `None` when the library has no room for another category.
+    pub(crate) fn ensure_category_for_vault(
+        &self,
+        vault_name: &str,
+    ) -> Result<Option<Category>, String> {
+        watch_db(
+            self.rt.block_on(
+                self.app
+                    .scope(async || store::ensure_category_for_vault(vault_name).await),
+            ),
+        )
+    }
+
+    pub(crate) fn first_free_asset_name(
+        &self,
+        stem: &str,
+        dir: &Path,
+        ext: &str,
+        reserved: &HashSet<String>,
+    ) -> Result<String, String> {
+        self.rt
+            .block_on(self.app.scope(async || {
+                store::first_free_asset_name_excluding(stem, dir, ext, reserved).await
+            }))
+            .map_err(|err| err.to_string())
+    }
+
+    pub(crate) fn find_asset(&self, asset_id: i64) -> Result<MediaAsset, String> {
+        self.rt
+            .block_on(self.app.scope(async || store::find_asset(asset_id).await))
+            .map_err(|err| err.to_string())?
+            .ok_or_else(|| "Falha ao recarregar asset salvo.".into())
     }
 
     pub fn list_history(
