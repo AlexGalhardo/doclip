@@ -47,11 +47,15 @@ async fn login_props(application: &Application) -> Value {
 }
 
 fn live_code(secret: &str) -> String {
+    code_in(secret, 0)
+}
+
+fn code_in(secret: &str, seconds: u64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock after 1970")
         .as_secs();
-    auth::totp_code_at(secret, now).expect("totp code")
+    auth::totp_code_at(secret, now + seconds).expect("totp code")
 }
 
 fn percent_decode(raw: &str) -> String {
@@ -315,7 +319,7 @@ async fn two_factor_needs_the_password_and_an_enabled_secret_is_never_replaced()
         .await;
     assert!(overwrite.is_err(), "desktop and Android share this guard");
     let original_still_works = application
-        .scope(async || store::verify_user_totp_or_backup("alex", &live_code(&secret)).await)
+        .scope(async || store::verify_user_totp_or_backup("alex", &code_in(&secret, 30)).await)
         .await
         .expect("verify");
     assert!(original_still_works);

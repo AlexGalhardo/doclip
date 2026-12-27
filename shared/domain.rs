@@ -891,6 +891,13 @@ pub struct UserAccount {
 pub struct AuthSession {
     pub username: String,
     pub is_admin: bool,
+    /// The account's session counter at sign-in. A password change raises it, which ends the
+    /// sessions that carry an older one.
+    #[serde(default)]
+    pub session_version: i64,
+    /// Signed in with the public password of the built-in account.
+    #[serde(default)]
+    pub default_password: bool,
 }
 
 impl AuthSession {
@@ -899,6 +906,8 @@ impl AuthSession {
         Self {
             username: "alex".into(),
             is_admin: true,
+            session_version: 0,
+            default_password: false,
         }
     }
 }
