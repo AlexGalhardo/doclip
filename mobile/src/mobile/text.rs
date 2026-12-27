@@ -165,7 +165,6 @@ ui_texts! {
     update_downloader_hint: "mobile.update_downloader_hint",
     auto_upgrade: "mobile.auto_upgrade",
     auto_upgrade_hint: "mobile.auto_upgrade_hint",
-    stills_credit: "mobile.stills_credit",
     // Sign in
     sign_in_title: "mobile.sign_in_title",
     sign_in_note: "mobile.sign_in_note",

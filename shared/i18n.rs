@@ -1959,15 +1959,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "mobile.update_downloader_hint") => "Fixes links that stopped opening",
         (Lang::Pt, "mobile.update_downloader_hint") => "Resolve links que pararam de abrir",
         (Lang::Es, "mobile.update_downloader_hint") => "Arregla enlaces que dejaron de abrirse",
-        (Lang::En, "mobile.stills_credit") => {
-            "Stills on the sign-in screen: Blender Foundation, CC BY"
-        }
-        (Lang::Pt, "mobile.stills_credit") => {
-            "Imagens da tela de entrada: Blender Foundation, CC BY"
-        }
-        (Lang::Es, "mobile.stills_credit") => {
-            "Imágenes de la pantalla de entrada: Blender Foundation, CC BY"
-        }
         (Lang::En, "mobile.password_or_code") => "Password or 6-digit code",
         (Lang::Pt, "mobile.password_or_code") => "Senha ou código de 6 dígitos",
         (Lang::Es, "mobile.password_or_code") => "Contraseña o código de 6 dígitos",
