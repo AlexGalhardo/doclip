@@ -90,6 +90,7 @@ public final class DoClipActivity extends NativeActivity {
     private native void onSafeInsetsChanged(int topDp, int bottomDp);
     private native void onFontScaleChanged(int percent);
     private native void onPlayerVolumeChanged(int volumePct);
+    private native void onPlayerRepeatChanged(boolean repeat);
     private native void onPlayerState(
             int mode, String title, boolean playing, int positionMs, int durationMs);
     private native void onThumbnail(String kind, String videoPath, int index, String imagePath);
@@ -302,7 +303,10 @@ public final class DoClipActivity extends NativeActivity {
         });
     }
 
-    /** Commands from the Slint audio bar and shell: toggle, seek, expand, stop, suppress, hide, restore. */
+    /**
+     * Commands from the Slint audio bar and shell: toggle, toggle-repeat, seek, expand, stop,
+     * suppress, hide, restore.
+     */
     public void playerCommand(String command, String value) {
         runOnUiThread(() -> {
             if (playerSession == null) return;
@@ -310,6 +314,9 @@ public final class DoClipActivity extends NativeActivity {
                 switch (command) {
                     case "toggle":
                         playerSession.toggle();
+                        break;
+                    case "toggle-repeat":
+                        playerSession.toggleRepeat();
                         break;
                     case "seek":
                         playerSession.seekToFraction(Float.parseFloat(value));
@@ -363,6 +370,10 @@ public final class DoClipActivity extends NativeActivity {
 
     void reportPlayerVolume(int volumePct) {
         onPlayerVolumeChanged(volumePct);
+    }
+
+    void reportPlayerRepeat(boolean repeat) {
+        onPlayerRepeatChanged(repeat);
     }
 
     void reportPlayerError(String message, String text, String detail) {

@@ -9,7 +9,9 @@ export component MiniAudioBar inherits Rectangle {
     in property <string> clock;
     in property <bool> playing;
     in property <float> progress;
+    in property <bool> repeating;
     callback toggle();
+    callback toggle-repeat();
     callback seek(float);
     callback expand();
     callback stop();
@@ -26,10 +28,11 @@ export component MiniAudioBar inherits Rectangle {
         border-color: Tokens.line;
         background: Tokens.raised;
     }
+    // Square, so that the title keeps room beside the three buttons.
     Rectangle {
         x: 16px;
         y: 8px;
-        width: 74px;
+        width: 42px;
         height: 42px;
         border-radius: 5px;
         background: Tokens.card;
@@ -56,15 +59,15 @@ export component MiniAudioBar inherits Rectangle {
     Pressable {
         x: 8px;
         y: 0px;
-        width: parent.width - 16px - 2 * Tokens.touch - 8px;
+        width: parent.width - 16px - 3 * Tokens.touch - 8px;
         height: 48px;
         accessible-name: AppState.text.expand + ", " + root.title;
         clicked => { root.expand(); }
     }
     VerticalLayout {
-        x: 102px;
+        x: 68px;
         y: 0px;
-        width: parent.width - self.x - 2 * Tokens.touch - 20px;
+        width: parent.width - self.x - 3 * Tokens.touch - 16px;
         height: 56px;
         alignment: center;
         spacing: 2px;
@@ -80,6 +83,16 @@ export component MiniAudioBar inherits Rectangle {
             font-size: Tokens.text-caption;
             color: Tokens.muted;
         }
+    }
+    IconButton {
+        x: parent.width - 3 * Tokens.touch - 12px;
+        y: 5px;
+        icon: AppGlyphs.repeat();
+        ink: root.repeating ? Tokens.acc : Tokens.muted;
+        accessible-name: AppState.text.repeat;
+        accessible-checkable: true;
+        accessible-checked: root.repeating;
+        clicked => { root.toggle-repeat(); }
     }
     IconButton {
         x: parent.width - 2 * Tokens.touch - 12px;

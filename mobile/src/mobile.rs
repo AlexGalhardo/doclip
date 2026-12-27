@@ -409,7 +409,12 @@ impl MobileBackend {
         self.save_prefs(&prefs)
     }
 
-    /// Saved volume and localized labels handed to the native player dialog.
+    /// Persists the Repeat choice of the players.
+    pub fn save_repeat(&self, repeat: bool) -> Result<(), String> {
+        self.update_prefs(|prefs| prefs.repeat = repeat).map(|_| ())
+    }
+
+    /// Saved volume, Repeat choice and localized labels handed to the native player.
     #[must_use]
     pub fn player_options(&self) -> String {
         let prefs = self.load_prefs().unwrap_or_default();
@@ -421,6 +426,8 @@ impl MobileBackend {
             "onAccent": hex_color(tone.foreground),
             "volume": prefs.volume_pct,
             "defaultVolume": DEFAULT_VOLUME_PCT,
+            "repeat": prefs.repeat,
+            "repeatLabel": tr(lang, "ui.player.repeat"),
             "play": tr(lang, "btn.play"),
             "pause": tr(lang, "btn.pause"),
             "replay": tr(lang, "player.replay"),
@@ -1673,6 +1680,11 @@ impl WiredWindow {
         apply_font_scale(ui, percent);
     }
 
+    /// The same handling that the Repeat button of a native player gets through JNI.
+    pub fn repeat_from_java(&self, ui: &DoClipWindow, repeat: bool) {
+        handle_repeat_changed(&self.state, ui, repeat);
+    }
+
     /// The same handling that the status messages of Java get through JNI.
     pub fn status_from_java(&self, ui: &DoClipWindow, message: &str, is_error: bool) {
         handle_status_message(ui, message, is_error);
@@ -1704,6 +1716,7 @@ pub fn wire(
         .app()
         .set_accent(accent_option(prefs.accent, Lang::from_code(&prefs.lang)));
     window.app().set_auto_upgrade(prefs.auto_upgrade);
+    window.app().set_player_repeat(prefs.repeat);
     let initial_auto_logout = normalize_auto_logout_mins(prefs.auto_logout_mins);
     window
         .app()
@@ -3976,6 +3989,19 @@ pub(crate) fn handle_volume_changed(
     volume_pct: i32,
 ) {
     if let Err(err) = ctrl_rc.borrow().backend.save_volume(volume_pct) {
+        ui.app().set_status_is_error(true);
+        ui.app().set_status_message(err.into());
+    }
+}
+
+/// Called by Android JNI when the Repeat button of a player is pressed.
+pub(crate) fn handle_repeat_changed(
+    ctrl_rc: &Rc<RefCell<UiController>>,
+    ui: &DoClipWindow,
+    repeat: bool,
+) {
+    ui.app().set_player_repeat(repeat);
+    if let Err(err) = ctrl_rc.borrow().backend.save_repeat(repeat) {
         ui.app().set_status_is_error(true);
         ui.app().set_status_message(err.into());
     }

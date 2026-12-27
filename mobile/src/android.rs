@@ -420,6 +420,21 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onPlayerVolum
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onPlayerRepeatChanged(
+    _env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    repeat: u8,
+) {
+    on_window(move |ui| {
+        CONTROLLER.with(|cell| {
+            if let Some(ctrl) = cell.borrow().as_ref() {
+                mobile::handle_repeat_changed(ctrl, &ui, repeat != 0);
+            }
+        });
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onPlayerState(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,

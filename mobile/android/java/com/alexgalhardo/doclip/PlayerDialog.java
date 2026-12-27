@@ -61,6 +61,7 @@ final class PlayerDialog {
     private SeekBar volumeBar;
     private TextView volumeValue;
     private ImageButton fullscreenBtn;
+    private ImageButton repeatBtn;
 
     private boolean fullscreen;
     private boolean fullscreenRequested;
@@ -243,8 +244,12 @@ final class PlayerDialog {
             }
         });
         clock = caption();
+        repeatBtn = iconButton("ic_repeat", labels.optString("repeatLabel", "Repeat"));
+        repeatBtn.setOnClickListener(v -> session.toggleRepeat());
+        showRepeat();
         timelineRow.addView(timeline);
         timelineRow.addView(clock);
+        timelineRow.addView(repeatBtn);
         showClock(0);
 
         LinearLayout buttonRow = row();
@@ -312,6 +317,12 @@ final class PlayerDialog {
         playPauseBtn.setImageResource(drawable(playing ? "ic_pause" : "ic_play"));
         playPauseBtn.setContentDescription(
                 playing ? labels.optString("pause", "Pause") : labels.optString("play", "Play"));
+    }
+
+    void showRepeat() {
+        boolean on = session.isRepeat();
+        repeatBtn.setColorFilter(on ? accent : TEXT);
+        repeatBtn.setSelected(on);
     }
 
     private void showVolume() {
