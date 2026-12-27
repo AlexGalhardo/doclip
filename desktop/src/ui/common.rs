@@ -1,8 +1,7 @@
 use std::borrow::Cow;
 
 use gpui_kit::component::theme::{Theme, ThemeColor, ThemeMode};
-use gpui_kit::component::{StyledExt as _, v_flex};
-use gpui_kit::{App, Hsla, IntoElement, ParentElement as _, Styled, Window, div, px, rgb};
+use gpui_kit::{App, Hsla, Window, px, rgb};
 
 use crate::design::{DARK, LIGHT, Palette, radius};
 use crate::domain::{AccentColor, DisplayProfile, normalize_zoom_pct};
@@ -316,21 +315,6 @@ pub fn parse_hex_color(hex: &str) -> Option<Hsla> {
         return None;
     }
     u32::from_str_radix(trimmed, 16).ok().map(color)
-}
-
-/// Consistent labeled input/control wrapper.
-pub fn labeled_field(label: &str, control: impl IntoElement, muted: Hsla) -> gpui_kit::Div {
-    v_flex()
-        .gap_1()
-        .min_w_0()
-        .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(muted)
-                .child(label.to_string()),
-        )
-        .child(control)
 }
 
 #[cfg(test)]

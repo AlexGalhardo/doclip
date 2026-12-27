@@ -69,10 +69,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "nav.history") => "Histórico",
         (Lang::Es, "nav.history") => "Historial",
 
-        (Lang::En, "nav.mcp") => "MCP",
-        (Lang::Pt, "nav.mcp") => "MCP",
-        (Lang::Es, "nav.mcp") => "MCP",
-
         (Lang::En, "nav.settings") => "Settings",
         (Lang::Pt, "nav.settings") => "Configurações",
         (Lang::Es, "nav.settings") => "Configuración",
@@ -138,16 +134,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Historial completo de creaciones, descargas, ediciones, cortes 60s, extracciones y eliminaciones."
         }
 
-        (Lang::En, "sub.mcp") => {
-            "Built-in Model Context Protocol (MCP) server & documentation for autonomous AI agents."
-        }
-        (Lang::Pt, "sub.mcp") => {
-            "Servidor MCP (Model Context Protocol) integrado e documentação para agentes de I.A autônomos."
-        }
-        (Lang::Es, "sub.mcp") => {
-            "Servidor MCP (Model Context Protocol) integrado y documentación para agentes de IA."
-        }
-
         (Lang::En, "sub.settings") => {
             "Language, session delete guard, auto-update, zoom, fullscreen, default folders and tools."
         }
@@ -207,14 +193,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "btn.create_category") => "Criar Categoria",
         (Lang::Es, "btn.create_category") => "Crear Categoría",
 
-        (Lang::En, "sidebar.collapse") => "Collapse sidebar",
-        (Lang::Pt, "sidebar.collapse") => "Minimizar menu",
-        (Lang::Es, "sidebar.collapse") => "Minimizar menú",
-
-        (Lang::En, "sidebar.expand") => "Expand sidebar",
-        (Lang::Pt, "sidebar.expand") => "Expandir menu",
-        (Lang::Es, "sidebar.expand") => "Expandir menú",
-
         (Lang::En, "vault.col_folders") => "Folders",
         (Lang::Pt, "vault.col_folders") => "Pastas",
         (Lang::Es, "vault.col_folders") => "Carpetas",
@@ -226,16 +204,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "vault.col_preview") => "Preview",
         (Lang::Pt, "vault.col_preview") => "Preview",
         (Lang::Es, "vault.col_preview") => "Vista Previa",
-
-        (Lang::En, "vault.select_preview") => {
-            "Select a video or audio asset to play its preview here."
-        }
-        (Lang::Pt, "vault.select_preview") => {
-            "Selecione um vídeo ou áudio na coluna do meio para reproduzir aqui."
-        }
-        (Lang::Es, "vault.select_preview") => {
-            "Selecciona un video o audio en la columna central para reproducirlo aquí."
-        }
 
         (Lang::En, "cat.modal_title") => "Create Category",
         (Lang::Pt, "cat.modal_title") => "Criar Categoria",
@@ -269,10 +237,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "reddit.pick_cookies") => "Escolher cookies.txt",
         (Lang::Es, "reddit.pick_cookies") => "Elegir cookies.txt",
 
-        (Lang::En, "reddit.clear_cookies") => "Clear",
-        (Lang::Pt, "reddit.clear_cookies") => "Limpar",
-        (Lang::Es, "reddit.clear_cookies") => "Limpiar",
-
         (Lang::En, "vault.parent_folder") => {
             "Parent Folder (optional — max 2 levels: exports/parent/subfolder)"
         }
@@ -290,28 +254,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "vault.search_desc") => "Search by video/asset description or name...",
         (Lang::Pt, "vault.search_desc") => "Pesquisar pela descrição/nome do vídeo ou áudio...",
         (Lang::Es, "vault.search_desc") => "Buscar por descripción/nombre del video o audio...",
-
-        (Lang::En, "dl.vault_label_short") => "Destination Folder",
-        (Lang::Pt, "dl.vault_label_short") => "Pasta de Destino",
-        (Lang::Es, "dl.vault_label_short") => "Carpeta de Destino",
-
-        (Lang::En, "proc.editing") => "Processing video edit in background (FFmpeg)...",
-        (Lang::Pt, "proc.editing") => "Editando vídeo em segundo plano (FFmpeg)...",
-        (Lang::Es, "proc.editing") => "Editando video en segundo plano (FFmpeg)...",
-
-        (Lang::En, "proc.splitting") => {
-            "Splitting video into 60-second Reels in background (FFmpeg)..."
-        }
-        (Lang::Pt, "proc.splitting") => {
-            "Cortando vídeo em blocos de 60 segundos em segundo plano (FFmpeg)..."
-        }
-        (Lang::Es, "proc.splitting") => {
-            "Dividiendo video en bloques de 60 segundos en segundo plano (FFmpeg)..."
-        }
-
-        (Lang::En, "btn.scan") => "Scan",
-        (Lang::Pt, "btn.scan") => "Escanear",
-        (Lang::Es, "btn.scan") => "Escanear",
 
         (Lang::En, "btn.edit") => "Edit",
         (Lang::Pt, "btn.edit") => "Editar",
@@ -352,14 +294,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "history.link_copied") => "Download link copied.",
         (Lang::Pt, "history.link_copied") => "Link do download copiado.",
         (Lang::Es, "history.link_copied") => "Enlace de descarga copiado.",
-
-        (Lang::En, "dl.select_folder") => "Select folder",
-        (Lang::Pt, "dl.select_folder") => "Selecionar pasta",
-        (Lang::Es, "dl.select_folder") => "Seleccionar carpeta",
-
-        (Lang::En, "dl.select_category") => "Select category",
-        (Lang::Pt, "dl.select_category") => "Selecionar categoria",
-        (Lang::Es, "dl.select_category") => "Seleccionar categoría",
 
         (Lang::En, "btn.extract_mp3") => "Save Audio (.mp3)",
         (Lang::Pt, "btn.extract_mp3") => "Salvar Áudio (.mp3)",
@@ -402,27 +336,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "vault.all_categories") => "Todas Categorias",
         (Lang::Es, "vault.all_categories") => "Todas Categorías",
 
-        (Lang::En, "vault.all_formats") => "All",
-        (Lang::Pt, "vault.all_formats") => "Todos",
-        (Lang::Es, "vault.all_formats") => "Todos",
-
-        (Lang::En, "vault.folders_title") => "Vault Folders (exports/)",
-        (Lang::Pt, "vault.folders_title") => "Pastas do Vault (exports/)",
-        (Lang::Es, "vault.folders_title") => "Carpetas Vault (exports/)",
-
         (Lang::En, "vault.created_at") => "Created",
         (Lang::Pt, "vault.created_at") => "Criado em",
         (Lang::Es, "vault.created_at") => "Creado",
-
-        (Lang::En, "vault.empty") => {
-            "No media in this view yet. Download from YouTube, X.com, Reddit, Instagram, TikTok or scan a folder."
-        }
-        (Lang::Pt, "vault.empty") => {
-            "Nenhum asset nesta visualização. Baixe pelas abas YouTube, X.com, Reddit, Instagram, TikTok ou escaneie uma pasta."
-        }
-        (Lang::Es, "vault.empty") => {
-            "Aún no hay archivos aquí. Descarga desde YouTube, X.com, Reddit, Instagram, TikTok o escanea una carpeta."
-        }
 
         // Download
         (Lang::En, "dl.link_label") => "Video Link * (required)",
@@ -443,10 +359,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Obligatorio (4–128 caracteres, sin extensión). Usado como título y nombre de archivo en disco; único en todas las carpetas."
         }
 
-        (Lang::En, "dl.format_label") => "Format",
-        (Lang::Pt, "dl.format_label") => "Formato",
-        (Lang::Es, "dl.format_label") => "Formato",
-
         (Lang::En, "dl.vault_label") => "Destination Folder",
         (Lang::Pt, "dl.vault_label") => "Pasta de Destino",
         (Lang::Es, "dl.vault_label") => "Carpeta de Destino",
@@ -454,10 +366,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "dl.dest_label") => "Full path where the file will be saved:",
         (Lang::Pt, "dl.dest_label") => "Caminho completo onde o arquivo será salvo:",
         (Lang::Es, "dl.dest_label") => "Ruta completa donde se guardará el archivo:",
-
-        (Lang::En, "dl.category_label") => "Category",
-        (Lang::Pt, "dl.category_label") => "Categoria",
-        (Lang::Es, "dl.category_label") => "Categoría",
 
         (Lang::En, "dl.recent") => "Recent downloads",
         (Lang::Pt, "dl.recent") => "Últimos downloads",
@@ -468,79 +376,17 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "cfg.lang_title") => "Idioma (i18n)",
         (Lang::Es, "cfg.lang_title") => "Idioma (i18n)",
 
-        (Lang::En, "cfg.lang_desc") => {
-            "Choose the application language (English default, Portuguese, or Spanish)."
-        }
-        (Lang::Pt, "cfg.lang_desc") => {
-            "Escolha o idioma da interface (Inglês padrão, Português ou Espanhol)."
-        }
-        (Lang::Es, "cfg.lang_desc") => {
-            "Elige el idioma de la interfaz (Inglés predeterminado, Portugués o Español)."
-        }
-
         (Lang::En, "cfg.delete_title") => "Allow deleting items in this session?",
         (Lang::Pt, "cfg.delete_title") => "Deletar itens nessa sessão?",
         (Lang::Es, "cfg.delete_title") => "¿Permitir eliminar elementos en esta sesión?",
-
-        (Lang::En, "cfg.delete_desc") => {
-            "Disabled by default at startup to prevent accidental deletion of videos, audio, or vaults."
-        }
-        (Lang::Pt, "cfg.delete_desc") => {
-            "Desativado por padrão ao iniciar o programa para evitar exclusões acidentais de vídeos, áudios ou pastas."
-        }
-        (Lang::Es, "cfg.delete_desc") => {
-            "Desactivado por defecto al iniciar para evitar eliminaciones accidentales de videos o carpetas."
-        }
-
-        (Lang::En, "cfg.delete_on") => "Enabled · Deletion unlocked",
-        (Lang::Pt, "cfg.delete_on") => "Enabled · Exclusão liberada",
-        (Lang::Es, "cfg.delete_on") => "Activado · Eliminación libre",
-
-        (Lang::En, "cfg.delete_off") => "Disabled · Protected",
-        (Lang::Pt, "cfg.delete_off") => "Disabled · Protegido",
-        (Lang::Es, "cfg.delete_off") => "Desactivado · Protegido",
-
-        (Lang::En, "cfg.delete_btn_off") => "Disable deletion in this session",
-        (Lang::Pt, "cfg.delete_btn_off") => "Desativar exclusão nesta sessão",
-        (Lang::Es, "cfg.delete_btn_off") => "Desactivar eliminación en esta sesión",
-
-        (Lang::En, "cfg.delete_btn_on") => "Enable deletion in this session",
-        (Lang::Pt, "cfg.delete_btn_on") => "Ativar exclusão nesta sessão",
-        (Lang::Es, "cfg.delete_btn_on") => "Activar eliminación en esta sesión",
 
         (Lang::En, "cfg.upgrade_title") => "Application Updates (Auto-upgrade)",
         (Lang::Pt, "cfg.upgrade_title") => "Atualizações do aplicativo (Auto-upgrade)",
         (Lang::Es, "cfg.upgrade_title") => "Actualizaciones de la aplicación (Auto-upgrade)",
 
-        (Lang::En, "cfg.upgrade_check") => "Check for updates",
-        (Lang::Pt, "cfg.upgrade_check") => "Verificar atualizações",
-        (Lang::Es, "cfg.upgrade_check") => "Buscar actualizaciones",
-
         (Lang::En, "cfg.appearance") => "Appearance & Display",
         (Lang::Pt, "cfg.appearance") => "Aparência e tela",
         (Lang::Es, "cfg.appearance") => "Apariencia y pantalla",
-
-        (Lang::En, "cfg.fullscreen_on") => "Exit fullscreen (F11)",
-        (Lang::Pt, "cfg.fullscreen_on") => "Sair da tela cheia (F11)",
-        (Lang::Es, "cfg.fullscreen_on") => "Salir de pantalla completa (F11)",
-
-        (Lang::En, "cfg.fullscreen_off") => "Enter fullscreen (F11)",
-        (Lang::Pt, "cfg.fullscreen_off") => "Entrar em tela cheia (F11)",
-        (Lang::Es, "cfg.fullscreen_off") => "Pantalla completa (F11)",
-
-        (Lang::En, "cfg.fullscreen_shortcut") => {
-            "Shortcut: press F11 anytime to enter or exit fullscreen mode."
-        }
-        (Lang::Pt, "cfg.fullscreen_shortcut") => {
-            "Atalho: pressione F11 a qualquer momento para entrar ou sair do modo tela cheia."
-        }
-        (Lang::Es, "cfg.fullscreen_shortcut") => {
-            "Atajo: presiona F11 en cualquier momento para entrar o salir de pantalla completa."
-        }
-
-        (Lang::En, "cfg.zoom_title") => "Interface Zoom",
-        (Lang::Pt, "cfg.zoom_title") => "Zoom geral da interface",
-        (Lang::Es, "cfg.zoom_title") => "Zoom general de la interfaz",
 
         (Lang::En, "cfg.paths_title") => "Default Folders & Shared SQLite",
         (Lang::Pt, "cfg.paths_title") => "Pastas Padrão e SQLite Compartilhado",
@@ -1097,10 +943,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "edit.saved") => "Salvo: {name}",
         (Lang::Es, "edit.saved") => "Guardado: {name}",
 
-        (Lang::En, "edit.back_to_source") => "Back to the original",
-        (Lang::Pt, "edit.back_to_source") => "Voltar ao original",
-        (Lang::Es, "edit.back_to_source") => "Volver al original",
-
         (Lang::En, "split.parts_title") => "Generated parts",
         (Lang::Pt, "split.parts_title") => "Partes geradas",
         (Lang::Es, "split.parts_title") => "Partes generadas",
@@ -1570,10 +1412,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.lib.new_category") => "Nova categoria",
         (Lang::Es, "ui.lib.new_category") => "Nueva categoría",
 
-        (Lang::En, "ui.lib.manage") => "Manage playlists and categories",
-        (Lang::Pt, "ui.lib.manage") => "Organizar playlists e categorias",
-        (Lang::Es, "ui.lib.manage") => "Organizar listas y categorías",
-
         (Lang::En, "ui.lib.playlist_actions") => "Playlist actions",
         (Lang::Pt, "ui.lib.playlist_actions") => "Ações da playlist",
         (Lang::Es, "ui.lib.playlist_actions") => "Acciones de la lista",
@@ -1597,10 +1435,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.lib.copy_folder_path") => "Copy folder path",
         (Lang::Pt, "ui.lib.copy_folder_path") => "Copiar caminho da pasta",
         (Lang::Es, "ui.lib.copy_folder_path") => "Copiar ruta de la carpeta",
-
-        (Lang::En, "ui.lib.move_or_delete") => "Move clips or delete",
-        (Lang::Pt, "ui.lib.move_or_delete") => "Mover clipes ou apagar",
-        (Lang::Es, "ui.lib.move_or_delete") => "Mover clips o eliminar",
 
         (Lang::En, "ui.lib.delete_playlist") => "Delete playlist",
         (Lang::Pt, "ui.lib.delete_playlist") => "Apagar playlist",
@@ -1994,10 +1828,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "De 4 a 128 caracteres. El archivo del ordenador recibe el mismo nombre."
         }
 
-        (Lang::En, "ui.form.name_optional") => "Name (optional)",
-        (Lang::Pt, "ui.form.name_optional") => "Nome (opcional)",
-        (Lang::Es, "ui.form.name_optional") => "Nombre (opcional)",
-
         (Lang::En, "ui.form.category") => "Category",
         (Lang::Pt, "ui.form.category") => "Categoria",
         (Lang::Es, "ui.form.category") => "Categoría",
@@ -2005,14 +1835,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.form.no_category") => "No category",
         (Lang::Pt, "ui.form.no_category") => "Sem categoria",
         (Lang::Es, "ui.form.no_category") => "Sin categoría",
-
-        (Lang::En, "ui.cookies.on") => "Cookies: in use",
-        (Lang::Pt, "ui.cookies.on") => "Cookies: em uso",
-        (Lang::Es, "ui.cookies.on") => "Cookies: en uso",
-
-        (Lang::En, "ui.cookies.auto") => "Cookies: automatic",
-        (Lang::Pt, "ui.cookies.auto") => "Cookies: automático",
-        (Lang::Es, "ui.cookies.auto") => "Cookies: automático",
 
         (Lang::En, "ui.cookies.help") => {
             "Reddit refuses some videos to visitors. Choose the browser where you are signed in to reddit.com, or give the file of its cookies, exported with the extension “Get cookies.txt LOCALLY”. They are only used for Reddit links."
@@ -2024,17 +1846,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Reddit niega algunos videos a los visitantes. Elige el navegador donde entraste en reddit.com, o indica el archivo de cookies, exportado con la extensión “Get cookies.txt LOCALLY”. Solo se usan en enlaces de Reddit."
         }
 
-        (Lang::En, "ui.cookies.browser") => "Browser",
-        (Lang::Pt, "ui.cookies.browser") => "Navegador",
-        (Lang::Es, "ui.cookies.browser") => "Navegador",
-
         (Lang::En, "ui.cookies.none") => "None",
         (Lang::Pt, "ui.cookies.none") => "Nenhum",
         (Lang::Es, "ui.cookies.none") => "Ninguno",
-
-        (Lang::En, "ui.cookies.file") => "Cookies file",
-        (Lang::Pt, "ui.cookies.file") => "Arquivo de cookies",
-        (Lang::Es, "ui.cookies.file") => "Archivo de cookies",
 
         (Lang::En, "ui.picker.recent") => "Recent",
         (Lang::Pt, "ui.picker.recent") => "Recentes",
@@ -2067,14 +1881,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.edit.framing") => "Framing",
         (Lang::Pt, "ui.edit.framing") => "Enquadramento",
         (Lang::Es, "ui.edit.framing") => "Encuadre",
-
-        (Lang::En, "ui.edit.original") => "Original",
-        (Lang::Pt, "ui.edit.original") => "Original",
-        (Lang::Es, "ui.edit.original") => "Original",
-
-        (Lang::En, "ui.edit.free") => "Free",
-        (Lang::Pt, "ui.edit.free") => "Livre",
-        (Lang::Es, "ui.edit.free") => "Libre",
 
         (Lang::En, "ui.edit.start") => "Start",
         (Lang::Pt, "ui.edit.start") => "Início",
@@ -2124,22 +1930,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.edit.saved") => "Salvo: {name}",
         (Lang::Es, "ui.edit.saved") => "Guardado: {name}",
 
-        (Lang::En, "ui.edit.nothing_changed") => "Choose where to cut or a format first.",
-        (Lang::Pt, "ui.edit.nothing_changed") => "Escolha antes onde cortar ou um formato.",
-        (Lang::Es, "ui.edit.nothing_changed") => "Elige antes dónde cortar o un formato.",
-
-        (Lang::En, "ui.edit.trim_start") => "Cut start",
-        (Lang::Pt, "ui.edit.trim_start") => "Início do corte",
-        (Lang::Es, "ui.edit.trim_start") => "Inicio del corte",
-
-        (Lang::En, "ui.edit.trim_end") => "Cut end",
-        (Lang::Pt, "ui.edit.trim_end") => "Fim do corte",
-        (Lang::Es, "ui.edit.trim_end") => "Fin del corte",
-
-        (Lang::En, "ui.edit.drag_to_move") => "drag to move",
-        (Lang::Pt, "ui.edit.drag_to_move") => "arraste para mover",
-        (Lang::Es, "ui.edit.drag_to_move") => "arrastra para mover",
-
         (Lang::En, "ui.split.marked") => "{n} of {total} selected",
         (Lang::Pt, "ui.split.marked") => "{n} de {total} marcadas",
         (Lang::Es, "ui.split.marked") => "{n} de {total} marcadas",
@@ -2168,10 +1958,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.split.new_list") => "Clipes recém-criados",
         (Lang::Es, "ui.split.new_list") => "Clips recién creados",
 
-        (Lang::En, "ui.split.preview") => "Watch part {n}",
-        (Lang::Pt, "ui.split.preview") => "Ver a parte {n}",
-        (Lang::Es, "ui.split.preview") => "Ver la parte {n}",
-
         (Lang::En, "ui.split.last_short") => "The last part has {n} seconds",
         (Lang::Pt, "ui.split.last_short") => "A última parte tem {n} segundos",
         (Lang::Es, "ui.split.last_short") => "La última parte tiene {n} segundos",
@@ -2179,10 +1965,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.split.splitting") => "Splitting…",
         (Lang::Pt, "ui.split.splitting") => "Cortando…",
         (Lang::Es, "ui.split.splitting") => "Dividiendo…",
-
-        (Lang::En, "ui.split.too_long") => "This video is longer than 2 hours.",
-        (Lang::Pt, "ui.split.too_long") => "Este vídeo tem mais de 2 horas.",
-        (Lang::Es, "ui.split.too_long") => "Este video dura más de 2 horas.",
 
         (Lang::En, "ui.split.parts_title") => "Choose the parts",
         (Lang::Pt, "ui.split.parts_title") => "Escolha as partes",
@@ -2216,10 +1998,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.split.pick_hint") => "Escolha um vídeo com mais de 1 minuto (até 2 horas).",
         (Lang::Es, "ui.split.pick_hint") => "Elige un video de más de 1 minuto (hasta 2 horas).",
 
-        (Lang::En, "ui.split.failed") => "{n} part(s) could not be saved.",
-        (Lang::Pt, "ui.split.failed") => "{n} parte(s) não puderam ser salvas.",
-        (Lang::Es, "ui.split.failed") => "{n} parte(s) no se pudieron guardar.",
-
         (Lang::En, "ui.history.all") => "All",
         (Lang::Pt, "ui.history.all") => "Tudo",
         (Lang::Es, "ui.history.all") => "Todo",
@@ -2247,10 +2025,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.history.organisation") => "Organisation",
         (Lang::Pt, "ui.history.organisation") => "Organização",
         (Lang::Es, "ui.history.organisation") => "Organización",
-
-        (Lang::En, "ui.history.search") => "Search",
-        (Lang::Pt, "ui.history.search") => "Buscar",
-        (Lang::Es, "ui.history.search") => "Buscar",
 
         (Lang::En, "ui.history.today") => "Today",
         (Lang::Pt, "ui.history.today") => "Hoje",
@@ -2552,10 +2326,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Imágenes de la pantalla de entrada: Blender Foundation, CC BY"
         }
 
-        (Lang::En, "ui.cfg.index") => "Sections of the settings",
-        (Lang::Pt, "ui.cfg.index") => "Seções das configurações",
-        (Lang::Es, "ui.cfg.index") => "Secciones de los ajustes",
-
         (Lang::En, "ui.auth.sign_in_title") => "Sign in to your library",
         (Lang::Pt, "ui.auth.sign_in_title") => "Entre na sua biblioteca",
         (Lang::Es, "ui.auth.sign_in_title") => "Entra en tu biblioteca",
@@ -2589,10 +2359,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.auth.forgot") => "Forgot the password",
         (Lang::Pt, "ui.auth.forgot") => "Esqueci a senha",
         (Lang::Es, "ui.auth.forgot") => "Olvidé la contraseña",
-
-        (Lang::En, "ui.auth.recover_submit") => "Recover account",
-        (Lang::Pt, "ui.auth.recover_submit") => "Recuperar conta",
-        (Lang::Es, "ui.auth.recover_submit") => "Recuperar cuenta",
 
         (Lang::En, "ui.auth.new_password") => "New password",
         (Lang::Pt, "ui.auth.new_password") => "Nova senha",
@@ -2870,12 +2636,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.dlg.create_category") => "Criar categoria",
         (Lang::Es, "ui.dlg.create_category") => "Crear categoría",
 
-        (Lang::En, "ui.dlg.category_limit") => {
-            "You already have {max} categories, which is the limit."
-        }
-        (Lang::Pt, "ui.dlg.category_limit") => "Você já tem {max} categorias, o limite.",
-        (Lang::Es, "ui.dlg.category_limit") => "Ya tienes {max} categorías, el límite.",
-
         (Lang::En, "ui.msg.playlist_saved") => "Playlist updated.",
         (Lang::Pt, "ui.msg.playlist_saved") => "Playlist atualizada.",
         (Lang::Es, "ui.msg.playlist_saved") => "Playlist actualizada.",
@@ -2937,10 +2697,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.msg.key_copied") => "Key copied.",
         (Lang::Pt, "ui.msg.key_copied") => "Chave copiada.",
         (Lang::Es, "ui.msg.key_copied") => "Clave copiada.",
-
-        (Lang::En, "ui.msg.codes_copied") => "Codes copied.",
-        (Lang::Pt, "ui.msg.codes_copied") => "Códigos copiados.",
-        (Lang::Es, "ui.msg.codes_copied") => "Códigos copiados.",
 
         (Lang::En, "ui.msg.cookies_saved") => "Cookie settings saved.",
         (Lang::Pt, "ui.msg.cookies_saved") => "Configuração de cookies salva.",
@@ -3170,10 +2926,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Compilación {build}. Las compilaciones locales se buscan en {path}."
         }
 
-        (Lang::En, "ui.cfg.cookies_file_on") => "In use: {path}",
-        (Lang::Pt, "ui.cfg.cookies_file_on") => "Em uso: {path}",
-        (Lang::Es, "ui.cfg.cookies_file_on") => "En uso: {path}",
-
         (Lang::En, "ui.auth.create") => "Create account",
         (Lang::Pt, "ui.auth.create") => "Criar conta",
         (Lang::Es, "ui.auth.create") => "Crear cuenta",
@@ -3203,10 +2955,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.dlg.edit_clip") => "Rename or move",
         (Lang::Pt, "ui.dlg.edit_clip") => "Renomear ou mover",
         (Lang::Es, "ui.dlg.edit_clip") => "Renombrar o mover",
-
-        (Lang::En, "ui.dlg.delete_clips") => "Move the clips first",
-        (Lang::Pt, "ui.dlg.delete_clips") => "Mover os clipes antes",
-        (Lang::Es, "ui.dlg.delete_clips") => "Mover los clips antes",
 
         (Lang::En, "ui.msg.mcp_stopped") => "HTTP access turned off.",
         (Lang::Pt, "ui.msg.mcp_stopped") => "Acesso por HTTP desligado.",
@@ -3340,14 +3088,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.msg.download_stopped") => "O download parou.",
         (Lang::Es, "ui.msg.download_stopped") => "La descarga se detuvo.",
 
-        (Lang::En, "ui.edit.pick_intro") => "Choose a video to start.",
-        (Lang::Pt, "ui.edit.pick_intro") => "Escolha um vídeo para começar.",
-        (Lang::Es, "ui.edit.pick_intro") => "Elige un video para empezar.",
-
-        (Lang::En, "ui.split.back_to_parts") => "Back to parts",
-        (Lang::Pt, "ui.split.back_to_parts") => "Voltar para as partes",
-        (Lang::Es, "ui.split.back_to_parts") => "Volver a las partes",
-
         (Lang::En, "ui.split.viewing") => "Watching part {n}",
         (Lang::Pt, "ui.split.viewing") => "Vendo a parte {n}",
         (Lang::Es, "ui.split.viewing") => "Viendo la parte {n}",
@@ -3364,17 +3104,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.cfg.2fa_disable") => "Desativar",
         (Lang::Es, "ui.cfg.2fa_disable") => "Desactivar",
 
-        (Lang::En, "ui.cfg.2fa_confirm") => "Confirm",
-        (Lang::Pt, "ui.cfg.2fa_confirm") => "Confirmar",
-        (Lang::Es, "ui.cfg.2fa_confirm") => "Confirmar",
-
         (Lang::En, "ui.cfg.2fa_disable_placeholder") => "Password or 6-digit code",
         (Lang::Pt, "ui.cfg.2fa_disable_placeholder") => "Senha ou código de 6 dígitos",
         (Lang::Es, "ui.cfg.2fa_disable_placeholder") => "Contraseña o código de 6 dígitos",
-
-        (Lang::En, "ui.mcp.http_config") => "HTTP setup",
-        (Lang::Pt, "ui.mcp.http_config") => "Configuração HTTP",
-        (Lang::Es, "ui.mcp.http_config") => "Configuración HTTP",
 
         (Lang::En, "ui.mcp.copy_http") => "Copy HTTP setup",
         (Lang::Pt, "ui.mcp.copy_http") => "Copiar configuração HTTP",
@@ -3391,14 +3123,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.msg.need_playlist") => "Create a playlist first.",
         (Lang::Pt, "ui.msg.need_playlist") => "Crie uma playlist antes.",
         (Lang::Es, "ui.msg.need_playlist") => "Crea una playlist antes.",
-
-        (Lang::En, "ui.msg.select_playlists") => "Choose a destination playlist first.",
-        (Lang::Pt, "ui.msg.select_playlists") => "Escolha uma playlist de destino antes.",
-        (Lang::Es, "ui.msg.select_playlists") => "Elige una playlist de destino antes.",
-
-        (Lang::En, "ui.msg.select_categories") => "Choose a destination category first.",
-        (Lang::Pt, "ui.msg.select_categories") => "Escolha uma categoria de destino antes.",
-        (Lang::Es, "ui.msg.select_categories") => "Elige una categoría de destino antes.",
 
         (Lang::En, "ui.form.format") => "Format",
         (Lang::Pt, "ui.form.format") => "Formato",
@@ -3464,14 +3188,12 @@ mod tests {
             "ui.lib.categories",
             "ui.lib.new_playlist",
             "ui.lib.new_category",
-            "ui.lib.manage",
             "ui.lib.playlist_actions",
             "ui.lib.edit_playlist",
             "ui.lib.change_cover",
             "ui.lib.remove_cover",
             "ui.lib.scan_folder",
             "ui.lib.copy_folder_path",
-            "ui.lib.move_or_delete",
             "ui.lib.delete_playlist",
             "ui.lib.manage_category",
             "ui.lib.clips_one",

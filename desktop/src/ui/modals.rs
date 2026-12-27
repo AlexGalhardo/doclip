@@ -142,11 +142,12 @@ impl DoClipApp {
 
     /// Asks what to do with the clips before deleting a playlist; keeping them is offered first.
     pub(crate) fn ask_to_delete_playlist(&mut self, vault_id: i64, cx: &mut Context<Self>) {
+        let has_clips = self.snapshot.assets.iter().any(|a| a.vault_id == vault_id);
         let move_to = self
             .snapshot
             .vaults
             .iter()
-            .find(|v| v.id != vault_id)
+            .find(|v| has_clips && v.id != vault_id)
             .map(|v| v.id);
         self.active_modal = Some(ActiveModal::ConfirmDeleteVault {
             vault_id,

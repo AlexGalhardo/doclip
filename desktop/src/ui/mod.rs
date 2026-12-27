@@ -1814,12 +1814,13 @@ impl DoClipApp {
     /// Picks a local video for Edit Video on a dedicated OS thread (fixes Win32 COM GPUI crash).
     pub fn pick_edit_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = tr(self.lang, "ui.pick.video");
+        let videos = tr(self.lang, "ui.lib.tab_videos");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("doclip-pick-edit-video".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
-                    .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
+                    .add_filter(videos, &["mp4", "mov", "mkv", "webm"])
                     .set_title(title)
                     .pick_file();
                 let _ = tx.send(picked);
@@ -2150,12 +2151,13 @@ impl DoClipApp {
     /// Picks a local video for 60 Seconds Split on a dedicated OS thread (fixes Win32 COM GPUI crash).
     pub fn pick_split60_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = tr(self.lang, "ui.pick.video");
+        let videos = tr(self.lang, "ui.lib.tab_videos");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("doclip-pick-split60-video".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
-                    .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
+                    .add_filter(videos, &["mp4", "mov", "mkv", "webm"])
                     .set_title(title)
                     .pick_file();
                 let _ = tx.send(picked);
