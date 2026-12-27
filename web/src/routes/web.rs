@@ -16,6 +16,7 @@ pub fn routes(route: &mut Router) {
         files.get("/thumb/{id}", pages::stream_thumb);
         files.get("/filmstrip/{id}/{index}", pages::stream_filmstrip_frame);
         files.get("/vault-cover/{id}", pages::stream_vault_cover);
+        files.get("/learn/images/{name}", pages::learn_image);
     });
 
     route.get("/telemetry", error_reports::status);
@@ -44,4 +45,5 @@ pub fn routes(route: &mut Router) {
     route.get("/historico", pages::history_page);
     route.get("/configuracoes", pages::settings_page);
     route.get("/changelog", pages::changelog_page);
+    route.get("/learn", pages::learn_page);
 }

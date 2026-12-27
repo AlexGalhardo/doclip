@@ -2160,6 +2160,11 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Changelog",
         es: "Changelog",
     },
+    "nav.learn": {
+        en: "Learn",
+        pt: "Learn",
+        es: "Learn",
+    },
     "sub.changelog": {
         en: "Every release and what changed in DoClip.",
         pt: "Todas as versões e o que mudou no DoClip.",

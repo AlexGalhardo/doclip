@@ -219,6 +219,7 @@ async fn anonymous_requests_cannot_read_or_change_anything() {
         (Method::GET, "/thumb/1"),
         (Method::GET, "/filmstrip/1/0"),
         (Method::GET, "/vault-cover/1"),
+        (Method::GET, "/learn/images/frame_1.jpg"),
     ];
     for (method, uri) in routes {
         let response = application.request(method.clone(), uri).await;
@@ -527,6 +528,51 @@ async fn the_font_and_its_licence_are_served_before_signing_in() {
         .assert_status(404);
 }
 
+#[tokio::test]
+async fn the_learn_screen_comes_in_the_saved_language_with_its_pictures() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    application
+        .scope(async || {
+            let mut prefs = store::load_prefs().await?;
+            prefs.lang = "pt".into();
+            store::save_prefs(&prefs).await
+        })
+        .await
+        .expect("language");
+    let session = signed_in_cookie(&application).await;
+
+    let page = application
+        .get("/learn")
+        .cookie(SESSION_COOKIE, &session)
+        .header("x-inertia", "true")
+        .header("x-inertia-version", app::BUILD_TAG)
+        .await;
+    page.assert_ok();
+    let page = page.json();
+    assert_eq!(page["component"], "Learn");
+    assert_eq!(
+        page["props"]["content"]["basics"]["heading"],
+        "Um arquivo é como uma caixa"
+    );
+
+    for name in [
+        "frame_1", "frame_2", "frame_3", "copy_1", "copy_3", "copy_10",
+    ] {
+        application
+            .get(format!("/learn/images/{name}.jpg"))
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_ok()
+            .assert_header("content-type", "image/jpeg");
+    }
+    application
+        .get("/learn/images/other.jpg")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(404);
+}
+
 const NEW_PASSWORD: &str = "NewClips#2026";
 
 /// Posts from the app's own page, as the browser does.
@@ -578,7 +624,7 @@ async fn a_password_change_ends_every_other_session_and_keeps_its_own() {
         .json(json!({ "token": "made-up" }))
         .await;
     assert_eq!(token.status().as_u16(), 401);
-    for page in ["/", "/biblioteca", "/historico", "/configuracoes"] {
+    for page in ["/", "/biblioteca", "/historico", "/configuracoes", "/learn"] {
         application
             .get(page)
             .cookie(SESSION_COOKIE, &other)

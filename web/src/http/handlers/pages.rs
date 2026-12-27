@@ -16,6 +16,8 @@ use crate::auth;
 use crate::domain::{AuthSession, DownloadFormat, MediaPlatform, VaultSnapshot};
 use crate::http::guard::current_session;
 use crate::http::handlers::api::{account_error, resolve_db_path, resolve_tools};
+use crate::i18n::Lang;
+use crate::learn;
 use crate::media;
 use crate::store;
 use crate::telemetry;
@@ -42,6 +44,34 @@ const FONTS: [(&str, &[u8]); 4] = [
     (
         "Inter-OFL.txt",
         include_bytes!("../../../public/fonts/Inter-OFL.txt"),
+    ),
+];
+
+/// The pictures of the Learn screen: three frames of a video, and one compressed again and again.
+const LEARN_IMAGES: [(&str, &[u8]); 6] = [
+    (
+        "frame_1.jpg",
+        include_bytes!("../../../../shared/assets/learn/frame_1.jpg"),
+    ),
+    (
+        "frame_2.jpg",
+        include_bytes!("../../../../shared/assets/learn/frame_2.jpg"),
+    ),
+    (
+        "frame_3.jpg",
+        include_bytes!("../../../../shared/assets/learn/frame_3.jpg"),
+    ),
+    (
+        "copy_1.jpg",
+        include_bytes!("../../../../shared/assets/learn/copy_1.jpg"),
+    ),
+    (
+        "copy_3.jpg",
+        include_bytes!("../../../../shared/assets/learn/copy_3.jpg"),
+    ),
+    (
+        "copy_10.jpg",
+        include_bytes!("../../../../shared/assets/learn/copy_10.jpg"),
     ),
 ];
 
@@ -458,6 +488,29 @@ pub async fn changelog_page(request: Request) -> laravel::Result<Response> {
         },
     )
     .into_response())
+}
+
+/// Explains video, audio and subtitle formats. Every text of the screen comes from
+/// `shared/learn.rs`, in the saved language.
+pub async fn learn_page(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_none() {
+        return Ok(Redirect::to("/login").into_response());
+    }
+    let prefs = store::load_prefs().await.unwrap_or_default();
+    Ok(inertia::render(
+        "Learn",
+        props! {
+            content => learn::content(Lang::from_code(&prefs.lang)),
+        },
+    )
+    .into_response())
+}
+
+pub async fn learn_image(Params(name): Params<String>) -> Response {
+    let Some((_, bytes)) = LEARN_IMAGES.iter().find(|(file, _)| *file == name) else {
+        return Response::new("Not found.").with_status(StatusCode::NOT_FOUND);
+    };
+    static_bytes_response(bytes, "image/jpeg")
 }
 
 /// Streams a Vault video/audio file with full HTTP 206 Partial Content byte-range support.
