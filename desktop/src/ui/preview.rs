@@ -875,7 +875,7 @@ pub(crate) fn render_player(
         format_duration(preview.active_duration()),
     );
     // A narrow panel drops the volume number first, then the slider, then the clock.
-    let narrow = app.view().aside < NARROW_PLAYER;
+    let narrow = width < app.look().px(NARROW_PLAYER);
     let slider = (width >= app.look().px(360.0)).then(|| px(if narrow { 48.0 } else { 90.0 }));
     let clock = width >= app.look().px(320.0);
 
@@ -1173,7 +1173,7 @@ fn speed_chip(speed: f32, cx: &Context<DoClipApp>) -> Stateful<Div> {
         }))
 }
 
-fn speed_label(speed: f32) -> String {
+pub(crate) fn speed_label(speed: f32) -> String {
     if (speed - speed.round()).abs() < 0.01 {
         format!("{}x", speed as u32)
     } else {

@@ -1,25 +1,30 @@
-//! Pieces shared by the Edit Video, 60 Seconds and History screens: the column layout, the library
-//! picker, the timeline filmstrip and the player transport.
+//! Pieces shared by the Edit Video, 60 Seconds, Download and History screens: the library picker,
+//! the source strip, the controls under the video and the timeline filmstrip.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::popover::Popover;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{MediaAsset, SPLIT_CHUNK_SECS, format_bytes, format_duration};
+use crate::design::text;
+use crate::domain::{MediaAsset, SPLIT_CHUNK_SECS, format_duration};
 use crate::i18n::{Lang, tr};
 use crate::media::{self, FILMSTRIP_FRAMES};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::ui::DoClipApp;
-use crate::ui::common::{Highlight, PageId, highlight};
+use crate::ui::common::{Highlight, PageId, highlight, size_label};
+use crate::ui::components::{ButtonKind, Look};
 use crate::ui::player_controls::control_chip;
+use crate::ui::preview::speed_label;
 
 /// How many of the newest videos the "Recent" chip lists.
 pub const RECENT_LIMIT: usize = 20;
@@ -39,6 +44,8 @@ pub enum PickerChip {
 pub struct PickerState {
     pub search_input: Entity<InputState>,
     pub chip: PickerChip,
+    /// Shown although a video is already chosen, to choose another one.
+    pub open: bool,
 }
 
 impl PickerState {
@@ -48,6 +55,7 @@ impl PickerState {
         Self {
             search_input,
             chip: PickerChip::default(),
+            open: false,
         }
     }
 }
@@ -240,36 +248,295 @@ pub(crate) fn thumbnail(path: Option<PathBuf>, width: f32, badge: Option<String>
         })
 }
 
+/// Reports the size of the box it fills, so that what is drawn over the video can be placed on it.
+pub(crate) fn measured(slot: Rc<Cell<Size<Pixels>>>) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            if slot.get() != bounds.size {
+                slot.set(bounds.size);
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// The room beside the sidebar, inside the padding of the page.
+pub(crate) fn page_width(app: &DoClipApp) -> Pixels {
+    let view = app.view();
+    px(((view.width - view.side - 2.0 * view.pad) * view.unit).max(0.0))
+}
+
+/// The panel on the right of a screen, where its form is.
+pub(crate) fn aside_width(app: &DoClipApp) -> Pixels {
+    app.look().px(app.view().aside.clamp(300.0, 420.0))
+}
+
+/// A 16:9 poster with an optional badge, such as the duration.
+pub(crate) fn poster(
+    look: Look,
+    path: Option<PathBuf>,
+    width: Pixels,
+    badge: Option<String>,
+) -> Div {
+    div()
+        .relative()
+        .w(width)
+        .h(width * (9.0 / 16.0))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(look.px(6.0))
+        .overflow_hidden()
+        .bg(look.ui.raised)
+        .map(|tile| match path {
+            Some(path) => tile.child(img(path).size_full().object_fit(ObjectFit::Cover)),
+            None => tile.child(
+                Icon::new(LucideIcon::Film)
+                    .size(look.px(22.0))
+                    .text_color(look.ui.dim),
+            ),
+        })
+        .when_some(badge, |tile, badge| {
+            tile.child(
+                div()
+                    .absolute()
+                    .right(look.px(4.0))
+                    .bottom(look.px(4.0))
+                    .px(look.px(5.0))
+                    .rounded(look.px(3.0))
+                    .bg(hsla(0.0, 0.0, 0.0, 0.82))
+                    .text_size(look.font(text::LABEL))
+                    .text_color(gpui_kit::white())
+                    .child(badge),
+            )
+        })
+}
+
 pub(crate) fn asset_poster(asset: &MediaAsset) -> Option<PathBuf> {
     (!asset.thumbnail_path.is_empty()).then(|| PathBuf::from(&asset.thumbnail_path))
 }
 
-/// "vault · 1080p · 212 MB".
-fn asset_meta(asset: &MediaAsset) -> String {
+/// "vault · 01:30 · 1080p · 212 MB".
+pub(crate) fn asset_meta(asset: &MediaAsset, lang: Lang) -> String {
     let short_side = asset.width.min(asset.height);
-    let resolution = if short_side > 0 {
-        format!(" · {short_side}p")
+    let mut parts = vec![
+        asset.vault_name.clone(),
+        format_duration(asset.duration_secs),
+    ];
+    if short_side > 0 {
+        parts.push(format!("{short_side}p"));
+    }
+    parts.push(size_label(asset.size_bytes, lang));
+    parts.join(" · ")
+}
+
+fn select_field(
+    look: Look,
+    id: &'static str,
+    name: &'static str,
+    current: Option<i64>,
+    options: Vec<(i64, SharedString)>,
+    pick: fn(&mut DoClipApp, i64),
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let view = cx.entity();
+    let value = options
+        .iter()
+        .find(|(option, _)| Some(*option) == current)
+        .map_or_else(|| SharedString::from("—"), |(_, label)| label.clone());
+    look.select(id, name, value)
+        .w_full()
+        .dropdown_menu(move |menu, _, _| {
+            options.iter().fold(
+                menu.scrollable(true).max_h(look.px(360.0)),
+                |menu, (option, label)| {
+                    let option = *option;
+                    menu.item(look.choice_item(
+                        label.clone(),
+                        Some(option) == current,
+                        &view,
+                        move |this: &mut DoClipApp, _, cx| {
+                            pick(this, option);
+                            cx.notify();
+                        },
+                    ))
+                },
+            )
+        })
+        .into_any_element()
+}
+
+/// The playlist a new file goes to.
+pub(crate) fn playlist_select(
+    app: &DoClipApp,
+    id: &'static str,
+    current: Option<i64>,
+    pick: fn(&mut DoClipApp, i64),
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let options = app
+        .snapshot
+        .vaults
+        .iter()
+        .map(|v| (v.id, v.name.clone().into()))
+        .collect();
+    let name = tr(app.lang, "ui.form.playlist");
+    select_field(app.look(), id, name, current, options, pick, cx)
+}
+
+/// The category of a new file.
+pub(crate) fn category_select(
+    app: &DoClipApp,
+    id: &'static str,
+    current: Option<i64>,
+    pick: fn(&mut DoClipApp, i64),
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let options = app
+        .snapshot
+        .categories
+        .iter()
+        .map(|c| (c.id, c.name.clone().into()))
+        .collect();
+    let name = tr(app.lang, "ui.form.category");
+    select_field(app.look(), id, name, current, options, pick, cx)
+}
+
+/// The video chosen in Edit or 60 Seconds, with its actions and the way to another one.
+pub(crate) fn render_source_strip(
+    app: &DoClipApp,
+    page: PageId,
+    extra: Option<String>,
+    actions: Vec<Button>,
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let split = page == PageId::Split60;
+    let (local, selected) = if split {
+        (
+            app.split_ui.local_preview.as_ref(),
+            app.split_ui.selected_asset_id,
+        )
     } else {
-        String::new()
+        (
+            app.edit_ui.local_preview.as_ref(),
+            app.edit_ui.selected_asset_id,
+        )
     };
-    format!(
-        "{}{resolution} · {}",
-        asset.vault_name,
-        format_bytes(asset.size_bytes)
+    let asset = selected
+        .filter(|_| local.is_none())
+        .and_then(|id| app.asset_by_id(id));
+    let (cover, title, mut meta) = match (local, asset) {
+        (Some(file), _) => (
+            file.frame.clone(),
+            file.title.clone(),
+            format!(
+                "{} · {} · {}×{}",
+                tr(lang, "ui.picker.local"),
+                format_duration(file.duration),
+                file.width,
+                file.height
+            ),
+        ),
+        (None, Some(asset)) => (
+            asset_poster(asset),
+            asset.title.clone(),
+            asset_meta(asset, lang),
+        ),
+        (None, None) => (None, String::new(), String::new()),
+    };
+    if let Some(extra) = extra {
+        meta = format!("{meta} · {extra}");
+    }
+
+    let source = app.studio_source().map(|(path, _)| path);
+    let asset_id = asset.map(|a| a.id);
+    let view = cx.entity();
+    let more = source.map(|path| {
+        look.icon_button(
+            "studio-more",
+            tr(lang, "ui.studio.actions"),
+            LucideIcon::Ellipsis,
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+            if let Some(id) = asset_id {
+                menu = menu.item(look.menu_item(
+                    tr(lang, "ui.clip.save_mp3"),
+                    LucideIcon::Music,
+                    &view,
+                    move |this: &mut DoClipApp, window, cx| {
+                        this.extract_preview_audio_mp3(id, window, cx);
+                    },
+                ));
+            }
+            let folder = path.clone();
+            let external = path.clone();
+            menu.item(look.menu_item(
+                tr(lang, "ui.clip.open_folder"),
+                LucideIcon::FolderOpen,
+                &view,
+                move |this: &mut DoClipApp, window, cx| {
+                    if let Err(err) = reveal_in_explorer(&folder) {
+                        this.toast_error(err, window, cx);
+                    }
+                },
+            ))
+            .item(look.menu_item(
+                tr(lang, "ui.player.external"),
+                LucideIcon::ExternalLink,
+                &view,
+                move |this: &mut DoClipApp, window, cx| {
+                    if let Err(err) = open_in_native_player(&external) {
+                        this.toast_error(err, window, cx);
+                    }
+                },
+            ))
+        })
+    });
+
+    look.panel().child(
+        h_flex()
+            .w_full()
+            .gap(look.px(14.0))
+            .p(look.px(10.0))
+            .child(poster(look, cover, look.px(96.0), None))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        look.text(text::BODY, look.ui.text, title)
+                            .font_semibold()
+                            .truncate(),
+                    )
+                    .child(look.text(text::SUPPORT, look.ui.muted, meta).truncate()),
+            )
+            .children(actions)
+            .children(more)
+            .child(
+                look.button(
+                    "studio-change",
+                    ButtonKind::Secondary,
+                    Some(LucideIcon::Film),
+                    tr(lang, "ui.studio.change"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.picker_mut(page).open = true;
+                    cx.notify();
+                })),
+            ),
     )
 }
 
-pub(crate) fn render_library_picker(
-    app: &DoClipApp,
-    page: PageId,
-    bench: Workbench,
-    cx: &mut Context<DoClipApp>,
-) -> Div {
+/// The first step of Edit and 60 Seconds: a large grid of the videos that can be used.
+pub(crate) fn render_picker(app: &DoClipApp, page: PageId, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
-    let muted = cx.theme().muted_foreground;
-    let border = cx.theme().border;
-    let hover = cx.theme().foreground.opacity(0.06);
-    let accent = highlight(app.accent, app.dark);
     let only_long = page == PageId::Split60;
     let (picker, selected, local) = if only_long {
         (
@@ -291,9 +558,9 @@ pub(crate) fn render_library_picker(
     let list = filter_library(assets, chip, &query, longer_than, selected);
     let hidden = list.len().saturating_sub(PICKER_MAX_ROWS);
     let with_videos = filter_library(assets, PickerChip::All, "", longer_than, None);
-    let thumb_w = (bench.side_w * 0.28).clamp(72.0, 142.0);
+    let can_close = app.studio_source().is_some();
 
-    let chips = std::iter::once((PickerChip::Recent, tr(lang, "picker.recent").to_string()))
+    let chips = std::iter::once((PickerChip::Recent, tr(lang, "ui.picker.recent").to_string()))
         .chain(
             app.snapshot
                 .vaults
@@ -311,14 +578,7 @@ pub(crate) fn render_library_picker(
                 PickerChip::All => "pick-chip-all".to_string(),
                 PickerChip::Vault(vault_id) => format!("pick-chip-{vault_id}"),
             };
-            let button = if value == chip {
-                accent_button(id, accent, cx)
-            } else {
-                Button::new(id).outline()
-            };
-            button
-                .small()
-                .label(label)
+            look.chip(SharedString::from(id), label, value == chip)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.picker_mut(page).chip = value;
                     cx.notify();
@@ -326,108 +586,103 @@ pub(crate) fn render_library_picker(
         })
         .collect::<Vec<_>>();
 
-    let rows = list
+    let gap = f32::from(look.px(16.0));
+    let room = f32::from(page_width(app));
+    let columns = ((room + gap) / (f32::from(look.px(240.0)) + gap))
+        .floor()
+        .max(1.0);
+    let card_w = px(((room - gap * (columns - 1.0)) / columns).floor() - 1.0);
+    let pad = look.px(6.0);
+    let poster_w = card_w - pad * 2.0 - px(2.0);
+
+    let cards = list
         .into_iter()
         .take(PICKER_MAX_ROWS)
         .map(|asset| {
             let id = asset.id;
             let active = local.is_none() && selected == Some(id);
-            h_flex()
-                .id(format!("pick-asset-{id}"))
-                .w_full()
-                .gap_2p5()
-                .p_1p5()
-                .rounded_md()
+            let ui = look.ui;
+            v_flex()
+                .id(("pick-asset", id.unsigned_abs()))
+                .w(card_w)
+                .flex_shrink_0()
+                .gap(look.px(6.0))
+                .p(pad)
+                .rounded(look.px(8.0))
                 .border_1()
                 .border_color(if active {
-                    accent.color
+                    ui.accent
                 } else {
                     gpui_kit::transparent_black()
                 })
-                .when(active, |row| row.bg(accent.soft))
-                .hover(move |s| if active { s } else { s.bg(hover) })
+                .when(active, |card| card.bg(ui.soft))
+                .hover(move |s| s.bg(if active { ui.soft } else { ui.raised }))
+                .focus_visible(move |s| s.border_color(ui.accent))
+                .tab_index(0)
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.pick_library_asset(page, id, window, cx);
                 }))
-                .child(thumbnail(
+                .child(poster(
+                    look,
                     asset_poster(asset),
-                    thumb_w,
+                    poster_w,
                     Some(format_duration(asset.duration_secs)),
                 ))
                 .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .truncate()
-                                .child(asset.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate()
-                                .child(asset_meta(asset)),
-                        )
-                        .when(active, |info| {
-                            info.child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(accent.color)
-                                    .child(tr(lang, "picker.selected")),
-                            )
-                        }),
+                    look.text(text::BODY, ui.text, asset.title.clone())
+                        .font_semibold()
+                        .truncate(),
+                )
+                .child(
+                    look.text(text::SUPPORT, ui.muted, asset_meta(asset, lang))
+                        .truncate(),
                 )
         })
         .collect::<Vec<_>>();
-    let empty = rows.is_empty() && local.is_none();
+    let empty = cards.is_empty();
 
-    studio_card(app, cx)
-        .w(px(bench.side_w))
-        .h(px(bench.height))
-        .flex_shrink_0()
+    v_flex()
+        .size_full()
+        .gap(look.px(16.0))
         .child(
             h_flex()
                 .w_full()
-                .flex_wrap()
-                .justify_between()
-                .items_center()
-                .gap_2()
+                .gap(look.px(12.0))
                 .child(
                     div()
-                        .text_base()
-                        .font_bold()
-                        .child(tr(lang, "picker.title")),
+                        .flex_1()
+                        .min_w_0()
+                        .child(look.input(&picker.search_input, Some(LucideIcon::Search))),
                 )
                 .child(
-                    Button::new("pick-upload")
-                        .outline()
-                        .small()
-                        .label(tr(lang, "picker.upload"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if page == PageId::Split60 {
-                                this.pick_split60_local_video(window, cx);
-                            } else {
-                                this.pick_edit_local_video(window, cx);
-                            }
-                        })),
-                ),
+                    look.button(
+                        "pick-upload",
+                        ButtonKind::Secondary,
+                        Some(LucideIcon::Upload),
+                        tr(lang, "ui.send_file"),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if page == PageId::Split60 {
+                            this.pick_split60_local_video(window, cx);
+                        } else {
+                            this.pick_edit_local_video(window, cx);
+                        }
+                    })),
+                )
+                .when(can_close, |row| {
+                    row.child(
+                        look.icon_button("pick-close", tr(lang, "btn.close"), LucideIcon::X)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.picker_mut(page).open = false;
+                                cx.notify();
+                            })),
+                    )
+                }),
         )
-        .child(Input::new(&picker.search_input))
-        .child(h_flex().w_full().flex_wrap().gap_1p5().children(chips))
+        .child(h_flex().w_full().flex_wrap().gap(look.px(8.0)).children(chips))
         .when(only_long, |panel| {
-            panel.child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(tr(lang, "picker.only_long")),
-            )
+            panel.child(look.text(text::SUPPORT, look.ui.muted, tr(lang, "ui.picker.only_long")))
         })
         .child(
             v_flex()
@@ -435,227 +690,112 @@ pub(crate) fn render_library_picker(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scrollbar()
-                .gap_1()
-                .when_some(local, |rows_box, file| {
-                    rows_box.child(
-                        v_flex()
-                            .w_full()
-                            .p_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(accent.color)
-                            .bg(accent.soft)
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .truncate()
-                                    .child(file.title.clone()),
-                            )
-                            .child(div().text_xs().text_color(muted).child(format!(
-                                "{} · {} · {}×{}",
-                                tr(lang, "picker.local"),
-                                format_duration(file.duration),
-                                file.width,
-                                file.height
-                            ))),
-                    )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_start()
+                        .gap(look.px(16.0))
+                        .children(cards),
+                )
+                .when(hidden > 0, |grid| {
+                    grid.child(look.text(
+                        text::SUPPORT,
+                        look.ui.muted,
+                        tr(lang, "picker.more").replace("{n}", &hidden.to_string()),
+                    ))
                 })
-                .children(rows)
-                .when(hidden > 0, |rows_box| {
-                    rows_box.child(
-                        div()
-                            .p_2()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(tr(lang, "picker.more").replace("{n}", &hidden.to_string())),
-                    )
-                })
-                .when(empty, |rows_box| {
-                    rows_box.child(
-                        div()
-                            .p_3()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(border)
-                            .text_xs()
-                            .text_color(muted)
-                            .child(tr(lang, "picker.empty")),
-                    )
+                .when(empty, |grid| {
+                    grid.child(look.text(text::BODY, look.ui.muted, tr(lang, "ui.picker.empty")))
                 }),
         )
 }
 
-/// One choice of a [`dropdown`].
-pub(crate) struct Choice {
-    pub id: i64,
-    pub label: String,
-}
-
-/// Single-choice popover that looks like a form field.
-pub(crate) fn dropdown(
-    id: &'static str,
-    choices: Vec<Choice>,
-    selected: Option<i64>,
-    open: bool,
-    set_open: fn(&mut DoClipApp, bool),
-    pick: fn(&mut DoClipApp, i64),
-    cx: &mut Context<DoClipApp>,
-) -> impl IntoElement + use<> {
-    let view = cx.entity();
-    let hover = cx.theme().foreground.opacity(0.08);
-    let current = choices
-        .iter()
-        .find(|c| selected == Some(c.id))
-        .map_or_else(|| "—".to_string(), |c| c.label.clone());
-    let mut full_width = StyleRefinement::default();
-    full_width.size.width = Some(relative(1.0).into());
-
-    let rows = choices.into_iter().map(|choice| {
-        let value = choice.id;
-        h_flex()
-            .id(format!("{id}-{value}"))
-            .w_full()
-            .justify_between()
-            .items_center()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .rounded_md()
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                pick(this, value);
-                set_open(this, false);
-                cx.notify();
-            }))
-            .child(div().text_xs().truncate().child(choice.label))
-            .when(selected == Some(value), |row| {
-                row.child(Icon::new(IconName::Check).xsmall())
-            })
-    });
-    let rows = rows.collect::<Vec<_>>();
-
-    Popover::new(id)
-        .anchor(Anchor::TopLeft)
-        .trigger_style(full_width)
-        .open(open)
-        .on_open_change(move |open, _, cx| {
-            let open = *open;
-            view.update(cx, |this, cx| {
-                set_open(this, open);
-                cx.notify();
-            });
-        })
-        .trigger(
-            Button::new(format!("{id}-trigger"))
-                .outline()
-                .w_full()
-                .dropdown_caret(true)
-                .label(current),
-        )
-        .p_1p5()
-        .w(px(280.))
-        .child(
-            v_flex()
-                .w_full()
-                .max_h(px(260.))
-                .overflow_y_scrollbar()
-                .gap_0p5()
-                .children(rows),
-        )
-}
-
-/// Controls under a studio video stage, with the same actions as the inline player.
-pub(crate) fn render_transport(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+/// The controls under the video of Edit and 60 Seconds.
+pub(crate) fn render_controls(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let preview = &app.preview;
     // The fullscreen view owns the sliders while it is open.
-    let Some(path) = preview
-        .active_path()
-        .filter(|_| app.video_fullscreen.is_none())
-    else {
+    if preview.active_path().is_none() || app.video_fullscreen.is_some() {
         return div();
-    };
+    }
     let lang = app.lang;
     let white = gpui_kit::white();
     let accent = highlight(app.accent, true).color;
-    let asset_id = preview.asset.as_ref().map(|a| a.id);
-    let extracting = preview.extracting_mp3;
-    let reveal_path = path.clone();
+    let time = format!(
+        "{} / {}",
+        format_duration(preview.position_secs()),
+        format_duration(preview.active_duration()),
+    );
+    let (play_icon, play_name) = if preview.playing {
+        (LucideIcon::Pause, "btn.pause")
+    } else {
+        (LucideIcon::Play, "btn.play")
+    };
+    let name = tr(lang, play_name);
+    let speed = tr(lang, "ui.player.speed");
+    let fullscreen = tr(lang, "player.fullscreen");
 
-    h_flex()
+    v_flex()
         .w_full()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_1p5()
+        .flex_shrink_0()
+        .px(look.px(12.0))
+        .py(look.px(8.0))
+        .gap(look.px(6.0))
+        .child(app.player_sliders.seek_bar(accent, lang))
         .child(
-            control_chip("studio-play-pause", white)
-                .child(Icon::new(if preview.playing {
-                    IconName::Pause
-                } else {
-                    IconName::Play
-                }))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_video_play_pause(window, cx);
-                })),
-        )
-        .child(div().text_xs().text_color(white).child(format!(
-            "{} / {}",
-            format_duration(preview.position_secs()),
-            format_duration(preview.active_duration()),
-        )))
-        .child(
-            app.player_sliders
-                .seek_bar(accent, lang)
-                .flex_1()
-                .min_w(px(160.)),
-        )
-        .child(
-            app.player_sliders
-                .volume_control(preview, lang, white, accent, cx),
-        )
-        .child(
-            control_chip("studio-speed", white)
-                .child(format!("{}x", preview.speed))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.cycle_video_speed(window, cx);
-                })),
-        )
-        .when_some(asset_id, |row, id| {
-            row.child(
-                control_chip("studio-mp3", white)
-                    .child(if extracting { "..." } else { "MP3" })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.extract_preview_audio_mp3(id, window, cx);
-                    })),
-            )
-        })
-        .child(
-            control_chip("studio-folder", white)
-                .child(Icon::new(IconName::FolderOpen))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Err(err) = reveal_in_explorer(&reveal_path) {
-                        this.toast_error(err, window, cx);
-                    }
-                })),
-        )
-        .child(
-            control_chip("studio-external", white)
-                .child(Icon::new(IconName::ExternalLink))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Err(err) = open_in_native_player(&path) {
-                        this.toast_error(err, window, cx);
-                    }
-                })),
-        )
-        .child(
-            control_chip("studio-fullscreen", white)
-                .child(tr(lang, "player.fullscreen"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.enter_video_fullscreen(window, cx);
-                })),
+            h_flex()
+                .w_full()
+                .justify_between()
+                .gap(look.px(8.0))
+                .child(
+                    h_flex()
+                        .min_w_0()
+                        .gap(look.px(6.0))
+                        .child(
+                            control_chip("studio-play-pause", white)
+                                .child(Icon::new(play_icon))
+                                .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_video_play_pause(window, cx);
+                                })),
+                        )
+                        .child(app.player_sliders.volume_parts(
+                            preview,
+                            lang,
+                            white,
+                            accent,
+                            Some(look.px(90.0)),
+                            true,
+                            cx,
+                        ))
+                        .child(
+                            look.text(text::LABEL, white, time)
+                                .whitespace_nowrap(),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .gap(look.px(6.0))
+                        .child(
+                            control_chip("studio-speed", white)
+                                .child(speed_label(preview.speed))
+                                .tooltip(move |window, cx| Tooltip::new(speed).build(window, cx))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.cycle_video_speed(window, cx);
+                                })),
+                        )
+                        .child(
+                            control_chip("studio-fullscreen", white)
+                                .child(Icon::new(LucideIcon::Maximize))
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(fullscreen).build(window, cx)
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.enter_video_fullscreen(window, cx);
+                                })),
+                        ),
+                ),
         )
 }
 
@@ -782,6 +922,7 @@ impl DoClipApp {
         let Some(asset) = self.asset_by_id(asset_id).cloned() else {
             return;
         };
+        self.picker_mut(page).open = false;
         if page == PageId::Split60 {
             self.select_split_vault_asset(asset, window, cx);
         } else {
@@ -839,7 +980,7 @@ impl DoClipApp {
             .cloned()
         else {
             self.reload_snapshot();
-            self.toast_warning("Media file no longer exists on disk.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.file_gone"), window, cx);
             return;
         };
         self.navigate_to(page, window, cx);

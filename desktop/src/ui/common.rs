@@ -39,11 +39,11 @@ impl PageId {
         match self {
             Self::Library => tr(lang, "sub.library"),
             Self::Download => tr(lang, "ui.sub.download"),
-            Self::EditVideo => tr(lang, "edit.steps"),
-            Self::Split60 => tr(lang, "split.intro"),
-            Self::History => tr(lang, "history.intro"),
-            Self::Mcp => tr(lang, "sub.mcp"),
-            Self::Configuracoes => tr(lang, "sub.settings"),
+            Self::EditVideo => tr(lang, "ui.sub.edit"),
+            Self::Split60 => tr(lang, "ui.sub.split"),
+            Self::History => tr(lang, "ui.sub.history"),
+            Self::Mcp => tr(lang, "ui.sub.assistants"),
+            Self::Configuracoes => "",
         }
     }
 }
@@ -299,6 +299,15 @@ pub fn short_size_label(bytes: u64, lang: Lang) -> String {
     written_size(bytes, lang, true)
 }
 
+/// Categories are stored in capitals; people read `Sci fi`.
+#[must_use]
+pub fn category_title(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase()
+    })
+}
+
 /// Parses a `#RRGGBB` hex string, such as the color of a category. `None` if it is malformed.
 #[must_use]
 pub fn parse_hex_color(hex: &str) -> Option<Hsla> {
@@ -365,27 +374,88 @@ mod tests {
         assert!(total < 2 * 1024 * 1024, "{total} bytes");
     }
 
-    /// A key without a translation shows as an empty text.
-    #[test]
-    fn every_text_key_of_the_screens_is_translated() {
-        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src")
-            .join("ui");
-        let mut keys = std::collections::BTreeSet::new();
-        for entry in std::fs::read_dir(ui).expect("ui sources").flatten() {
-            let source = std::fs::read_to_string(entry.path()).expect("read source");
-            for rest in source.split("\"ui.").skip(1) {
-                if let Some((name, _)) = rest.split_once('"') {
-                    let is_key = |c: char| {
-                        c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'
-                    };
-                    if !name.is_empty() && name.chars().all(is_key) {
-                        keys.insert(format!("ui.{name}"));
-                    }
+    fn is_key(name: &str) -> bool {
+        name.contains('.')
+            && !name.starts_with('.')
+            && !name.ends_with('.')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+    }
+
+    /// The string literals written inside the call that starts at `rest`.
+    fn literals_of_the_call(rest: &str) -> Vec<&str> {
+        let mut depth = 1;
+        let mut open = None;
+        let mut literals = Vec::new();
+        for (at, c) in rest.char_indices() {
+            match (open, c) {
+                (Some(from), '"') => {
+                    literals.push(&rest[from..at]);
+                    open = None;
+                }
+                (Some(_), _) => {}
+                (None, '"') => open = Some(at + 1),
+                (None, '(') => depth += 1,
+                (None, ')') => depth -= 1,
+                (None, _) => {}
+            }
+            if depth == 0 {
+                break;
+            }
+        }
+        literals
+    }
+
+    /// The text keys of one source file: what is given to `tr`, and every `ui.` literal, which
+    /// also covers the keys that reach `tr` through a variable.
+    fn keys_of(source: &str, keys: &mut std::collections::BTreeSet<String>) {
+        for (at, call) in source.match_indices("tr(") {
+            let part_of_a_name = source[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !part_of_a_name {
+                let literals = literals_of_the_call(&source[at + call.len()..]);
+                keys.extend(
+                    literals
+                        .into_iter()
+                        .filter(|l| is_key(l))
+                        .map(str::to_string),
+                );
+            }
+        }
+        for rest in source.split("\"ui.").skip(1) {
+            if let Some((name, _)) = rest.split_once('"') {
+                let key = format!("ui.{name}");
+                if is_key(&key) {
+                    keys.insert(key);
                 }
             }
         }
+    }
+
+    fn keys_under(dir: &std::path::Path, keys: &mut std::collections::BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).expect("sources").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                keys_under(&path, keys);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                keys_of(&std::fs::read_to_string(path).expect("read source"), keys);
+            }
+        }
+    }
+
+    /// A key without a translation shows as an empty text.
+    #[test]
+    fn every_text_key_of_the_desktop_is_translated() {
+        let mut keys = std::collections::BTreeSet::new();
+        keys_under(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut keys,
+        );
         assert!(keys.contains("ui.lib.search"), "{keys:?}");
+        assert!(keys.contains("cfg.auto_logout_desc"), "{keys:?}");
 
         let missing: Vec<&String> = keys
             .iter()
