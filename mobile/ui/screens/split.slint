@@ -73,11 +73,14 @@ export component SplitScreen inherits VerticalLayout {
 
 // Name, playlist and the button, kept in sight under the list of parts.
 export component SplitFooter inherits Rectangle {
+    // None when it scrolls with the list, which brings its own margins.
+    in property <length> side-padding: 16px;
+
     background: Tokens.bg;
 
     VerticalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
+        padding-left: root.side-padding;
+        padding-right: root.side-padding;
         padding-bottom: 8px;
         spacing: 8px;
 

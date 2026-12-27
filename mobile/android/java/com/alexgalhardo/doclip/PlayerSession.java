@@ -52,8 +52,18 @@ final class PlayerSession {
     private boolean muted;
     private boolean suppressed;
     private boolean pauseWhenHidden;
+    private boolean primingFrame;
     private int volumePct = 100;
     private float speed = 1.0f;
+
+    private final Runnable finishPrime = () -> {
+        if (!primingFrame) return;
+        primingFrame = false;
+        if (player != null && prepared && !playing) {
+            player.pause();
+        }
+        applyVolume();
+    };
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -130,6 +140,10 @@ final class PlayerSession {
     }
 
     private void onCompletion() {
+        if (primingFrame) {
+            cancelPriming(false);
+            return;
+        }
         playing = false;
         completed = true;
         handler.removeCallbacks(tick);
@@ -209,7 +223,9 @@ final class PlayerSession {
 
     private void start() {
         if (!prepared) return;
+        cancelPriming(false);
         requestFocus();
+        applyVolume();
         player.start();
         playing = true;
         completed = false;
@@ -218,6 +234,10 @@ final class PlayerSession {
     }
 
     void pause() {
+        if (primingFrame) {
+            cancelPriming(true);
+            return;
+        }
         if (!prepared || !playing) return;
         player.pause();
         playing = false;
@@ -243,14 +263,51 @@ final class PlayerSession {
         if (player == null) return;
         player.setDisplay(holder);
         if (!prepared) return;
-        if (isVideo()) player.setScreenOnWhilePlaying(true);
-        // A paused player leaves a new surface black until it decodes a frame again.
-        if (!playing) player.seekTo(position(), MediaPlayer.SEEK_CLOSEST);
+        if (isVideo()) {
+            player.setScreenOnWhilePlaying(true);
+            // NuPlayer shuts down the video decoder when detached from a surface; while paused a
+            // bare seekTo does not render a frame onto the new surface, leaving it black.
+            if (!playing) primePausedFrame();
+        }
+    }
+
+    private void primePausedFrame() {
+        if (player == null || !prepared || playing || !isVideo()) return;
+        cancelPriming(false);
+        primingFrame = true;
+        int targetMs = position();
+        int durationMs = duration();
+        int startMs = (durationMs > 200 && targetMs >= durationMs - 200)
+                ? durationMs - 200 : targetMs;
+        player.setVolume(0f, 0f);
+        player.setOnSeekCompleteListener(mp -> {
+            mp.setOnSeekCompleteListener(null);
+            if (!primingFrame || mp != player) return;
+            handler.removeCallbacks(finishPrime);
+            handler.postDelayed(finishPrime, 60);
+        });
+        player.start();
+        player.seekTo(startMs, MediaPlayer.SEEK_CLOSEST);
+        handler.postDelayed(finishPrime, 250);
+    }
+
+    private void cancelPriming(boolean pausePlayer) {
+        handler.removeCallbacks(finishPrime);
+        if (!primingFrame) return;
+        primingFrame = false;
+        if (player != null) {
+            player.setOnSeekCompleteListener(null);
+            if (pausePlayer && prepared && !playing) {
+                player.pause();
+            }
+            applyVolume();
+        }
     }
 
     void detach(SurfaceHolder holder) {
         // A newer surface may already be attached by the time an old one is destroyed.
         if (display != holder) return;
+        cancelPriming(true);
         display = null;
         if (player != null) player.setDisplay(null);
     }
@@ -264,6 +321,7 @@ final class PlayerSession {
 
     void release() {
         handler.removeCallbacks(tick);
+        cancelPriming(false);
         dismissMini();
         if (full != null) {
             PlayerDialog closing = full;
