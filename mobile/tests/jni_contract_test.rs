@@ -275,3 +275,13 @@ fn the_message_bar_is_as_tall_as_its_text_and_at_most_three_lines() {
     assert!(TOAST.contains("height: min(self.preferred-height, 58px);"));
     assert!(TOAST.contains("overflow: elide;"));
 }
+
+/// Attaching a paused video to a new surface must prime a frame silently so it does not stay black.
+#[test]
+fn paused_video_primes_a_frame_when_reattached_to_a_new_surface() {
+    const SESSION: &str =
+        include_str!("../android/java/com/alexgalhardo/doclip/PlayerSession.java");
+    assert!(SESSION.contains("if (!playing) primePausedFrame();"));
+    assert!(SESSION.contains("player.setVolume(0f, 0f);"));
+    assert!(SESSION.contains("cancelPriming(true);"));
+}

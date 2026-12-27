@@ -7,13 +7,15 @@ import { Button, ButtonKind, IconButton, Pressable, SelectField } from "../widge
 export component EditScreen inherits VerticalLayout {
     // Width of the screen body, which gives the video its 16:9 height.
     in property <length> body-width;
+    // Keeps the video from filling a screen held sideways.
+    in property <length> max-stage-height;
 
     alignment: start;
     spacing: 12px;
 
     // The picture of the chosen start: tapping it plays the video.
     stage := Rectangle {
-        height: root.body-width * 9 / 16;
+        height: min(root.body-width * 9 / 16, root.max-stage-height);
         border-radius: Tokens.radius-control;
         background: #000000;
         clip: true;

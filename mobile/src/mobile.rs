@@ -1397,6 +1397,10 @@ pub fn wire(
     backend: MobileBackend,
     bridge: &Rc<dyn PlatformBridge>,
 ) -> WiredWindow {
+    // Install Slint Kit form validation and field services so KitTextField
+    // `commit-requested` (Enter key) and clear/edit actions work on every screen.
+    slint_kit::install(window);
+
     let snapshot = backend.load_snapshot().unwrap_or_default();
     let history = backend.list_history(150).unwrap_or_default();
     let prefs = backend.load_prefs().unwrap_or_default();
