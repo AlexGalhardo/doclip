@@ -90,10 +90,10 @@ impl Query {
         self
     }
 
-    /// Only in the left sidebar (works whether expanded or collapsed).
+    /// Only in the left sidebar (works whether expanded or collapsed, including right-edge icons).
     #[must_use]
     pub fn in_sidebar(mut self) -> Self {
-        self.columns = (0, 80);
+        self.columns = (0, 300);
         self
     }
 
@@ -208,10 +208,16 @@ impl Driver {
             InputMode::Background => None,
         };
 
-        win32::maximize(window);
-
+        let prev_foreground = win32::foreground_window();
         if mode == InputMode::Real {
+            win32::maximize(window);
             win32::foreground(window);
+        } else {
+            // Keep DoClip cleanly behind the user's active window without stealing focus.
+            win32::send_to_back(window, 1920, 1000);
+            if prev_foreground != 0 && prev_foreground != window {
+                win32::foreground(prev_foreground);
+            }
         }
 
         let driver = Self {
@@ -228,7 +234,14 @@ impl Driver {
         // The first read turns accessibility on; the redraw that follows publishes the controls.
         sleep(Duration::from_millis(800));
         driver.snapshot()?;
-        win32::redraw(window);
+        if mode == InputMode::Real {
+            win32::redraw(window);
+        } else {
+            win32::redraw_background(window);
+            if prev_foreground != 0 && prev_foreground != window {
+                win32::foreground(prev_foreground);
+            }
+        }
         sleep(Duration::from_millis(800));
 
         Ok(driver)
@@ -247,15 +260,23 @@ impl Driver {
     /// Resizes the window to `(width, height)` for responsive layout verification.
     pub fn resize(&self, width: i32, height: i32) -> Result<()> {
         self.check_stop()?;
-        win32::resize(self.window, width, height);
+        if self.mode == InputMode::Background {
+            win32::send_to_back(self.window, width, height);
+        } else {
+            win32::resize(self.window, width, height);
+        }
         sleep(Duration::from_millis(700));
         Ok(())
     }
 
-    /// Restores the window to maximized state.
+    /// Restores the window to maximized state (or spacious 1920x1000 behind user windows in background mode).
     pub fn maximize(&self) -> Result<()> {
         self.check_stop()?;
-        win32::maximize(self.window);
+        if self.mode == InputMode::Background {
+            win32::send_to_back(self.window, 1920, 1000);
+        } else {
+            win32::maximize(self.window);
+        }
         sleep(Duration::from_millis(500));
         Ok(())
     }

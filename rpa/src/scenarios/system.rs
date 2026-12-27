@@ -51,9 +51,9 @@ fn history(c: &mut Context) -> Result<()> {
     c.step(
         "Search History, inspect clip menu, and check gone-file entry",
         |c| {
-            c.fill("Search", "qa_")?;
+            c.fill("Search history...", "qa_")?;
             c.ui.pause(Duration::from_millis(600))?;
-            c.ui.replace(&field("Search"), 20, "")?;
+            c.ui.replace(&field("Search history..."), 20, "")?;
 
             // Click a media entry and open its "..." menu if available.
             if c.ui.has(&button("More actions for ").containing()) {

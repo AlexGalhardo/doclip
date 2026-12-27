@@ -280,6 +280,7 @@ pub(crate) fn render_audio_bar(
                         .child(
                             div()
                                 .id("mini-play-pause")
+                                .role(accesskit::Role::Button)
                                 .aria_label(if mini.playing {
                                     tr(lang, "player.pause")
                                 } else {
@@ -425,6 +426,7 @@ pub(crate) fn render_video_window(
                 .child(video_frame(mini, lang))
                 .child(
                     control_chip("mini-close", white)
+                        .role(accesskit::Role::Button)
                         .aria_label(tr(lang, "player.close"))
                         .absolute()
                         .top_2()
@@ -445,6 +447,7 @@ pub(crate) fn render_video_window(
                 .pt_1p5()
                 .child(
                     control_chip("mini-play-pause", theme.foreground)
+                        .role(accesskit::Role::Button)
                         .aria_label(if mini.playing {
                             tr(lang, "player.pause")
                         } else {

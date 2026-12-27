@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod changelog;
 pub mod common;
 pub mod components;
 pub mod configuracoes;
@@ -46,6 +47,7 @@ use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::{LiveVideoStream, VideoQuality};
 use crate::telemetry;
+use crate::ui::changelog::{ChangelogUiState, render_changelog_page};
 use crate::ui::common::{PageId, Ui, apply_theme_and_zoom, size_label};
 use crate::ui::components::Look;
 use crate::ui::configuracoes::{SettingsUi, render_configuracoes_page};
@@ -131,6 +133,7 @@ pub struct DoClipApp {
     pub filmstrip: Filmstrip,
     pub mcp_server: Option<McpHttpServer>,
     pub assistant_ui: AssistantUi,
+    pub changelog_ui: ChangelogUiState,
     pub report_ui: ReportUiState,
     pub totp_ui: two_factor::TotpUiState,
 
@@ -286,6 +289,7 @@ impl DoClipApp {
             filmstrip: Filmstrip::default(),
             mcp_server: None,
             assistant_ui: AssistantUi::default(),
+            changelog_ui: ChangelogUiState::default(),
             report_ui,
             totp_ui,
             _cat_input_sub: cat_input_sub,
@@ -514,6 +518,53 @@ impl DoClipApp {
     pub(crate) fn sidebar_width(&self) -> f32 {
         self.display_profile
             .sidebar_width(self.side_min, self.zoom_pct)
+    }
+
+    pub fn refresh_changelog_from_github(&mut self, cx: &mut Context<Self>) {
+        if self.changelog_ui.loading {
+            return;
+        }
+        self.changelog_ui.loading = true;
+        self.changelog_ui.fetched_once = true;
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::changelog::fetch_github_releases());
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        let _ = this.update(cx, |app, cx| {
+                            app.changelog_ui.loading = false;
+                            if let Ok(releases) = result
+                                && !releases.is_empty()
+                            {
+                                app.changelog_ui.releases = releases;
+                                app.changelog_ui.from_github = true;
+                            }
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(120))
+                            .await;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        let _ = this.update(cx, |app, cx| {
+                            app.changelog_ui.loading = false;
+                            cx.notify();
+                        });
+                        break;
+                    }
+                }
+            }
+        })
+        .detach();
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -1031,6 +1082,9 @@ impl DoClipApp {
         if page == PageId::History {
             self.reload_snapshot();
             self.select_default_history(window);
+        }
+        if page == PageId::Changelog && !self.changelog_ui.fetched_once {
+            self.refresh_changelog_from_github(cx);
         }
         if page == PageId::Library && self.preview.asset.is_none() {
             let first = self
@@ -2505,6 +2559,7 @@ impl Render for DoClipApp {
                                         PageId::Configuracoes => {
                                             render_configuracoes_page(self, cx)
                                         }
+                                        PageId::Changelog => render_changelog_page(self, cx),
                                     }),
                             )
                             // A flex sibling of the page, so it never covers its content.

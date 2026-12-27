@@ -1,0 +1,62 @@
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { Card } from "../widgets.slint";
+
+export component ChangelogScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    for release in AppState.changelog-items: Card {
+        inner-padding: 16px;
+        inner-spacing: 10px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: "v" + release.version;
+                    font-size: Tokens.text-section;
+                    font-weight: 700;
+                    color: Tokens.text;
+                    vertical-alignment: center;
+                }
+
+                if release.current: Rectangle {
+                    height: 22px;
+                    border-radius: 11px;
+                    background: Tokens.soft;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text {
+                            text: AppState.text.changelog-current;
+                            font-size: Tokens.text-caption;
+                            font-weight: 600;
+                            color: Tokens.acc;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            if release.date != "": Text {
+                text: release.date;
+                font-size: Tokens.text-caption;
+                color: Tokens.muted;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: release.body;
+            font-size: Tokens.text-support;
+            color: Tokens.text;
+            wrap: word-wrap;
+        }
+    }
+}

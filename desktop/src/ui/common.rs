@@ -17,6 +17,7 @@ pub enum PageId {
     History,
     Mcp,
     Configuracoes,
+    Changelog,
 }
 
 impl PageId {
@@ -30,6 +31,7 @@ impl PageId {
             Self::History => tr(lang, "nav.history"),
             Self::Mcp => tr(lang, "ui.nav.assistants"),
             Self::Configuracoes => tr(lang, "nav.settings"),
+            Self::Changelog => tr(lang, "ui.nav.changelog"),
         }
     }
 
@@ -43,6 +45,7 @@ impl PageId {
             Self::History => tr(lang, "ui.sub.history"),
             Self::Mcp => tr(lang, "ui.sub.assistants"),
             Self::Configuracoes => "",
+            Self::Changelog => tr(lang, "ui.sub.changelog"),
         }
     }
 }

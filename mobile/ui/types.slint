@@ -103,6 +103,13 @@ export struct FilterChipData {
     active: bool,
 }
 
+export struct ChangelogItemData {
+    version: string,
+    date: string,
+    body: string,
+    current: bool,
+}
+
 
 // Reusable compact monochrome pill/chip button matching DoClip v0.8.0 FigCraft design
 // Accent chosen in Settings; the colors come from `AccentColor` in `shared/domain.rs`.
@@ -125,6 +132,9 @@ export struct UiText {
     split-title: string,
     history: string,
     settings: string,
+    changelog: string,
+    changelog-subtitle: string,
+    changelog-current: string,
     tab-download: string,
     tab-edit: string,
     tab-split: string,

@@ -43,4 +43,5 @@ pub fn routes(route: &mut Router) {
     route.get("/split-60s", pages::split60_page);
     route.get("/historico", pages::history_page);
     route.get("/configuracoes", pages::settings_page);
+    route.get("/changelog", pages::changelog_page);
 }

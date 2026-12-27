@@ -40,11 +40,12 @@ fn sidebar(c: &mut Context) -> Result<()> {
             "History",
             "Assistants",
             "Settings",
-            "Library",
+            "Changelog",
         ] {
             c.nav(label)?;
         }
-        c.see(&any("v0.").containing().in_sidebar())
+        c.see(&button("Refresh"))?;
+        c.nav("Library")
     })?;
 
     c.step("Collapse and expand the sidebar and verify via MCP", |c| {

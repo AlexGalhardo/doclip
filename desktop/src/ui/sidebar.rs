@@ -21,17 +21,18 @@ const MAIN_ITEMS: [(PageId, LucideIcon); 5] = [
     (PageId::Split60, LucideIcon::Timer),
     (PageId::History, LucideIcon::RotateCcwClock),
 ];
-const FOOT_ITEMS: [(PageId, LucideIcon); 2] = [
+const FOOT_ITEMS: [(PageId, LucideIcon); 3] = [
     (PageId::Mcp, LucideIcon::Bot),
     (PageId::Configuracoes, LucideIcon::Settings),
+    (PageId::Changelog, LucideIcon::Info),
 ];
 
 /// Heights in design units.
-const HEADER_H: f32 = 80.0;
-const ROW_H: f32 = 46.0;
+const HEADER_H: f32 = 72.0;
+const ROW_H: f32 = 42.0;
 const ROW_GAP: f32 = 4.0;
-const UPDATE_H: f32 = 46.0;
-const USER_H: f32 = 72.0;
+const UPDATE_H: f32 = 42.0;
+const USER_H: f32 = 66.0;
 /// Space between the blocks and under the last one.
 const BLOCK_GAP: f32 = 8.0;
 
@@ -189,6 +190,9 @@ fn user_block(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> 
                             look.ui.dim,
                             concat!("v", env!("CARGO_PKG_VERSION")),
                         )
+                        .id("side-version")
+                        .role(accesskit::Role::Label)
+                        .aria_label(concat!("v", env!("CARGO_PKG_VERSION")))
                         .truncate(),
                     ),
             )

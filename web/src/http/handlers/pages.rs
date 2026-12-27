@@ -441,6 +441,25 @@ pub async fn settings_page(request: Request) -> laravel::Result<Response> {
     .into_response())
 }
 
+/// Renders official GitHub Releases (falling back to embedded `CHANGELOG.md` when offline).
+pub async fn changelog_page(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_none() {
+        return Ok(Redirect::to("/login").into_response());
+    }
+    let (releases, from_github) =
+        tokio::task::spawn_blocking(crate::changelog::all_releases_live_or_embedded)
+            .await
+            .unwrap_or_else(|_| (crate::changelog::all_releases(), false));
+    Ok(inertia::render(
+        "Changelog",
+        props! {
+            releases => releases,
+            from_github => from_github,
+        },
+    )
+    .into_response())
+}
+
 /// Streams a Vault video/audio file with full HTTP 206 Partial Content byte-range support.
 pub async fn stream_media(Params(asset_id): Params<i64>) -> Response {
     let Ok(Some(asset)) = store::find_asset(asset_id).await else {
