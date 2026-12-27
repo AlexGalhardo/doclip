@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Maximize, Minimize, Volume2, VolumeX } from "lucide-react";
+import { Maximize, Minimize, Repeat, Volume2, VolumeX } from "lucide-react";
 import { formatDuration, pushToast } from "../types";
 import { Lang, t } from "../i18n";
+import { toggleRepeat, usePlayerRepeat } from "../playerRepeat";
 import { PlayerVolume, setVolumePct, toggleMute } from "../playerVolume";
 
 export function useIsFullscreen(ref: React.RefObject<HTMLElement | null>): boolean {
@@ -87,6 +88,32 @@ export function VolumeControl({
                 <span className="w-7 text-right font-mono text-xs tabular-nums">{shown}</span>
             )}
         </div>
+    );
+}
+
+/** Turns repeating on and off for every player. */
+export function RepeatButton({
+    lang,
+    onVideo = false,
+}: {
+    lang: Lang;
+    /** Over video, black in both themes, the accent is the one that reads on black. */
+    onVideo?: boolean;
+}): React.JSX.Element {
+    const repeat = usePlayerRepeat();
+    const label = t(lang, "ui.player.repeat");
+    const accent = onVideo ? "text-(--accent-on-dark)" : "text-accent";
+    return (
+        <button
+            type="button"
+            onClick={toggleRepeat}
+            aria-pressed={repeat}
+            aria-label={label}
+            title={label}
+            className={`rounded-md p-1.5 transition hover:bg-current/20 ${repeat ? `bg-current/15 ${accent}` : ""}`}
+        >
+            <Repeat aria-hidden="true" className="h-4 w-4" />
+        </button>
     );
 }
 
