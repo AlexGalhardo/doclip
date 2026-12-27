@@ -2,7 +2,7 @@
 //!
 //! Desktop, web and Android draw it; none of them writes text of its own, so they cannot drift.
 //! Icons are Lucide names. Sizes were measured with DoClip's own download settings on the 10 minute
-//! film Big Buck Bunny (© Blender Foundation, CC BY) on 2026-12-27.
+//! animated film from YouTube on 2026-12-27.
 
 use serde::Serialize;
 
@@ -165,7 +165,7 @@ pub struct Subtitles {
     pub intro: &'static str,
     /// What an SRT file looks like inside, one line each, for a monospaced box.
     pub sample_title: &'static str,
-    pub sample: [&'static str; 6],
+    pub sample: [&'static str; 7],
     pub formats_heading: &'static str,
     pub recommended: &'static str,
     pub formats: [SubtitleKind; 4],
@@ -322,16 +322,11 @@ fn basics(lang: Lang) -> Basics {
             "A extensão, o final do nome (.mp4, .mp3), diz que tipo de caixa é. Dentro dela vão a imagem, o som e, às vezes, as legendas.",
             "La extensión, el final del nombre (.mp4, .mp3), dice qué tipo de caja es. Dentro van la imagen, el sonido y a veces los subtítulos.",
         ),
-        file_name: "big_buck_bunny.mp4",
+        file_name: "astronaut_bloom.mp4",
         track_picture: t(lang, "Picture", "Imagem", "Imagen"),
         track_sound: t(lang, "Sound", "Som", "Sonido"),
         track_subtitle: t(lang, "Subtitle", "Legenda", "Subtítulo"),
-        subtitle_sample: t(
-            lang,
-            "[birds singing]",
-            "[pássaros cantando]",
-            "[pájaros cantando]",
-        ),
+        subtitle_sample: t(lang, "[soft music]", "[música suave]", "[música suave]"),
         notes: [
             note(
                 "package",
@@ -476,9 +471,9 @@ fn basics(lang: Lang) -> Basics {
         ),
         credit: t(
             lang,
-            "Pictures: Big Buck Bunny © Blender Foundation, CC BY.",
-            "Imagens: Big Buck Bunny © Blender Foundation, CC BY.",
-            "Imágenes: Big Buck Bunny © Blender Foundation, CC BY.",
+            "Pictures generated with AI.",
+            "Imagens geradas com IA.",
+            "Imágenes generadas con IA.",
         ),
     }
 }
@@ -1140,15 +1135,11 @@ fn subtitles(lang: Lang) -> Subtitles {
         sample: [
             "1",
             "00:00:01,000 --> 00:00:04,000",
-            t(
-                lang,
-                "[birds singing]",
-                "[pássaros cantando]",
-                "[pájaros cantando]",
-            ),
+            t(lang, "[soft music]", "[música suave]", "[música suave]"),
             "",
             "2",
             "00:00:05,500 --> 00:00:08,000",
+            t(lang, "Look at that!", "Olha aquilo!", "¡Mira eso!"),
         ],
         formats_heading: t(
             lang,
