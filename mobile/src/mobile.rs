@@ -2306,7 +2306,8 @@ pub fn wire(
                 if prev_tab != tab {
                     st.borrow_mut().reset_media_preview_context(&ui);
                 }
-                if tab == SETTINGS_TAB && prev_tab != SETTINGS_TAB {
+                // Coming back from a screen opened by Settings keeps where Settings returns to.
+                if tab == SETTINGS_TAB && !matches!(prev_tab, SETTINGS_TAB | CHANGELOG_TAB) {
                     ui.app().set_return_tab(prev_tab);
                 }
                 ui.app().set_active_tab(tab);
