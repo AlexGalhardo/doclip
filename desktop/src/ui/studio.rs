@@ -11,7 +11,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -21,7 +21,7 @@ use crate::i18n::{Lang, tr};
 use crate::media::{self, FILMSTRIP_FRAMES};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::ui::DoClipApp;
-use crate::ui::common::{Highlight, PageId, highlight, size_label};
+use crate::ui::common::{Highlight, PageId, category_title, highlight, size_label};
 use crate::ui::components::{ButtonKind, Look};
 use crate::ui::player_controls::control_chip;
 use crate::ui::preview::speed_label;
@@ -400,7 +400,7 @@ pub(crate) fn category_select(
         .snapshot
         .categories
         .iter()
-        .map(|c| (c.id, c.name.clone().into()))
+        .map(|c| (c.id, category_title(&c.name).into()))
         .collect();
     let name = tr(app.lang, "ui.form.category");
     select_field(app.look(), id, name, current, options, pick, cx)
@@ -680,9 +680,19 @@ pub(crate) fn render_picker(app: &DoClipApp, page: PageId, cx: &mut Context<DoCl
                     )
                 }),
         )
-        .child(h_flex().w_full().flex_wrap().gap(look.px(8.0)).children(chips))
+        .child(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .gap(look.px(8.0))
+                .children(chips),
+        )
         .when(only_long, |panel| {
-            panel.child(look.text(text::SUPPORT, look.ui.muted, tr(lang, "ui.picker.only_long")))
+            panel.child(look.text(
+                text::SUPPORT,
+                look.ui.muted,
+                tr(lang, "ui.picker.only_long"),
+            ))
         })
         .child(
             v_flex()
@@ -769,10 +779,7 @@ pub(crate) fn render_controls(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> D
                             true,
                             cx,
                         ))
-                        .child(
-                            look.text(text::LABEL, white, time)
-                                .whitespace_nowrap(),
-                        ),
+                        .child(look.text(text::LABEL, white, time).whitespace_nowrap()),
                 )
                 .child(
                     h_flex()

@@ -847,7 +847,8 @@ fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
     };
     let start_here = mark("edit-start-here", "ui.edit.mark_start", TrimDragMode::Start);
     let end_here = mark("edit-end-here", "ui.edit.mark_end", TrimDragMode::End);
-    let part = tr(lang, "ui.edit.part").replace("{t}", &format_duration((end_s - start_s).max(0.0)));
+    let part =
+        tr(lang, "ui.edit.part").replace("{t}", &format_duration((end_s - start_s).max(0.0)));
 
     look.panel().w_full().flex_shrink_0().child(
         v_flex()
@@ -987,93 +988,104 @@ fn render_export_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
         tr(lang, "ui.edit.save_clip").to_string()
     };
 
-    v_flex()
+    look.panel()
+        .flex()
+        .flex_col()
         .p(look.px(18.0))
         .gap(look.px(14.0))
-        .rounded(look.px(8.0))
-        .border_1()
-        .border_color(look.ui.line)
-        .bg(look.ui.card)
-        .overflow_y_scrollbar()
         .child(
             look.text(text::SECTION, look.ui.text, tr(lang, "ui.edit.new_clip"))
+                .flex_shrink_0()
                 .font_bold(),
         )
-        .child(look.field(
-            tr(lang, "ui.edit.framing"),
-            h_flex().w_full().gap(look.px(6.0)).children(tiles),
-            None,
-        ))
         .child(
-            h_flex()
+            div().flex_1().min_h_0().child(
+                v_flex()
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .gap(look.px(14.0))
+                    .child(look.field(
+                        tr(lang, "ui.edit.framing"),
+                        h_flex().w_full().gap(look.px(6.0)).children(tiles),
+                        None,
+                    ))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap(look.px(10.0))
+                            .child(
+                                look.field(
+                                    tr(lang, "ui.edit.start"),
+                                    look.input(&app.edit_ui.start_input, None),
+                                    None,
+                                )
+                                .flex_1(),
+                            )
+                            .child(
+                                look.field(
+                                    tr(lang, "ui.edit.end"),
+                                    look.input(&app.edit_ui.end_input, None),
+                                    None,
+                                )
+                                .flex_1(),
+                            ),
+                    )
+                    .child(look.field(
+                        tr(lang, "ui.form.name"),
+                        look.input(&app.edit_ui.output_name_input, None),
+                        Some(tr(lang, "ui.form.name_hint").into()),
+                    ))
+                    .child(look.field(tr(lang, "ui.form.playlist"), folder, None))
+                    .child(look.field(tr(lang, "ui.form.category"), category, None)),
+            ),
+        )
+        .child(
+            v_flex()
                 .w_full()
+                .flex_shrink_0()
                 .gap(look.px(10.0))
                 .child(
-                    look.field(
-                        tr(lang, "ui.edit.start"),
-                        look.input(&app.edit_ui.start_input, None),
-                        None,
+                    look.button(
+                        "btn-preview-trim-window",
+                        ButtonKind::Secondary,
+                        Some(if playing_selection {
+                            LucideIcon::Pause
+                        } else {
+                            LucideIcon::Play
+                        }),
+                        tr(
+                            lang,
+                            if playing_selection {
+                                "ui.edit.pause_preview"
+                            } else {
+                                "ui.edit.preview_cut"
+                            },
+                        ),
                     )
-                    .flex_1(),
+                    .w_full()
+                    .disabled(total <= 0.1)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.preview.playing && this.previewing_source() {
+                            this.toggle_video_play_pause(window, cx);
+                        } else {
+                            this.play_source_at(start_s, window, cx);
+                        }
+                    })),
                 )
                 .child(
-                    look.field(
-                        tr(lang, "ui.edit.end"),
-                        look.input(&app.edit_ui.end_input, None),
-                        None,
+                    look.button(
+                        "btn-apply-edit",
+                        ButtonKind::Primary,
+                        Some(LucideIcon::Check),
+                        save_label,
                     )
-                    .flex_1(),
+                    .w_full()
+                    .disabled(busy)
+                    .loading(busy)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_edit_video(window, cx);
+                    })),
                 ),
-        )
-        .child(look.field(
-            tr(lang, "ui.form.name"),
-            look.input(&app.edit_ui.output_name_input, None),
-            Some(tr(lang, "ui.form.name_hint").into()),
-        ))
-        .child(look.field(tr(lang, "ui.form.playlist"), folder, None))
-        .child(look.field(tr(lang, "ui.form.category"), category, None))
-        .child(div().flex_1())
-        .child(
-            look.button(
-                "btn-preview-trim-window",
-                ButtonKind::Secondary,
-                Some(if playing_selection {
-                    LucideIcon::Pause
-                } else {
-                    LucideIcon::Play
-                }),
-                tr(
-                    lang,
-                    if playing_selection {
-                        "ui.edit.pause_preview"
-                    } else {
-                        "ui.edit.preview_cut"
-                    },
-                ),
-            )
-            .w_full()
-            .disabled(total <= 0.1)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if this.preview.playing && this.previewing_source() {
-                    this.toggle_video_play_pause(window, cx);
-                } else {
-                    this.play_source_at(start_s, window, cx);
-                }
-            })),
-        )
-        .child(
-            look.button(
-                "btn-apply-edit",
-                ButtonKind::Primary,
-                Some(LucideIcon::Check),
-                save_label,
-            )
-            .w_full()
-            .disabled(busy)
-            .loading(busy)
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.start_edit_video(window, cx);
-            })),
         )
 }
 

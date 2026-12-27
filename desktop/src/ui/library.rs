@@ -21,7 +21,7 @@ use crate::domain::{
 use crate::i18n::{Lang, tr};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
 use crate::ui::DoClipApp;
-use crate::ui::common::{PageId, parse_hex_color, short_size_label, size_label};
+use crate::ui::common::{PageId, category_title, parse_hex_color, short_size_label, size_label};
 use crate::ui::components::{ButtonKind, Look};
 use crate::ui::modals::{ActiveModal, ManageTab};
 use crate::ui::preview::{Stepping, render_player};
@@ -190,14 +190,6 @@ fn quality_label(asset: &MediaAsset) -> String {
     }
 }
 
-/// Categories are stored in capitals; people read `Sci fi`.
-fn category_title(name: &str) -> String {
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase()
-    })
-}
-
 /// Total length of a list, such as `1 h 06 min`.
 fn total_time(secs: f64) -> String {
     let total = secs.max(0.0).round() as u64;
@@ -336,18 +328,17 @@ impl DoClipApp {
             .value()
             .trim()
             .to_string();
-        if !link.is_empty() {
-            let Some(platform) = MediaPlatform::detect_from_url(&link) else {
-                self.toast_error(tr(self.lang, "ui.link.unknown"), window, cx);
-                return;
-            };
-            self.download_ui.platform = platform;
+        if !link.is_empty() && MediaPlatform::detect_from_url(&link).is_none() {
+            self.toast_error(tr(self.lang, "ui.link.unknown"), window, cx);
+            return;
         }
         self.navigate_to(PageId::Download, window, cx);
         if !link.is_empty() {
             self.download_ui
                 .url_input
                 .update(cx, |input, cx| input.set_value(link, window, cx));
+            // Setting the value reports no change.
+            self.read_download_link(window, cx);
             self.library_ui
                 .link_input
                 .update(cx, |input, cx| input.set_value("", window, cx));

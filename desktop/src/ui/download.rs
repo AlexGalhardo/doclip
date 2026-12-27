@@ -1,32 +1,39 @@
-use std::path::Path;
+//! The Download screen: one page that tells the site from the link, reads it and saves it.
 
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::popover::Popover;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::Icon;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Disableable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::domain::{
-    DownloadFormat, MediaPlatform, format_bytes, format_duration, sanitize_filename,
+    DownloadFormat, MediaPlatform, format_duration, sanitize_filename, validate_asset_name,
     vault_media_subdir,
 };
-use crate::i18n::tr;
+use crate::i18n::{Lang, tr};
+use crate::media::RemoteProbe;
 use crate::ui::DoClipApp;
-use crate::ui::common::labeled_field;
-use crate::ui::preview::render_preview_panel;
+use crate::ui::common::size_label;
+use crate::ui::components::{ButtonKind, Look, Tone};
+use crate::ui::preview::{Stepping, render_player};
+use crate::ui::studio::{
+    aside_width, asset_meta, asset_poster, category_select, page_width, playlist_select, poster,
+};
 
-/// Active vertical dropdown menu on the Download page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DownloadDropdown {
-    Folder,
-    Category,
-}
+/// How long the link must stay still before it is read.
+const PROBE_DELAY: Duration = Duration::from_millis(500);
+const RECENT_DOWNLOADS: usize = 12;
+/// Browsers yt-dlp can take cookies from.
+const COOKIE_BROWSERS: [&str; 4] = ["firefox", "chrome", "edge", "brave"];
 
 /// Two-stage download loading indicator.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,40 +48,47 @@ pub enum DownloadStage {
 }
 
 pub struct DownloadUiState {
-    /// The site of the link, followed as it is typed.
-    pub platform: MediaPlatform,
     pub url_input: Entity<InputState>,
     pub name_input: Entity<InputState>,
     pub format: DownloadFormat,
     pub target_vault_id: Option<i64>,
     pub target_category_id: Option<i64>,
-    pub open_dropdown: Option<DownloadDropdown>,
     pub stage: DownloadStage,
+    /// What was read from a link, with the link it was read from.
+    pub probe: Option<(String, RemoteProbe)>,
+    /// Why a link could not be read, with that link.
+    pub probe_error: Option<(String, String)>,
+    /// Dropping it gives up on the link being read.
+    probe_task: Option<Task<()>>,
+    /// The name filled in from the last link, replaced by the next one unless it was edited.
+    suggested: String,
+    /// The download being played on this screen.
+    pub watching: Option<i64>,
     _url_sub: Subscription,
 }
 
 impl DownloadUiState {
-    pub fn new(window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
-        let url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://..."));
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. gta6_clip"));
-        let _url_sub = cx.subscribe(&url_input, |app, input, event, cx| {
-            if matches!(event, InputEvent::Change)
-                && let Some(platform) = MediaPlatform::detect_from_url(&input.read(cx).value())
-                && app.download_ui.platform != platform
-            {
-                app.download_ui.platform = platform;
-                cx.notify();
+    pub fn new(lang: Lang, window: &mut Window, cx: &mut Context<DoClipApp>) -> Self {
+        let url_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr(lang, "ui.link.hint")));
+        let name_input = cx.new(|cx| InputState::new(window, cx));
+        let _url_sub = cx.subscribe_in(&url_input, window, |app, _, event, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                app.read_download_link(window, cx);
             }
         });
         Self {
-            platform: MediaPlatform::YouTube,
             url_input,
             name_input,
             format: DownloadFormat::Mp4,
             target_vault_id: None,
             target_category_id: None,
-            open_dropdown: None,
             stage: DownloadStage::Idle,
+            probe: None,
+            probe_error: None,
+            probe_task: None,
+            suggested: String::new(),
+            watching: None,
             _url_sub,
         }
     }
@@ -85,794 +99,638 @@ impl DownloadUiState {
     }
 }
 
-fn full_width_trigger_style() -> StyleRefinement {
-    let mut style = StyleRefinement::default();
-    style.size.width = Some(relative(1.0).into());
-    style
+/// The name a link is saved under when nothing else is typed, if its title can be one.
+fn suggested_name(title: &str) -> Option<String> {
+    let name = sanitize_filename(title, "");
+    validate_asset_name(&name).is_ok().then_some(name)
 }
 
-/// Picks the site by hand; a pasted link picks it too.
-pub fn render_site_chooser(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
-    let sites = MediaPlatform::download_platforms();
-    let names: Vec<SharedString> = sites.iter().map(|p| p.display_name().into()).collect();
-    let active = sites
-        .iter()
-        .position(|p| *p == app.download_ui.platform)
-        .unwrap_or(0);
-    let view = cx.entity();
-    h_flex().w_full().child(app.look().segmented(
-        "download-site",
-        &names,
-        active,
-        move |index, _, cx| {
-            view.update(cx, |this, cx| {
-                this.download_ui.platform = MediaPlatform::download_platforms()[index];
+/// Where the file goes, seen from the folder of all clips.
+fn shown_destination(file: &Path, root: &Path) -> String {
+    file.strip_prefix(root)
+        .unwrap_or(file)
+        .display()
+        .to_string()
+}
+
+impl DoClipApp {
+    /// Reads the link once it stops changing, to show what it is before downloading it.
+    pub(crate) fn read_download_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.download_ui.probe_task = None;
+        self.download_ui.probe_error = None;
+        self.download_ui.watching = None;
+        cx.notify();
+        let url = self
+            .download_ui
+            .url_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let Some(platform) = MediaPlatform::detect_from_url(&url) else {
+            return;
+        };
+        if self
+            .download_ui
+            .probe
+            .as_ref()
+            .is_some_and(|(read, _)| *read == url)
+        {
+            return;
+        }
+        let backend = self.backend.clone();
+        self.download_ui.probe_task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(PROBE_DELAY).await;
+            let link = url.clone();
+            let read = cx
+                .background_executor()
+                .spawn(async move { backend.probe_remote_url(platform, &link) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                match read {
+                    Ok(probe) => app.keep_download_probe(url, probe, window, cx),
+                    Err(err) => app.download_ui.probe_error = Some((url, err)),
+                }
                 cx.notify();
             });
-        },
-    ))
+        }));
+    }
+
+    pub(crate) fn keep_download_probe(
+        &mut self,
+        url: String,
+        probe: RemoteProbe,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let typed = self.download_ui.name_input.read(cx).value().to_string();
+        if typed.trim().is_empty() || typed == self.download_ui.suggested {
+            let name = suggested_name(&probe.title).unwrap_or_default();
+            self.download_ui.suggested.clone_from(&name);
+            self.download_ui
+                .name_input
+                .update(cx, |input, cx| input.set_value(name, window, cx));
+        }
+        self.download_ui.probe = Some((url, probe));
+    }
+
+    /// Empties the link and what was read from it.
+    pub(crate) fn clear_download_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.download_ui.probe = None;
+        self.download_ui.suggested.clear();
+        for input in [&self.download_ui.url_input, &self.download_ui.name_input] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.read_download_link(window, cx);
+    }
 }
 
-pub fn render_download_page(
+pub fn render_download_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let url = app
+        .download_ui
+        .url_input
+        .read(cx)
+        .value()
+        .trim()
+        .to_string();
+    let platform = MediaPlatform::detect_from_url(&url);
+    let watching = app.download_ui.watching.filter(|id| {
+        app.preview
+            .asset
+            .as_ref()
+            .is_some_and(|asset| asset.id == *id)
+    });
+    let card = (platform.is_some() || watching.is_some())
+        .then(|| render_card(app, &url, platform, watching.is_some(), cx));
+
+    let clear = look
+        .button(
+            "dl-clear",
+            ButtonKind::Secondary,
+            Some(LucideIcon::X),
+            tr(lang, "ui.dl.clear"),
+        )
+        .disabled(url.is_empty() || app.download_ui.is_busy())
+        .on_click(cx.listener(|this, _, window, cx| this.clear_download_link(window, cx)));
+
+    h_flex()
+        .size_full()
+        .items_start()
+        .gap(look.px(16.0))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scrollbar()
+                .gap(look.px(14.0))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap(look.px(10.0))
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                look.input(&app.download_ui.url_input, Some(LucideIcon::Link)),
+                            ),
+                        )
+                        .child(clear),
+                )
+                .child(render_sites(look, lang, &url, platform))
+                .children(card),
+        )
+        .child(
+            render_recent(app, cx)
+                .w(aside_width(app))
+                .flex_shrink_0()
+                .h_full(),
+        )
+}
+
+/// Under the link: the sites that work, and which one was recognised.
+fn render_sites(look: Look, lang: Lang, url: &str, platform: Option<MediaPlatform>) -> Div {
+    let others = MediaPlatform::download_platforms()
+        .iter()
+        .filter(|site| Some(**site) != platform)
+        .map(|site| site.display_name())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (tag, key) = match platform {
+        Some(found) => (
+            Some(look.tag(Tone::Done, found.display_name())),
+            "ui.dl.also",
+        ),
+        None => (
+            (!url.is_empty()).then(|| look.tag(Tone::Error, tr(lang, "ui.dl.unknown"))),
+            "ui.dl.works",
+        ),
+    };
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .gap(look.px(10.0))
+        .children(tag)
+        .child(look.text(
+            text::SUPPORT,
+            look.ui.muted,
+            tr(lang, key).replace("{sites}", &others),
+        ))
+}
+
+/// What the link holds, or the download being played, beside the form that saves it.
+fn render_card(
     app: &DoClipApp,
+    url: &str,
+    platform: Option<MediaPlatform>,
+    watching: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let look = app.look();
+    let room = page_width(app) - aside_width(app) - look.px(16.0 + 40.0 + 2.0);
+    let wide = room >= look.px(700.0);
+    let preview_w = if wide {
+        px((f32::from(room - look.px(20.0)) * 0.58).floor())
+    } else {
+        room
+    };
+    let preview = render_link_preview(app, url, watching, preview_w, cx);
+    let form = platform.map(|platform| render_form(app, url, platform, cx));
+
+    look.panel().w_full().flex_shrink_0().child(
+        div()
+            .w_full()
+            .p(look.px(20.0))
+            .flex()
+            .gap(look.px(20.0))
+            .map(|body| {
+                if wide {
+                    body.flex_row().items_start()
+                } else {
+                    body.flex_col()
+                }
+            })
+            .child(preview.w(preview_w).flex_shrink_0())
+            .children(form.map(|form| form.min_w_0().when(wide, |form| form.flex_1()))),
+    )
+}
+
+fn render_link_preview(
+    app: &DoClipApp,
+    url: &str,
+    watching: bool,
+    width: Pixels,
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let height = width * (9.0 / 16.0);
+    let column = v_flex().gap(look.px(8.0));
+    let titled = |column: Div, title: String, meta: String| {
+        column
+            .child(
+                look.text(text::SECTION, look.ui.text, title)
+                    .font_bold()
+                    .truncate(),
+            )
+            .child(look.text(text::SUPPORT, look.ui.muted, meta).truncate())
+    };
+
+    if let Some(asset) = app.preview.asset.as_ref().filter(|_| watching) {
+        let (title, meta) = (asset.title.clone(), asset_meta(asset, lang));
+        let player = render_player(app, Stepping::default(), width, height, cx);
+        return titled(column.child(player), title, meta);
+    }
+
+    if let Some((_, probe)) = app
+        .download_ui
+        .probe
+        .as_ref()
+        .filter(|(read, _)| read == url)
+    {
+        let mut meta = vec![probe.uploader.clone(), format_duration(probe.duration_secs)];
+        let short_side = probe.width.min(probe.height);
+        if short_side > 0 {
+            meta.push(format!("{short_side}p"));
+        }
+        meta.retain(|part| !part.is_empty());
+        let picture = poster(look, probe.local_thumbnail.clone(), width, None);
+        return titled(column.child(picture), probe.title.clone(), meta.join(" · "));
+    }
+
+    if let Some((_, err)) = app
+        .download_ui
+        .probe_error
+        .as_ref()
+        .filter(|(read, _)| read == url)
+    {
+        let retry = look
+            .button(
+                "dl-retry",
+                ButtonKind::Secondary,
+                Some(LucideIcon::RotateCcw),
+                tr(lang, "ui.dl.retry"),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.read_download_link(window, cx)));
+        return column.child(look.status_bar(Tone::Error, err.clone(), Some(retry)));
+    }
+
+    column.child(
+        div()
+            .w(width)
+            .h(height)
+            .rounded(look.px(6.0))
+            .bg(look.ui.raised)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(look.text(text::BODY, look.ui.muted, tr(lang, "ui.dl.reading"))),
+    )
+}
+
+fn render_form(
+    app: &DoClipApp,
+    url: &str,
     platform: MediaPlatform,
     cx: &mut Context<DoClipApp>,
 ) -> Div {
-    let border = cx.theme().border;
-    let bg_secondary = cx.theme().secondary;
-    let bg_primary = cx.theme().background;
-    let fg = cx.theme().foreground;
-    let muted = cx.theme().muted_foreground;
+    let look = app.look();
     let lang = app.lang;
     let snap = &app.snapshot;
-    let selected_vault = app
-        .download_ui
+    let state = &app.download_ui;
+    let vault_id = state
         .target_vault_id
         .or_else(|| snap.vaults.first().map(|v| v.id));
-    let selected_vault_obj =
-        selected_vault.and_then(|vid| snap.vaults.iter().find(|v| v.id == vid));
-    let selected_cat = app
-        .download_ui
+    let vault = vault_id.and_then(|id| snap.vaults.iter().find(|v| v.id == id));
+    let category_id = state
         .target_category_id
         .or_else(|| snap.categories.first().map(|c| c.id));
-    let selected_cat_obj =
-        selected_cat.and_then(|cid| snap.categories.iter().find(|c| c.id == cid));
-    let recent: Vec<_> = snap
-        .assets
-        .iter()
-        .filter(|a| a.platform.eq_ignore_ascii_case(platform.as_str()))
-        .take(12)
-        .cloned()
-        .collect();
 
-    let raw_name = app.download_ui.name_input.read(cx).value().to_string();
-    let preview_stem = if raw_name.trim().is_empty() {
-        "<clip_name>".to_string()
-    } else {
-        sanitize_filename(&raw_name, "clip")
-    };
-    let ext = app.download_ui.format.extension();
-    let full_dest_path = if let Some(v) = selected_vault_obj {
-        let sub_dir = vault_media_subdir(Path::new(&v.folder_path), ext);
-        let abs_dir = std::path::absolute(&sub_dir).unwrap_or(sub_dir);
-        abs_dir
-            .join(format!("{preview_stem}.{ext}"))
-            .display()
-            .to_string()
-    } else {
-        "Create a Vault folder first.".into()
-    };
-    let copy_dest = full_dest_path.clone();
-
-    let stage = app.download_ui.stage.clone();
-    let busy = app.download_ui.is_busy();
-    let open_dd = app.download_ui.open_dropdown;
-
-    let vault_trigger_label = selected_vault_obj
-        .map(|v| format!("exports/{}/", v.name))
-        .unwrap_or_else(|| tr(lang, "dl.select_folder").to_string());
-    let category_trigger_label = selected_cat_obj
-        .map(|c| c.name.clone())
-        .unwrap_or_else(|| tr(lang, "dl.select_category").to_string());
-
-    let view_for_folder = cx.entity();
-    let view_for_cat = cx.entity();
-    let ui = app.ui();
-    let active_row_bg = ui.soft;
-    let active_row_fg = ui.text;
-    let hover_row_bg = ui.raised;
-
-    let name_format_row = h_flex()
-        .w_full()
-        .gap_3()
-        .items_end()
-        .child({
-            let name_tip = tr(lang, "dl.name_tooltip");
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(muted)
-                                .child(tr(lang, "dl.name_label")),
-                        )
-                        .child(
-                            div()
-                                .id("dl-name-rules-tip")
-                                .px_1p5()
-                                .rounded_full()
-                                .border_1()
-                                .border_color(border)
-                                .bg(bg_primary)
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(muted)
-                                .cursor_pointer()
-                                .child("?")
-                                .tooltip(move |window, cx| {
-                                    Tooltip::new(name_tip).build(window, cx)
-                                }),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("dl-name-input-wrap")
-                        .w_full()
-                        .tooltip(move |window, cx| Tooltip::new(name_tip).build(window, cx))
-                        .child(Input::new(&app.download_ui.name_input)),
-                )
-        })
-        .child(labeled_field(
-            tr(lang, "dl.format_label"),
-            h_flex()
-                .gap_1p5()
-                .child(
-                    Button::new("dl-fmt-mp4")
-                        .when(
-                            app.download_ui.format == DownloadFormat::Mp4,
-                            ButtonVariants::primary,
-                        )
-                        .when(app.download_ui.format != DownloadFormat::Mp4, |b| {
-                            b.outline()
-                        })
-                        .label("MP4 Video")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.download_ui.format = DownloadFormat::Mp4;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("dl-fmt-mp3")
-                        .when(
-                            app.download_ui.format == DownloadFormat::Mp3,
-                            ButtonVariants::primary,
-                        )
-                        .when(app.download_ui.format != DownloadFormat::Mp3, |b| {
-                            b.outline()
-                        })
-                        .label("MP3 Audio")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.download_ui.format = DownloadFormat::Mp3;
-                            cx.notify();
-                        })),
-                ),
-            muted,
-        ));
-    let folder_category_row = h_flex()
-        .w_full()
-        .gap_3()
-        .items_start()
-        .child(
-            labeled_field(
-                tr(lang, "dl.vault_label"),
-                Popover::new("dl-vault-popover")
-                    .anchor(Anchor::TopLeft)
-                    .trigger_style(full_width_trigger_style())
-                    .open(open_dd == Some(DownloadDropdown::Folder))
-                    .on_open_change(move |open, _, cx| {
-                        let next = (*open).then_some(DownloadDropdown::Folder);
-                        view_for_folder.update(cx, |this, cx| {
-                            this.download_ui.open_dropdown = next;
-                            cx.notify();
-                        });
-                    })
-                    .trigger(
-                        Button::new("dl-vault-trigger")
-                            .outline()
-                            .w_full()
-                            .dropdown_caret(true)
-                            .label(vault_trigger_label),
-                    )
-                    .p_1p5()
-                    .w(px(300.))
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .max_h(px(260.))
-                            .overflow_y_scrollbar()
-                            .gap_0p5()
-                            .children(snap.vaults.iter().map(|v| {
-                                let vid = v.id;
-                                let active = selected_vault == Some(vid);
-                                h_flex()
-                                    .id(format!("dl-vault-opt-{vid}"))
-                                    .w_full()
-                                    .justify_between()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(if active {
-                                        active_row_bg
-                                    } else {
-                                        gpui_kit::transparent_black()
-                                    })
-                                    .text_color(if active { active_row_fg } else { fg })
-                                    .hover(move |s| {
-                                        s.bg(if active { active_row_bg } else { hover_row_bg })
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.download_ui.target_vault_id = Some(vid);
-                                        this.download_ui.open_dropdown = None;
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_medium()
-                                            .truncate()
-                                            .child(format!("exports/{}/", v.name)),
-                                    )
-                                    .when(active, |row| {
-                                        row.child(Icon::new(IconName::Check).xsmall())
-                                    })
-                            })),
-                    ),
-                muted,
-            )
-            .flex_1(),
-        )
-        .child(
-            labeled_field(
-                tr(lang, "dl.category_label"),
-                Popover::new("dl-category-popover")
-                    .anchor(Anchor::TopLeft)
-                    .trigger_style(full_width_trigger_style())
-                    .open(open_dd == Some(DownloadDropdown::Category))
-                    .on_open_change(move |open, _, cx| {
-                        let next = (*open).then_some(DownloadDropdown::Category);
-                        view_for_cat.update(cx, |this, cx| {
-                            this.download_ui.open_dropdown = next;
-                            cx.notify();
-                        });
-                    })
-                    .trigger(
-                        Button::new("dl-category-trigger")
-                            .outline()
-                            .w_full()
-                            .dropdown_caret(true)
-                            .label(category_trigger_label),
-                    )
-                    .p_1p5()
-                    .w(px(260.))
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .max_h(px(260.))
-                            .overflow_y_scrollbar()
-                            .gap_0p5()
-                            .children(snap.categories.iter().map(|c| {
-                                let cid = c.id;
-                                let active = selected_cat == Some(cid);
-                                h_flex()
-                                    .id(format!("dl-cat-opt-{cid}"))
-                                    .w_full()
-                                    .justify_between()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(if active {
-                                        active_row_bg
-                                    } else {
-                                        gpui_kit::transparent_black()
-                                    })
-                                    .text_color(if active { active_row_fg } else { fg })
-                                    .hover(move |s| {
-                                        s.bg(if active { active_row_bg } else { hover_row_bg })
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.download_ui.target_category_id = Some(cid);
-                                        this.download_ui.open_dropdown = None;
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .truncate()
-                                            .child(c.name.clone()),
-                                    )
-                                    .when(active, |row| {
-                                        row.child(Icon::new(IconName::Check).xsmall())
-                                    })
-                            })),
-                    ),
-                muted,
-            )
-            .flex_1(),
-        );
-    let destination_strip = h_flex()
-        .w_full()
-        .p_3()
-        .gap_3()
-        .justify_between()
-        .items_center()
-        .rounded_sm()
-        .border_1()
-        .border_color(border)
-        .bg(bg_primary)
-        .child(
-            v_flex()
-                .min_w_0()
-                .flex_1()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(tr(lang, "dl.dest_label")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(fg)
-                        .truncate()
-                        .child(full_dest_path),
-                ),
-        )
-        .child(
-            Button::new("dl-copy-dest")
-                .outline()
-                .small()
-                .icon(IconName::Copy)
-                .label(tr(lang, "btn.copy_path"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy_dest.clone()));
-                    this.toast_success("Destination path copied.", window, cx);
-                })),
-        );
-    let cookies_panel = (platform == MediaPlatform::Reddit).then(|| {
-        let active_file = app
-            .tools
-            .cookies_file
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
-        let active_browser =
-            app.tools.cookies_browser.clone().unwrap_or_default();
-        v_flex()
-            .p_3()
-            .gap_2()
-            .rounded_sm()
-            .border_1()
-            .border_color(border)
-            .bg(bg_primary)
-            .child(
-                div()
-                    .text_xs()
-                    .font_bold()
-                    .child(tr(lang, "reddit.auth_title")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child("Export reddit.com cookies via 'Get cookies.txt LOCALLY' or select a browser profile (only applied to Reddit URLs)."),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        Button::new("reddit-pick-cookies")
-                            .outline()
-                            .small()
-                            .icon(IconName::FolderOpen)
-                            .label(tr(lang, "reddit.pick_cookies"))
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.pick_cookies_file(window, cx);
-                                },
-                            )),
-                    )
-                    .children(
-                        ["firefox", "chrome", "edge", "brave"]
-                            .into_iter()
-                            .map(|b| {
-                                let active = active_browser == b;
-                                Button::new(format!("reddit-browser-{b}"))
-                                    .small()
-                                    .when(active, ButtonVariants::primary)
-                                    .when(!active, |btn| btn.outline())
-                                    .label(b)
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.set_cookies_browser(
-                                                b, window, cx,
-                                            );
-                                        },
-                                    ))
-                            }),
-                    )
-                    .when(
-                        !active_file.is_empty()
-                            || !active_browser.is_empty(),
-                        |row| {
-                            row.child(
-                                Button::new("reddit-clear-cookies")
-                                    .ghost()
-                                    .small()
-                                    .label(tr(lang, "reddit.clear_cookies"))
-                                    .on_click(cx.listener(
-                                        |this, _, window, cx| {
-                                            this.clear_cookies(window, cx);
-                                        },
-                                    )),
-                            )
-                        },
-                    ),
-            )
-            .when(!active_file.is_empty(), |box_el| {
-                box_el.child(
-                    div()
-                        .text_xs()
-                        .text_color(fg)
-                        .truncate()
-                        .child(format!("Active cookies.txt: {active_file}")),
-                )
-            })
+    let ext = state.format.extension();
+    let typed = state.name_input.read(cx).value().to_string();
+    let stem = sanitize_filename(&typed, "clip");
+    let destination: Option<PathBuf> = vault.map(|v| {
+        let folder = vault_media_subdir(Path::new(&v.folder_path), ext);
+        std::path::absolute(&folder)
+            .unwrap_or(folder)
+            .join(format!("{stem}.{ext}"))
     });
-    let progress_panel = busy.then(|| {
-        let (step1_done, pct, label_text) = match &stage {
-            DownloadStage::FetchingPreview => (
-                false,
-                20.0_f32,
-                "Stage 1/2: Inspecting URL metadata & duration ceiling...".to_string(),
-            ),
-            DownloadStage::Downloading { percent } => (
-                true,
-                *percent,
-                format!("Stage 2/2: Downloading via yt-dlp + FFmpeg mux ({percent:.0}%)"),
-            ),
-            DownloadStage::Idle => (false, 0.0, String::new()),
-        };
-        v_flex()
-            .pt_3()
-            .gap_2()
-            .border_t_1()
-            .border_color(border)
+
+    let video = state.format == DownloadFormat::Mp4;
+    let label = match &state.stage {
+        DownloadStage::Idle => tr(
+            lang,
+            if video {
+                "ui.dl.download_video"
+            } else {
+                "ui.dl.download_audio"
+            },
+        )
+        .to_string(),
+        DownloadStage::FetchingPreview => tr(lang, "ui.dl.reading").to_string(),
+        DownloadStage::Downloading { percent } => {
+            tr(lang, "ui.dl.progress").replace("{percent}", &format!("{percent:.0}"))
+        }
+    };
+    let busy = state.is_busy();
+
+    let view = cx.entity();
+    let formats = [
+        SharedString::from(tr(lang, "ui.dl.video")),
+        SharedString::from(tr(lang, "ui.dl.audio")),
+    ];
+    let format = look.segmented(
+        "dl-format",
+        &formats,
+        usize::from(!video),
+        move |index, _, cx| {
+            view.update(cx, |this, cx| {
+                this.download_ui.format = if index == 0 {
+                    DownloadFormat::Mp4
+                } else {
+                    DownloadFormat::Mp3
+                };
+                cx.notify();
+            });
+        },
+    );
+
+    let folder = playlist_select(
+        app,
+        "dl-playlist",
+        vault_id,
+        |app, id| app.download_ui.target_vault_id = Some(id),
+        cx,
+    );
+    let category = category_select(
+        app,
+        "dl-category",
+        category_id,
+        |app, id| app.download_ui.target_category_id = Some(id),
+        cx,
+    );
+    let cookies = (platform == MediaPlatform::Reddit).then(|| {
+        look.field(
+            tr(lang, "ui.cookies.title"),
+            cookies_select(app, "dl-cookies", cx),
+            Some(tr(lang, "ui.cookies.help").into()),
+        )
+    });
+
+    let goes_to = destination.map(|file| {
+        let root = app.backend.default_vault_root();
+        let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+        let shown = shown_destination(&file, &root);
+        let full = file.display().to_string();
+        h_flex()
+            .w_full()
+            .gap(look.px(8.0))
             .child(
-                h_flex()
-                    .justify_between()
-                    .text_xs()
-                    .child(div().font_semibold().child(if step1_done {
-                        "Downloading via yt-dlp + FFmpeg mux"
-                    } else {
-                        "Inspecting source metadata..."
-                    }))
-                    .child(div().font_bold().child(format!("{pct:.0}%"))),
+                look.text(
+                    text::LABEL,
+                    look.ui.muted,
+                    tr(lang, "ui.dl.goes_to").replace("{path}", &shown),
+                )
+                .flex_1()
+                .truncate(),
             )
             .child(
+                look.icon_button(
+                    "dl-copy-dest",
+                    tr(lang, "ui.clip.copy_path"),
+                    LucideIcon::Copy,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
+                    this.toast_success(tr(this.lang, "ui.clip.path_copied"), window, cx);
+                })),
+            )
+    });
+
+    let progress = match &state.stage {
+        DownloadStage::Downloading { percent } => Some(*percent),
+        _ => None,
+    };
+    let url = url.to_string();
+
+    v_flex()
+        .gap(look.px(14.0))
+        .child(look.field(tr(lang, "ui.form.format"), format, None))
+        .child(look.field(
+            tr(lang, "ui.form.name"),
+            look.input(&state.name_input, None),
+            Some(tr(lang, "ui.form.name_hint").into()),
+        ))
+        .child(look.field(tr(lang, "ui.form.playlist"), folder, None))
+        .child(look.field(tr(lang, "ui.form.category"), category, None))
+        .children(cookies)
+        .when(snap.vaults.is_empty(), |form| {
+            form.child(look.status_bar(Tone::Warning, tr(lang, "ui.dl.no_playlists"), None))
+        })
+        .child(
+            look.button(
+                "dl-start",
+                ButtonKind::Primary,
+                Some(LucideIcon::Download),
+                label,
+            )
+            .w_full()
+            .disabled(busy || vault.is_none())
+            .loading(busy)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // A link edited after it was drawn must be checked again.
+                let current = this.download_ui.url_input.read(cx).value();
+                if current.trim() == url {
+                    this.start_platform_download(platform, window, cx);
+                }
+            })),
+        )
+        .when_some(progress, |form, percent| {
+            form.child(
                 div()
                     .w_full()
-                    .h(px(7.))
+                    .h(look.px(8.0))
                     .rounded_full()
-                    .bg(bg_primary)
-                    .border_1()
-                    .border_color(border)
+                    .bg(look.ui.raised)
                     .overflow_hidden()
                     .child(
                         div()
                             .h_full()
-                            .w(relative((pct / 100.0).clamp(0.05, 1.0)))
-                            .bg(fg),
+                            .w(relative((percent / 100.0).clamp(0.02, 1.0)))
+                            .bg(look.ui.accent),
                     ),
             )
-            .child(div().text_xs().text_color(muted).child(label_text))
-    });
-    let preview_panel = render_preview_panel(app, cx).into_any_element();
-    let history_title = if app.display_profile.ultrawide {
-        format!(
-            "{} · {}",
-            tr(lang, "dl.history_title"),
-            platform.display_name()
-        )
-    } else {
-        format!("{} · {}", tr(lang, "dl.recent"), platform.display_name())
-    };
-    let history_card = v_flex()
-        .p_5()
-        .gap_3()
-        .rounded_md()
-        .border_1()
-        .border_color(border)
-        .bg(bg_secondary)
-        .child(
-            h_flex()
-                .justify_between()
-                .items_center()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_bold()
-                        .child(history_title),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("{} saved", recent.len())),
-                ),
-        )
-        .when(recent.is_empty(), |el| {
-            el.child(
-                div()
-                    .p_4()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(border)
-                    .bg(bg_primary)
-                    .text_xs()
-                    .text_color(muted)
-                    .child("No downloads from this platform yet. Paste a link above to save your first clip."),
-            )
         })
-        .children(recent.into_iter().map(|item| {
-            let id = item.id;
-            let is_selected =
-                app.preview.asset.as_ref().map(|a| a.id) == Some(id);
-            let for_prev = item.clone();
-            h_flex()
-                .justify_between()
-                .items_center()
-                .gap_2()
-                .p_3()
-                .rounded_sm()
-                .border_1()
-                .border_color(if is_selected { fg } else { border })
-                .bg(bg_primary)
+        .children(goes_to)
+}
+
+/// Where the cookies for Reddit come from: nowhere, a browser or a file.
+pub(crate) fn cookies_select(
+    app: &DoClipApp,
+    id: &'static str,
+    cx: &mut Context<DoClipApp>,
+) -> AnyElement {
+    let look = app.look();
+    let lang = app.lang;
+    let file = app.tools.cookies_file.clone();
+    let browser = app.tools.cookies_browser.clone();
+    let value: SharedString = match (&file, &browser) {
+        (Some(path), _) => path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+            .into(),
+        (None, Some(browser)) => browser.clone().into(),
+        (None, None) => tr(lang, "ui.cookies.none").into(),
+    };
+    let none = file.is_none() && browser.is_none();
+    let view = cx.entity();
+    let select: Button = look
+        .select(id, tr(lang, "ui.cookies.title"), value)
+        .w_full();
+    select
+        .dropdown_menu(move |menu, _, _| {
+            let menu = menu.item(look.choice_item(
+                tr(lang, "ui.cookies.none"),
+                none,
+                &view,
+                |this: &mut DoClipApp, window, cx| this.clear_cookies(window, cx),
+            ));
+            let menu = COOKIE_BROWSERS.into_iter().fold(menu, |menu, name| {
+                menu.item(look.choice_item(
+                    name,
+                    file.is_none() && browser.as_deref() == Some(name),
+                    &view,
+                    move |this: &mut DoClipApp, window, cx| {
+                        this.set_cookies_browser(name, window, cx);
+                    },
+                ))
+            });
+            menu.item(look.menu_item(
+                tr(lang, "reddit.pick_cookies"),
+                LucideIcon::FolderOpen,
+                &view,
+                |this: &mut DoClipApp, window, cx| this.pick_cookies_file(window, cx),
+            ))
+        })
+        .into_any_element()
+}
+
+fn render_recent(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let sites = MediaPlatform::download_platforms();
+    let rows = app
+        .snapshot
+        .assets
+        .iter()
+        .filter(|a| {
+            sites
+                .iter()
+                .any(|site| a.platform.eq_ignore_ascii_case(site.as_str()))
+        })
+        .take(RECENT_DOWNLOADS)
+        .map(|asset| {
+            let id = asset.id;
+            let played = asset.clone();
+            let selected = app.download_ui.watching == Some(id);
+            let play: SharedString = tr(lang, "ui.dl.play")
+                .replace("{name}", &asset.title)
+                .into();
+            let meta = format!(
+                "{} · {}",
+                asset.vault_name,
+                size_label(asset.size_bytes, lang)
+            );
+            look.row(("dl-recent", id.unsigned_abs()), selected)
+                .gap(look.px(12.0))
+                .p(look.px(8.0))
+                .tooltip(move |window, cx| Tooltip::new(play.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select_and_play_asset(played.clone(), window, cx);
+                    this.download_ui.watching = Some(id);
+                }))
+                .child(poster(
+                    look,
+                    asset_poster(asset),
+                    look.px(96.0),
+                    Some(format_duration(asset.duration_secs)),
+                ))
                 .child(
                     v_flex()
-                        .min_w_0()
                         .flex_1()
-                        .gap_0p5()
+                        .min_w_0()
                         .child(
-                            div()
-                                .text_sm()
+                            look.text(text::SUPPORT, look.ui.text, asset.title.clone())
                                 .font_semibold()
-                                .truncate()
-                                .child(item.file_name.clone()),
+                                .truncate(),
                         )
-                        .child(div().text_xs().text_color(muted).truncate().child(
-                            format!(
-                                "{} · {} · {}",
-                                item.vault_name,
-                                format_duration(item.duration_secs),
-                                format_bytes(item.size_bytes),
-                            ),
-                        )),
+                        .child(look.text(text::LABEL, look.ui.muted, meta).truncate()),
                 )
                 .child(
-                    Button::new(format!("dl-prev-{id}"))
-                        .when(is_selected, ButtonVariants::primary)
-                        .when(!is_selected, |b| b.outline())
-                        .small()
-                        .icon(IconName::Play)
-                        .label(tr(lang, "btn.watch"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_and_play_asset(
-                                for_prev.clone(),
-                                window,
-                                cx,
-                            );
-                        })),
+                    Icon::new(LucideIcon::Play)
+                        .size(look.px(18.0))
+                        .text_color(look.ui.muted),
                 )
-        }));
-    if app.display_profile.ultrawide {
-        let download_label = match &stage {
-            DownloadStage::Idle => tr(lang, "dl.download").to_string(),
-            DownloadStage::FetchingPreview => "Reading URL...".to_string(),
-            DownloadStage::Downloading { percent } => format!("{percent:.0}%"),
-        };
-        return h_flex()
-            .w_full()
-            .items_start()
-            .gap_5()
-            .child(history_card.w(relative(0.24)))
-            .child(
+        })
+        .collect::<Vec<_>>();
+    let empty = rows.is_empty();
+
+    look.panel()
+        .flex()
+        .flex_col()
+        .p(look.px(12.0))
+        .gap(look.px(8.0))
+        .child(
+            look.text(text::BODY, look.ui.text, tr(lang, "ui.dl.recent"))
+                .flex_shrink_0()
+                .font_bold(),
+        )
+        .child(
+            div().flex_1().min_h_0().child(
                 v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .p_5()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(border)
-                    .bg(bg_secondary)
-                    .child(
-                        div()
-                            .text_base()
-                            .font_bold()
-                            .child(tr(lang, "dl.new_title")),
-                    )
-                    .child(labeled_field(
-                        tr(lang, "dl.link_label"),
-                        Input::new(&app.download_ui.url_input),
-                        muted,
-                    ))
-                    .child(name_format_row)
-                    .child(folder_category_row)
-                    .child(destination_strip)
-                    .child(
-                        Button::new("btn-start-download-wide")
-                            .primary()
-                            .w_full()
-                            .disabled(busy)
-                            .loading(busy)
-                            .icon(IconName::ArrowDown)
-                            .label(download_label)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_platform_download(platform, window, cx);
-                            })),
-                    )
-                    .children(progress_panel)
-                    .children(cookies_panel),
-            )
-            .child(v_flex().w(relative(0.38)).min_w_0().child(preview_panel));
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .gap(look.px(2.0))
+                    .children(rows)
+                    .when(empty, |list| {
+                        list.child(look.text(
+                            text::SUPPORT,
+                            look.ui.muted,
+                            tr(lang, "ui.dl.none_recent"),
+                        ))
+                    }),
+            ),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{shown_destination, suggested_name};
+
+    #[test]
+    fn a_title_becomes_a_name_only_when_it_can_be_one() {
+        let name = suggested_name("Big Buck Bunny").expect("a usable title");
+        assert!(name.len() >= 4 && !name.contains(' '), "{name}");
+        assert_eq!(suggested_name("a"), None);
+        assert_eq!(suggested_name("???"), None);
     }
 
-    v_flex()
-        .w_full()
-        .gap_4()
-        // Top Header Bar
-        .child(
-            h_flex()
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap_4()
-                .child(
-                    v_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_xl()
-                                .font_bold()
-                                .child(format!("{} Downloader", platform.display_name())),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child("Paste a URL, pick destination folder and format (.mp4 or .mp3), and save locally under 2 hours."),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .when(platform == MediaPlatform::Reddit, |row| {
-                            let has_cookies = app.tools.cookies_file.is_some()
-                                || app.tools.cookies_browser.is_some();
-                            row.child(
-                                Button::new("dl-header-cookies")
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .label(if has_cookies {
-                                        "Cookies: Active"
-                                    } else {
-                                        "Cookies: Auto"
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.pick_cookies_file(window, cx);
-                                    })),
-                            )
-                        })
-                        .child(
-                            Button::new("btn-header-download")
-                                .primary()
-                                .disabled(busy)
-                                .loading(busy)
-                                .icon(IconName::ArrowDown)
-                                .label(match &stage {
-                                    DownloadStage::Idle => "Save to Vault".to_string(),
-                                    DownloadStage::FetchingPreview => "Inspecting...".to_string(),
-                                    DownloadStage::Downloading { percent } => {
-                                        format!("Saving {percent:.0}%")
-                                    }
-                                })
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.start_platform_download(platform, window, cx);
-                                })),
-                        ),
-                ),
-        )
-        // Full-Width URL Command Bar
-        .child(
-            h_flex()
-                .w_full()
-                .p_3()
-                .gap_3()
-                .items_center()
-                .rounded_md()
-                .border_1()
-                .border_color(border)
-                .bg(bg_secondary)
-                .child(div().flex_1().min_w_0().child(Input::new(&app.download_ui.url_input)))
-                .child(
-                    Button::new("btn-start-download")
-                        .primary()
-                        .disabled(busy)
-                        .loading(busy)
-                        .icon(IconName::ArrowDown)
-                        .label(match &stage {
-                            DownloadStage::Idle => format!(
-                                "Download (.{})",
-                                app.download_ui.format.extension()
-                            ),
-                            DownloadStage::FetchingPreview => "Reading URL...".to_string(),
-                            DownloadStage::Downloading { percent } => {
-                                format!("{percent:.0}%")
-                            }
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start_platform_download(platform, window, cx);
-                        })),
-                ),
-        )
-        // Main 2-Column Split Workbench
-        .child(
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_5()
-                // Left Column: Save Form FIRST -> Video Preview LAST
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .p_5()
-                        .gap_4()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(border)
-                        .bg(bg_secondary)
-                        .child(name_format_row)
-                        .child(folder_category_row)
-                        .child(destination_strip)
-                        .children(cookies_panel)
-                        .children(progress_panel)
-                        .child(preview_panel),
-                )
-                // Right Column: Recent Multi-Platform Saves Feed
-                .child(
-                    history_card
-                        .w(px(app.display_profile.side_panel_w))
-                        .flex_shrink_0(),
-                ),
-        )
+    #[test]
+    fn the_destination_is_shown_from_the_folder_of_the_clips() {
+        let root = Path::new("library").join("exports");
+        let file = root.join("games").join("video").join("boss.mp4");
+        let inside = Path::new("games").join("video").join("boss.mp4");
+
+        assert_eq!(
+            shown_destination(&file, &root),
+            inside.display().to_string()
+        );
+        assert_eq!(
+            shown_destination(Path::new("other.mp4"), &root),
+            "other.mp4"
+        );
+    }
 }
