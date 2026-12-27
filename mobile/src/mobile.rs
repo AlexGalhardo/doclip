@@ -1097,17 +1097,31 @@ impl UiController {
             has_cover: false,
             cover_image: slint::Image::default(),
         }];
-        for v in &self.snapshot.vaults {
+        for group in crate::domain::group_vaults(&self.snapshot.vaults) {
+            let v = group.parent;
             let (has_cover, cover_image) = load_cover(&v.cover_image_path);
+            let total_clips = group.total_assets;
             vault_items.push(VaultItemData {
                 id: i32::try_from(v.id).unwrap_or(0),
                 name: v.name.clone().into(),
-                count_label: clips(v.asset_count).into(),
+                count_label: clips(total_clips).into(),
                 size_label: total_size_label(v.size_bytes, lang).into(),
                 selected: self.selected_vault_id == v.id,
                 has_cover,
                 cover_image,
             });
+            for child in group.children {
+                let (child_cover, child_image) = load_cover(&child.cover_image_path);
+                vault_items.push(VaultItemData {
+                    id: i32::try_from(child.id).unwrap_or(0),
+                    name: child.name.clone().into(),
+                    count_label: clips(child.asset_count).into(),
+                    size_label: total_size_label(child.size_bytes, lang).into(),
+                    selected: self.selected_vault_id == child.id,
+                    has_cover: child_cover,
+                    cover_image: child_image,
+                });
+            }
         }
         ui.app()
             .set_vaults(ModelRc::new(VecModel::from(vault_items)));
@@ -1129,12 +1143,16 @@ impl UiController {
 
         let active_tab = ui.app().get_active_tab();
         let q = self.search.trim().to_lowercase();
+        let vault_scope = (self.selected_vault_id > 0)
+            .then(|| crate::domain::vault_scope_ids(&self.snapshot.vaults, self.selected_vault_id));
         let asset_items: Vec<AssetItemData> = self
             .snapshot
             .assets
             .iter()
             .filter(|a| {
-                if self.selected_vault_id > 0 && a.vault_id != self.selected_vault_id {
+                if let Some(scope) = &vault_scope
+                    && !scope.contains(&a.vault_id)
+                {
                     return false;
                 }
                 if self.selected_category_id > 0 && a.category_id != Some(self.selected_category_id)
@@ -1187,7 +1205,20 @@ impl UiController {
             .find(|v| self.selected_vault_id > 0 && v.id == self.selected_vault_id);
         let (count, bytes) = selected_vault.map_or(
             (self.snapshot.assets.len(), self.snapshot.total_size_bytes),
-            |v| (v.asset_count, v.size_bytes),
+            |v| {
+                let total_count = self
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .filter(|item| {
+                        vault_scope
+                            .as_ref()
+                            .is_some_and(|scope| scope.contains(&item.id))
+                    })
+                    .map(|item| item.asset_count)
+                    .sum();
+                (total_count, v.size_bytes)
+            },
         );
         ui.app().set_library_summary(
             format!("{} · {}", clips(count), total_size_label(bytes, lang)).into(),
@@ -1199,7 +1230,11 @@ impl UiController {
             .snapshot
             .assets
             .iter()
-            .filter(|a| selected_vault.is_none_or(|v| a.vault_id == v.id))
+            .filter(|a| {
+                vault_scope
+                    .as_ref()
+                    .is_none_or(|scope| scope.contains(&a.vault_id))
+            })
             .filter(|a| !a.compressed)
             .count();
         ui.app()
