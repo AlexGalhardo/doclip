@@ -2,23 +2,11 @@
 
 Written with the `improve` skill (`.agents/skills/improve`, mode `deep`) on 2026-12-26 against commit
 `920554f`. Read a plan in full before starting it, honor its STOP conditions, and update its row here
-when it is done. Problems found while executing become new plans, numbered from 035.
+when it is done. Problems found while executing become new plans, numbered from 036.
 
-## Resume here (2026-12-26)
+## Resume here (2026-12-27)
 
-Follow `.agents/workflows/orchestrated-session.md`: the main session reviews and corrects, three Sonnet 5.6 high agents
-implement in parallel: `senior-a` 028 (desktop), `senior-c` 029 (Android), `senior-d` 018 (shared code and web).
-
-- `C:/dev/doclip` is on `release/v0.17.0` (draft PR #13). `plans/` is part of the PR since 2026-12-26, by decision of the owner.
-- State of the open tasks: [`HANDOFF.md`](HANDOFF.md).
-- The branch was regrouped on 2026-12-26; `backup/v0.17.0-before-grouping` and `backup/web-lane` keep the old commits. Lanes come in
-  with cherry-pick, joined by subject. Not in the release branch yet: `git log 2102b04..advisor/core` and
-  `git log ebe56f9..advisor/mobile`. `advisor/web` starts at the release branch with the finished web interface.
-- The pull request ends with 90 to 95 commits. It has 80.
-
-Next: 1. review 028, 029 and 018 as they arrive; 2. the password screens of desktop and Android; 3. 020, 019, 016; 4. new
-screenshots of the three apps in `README.md` and on the site (asked by the owner on 2026-12-26), with the Blender films only;
-5. the release.
+The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.md). The way to work is in `.agents/workflows/orchestrated-session.md`.
 
 ## Execution order & status
 
@@ -50,14 +38,18 @@ screenshots of the three apps in `README.md` and on the site (asked by the owner
 | [025](025-android-honest-results.md) | Android tells the truth when something fails | P2 | S | 001-003, 021 | DONE |
 | [026](026-ui-v2-tokens.md) | UI v2: one set of design tokens | P1 | S | 015 | DONE |
 | [027](027-ui-v2-web.md) | UI v2: web | P1 | L | 026 | DONE |
-| [028](028-ui-v2-desktop.md) | UI v2: desktop | P1 | L | 011, 026 | IN PROGRESS (steps 1 to 5 reviewed in the open app) |
-| [029](029-ui-v2-android.md) | UI v2: Android | P1 | L | 017, 026 | IN PROGRESS (steps 1 to 4 reviewed on the emulator) |
+| [028](028-ui-v2-desktop.md) | UI v2: desktop | P1 | L | 011, 026 | DONE |
+| [029](029-ui-v2-android.md) | UI v2: Android | P1 | L | 017, 026 | IN PROGRESS (delivered, `advisor/mobile`; tested on the emulator, one defect left) |
 | [030](030-library-follows-its-folder.md) | A library that changes folder keeps its clips | P1 | M | 005, 010 | DONE |
 | [022](022-ios-app.md) | iPhone app, developed from Windows | - | L | v0.17.0 released | STANDBY (owner decides) |
-| [031](031-playlists-and-channels-through-mcp.md) | Whole playlists and channels through MCP, in parallel | P1 | L | 028 | IN PROGRESS (`senior-b`) |
-| [032](032-no-ready-made-account.md) | DoClip comes without a ready-made account | P1 | M | 018 | IN PROGRESS (`senior-d`) |
+| [031](031-playlists-and-channels-through-mcp.md) | Whole playlists and channels through MCP, in parallel | P1 | L | 028 | IN PROGRESS (`advisor/core`: written, last checks and review missing) |
+| [032](032-no-ready-made-account.md) | DoClip comes without a ready-made account | P1 | M | 018 | IN PROGRESS (delivered, `advisor/web`; the reviewer still has to read and open it) |
 | [033](033-human-qa-robot.md) | QA robot that uses DoClip like a person | P1 | L | 018, 028, 031, 032, 034 | TODO |
 | [034](034-links-work-without-setup.md) | Reddit without cookies; a site check that can be audited | P1 | M | 031 | TODO (`senior-b`, after 031) |
+| [035](035-design-files-match-the-app.md) | The design files match the app again | P2 | M | 028, 029, 031, 032 | TODO |
+| [036](036-cancel-active-download.md) | Cancel an active download before it finishes | P1 | M | 029, 032 | TODO |
+| [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | TODO |
+| [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | TODO |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with the reason), REJECTED (with the reason),
 STANDBY (kept for later; starts only when the owner asks for that plan by name).

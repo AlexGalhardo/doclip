@@ -1,65 +1,87 @@
 # STATUS — DoClip
 
-**Updated at:** 26/12/2026 20:12 BRT (`America/Sao_Paulo`)
+**Updated at:** 27/12/2026 01:28 BRT (`America/Sao_Paulo`)
 **Version:** `v0.16.0` published; `v0.17.0` in progress (draft PR #13, `release/v0.17.0` -> `main`)
 **Repository:** `https://github.com/AlexGalhardo/doclip` (public, `main` protected)
 
 ## Current state
 
-Work on `v0.17.0` is **paused in the middle of three tasks**, to be continued in another session with another assistant. No agent is running. Everything is committed.
+Work is **paused** (usage quota). No agent is running. Everything is committed and on GitHub: this branch and the three `advisor/*` branches.
 
-| Work | State |
-| :--- | :--- |
-| New site, fixes of the audit, CI, designs in `design/v2/` | In the PR |
-| New interface: web | In the PR, reviewed |
-| New interface: desktop | Theme, menu and Library reviewed, not in the PR. Other screens started |
-| New interface: Android | Five tabs and Library reviewed on the emulator, not in the PR. Other screens started |
-| Change of password and backup codes | Started in the shared code; nothing compiled or reviewed |
-| Remembered user name, date library, docs, screenshots, release | Not started |
+| Work | State | Where |
+| :--- | :--- | :--- |
+| New site, fixes of the audit, CI, designs | Done | In the PR |
+| New interface: web | Done. The changes of 27/12 (sign-in, sidebar, full height) are not opened in the browser by the reviewer yet | PR; `advisor/web` `13c7066`, `712da7f` |
+| New interface: desktop (028) | Done, reviewed in the open app | In the PR |
+| New interface: Android (029) | Delivered. Reviewed on the emulator; one defect left (below) | `advisor/mobile`, `37354b8` to `f1dc9cc` |
+| Change of password and backup codes (018) | Shared code and web done and reviewed. Desktop and Android screens missing | `advisor/web`, `ffc03f6` to `9da232b` |
+| No ready-made `alex` account (032) | Delivered, tests pass by the report; **not reviewed** | `advisor/web`, `3b6d0f7` |
+| Playlists and channels through MCP (031) | Written; **last checks missing, not reviewed** | `advisor/core`, `4d97f99` to `17794c1` |
+| Reddit without cookies, site check (034) | Not started; the way was found and tested by hand (in the plan) | - |
+| QA robot (033) | Planned | - |
+| `design/` up to date with the app (035) | Planned | - |
 
-## How to continue (Gemini or any other assistant)
+## Where to continue, in this order
 
-The three tasks are in **git worktrees**: normal folders of this same repository, each on its own branch. `git worktree list` shows them. The three branches are also on GitHub as a backup; on another computer, create the folders with `git worktree add ../doclip-wt/core advisor/core` (the same for `mobile` and `web`).
+1. **Android (029).** Tested on the emulator over the older app: data kept, five tabs, Settings, player, floating video, cut saved, handles, light theme, Portuguese. Left:
+   - Enter in the **password** field does not sign in (the "Sign in" button does). Cause not found: `commit-requested` of the `KitTextField` is not called there; the code of the field is `slint-kit-slint-0.9.0/ui/input.slint`, line 663. Check the same in Create account and Recover.
+   - The floating video is black while paused, after leaving Edit (`PlayerSession.attach` already seeks; look at why it is not enough).
+   - Test APK with the debug key: `C:/dev/doclip-wt/_session/doclip-mobile-ui-v2-full.apk`, next to the Reddit pages saved for plan 034 (`reddit-pages/`).
+2. **Review 032 and the web screens** in `advisor/web`: read `git show 3b6d0f7`, open the web app with a new database and with an old one that has `alex`.
+3. **Bring both lanes into this branch** with `plans/handoff/groupadd.py`, joined by subject: Android in 4 commits, 018 in 2, web screens in 1, 032 in 1. Known conflicts: `auth::DEFAULT_USERNAME` is gone and `DEFAULT_PASSWORD` is now
+   `OLD_PUBLIC_PASSWORD`; `desktop/src/ui/login.rs` (first run) and `configuracoes.rs`; `mobile/src/mobile.rs`, `mobile/ui/app.slint`; texts of `shared/i18n.rs`. Then test the three apps.
+4. **Finish 031** in `advisor/core` (`git show 17794c1` has the list, step by step). Written: safe temporary names, one encoding for MP3, listing, parallel job, the four tools, the text of Assistants, docs. Passed: 28 media tests and 10 of the job.
+   Missing: give the new stdin test a deadline for the reply and run it; format, lint and all tests of the three apps (the changes in `mobile.rs` and in the Java were never compiled); the real check with a small Blender playlist, with error reports off; the review. Look at `ensure_seeded`, which now gives a
+   category to root folders only. Also double the `%` in the `-o` template of single downloads (`shared/media.rs`). Then **034**.
+5. **Practical test of 031**, through MCP only: first one playlist of `youtube.com/@TwoStepsFromHell-Official` in a separate folder; then the 36 playlists as MP3 in the owner's library, in one parent folder, with a copy of the database made before and a check that v0.16.0 still
+   opens it. Report: number of tracks, size, time, failures. The music is protected: never in the repository, the site or the screenshots.
+6. **Password and backup-code screens** on desktop and Android (with the accounts-off condition of 032); then plans 020, 019 and 016.
+7. **035** (design files), **033** (QA robot) and the defects it finds.
+8. New screenshots of the three apps in `README.md` and on the site, with the Blender films and never the owner's videos.
+9. Version `0.17.0`, `CHANGELOG.md`, signed APK, PR out of draft. The PR ends with 90 to 95 commits (GitHub shows at most 100): join the documentation commits at the end. Refresh its text with `plans/handoff/prbody.sh`.
+10. The owner tries the signed APK on a real phone: update over an earlier version, download a video on the device, cut a clip with sound.
 
-| Task | Folder | Branch | Plan | Last reviewed commit |
-| :--- | :--- | :--- | :--- | :--- |
-| Desktop interface | `C:/dev/doclip-wt/core` | `advisor/core` | `plans/028-ui-v2-desktop.md` | `a8d21c3` |
-| Android interface | `C:/dev/doclip-wt/mobile` | `advisor/mobile` | `plans/029-ui-v2-android.md` | `e5e9af3` |
-| Password and backup codes | `C:/dev/doclip-wt/web` | `advisor/web` | `plans/018-change-password-and-recovery.md` | start of the branch |
+## Decisions of the owner on 27/12
 
-1. Open the assistant in the folder of the task, for example `cd C:/dev/doclip-wt/core` and then `gemini`. One assistant for each folder.
-2. Read, in this order: `AGENTS.md`, `C:/dev/doclip/plans/HANDOFF.md` (what is done, what is left and what the review asked for), the plan of the task and `C:/dev/doclip/plans/handoff/EXECUTOR.md` (rules for executors). The plans are in the release branch, `C:/dev/doclip/plans`, not in the worktrees.
-3. The last commit of each branch, `chore: save unfinished work, not compiled or reviewed`, may not compile. Look at it with `git show HEAD`, then run `git reset --soft HEAD~1` to have its files back as changes, and go on.
-4. Work and commit in that folder only. Build one app at a time, with the same `CARGO_TARGET_DIR` for the three folders.
-5. Review and test a finished task, then bring its commits into `release/v0.17.0` in `C:/dev/doclip` with cherry-pick, never with a merge.
+- The sign-in and account screens are the form alone: centred logo and title, no subtitle, no pictures, no card.
+- The sidebar ends with the theme on its own line, then the user with the version (`v0.16.0`) below the name and the sign-out button on the right. No "..." menu.
+- Panels reach the bottom of the window in every screen. Dialogs are centred and as tall as their content.
+- A new installation has no account: the first screen creates one. Accounts of existing databases keep working, `alex` included.
+- Automatic updates start on (they already did; a test now keeps it).
+- Videos and MP3 files come out of a download already compressed. Plan 031 makes the MP3 be encoded once instead of twice.
+- Links of Reddit, X, TikTok and Instagram must work without any setup.
+- Every change of the interface has its change in `design/`, made with FigCraft.
 
-If the assistant only reads files inside the folder it was opened in, start it with access to `C:/dev/doclip` too (Gemini CLI: `gemini --include-directories C:/dev/doclip`).
+## Found and not planned yet
 
-First message to use: *"Read STATUS.md and plans/HANDOFF.md in C:/dev/doclip and continue the task of this folder."*
+- Messages of `shared/` (names, accounts, 2FA) and of the web sign-in reach the screen in English or Portuguese whatever the language: return a code and translate it in each app.
+- Behind a reverse proxy every visitor looks local, so the first account should be created before the server is exposed: one line in `docs/architecture.md`.
+- `web/resources/js/display.ts:90` still scales ultrawide screens by 1.2, unlike the desktop. `DisplayProfile` has sizes the desktop no longer reads.
 
-**Do not:**
+## How the work is organised
 
-- delete the worktrees or the `advisor/*` and `backup/*` branches before the release;
-- touch the owner's library (`exports/`, `uploads/`, `shared/doclip.sqlite`);
-- merge the PR: that is the owner's decision.
+The main session plans, reviews and integrates; one Sonnet 5.6 (high) agent works in each worktree (`.agents/workflows/orchestrated-session.md`). The plans are in `plans/`, with their index in `plans/README.md` and the rules for executors in `plans/handoff/EXECUTOR.md`.
 
-## Next steps
+| Folder | Branch | Content |
+| :--- | :--- | :--- |
+| `C:/dev/doclip` | `release/v0.17.0` | The PR |
+| `C:/dev/doclip-wt/core` | `advisor/core` | Desktop (in the PR), 031, 034 |
+| `C:/dev/doclip-wt/mobile` | `advisor/mobile` | Android, 029 |
+| `C:/dev/doclip-wt/web` | `advisor/web` | 018, web screens, 032 |
 
-1. Finish, review and bring in the desktop and Android interfaces and the change of password, then its screens on desktop and Android.
-2. Remember only the user name, replace the date library, and update the docs (plans 020, 019 and 016).
-3. New screenshots of the three apps in `README.md` and on the site, with the Blender films and never the owner's videos.
-4. Version `0.17.0`, `CHANGELOG.md`, signed APK, and take the PR out of draft. The PR has 81 commits and ends with 90 to 95; its text has the format of the release notes.
-5. The owner tries the signed APK on a real phone: update over an earlier version, download a video on the device, and cut a clip with sound.
+On another computer: `git worktree add ../doclip-wt/core advisor/core`, the same for the others. A last commit named `chore: save unfinished work, not compiled or reviewed` may not compile: read it with `git show HEAD`, then `git reset --soft HEAD~1` to have its files back as changes.
+
+**Do not** delete the worktrees or the `advisor/*` and `backup/*` branches before the release, touch the owner's library (`exports/`, `uploads/`, `shared/doclip.sqlite`) except in step 5, or merge the PR: that is the owner's decision.
 
 ## Verified for `v0.17.0` so far
 
 | Target | Local checks on Windows | Result |
 | :--- | :--- | :--- |
-| `web/` | typecheck, TypeScript tests, build, format, lint, `cargo test` | OK (100 Rust tests) |
-| `desktop/` | format, lint, `cargo test` | OK (177 tests) |
-| `mobile/` | format, lint, `cargo test` | OK (99 tests) |
+| `desktop/` | format, lint, `cargo test`, app opened at 1024 to 2560 px | OK on `advisor/core` (tests all passed on 27/12) |
+| `web/` | typecheck, 52 TypeScript tests, build, 123 Rust tests | OK on `advisor/web`, by the report of the agent |
+| `mobile/` | format, lint, 109 tests, emulator | OK on `advisor/mobile`; one defect left (above) |
 
-CI passed on Windows, macOS, Linux, web and Android.
+CI of the PR on 27/12: all green but the macOS job, whose machine never started; the next push runs it again.
 
 ## Completed in `v0.16.0`
 
@@ -74,7 +96,7 @@ CI passed on Windows, macOS, Linux, web and Android.
 - Web and Android show the new label but do not update themselves.
 - Release binaries are not code signed, so Windows may show "unknown publisher" when the installer path elevates.
 - The update digest comes from the same GitHub account as the binary, so it protects the transfer and the local file, not a compromised account.
-- No rate limiting on web login, 2FA or recovery.
+- No rate limiting on web login, 2FA or recovery (done in `v0.17.0`).
 - The installer update path is covered by automated tests with a stand-in installer, not by a real installed copy.
 - The Android first-launch crash fix from `0.14.0` is still not confirmed on a physical device.
 
