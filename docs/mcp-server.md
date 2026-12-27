@@ -1,6 +1,6 @@
 # DoClip MCP Server (Model Context Protocol)
 
-DoClip Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVersion: "2024-11-05"`) that lets AI agents (Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex, VS Code) autonomously manage playlists, covers, categories, local uploads, FFmpeg compression, multi-platform downloads, visual crop/trim, 60-second Reels splits, MP3 extraction, settings, and activity history.
+DoClip Desktop includes a built-in **JSON-RPC 2.0 MCP Server** (`protocolVersion: "2024-11-05"`) that lets AI agents (Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex, VS Code) autonomously manage playlists, covers, categories, local uploads, FFmpeg compression, multi-platform downloads, whole YouTube playlists and channels, visual crop/trim, 60-second Reels splits, MP3 extraction, settings, and activity history.
 
 ---
 
@@ -50,7 +50,7 @@ There are no CORS headers. Other programs on the same computer can still call th
 
 ---
 
-## Available Tools (25)
+## Available Tools (29)
 
 An optional argument that is absent or `null` counts as not given. An argument of the wrong type (an id sent as `"5"`, for example) makes the call fail with an error that names it, and nothing is changed. The same happens with a name the tool does not have (`vaultId` instead of `vault_id`); the error lists the accepted ones. Whole numbers may be sent as `5` or `5.0`.
 
@@ -90,6 +90,36 @@ An optional argument that is absent or `null` counts as not given. An argument o
 | `split_video_60s` | Automatically split a `> 1 min` (`<= 2 h`) video asset into numbered 60-second Reels clips. |
 | `rename_or_move_asset` | Rename an asset (`title == disk file_stem`, 4–128 chars) and/or move it across playlists/categories. Without `category_id` the clip keeps its category; `category_id: null` clears it. |
 | `delete_asset` | Permanently delete a saved media asset (requires explicit `confirm: true`). |
+
+### YouTube Playlists & Channels
+
+| Tool | Description |
+| :--- | :--- |
+| `list_playlist` | Look at a playlist, the `/playlists` page of a channel or a channel before downloading (`url`): title, owner, `kind` (`playlist` holds videos, `playlists` holds playlists; each tab of a channel counts as one), the real `count`, how many entries are `unavailable` and up to 200 `items`. |
+| `download_playlist` | Download every video (`url`; `format` `mp3` by default or `mp4`; `parent_name`, `category_id`, `parallel` optional). Returns `job_id`, `parent_folder` and `workers` as soon as the address is listed, and goes on in the background. |
+| `get_download_job` | State and counters of a job (`job_id`, default the latest). `wait_secs` (0 to 50) holds the answer until the job ends or the time passes. |
+| `cancel_download_job` | Stop taking new videos; the downloads in progress finish. |
+
+#### Example conversation
+
+> **You:** Download every playlist of https://www.youtube.com/@SomeChannel/playlists as MP3.
+
+The assistant calls `download_playlist` with that `url` and gets `{ "job_id": 1, "parent_folder": "some_channel", "workers": 16 }`. It then calls `get_download_job` with `{ "job_id": 1, "wait_secs": 45 }` again and again until `state` is `finished`, `cancelled` or `failed`, and reports:
+
+> 36 playlists, 640 videos: 598 downloaded, 39 copied (they are in more than one playlist), 2 unavailable, 1 failed: "..." (the site says the video was removed).
+
+#### What a job does
+
+- **Folders:** `exports/<channel>/<playlist>/audio/` (or `video/`), at most two levels. A single playlist goes in the same place. The playlist title is the folder description. A folder that already exists is used again.
+- **Categories:** one for the whole channel, named after the parent folder, or the `category_id` you give. Playlists do not get their own, and a library that already has 20 categories gets none.
+- **Parallel:** all cores for MP3 and a quarter of them for MP4, changed with `parallel`. MP3 files are encoded once, already compressed.
+- **One copy per video:** a video that is in two playlists, or already in another folder of the library in that format, is downloaded once and copied.
+- **Too many requests:** when the site asks to slow down, the job halves the downloads at once, waits 30, 60 and 120 seconds, and tries the video at most three more times. It never stops for one video.
+- **Limits:** 5,000 videos per job; videos over 2 hours and live streams are reported as failures. One job at a time.
+
+#### What continues and what does not
+
+The same request again downloads only what is missing: videos that are already in their folder in that format are skipped, so it is how to retry failures or to go on after a cancellation, a closed assistant or a restart. The job itself is not saved: after DoClip restarts, `get_download_job` knows no earlier job (the last 20 are kept while it runs). With the stdio server, closing the assistant cancels the job and waits for the downloads in progress, so no half file stays behind. Videos added to a playlist since the last time are downloaded; videos removed from it stay in the library.
 
 ### Activity, Settings & System
 

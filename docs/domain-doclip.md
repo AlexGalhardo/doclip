@@ -12,6 +12,7 @@ All core business invariants live in `shared/domain.rs` and `shared/store.rs` an
 - Categories accept **only ASCII letters, digits, and single spaces**, saved and typed in **UPPERCASE** with zero special characters and case-insensitive uniqueness.
 - Maximum **20** categories total (`MAX_CATEGORIES = 20`).
 - Every Vault folder automatically creates/links its matching UPPERCASE category (e.g., creating `nao_acredito` ensures category `NAO ACREDITO`; `games` ensures `GAMES`).
+- The exception is a playlist or channel download: its playlist subfolders get no category, only the parent folder does, so that they do not fill the 20. Starting the app gives a missing category back to root folders only.
 
 ## 3. Unified Asset Naming & Duplicate Prevention
 - Every asset's `title` and physical filename stem on disk are always identical.
