@@ -1087,6 +1087,7 @@ fn render_export_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                     })),
                 ),
         )
+        .child(app.mini_room())
 }
 
 #[cfg(test)]

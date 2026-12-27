@@ -339,6 +339,29 @@ pub(crate) fn render_audio_bar(
         )
 }
 
+impl DoClipApp {
+    /// What plays in the floating window, if anything.
+    pub(crate) fn floating_video(&self) -> Option<&PreviewState> {
+        self.mini
+            .as_ref()
+            .filter(|mini| !mini.is_audio() && self.video_fullscreen.is_none())
+    }
+
+    /// Height the floating video covers at the bottom of the screen.
+    pub(crate) fn mini_clearance(&self) -> Pixels {
+        if self.floating_video().is_some() {
+            px(video_window_size(self).1 + 96.0)
+        } else {
+            px(0.0)
+        }
+    }
+
+    /// Goes last in a scrolling panel, so its end can scroll clear of the floating video.
+    pub(crate) fn mini_room(&self) -> Div {
+        div().h(self.mini_clearance()).flex_shrink_0()
+    }
+}
+
 /// Width and video height of the floating window.
 pub(crate) fn video_window_size(app: &DoClipApp) -> (f32, f32) {
     let width = app.display_profile.home_preview_w.clamp(320.0, 500.0);

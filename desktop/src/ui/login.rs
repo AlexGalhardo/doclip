@@ -8,7 +8,7 @@ use gpui_kit::*;
 use super::{DoClipApp, LogoutRequested};
 use crate::auth::{self, USERNAME_MAX_LEN, USERNAME_MIN_LEN};
 use crate::design::text;
-use crate::domain::{AccentColor, AuthSession};
+use crate::domain::{AccentColor, AuthSession, DisplayProfile};
 use crate::i18n::{Lang, tr};
 use crate::services::backend::DesktopBackend;
 use crate::services::display::window_profile;
@@ -34,10 +34,10 @@ pub struct DesktopRoot {
 }
 
 enum RootState {
-    Auth(LoginForm),
+    Auth(Box<LoginForm>),
     App {
         app: Entity<DoClipApp>,
-        backend: DesktopBackend,
+        backend: Box<DesktopBackend>,
         _logout: Subscription,
     },
 }
@@ -69,6 +69,8 @@ pub struct LoginForm {
     lang: Lang,
     accent: AccentColor,
     zoom_pct: u16,
+    /// What the text sizes were last set for, to set them again when the window changes.
+    display: DisplayProfile,
     error_msg: Option<String>,
     _subs: Vec<Subscription>,
 }
@@ -244,7 +246,7 @@ impl DesktopRoot {
             username.update(cx, |input, cx| input.focus(window, cx));
         }
 
-        RootState::Auth(LoginForm {
+        RootState::Auth(Box::new(LoginForm {
             backend,
             mode,
             username,
@@ -256,9 +258,10 @@ impl DesktopRoot {
             lang,
             accent: prefs.accent,
             zoom_pct: prefs.zoom_pct,
+            display,
             error_msg: None,
             _subs: vec![user_change, pass_sub, totp_sub, code_sub],
-        })
+        }))
     }
 
     fn switch_mode(&mut self, next_mode: AuthMode, window: &mut Window, cx: &mut Context<Self>) {
@@ -315,7 +318,7 @@ impl DesktopRoot {
         });
         RootState::App {
             app,
-            backend,
+            backend: Box::new(backend),
             _logout,
         }
     }
@@ -325,7 +328,7 @@ impl DesktopRoot {
         let RootState::App { backend, .. } = &self.state else {
             return;
         };
-        let backend = backend.clone();
+        let backend = DesktopBackend::clone(backend);
         self.state = Self::auth_screen(backend, AuthMode::Login, window, cx);
         cx.notify();
     }
@@ -516,6 +519,8 @@ fn link(
     cx: &mut Context<DesktopRoot>,
 ) -> Button {
     look.button(id, ButtonKind::Quiet, None, label)
+        .px(look.px(4.0))
+        .text_size(look.font(text::SUPPORT))
         .text_color(look.ui.accent)
         .on_click(cx.listener(move |this, _, window, cx| {
             this.switch_mode(mode.clone(), window, cx);
@@ -531,44 +536,6 @@ fn submit_button(
     look.button(id, ButtonKind::Primary, None, label)
         .w_full()
         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
-}
-
-/// The film stills beside the form (Blender Foundation, CC BY); the credit is in Settings.
-fn stills(look: Look) -> Div {
-    let still = |name: &'static str, grow: f32| {
-        div()
-            .w_full()
-            .min_h_0()
-            .flex_grow(grow)
-            .flex_shrink(1.0)
-            .flex_basis(relative(0.0))
-            .rounded(look.px(8.0))
-            .overflow_hidden()
-            .child(img(name).size_full().object_fit(ObjectFit::Cover))
-    };
-    let column = |grow: f32| {
-        v_flex()
-            .h_full()
-            .min_w_0()
-            .flex_grow(grow)
-            .flex_shrink(1.0)
-            .flex_basis(relative(0.0))
-            .gap(look.px(14.0))
-    };
-    h_flex()
-        .size_full()
-        .gap(look.px(14.0))
-        .child(
-            column(1.3)
-                .child(still("assets/stills/bunny.webp", 1.0))
-                .child(still("assets/stills/llama.webp", 1.0))
-                .child(still("assets/stills/spring.webp", 1.0)),
-        )
-        .child(
-            column(1.0)
-                .child(still("assets/stills/agent.webp", 2.0))
-                .child(still("assets/stills/sintel.webp", 1.0)),
-        )
 }
 
 impl DesktopRoot {
@@ -649,7 +616,7 @@ impl DesktopRoot {
                     );
                 (
                     tr(lang, "ui.auth.sign_in_title").to_string(),
-                    tr(lang, "ui.auth.sign_in_note").to_string(),
+                    String::new(),
                     body,
                 )
             }
@@ -725,7 +692,7 @@ impl DesktopRoot {
                     );
                 (
                     tr(lang, "ui.auth.create_title").to_string(),
-                    tr(lang, "ui.auth.create_note").to_string(),
+                    String::new(),
                     body,
                 )
             }
@@ -843,15 +810,22 @@ impl DesktopRoot {
 
 impl Render for DesktopRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let form = match &self.state {
+        let form = match &mut self.state {
             RootState::App { app, .. } => return app.clone().into_any_element(),
             RootState::Auth(form) => form,
         };
-        let view = window_profile(window, cx).view(form.zoom_pct, false);
+        let display = window_profile(window, cx);
+        if display != form.display {
+            form.display = display;
+            apply_theme_and_zoom(form.dark, form.accent, form.zoom_pct, display, window, cx);
+        }
+        let RootState::Auth(form) = &self.state else {
+            return Empty.into_any_element();
+        };
+        let view = display.view(form.zoom_pct, false);
         let look = Look::new(Ui::new(form.dark, form.accent), view.unit);
         let lang = form.lang;
         let dark = form.dark;
-        let wide = view.width >= 1000.0;
         let (title, note, body) = self.render_auth_step(form, look, cx);
 
         let theme = look
@@ -878,8 +852,10 @@ impl Render for DesktopRoot {
                 look.ui.dim,
                 format!("DoClip {}", env!("CARGO_PKG_VERSION")),
             ));
-        let form_column = v_flex()
-            .h_full()
+        v_flex()
+            .size_full()
+            .bg(look.ui.bg)
+            .text_color(look.ui.text)
             .items_center()
             .px(look.px(24.0))
             .child(
@@ -899,41 +875,25 @@ impl Render for DesktopRoot {
                             .py(look.px(24.0))
                             .gap(look.px(12.0))
                             .child(
-                                img(LOGO_ASSET_PATH)
-                                    .size(look.px(56.0))
-                                    .object_fit(ObjectFit::Contain),
+                                v_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .text_center()
+                                    .gap(look.px(12.0))
+                                    .child(
+                                        img(LOGO_ASSET_PATH)
+                                            .size(look.px(56.0))
+                                            .object_fit(ObjectFit::Contain),
+                                    )
+                                    .child(look.text(text::TITLE, look.ui.text, title).font_bold())
+                                    .when(!note.is_empty(), |header| {
+                                        header.child(look.text(text::SUPPORT, look.ui.muted, note))
+                                    }),
                             )
-                            .child(look.text(text::TITLE, look.ui.text, title).font_bold())
-                            .child(look.text(text::SUPPORT, look.ui.muted, note))
                             .child(body.pt(look.px(8.0))),
                     ),
             )
-            .child(footer);
-
-        h_flex()
-            .size_full()
-            .bg(look.ui.bg)
-            .text_color(look.ui.text)
-            .map(|screen| {
-                if wide {
-                    screen
-                        .child(
-                            form_column
-                                .w(look.px((view.width * 0.3).clamp(470.0, 780.0)))
-                                .flex_shrink_0(),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .h_full()
-                                .min_w_0()
-                                .p(look.px(14.0))
-                                .child(stills(look)),
-                        )
-                } else {
-                    screen.child(form_column.flex_1())
-                }
-            })
+            .child(footer)
             .into_any_element()
     }
 }

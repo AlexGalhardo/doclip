@@ -24,6 +24,7 @@ use crate::media::RemoteProbe;
 use crate::ui::DoClipApp;
 use crate::ui::common::size_label;
 use crate::ui::components::{ButtonKind, Look, Tone};
+use crate::ui::library::kind_icon;
 use crate::ui::preview::{Stepping, render_player};
 use crate::ui::studio::{
     aside_width, asset_meta, asset_poster, category_select, page_width, playlist_select, poster,
@@ -224,7 +225,6 @@ pub fn render_download_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div
                 .flex_1()
                 .min_w_0()
                 .h_full()
-                .overflow_y_scrollbar()
                 .gap(look.px(14.0))
                 .child(
                     h_flex()
@@ -238,7 +238,13 @@ pub fn render_download_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div
                         .child(clear),
                 )
                 .child(render_sites(look, lang, &url, platform))
-                .children(card),
+                .child(
+                    look.panel()
+                        .w_full()
+                        .flex_1()
+                        .min_h_0()
+                        .child(card.unwrap_or_else(|| nothing_yet(look, lang))),
+                ),
         )
         .child(
             render_recent(app, cx)
@@ -246,6 +252,22 @@ pub fn render_download_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div
                 .flex_shrink_0()
                 .h_full(),
         )
+}
+
+/// What the panel says before there is a link.
+fn nothing_yet(look: Look, lang: Lang) -> Div {
+    v_flex()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap(look.px(12.0))
+        .p(look.px(24.0))
+        .child(
+            Icon::new(LucideIcon::Download)
+                .size(look.px(36.0))
+                .text_color(look.ui.dim),
+        )
+        .child(look.text(text::BODY, look.ui.muted, tr(lang, "ui.dl.empty")))
 }
 
 /// Under the link: the sites that work, and which one was recognised.
@@ -297,9 +319,10 @@ fn render_card(
     let preview = render_link_preview(app, url, watching, preview_w, cx);
     let form = platform.map(|platform| render_form(app, url, platform, cx));
 
-    look.panel().w_full().flex_shrink_0().child(
+    div().size_full().child(
         div()
-            .w_full()
+            .size_full()
+            .overflow_y_scrollbar()
             .p(look.px(20.0))
             .flex()
             .gap(look.px(20.0))
@@ -354,7 +377,13 @@ fn render_link_preview(
             meta.push(format!("{short_side}p"));
         }
         meta.retain(|part| !part.is_empty());
-        let picture = poster(look, probe.local_thumbnail.clone(), width, None);
+        let picture = poster(
+            look,
+            probe.local_thumbnail.clone(),
+            LucideIcon::Film,
+            width,
+            None,
+        );
         return titled(column.child(picture), probe.title.clone(), meta.join(" · "));
     }
 
@@ -653,6 +682,7 @@ fn render_recent(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                 .child(poster(
                     look,
                     asset_poster(asset),
+                    kind_icon(asset),
                     look.px(96.0),
                     Some(format_duration(asset.duration_secs)),
                 ))
@@ -699,7 +729,8 @@ fn render_recent(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                             look.ui.muted,
                             tr(lang, "ui.dl.none_recent"),
                         ))
-                    }),
+                    })
+                    .child(app.mini_room()),
             ),
         )
 }

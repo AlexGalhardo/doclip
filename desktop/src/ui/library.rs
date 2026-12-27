@@ -117,8 +117,17 @@ fn existing(chosen: Option<i64>, mut ids: impl Iterator<Item = i64>) -> Option<i
     chosen.filter(|id| ids.any(|other| other == *id))
 }
 
-fn is_audio(asset: &MediaAsset) -> bool {
+pub(super) fn is_audio(asset: &MediaAsset) -> bool {
     asset.format.eq_ignore_ascii_case("mp3")
+}
+
+/// What stands for a clip without a picture.
+pub(super) fn kind_icon(asset: &MediaAsset) -> LucideIcon {
+    if is_audio(asset) {
+        LucideIcon::AudioLines
+    } else {
+        LucideIcon::Film
+    }
 }
 
 /// Indexes of the clips the list shows, in library order.
@@ -1312,6 +1321,7 @@ fn render_clip_list(app: &DoClipApp, listed: Rc<Vec<usize>>, cx: &mut Context<Do
         .track_scroll(&library.scroll)
         .flex_1()
         .min_h_0()
+        .pb(app.mini_clearance())
         .into_any_element()
     };
 
@@ -1391,14 +1401,10 @@ fn thumbnail(look: Look, asset: &MediaAsset, show_duration: bool) -> Div {
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
-            None => Icon::new(if is_audio(asset) {
-                LucideIcon::AudioLines
-            } else {
-                LucideIcon::Film
-            })
-            .size(look.px(26.0))
-            .text_color(look.ui.muted)
-            .into_any_element(),
+            None => Icon::new(kind_icon(asset))
+                .size(look.px(26.0))
+                .text_color(look.ui.muted)
+                .into_any_element(),
         })
         .when(show_duration, |el| {
             el.child(
@@ -2029,7 +2035,8 @@ pub(crate) fn render_clip_panel(
                             Some(copy_path),
                         ))
                         .children(delete),
-                ),
+                )
+                .child(app.mini_room()),
         ),
     )
 }

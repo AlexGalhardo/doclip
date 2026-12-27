@@ -328,9 +328,12 @@ pub(crate) fn render_player(
         format_duration(preview.position_secs()),
         format_duration(preview.active_duration()),
     );
-    // A narrow panel drops the volume number first, then the slider, then the clock.
+    // A narrow panel drops the volume number first, then the slider, then the clock, which is wider
+    // for videos of an hour or more.
     let narrow = width < app.look().px(NARROW_PLAYER);
-    let slider = (width >= app.look().px(360.0)).then(|| px(if narrow { 48.0 } else { 90.0 }));
+    let long_clock = preview.active_duration() >= 3600.0;
+    let slider = (width >= app.look().px(if long_clock { 460.0 } else { 400.0 }))
+        .then(|| px(if narrow { 48.0 } else { 90.0 }));
     let clock = width >= app.look().px(320.0);
 
     let left = h_flex()

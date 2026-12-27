@@ -6,7 +6,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     Icon, Selectable as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
@@ -285,7 +284,9 @@ impl Look {
         on: bool,
     ) -> Checkbox {
         let label: SharedString = label.into();
-        Checkbox::new(id).checked(on).label(label)
+        Checkbox::new(id)
+            .checked(on)
+            .when(!label.is_empty(), |checkbox| checkbox.label(label))
     }
 
     /// `Tag`: a short status with its icon.
@@ -442,7 +443,9 @@ impl Look {
             .w(self.px(width))
             .max_w_full()
             .max_h_full()
-            .overflow_y_scrollbar()
+            // Not `overflow_y_scrollbar`, whose wrapper is as tall as the window.
+            .id("dialog-card")
+            .overflow_y_scroll()
             .p(self.px(28.0))
             .gap(self.px(20.0))
             .rounded(self.px(10.0))

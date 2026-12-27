@@ -128,10 +128,11 @@ pub(crate) fn aside_width(app: &DoClipApp) -> Pixels {
     app.look().px(app.view().aside.clamp(300.0, 420.0))
 }
 
-/// A 16:9 poster with an optional badge, such as the duration.
+/// A 16:9 poster with an optional badge, such as the duration. `kind` stands in for a missing one.
 pub(crate) fn poster(
     look: Look,
     path: Option<PathBuf>,
+    kind: LucideIcon,
     width: Pixels,
     badge: Option<String>,
 ) -> Div {
@@ -148,11 +149,7 @@ pub(crate) fn poster(
         .bg(look.ui.raised)
         .map(|tile| match path {
             Some(path) => tile.child(img(path).size_full().object_fit(ObjectFit::Cover)),
-            None => tile.child(
-                Icon::new(LucideIcon::Film)
-                    .size(look.px(22.0))
-                    .text_color(look.ui.dim),
-            ),
+            None => tile.child(Icon::new(kind).size(look.px(22.0)).text_color(look.ui.dim)),
         })
         .when_some(badge, |tile, badge| {
             tile.child(
@@ -358,7 +355,7 @@ pub(crate) fn render_source_strip(
             .w_full()
             .gap(look.px(14.0))
             .p(look.px(10.0))
-            .child(poster(look, cover, look.px(96.0), None))
+            .child(poster(look, cover, LucideIcon::Film, look.px(96.0), None))
             .child(
                 v_flex()
                     .flex_1()
@@ -480,6 +477,7 @@ pub(crate) fn render_picker(app: &DoClipApp, page: PageId, cx: &mut Context<DoCl
                 .child(poster(
                     look,
                     asset_poster(asset),
+                    LucideIcon::Film,
                     poster_w,
                     Some(format_duration(asset.duration_secs)),
                 ))
@@ -571,7 +569,8 @@ pub(crate) fn render_picker(app: &DoClipApp, page: PageId, cx: &mut Context<DoCl
                 })
                 .when(empty, |grid| {
                     grid.child(look.text(text::BODY, look.ui.muted, tr(lang, "ui.picker.empty")))
-                }),
+                })
+                .child(app.mini_room()),
         )
 }
 

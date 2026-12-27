@@ -32,6 +32,9 @@ const SECTIONS: [(&str, LucideIcon); 5] = [
     ("ui.cfg.updates", LucideIcon::Download),
     ("report.title", LucideIcon::Bug),
 ];
+/// Width of the index, and the least each column of sections takes.
+const INDEX_W: f32 = 230.0;
+const COLUMN_MIN_W: f32 = 520.0;
 const ZOOM_CHOICES: [u16; 3] = [80, 100, 120];
 
 /// Where the settings are scrolled to.
@@ -630,10 +633,14 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
     let folders = section(app, 2, folder_rows(app, cx));
     let updates = section(app, 3, update_rows(app, cx));
     let reports = section(app, 4, vec![render_error_reports(app, cx)]);
+    // One column keeps the order of the index.
+    let view = app.view();
+    let room = view.width - view.side - view.pad * 2.0 - INDEX_W - 16.0;
+    let two_columns = room >= COLUMN_MIN_W * 2.0 + 16.0;
     let column = || {
         v_flex()
             .flex_1()
-            .min_w(look.px(520.0))
+            .min_w(look.px(COLUMN_MIN_W))
             .max_w(look.px(760.0))
             .gap(look.px(16.0))
     };
@@ -644,7 +651,7 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
         .gap(look.px(16.0))
         .child(
             v_flex()
-                .w(look.px(230.0))
+                .w(look.px(INDEX_W))
                 .flex_shrink_0()
                 .gap(look.px(4.0))
                 .children(index),
@@ -667,19 +674,28 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .flex_wrap()
                                 .items_start()
                                 .gap(look.px(16.0))
-                                .child(
-                                    column()
-                                        .child(appearance)
-                                        .child(folders)
-                                        .child(updates)
-                                        .child(look.text(
-                                            text::LABEL,
-                                            look.ui.dim,
-                                            tr(lang, "ui.cfg.credit"),
-                                        )),
-                                )
-                                .child(column().child(account).child(reports)),
-                        ),
+                                .map(|page| {
+                                    if two_columns {
+                                        page.child(
+                                            column()
+                                                .child(appearance)
+                                                .child(folders)
+                                                .child(updates),
+                                        )
+                                        .child(column().child(account).child(reports))
+                                    } else {
+                                        page.child(
+                                            column()
+                                                .child(appearance)
+                                                .child(account)
+                                                .child(folders)
+                                                .child(updates)
+                                                .child(reports),
+                                        )
+                                    }
+                                }),
+                        )
+                        .child(app.mini_room()),
                 )
                 .vertical_scrollbar(&app.settings_ui.scroll),
         )

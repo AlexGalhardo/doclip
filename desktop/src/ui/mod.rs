@@ -26,7 +26,6 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -60,9 +59,7 @@ use crate::ui::library::{
     FormatFilter, LibraryUiState, render_library_header, render_library_page,
 };
 use crate::ui::mcp::{AssistantUi, render_mcp_page};
-use crate::ui::mini_player::{
-    drop_live_frame, render_audio_bar, render_video_window, video_window_size,
-};
+use crate::ui::mini_player::{drop_live_frame, render_audio_bar, render_video_window};
 use crate::ui::modals::{ActiveModal, ModalInputs, render_active_modal};
 use crate::ui::player_controls::{PlayerSliders, PlayerTarget};
 use crate::ui::preview::{LocalPreview, PreviewState, render_video_fullscreen};
@@ -2333,26 +2330,11 @@ impl Render for DoClipApp {
         if let Some(mini) = &self.mini {
             self.mini_sliders.sync(mini, window, cx);
         }
-        let floating_video = self
-            .mini
-            .as_ref()
-            .is_some_and(|mini| !mini.is_audio() && self.video_fullscreen.is_none());
-
         let lang = self.lang;
         let active_page = self.active_page;
         let look = self.look();
-        // These screens fit the window and scroll their own lists.
-        let fills = matches!(
-            active_page,
-            PageId::Download
-                | PageId::EditVideo
-                | PageId::Split60
-                | PageId::History
-                | PageId::Configuracoes
-        );
         let in_library = active_page == PageId::Library;
         let library_header = in_library.then(|| render_library_header(self, cx));
-        let library_page = in_library.then(|| render_library_page(self, cx));
         let library_pad = px((self.view().pad * self.view().unit).round());
         let theme = cx.theme();
         let background = theme.background;
@@ -2411,66 +2393,25 @@ impl Render for DoClipApp {
                                         }),
                                 )
                             })
-                            .when_some(library_page, |column, page| {
-                                column.child(
-                                    div()
-                                        .flex_1()
-                                        .min_h_0()
-                                        .px(library_pad)
-                                        .pb(library_pad)
-                                        .when(floating_video, |area| {
-                                            area.pb(px(video_window_size(self).1 + 96.0))
-                                        })
-                                        .child(page),
-                                )
-                            })
-                            .when(fills, |column| {
-                                column.child(
-                                    div()
-                                        .flex_1()
-                                        .min_h_0()
-                                        .px(library_pad)
-                                        .pb(library_pad)
-                                        .when(floating_video, |area| {
-                                            area.pb(px(video_window_size(self).1 + 96.0))
-                                        })
-                                        .child(match active_page {
-                                            PageId::Download => render_download_page(self, cx),
-                                            PageId::EditVideo => render_edit_video_page(self, cx),
-                                            PageId::History => render_history_page(self, cx),
-                                            PageId::Configuracoes => {
-                                                render_configuracoes_page(self, cx)
-                                            }
-                                            _ => render_split60_page(self, cx),
-                                        }),
-                                )
-                            })
-                            .when(!in_library && !fills, |column| {
-                                column.child(
-                                    div()
-                                        .flex_1()
-                                        .min_h_0()
-                                        .overflow_y_scrollbar()
-                                        .px(library_pad)
-                                        .pb(library_pad)
-                                        .child(
-                                            // Lets the content scroll clear of the floating video.
-                                            v_flex()
-                                                .w_full()
-                                                .gap_4()
-                                                .when(floating_video, |page| {
-                                                    page.pb(px(video_window_size(self).1 + 96.0))
-                                                })
-                                                .child(match active_page {
-                                                    PageId::Mcp => {
-                                                        render_mcp_page(self, cx).into_any_element()
-                                                    }
-                                                    // Drawn outside the scrolling page.
-                                                    _ => div().into_any_element(),
-                                                }),
-                                        ),
-                                )
-                            })
+                            // Every screen reaches the bottom and scrolls its own panels.
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .px(library_pad)
+                                    .pb(library_pad)
+                                    .child(match active_page {
+                                        PageId::Library => render_library_page(self, cx),
+                                        PageId::Download => render_download_page(self, cx),
+                                        PageId::EditVideo => render_edit_video_page(self, cx),
+                                        PageId::Split60 => render_split60_page(self, cx),
+                                        PageId::History => render_history_page(self, cx),
+                                        PageId::Mcp => render_mcp_page(self, cx),
+                                        PageId::Configuracoes => {
+                                            render_configuracoes_page(self, cx)
+                                        }
+                                    }),
+                            )
                             // A flex sibling of the page, so it never covers its content.
                             .when_some(
                                 self.mini.as_ref().filter(|mini| mini.is_audio()),
@@ -2478,7 +2419,7 @@ impl Render for DoClipApp {
                             ),
                     ),
             )
-            .when_some(self.mini.as_ref().filter(|_| floating_video), |el, mini| {
+            .when_some(self.floating_video(), |el, mini| {
                 el.child(render_video_window(self, mini, cx))
             })
             .when(self.video_fullscreen.is_some(), |el| {

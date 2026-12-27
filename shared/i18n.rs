@@ -23,7 +23,7 @@ impl Lang {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::En => "English (Default)",
+            Self::En => "English",
             Self::Pt => "Português",
             Self::Es => "Español",
         }
@@ -372,9 +372,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Es, "dl.recent") => "Descargas recientes",
 
         // Settings
-        (Lang::En, "cfg.lang_title") => "Language (i18n)",
-        (Lang::Pt, "cfg.lang_title") => "Idioma (i18n)",
-        (Lang::Es, "cfg.lang_title") => "Idioma (i18n)",
+        (Lang::En, "cfg.lang_title") => "Language",
+        (Lang::Pt, "cfg.lang_title") => "Idioma",
+        (Lang::Es, "cfg.lang_title") => "Idioma",
 
         (Lang::En, "cfg.delete_title") => "Allow deleting items in this session?",
         (Lang::Pt, "cfg.delete_title") => "Deletar itens nessa sessão?",
@@ -1358,10 +1358,6 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.sub.download") => "Cole o link. O DoClip reconhece o site.",
         (Lang::Es, "ui.sub.download") => "Pega el enlace. DoClip reconoce el sitio.",
 
-        (Lang::En, "ui.user_menu") => "Account menu",
-        (Lang::Pt, "ui.user_menu") => "Menu da conta",
-        (Lang::Es, "ui.user_menu") => "Menú de la cuenta",
-
         (Lang::En, "ui.sidebar.collapse") => "Collapse the side bar",
         (Lang::Pt, "ui.sidebar.collapse") => "Recolher a barra lateral",
         (Lang::Es, "ui.sidebar.collapse") => "Contraer la barra lateral",
@@ -1796,6 +1792,12 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.dl.progress") => "Baixando {percent}%",
         (Lang::Es, "ui.dl.progress") => "Descargando {percent}%",
 
+        (Lang::En, "ui.dl.empty") => "The video and its form show up here when you paste a link",
+        (Lang::Pt, "ui.dl.empty") => {
+            "O vídeo e o formulário aparecem aqui quando você colar um link"
+        }
+        (Lang::Es, "ui.dl.empty") => "El video y el formulario aparecen aquí al pegar un enlace",
+
         (Lang::En, "ui.dl.none_recent") => "Nothing downloaded yet.",
         (Lang::Pt, "ui.dl.none_recent") => "Nada baixado ainda.",
         (Lang::Es, "ui.dl.none_recent") => "Todavía no hay descargas.",
@@ -2214,9 +2216,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.cfg.theme") => "Tema",
         (Lang::Es, "ui.cfg.theme") => "Tema",
 
-        (Lang::En, "ui.cfg.theme_hint") => "Also in the menu with your name",
-        (Lang::Pt, "ui.cfg.theme_hint") => "Também dá para trocar pelo menu do seu nome",
-        (Lang::Es, "ui.cfg.theme_hint") => "También está en el menú de tu nombre",
+        (Lang::En, "ui.cfg.theme_hint") => "Also at the bottom of the sidebar",
+        (Lang::Pt, "ui.cfg.theme_hint") => "Também dá para trocar no rodapé da barra lateral",
+        (Lang::Es, "ui.cfg.theme_hint") => "También está al pie de la barra lateral",
 
         (Lang::En, "ui.cfg.dark") => "Dark",
         (Lang::Pt, "ui.cfg.dark") => "Escuro",
@@ -2320,27 +2322,13 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.cfg.check_updates") => "Procurar",
         (Lang::Es, "ui.cfg.check_updates") => "Buscar",
 
-        (Lang::En, "ui.cfg.credit") => "Stills on the sign-in screen: Blender Foundation, CC BY",
-        (Lang::Pt, "ui.cfg.credit") => "Imagens da tela de entrada: Blender Foundation, CC BY",
-        (Lang::Es, "ui.cfg.credit") => {
-            "Imágenes de la pantalla de entrada: Blender Foundation, CC BY"
-        }
-
         (Lang::En, "ui.auth.sign_in_title") => "Sign in to your library",
         (Lang::Pt, "ui.auth.sign_in_title") => "Entre na sua biblioteca",
         (Lang::Es, "ui.auth.sign_in_title") => "Entra en tu biblioteca",
 
-        (Lang::En, "ui.auth.sign_in_note") => "Your videos stay on this computer.",
-        (Lang::Pt, "ui.auth.sign_in_note") => "Seus vídeos ficam só neste computador.",
-        (Lang::Es, "ui.auth.sign_in_note") => "Tus videos se quedan solo en este equipo.",
-
         (Lang::En, "ui.auth.create_title") => "Create your account",
         (Lang::Pt, "ui.auth.create_title") => "Crie sua conta",
         (Lang::Es, "ui.auth.create_title") => "Crea tu cuenta",
-
-        (Lang::En, "ui.auth.create_note") => "The account stays on this computer.",
-        (Lang::Pt, "ui.auth.create_note") => "A conta fica só neste computador.",
-        (Lang::Es, "ui.auth.create_note") => "La cuenta se queda solo en este equipo.",
 
         (Lang::En, "ui.auth.recover_title") => "Recover your account",
         (Lang::Pt, "ui.auth.recover_title") => "Recupere sua conta",
@@ -3176,7 +3164,6 @@ mod tests {
             "ui.nav.download",
             "ui.nav.assistants",
             "ui.sub.download",
-            "ui.user_menu",
             "ui.sidebar.collapse",
             "ui.sidebar.expand",
             "ui.download",

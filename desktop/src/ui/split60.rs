@@ -261,6 +261,7 @@ fn part_tile(
             poster(
                 look,
                 frame,
+                LucideIcon::Film,
                 width - px(4.0),
                 Some(format!("{:.0} s", segment.duration_secs)),
             )
@@ -550,6 +551,7 @@ fn render_form(app: &DoClipApp, segments: &[SplitSegment], cx: &mut Context<DoCl
                 this.start_split60(window, cx);
             })),
         )
+        .child(app.mini_room())
 }
 
 #[cfg(test)]

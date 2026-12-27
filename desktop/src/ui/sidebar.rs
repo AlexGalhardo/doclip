@@ -1,7 +1,6 @@
-//! The sidebar: seven entries and the user menu. It never scrolls.
+//! The sidebar: seven entries, the theme and the user. It never scrolls.
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -28,7 +27,7 @@ const FOOT_ITEMS: [(PageId, LucideIcon); 2] = [
 ];
 
 /// Heights in design units.
-const HEADER_H: f32 = 84.0;
+const HEADER_H: f32 = 80.0;
 const ROW_H: f32 = 46.0;
 const ROW_GAP: f32 = 4.0;
 const UPDATE_H: f32 = 46.0;
@@ -39,7 +38,7 @@ const BLOCK_GAP: f32 = 8.0;
 /// Height of everything in the column, so it can be checked against the window.
 #[cfg(test)]
 const fn content_height(with_update: bool) -> f32 {
-    let rows = (MAIN_ITEMS.len() + FOOT_ITEMS.len()) as f32;
+    let rows = (MAIN_ITEMS.len() + FOOT_ITEMS.len() + 1) as f32;
     let update = if with_update {
         UPDATE_H + BLOCK_GAP
     } else {
@@ -48,18 +47,17 @@ const fn content_height(with_update: bool) -> f32 {
     HEADER_H + rows * (ROW_H + ROW_GAP) + update + USER_H + BLOCK_GAP * 2.0
 }
 
-fn nav_row(
-    app: &DoClipApp,
+/// One line of the column: an icon and its label, which becomes a tooltip in the collapsed bar.
+fn side_row(
     look: Look,
-    page: PageId,
+    id: impl Into<ElementId>,
+    label: &'static str,
     icon: LucideIcon,
+    active: bool,
     collapsed: bool,
-    cx: &mut Context<DoClipApp>,
 ) -> Stateful<Div> {
     let ui = look.ui;
-    let active = app.active_page == page;
-    let label = page.label_for(app.lang);
-    look.row(("nav", page as usize), active)
+    look.row(id, active)
         .h(look.px(ROW_H))
         .flex_shrink_0()
         .items_center()
@@ -83,9 +81,27 @@ fn nav_row(
                     .when(active, |t| t.font_semibold()),
             )
         })
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.navigate_to(page, window, cx);
-        }))
+}
+
+fn nav_row(
+    app: &DoClipApp,
+    look: Look,
+    page: PageId,
+    icon: LucideIcon,
+    collapsed: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Stateful<Div> {
+    side_row(
+        look,
+        ("nav", page as usize),
+        page.label_for(app.lang),
+        icon,
+        app.active_page == page,
+        collapsed,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.navigate_to(page, window, cx);
+    }))
 }
 
 /// The initial of the user in a circle.
@@ -106,23 +122,47 @@ fn avatar(look: Look, username: &str) -> Div {
         .child(look.text(text::BODY, look.ui.text, initial).font_semibold())
 }
 
-/// Theme, sign out and the version, behind the user's name.
-fn user_menu(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> impl IntoElement {
+/// Switches between the light and the dark theme.
+fn theme_row(
+    app: &DoClipApp,
+    look: Look,
+    collapsed: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Stateful<Div> {
+    let (key, icon) = if app.dark {
+        ("theme.light", LucideIcon::Sun)
+    } else {
+        ("theme.dark", LucideIcon::Moon)
+    };
+    side_row(
+        look,
+        "side-theme",
+        tr(app.lang, key),
+        icon,
+        false,
+        collapsed,
+    )
+    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)))
+}
+
+/// The user, the version and the way out.
+fn user_block(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> Div {
     let look = app.look();
-    let lang = app.lang;
-    let view = cx.entity();
-    let dark = app.dark;
-    let signed_in = app.auth_enabled;
     let username = app.session.username.clone();
-    let trigger = look
-        .icon_button(
-            "side-user-menu",
-            tr(lang, "ui.user_menu"),
-            LucideIcon::Ellipsis,
+    let logout = app.auth_enabled.then(|| {
+        look.icon_button(
+            "side-logout",
+            tr(app.lang, "auth.logout"),
+            LucideIcon::LogOut,
         )
-        .when(collapsed, |button| {
-            button.tooltip(SharedString::from(username.clone()))
-        });
+        .w(look.px(36.0))
+        .h(look.px(36.0))
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.stop_video_player(window, cx);
+            this.preview.clear();
+            cx.emit(LogoutRequested);
+        }))
+    });
 
     h_flex()
         .h(look.px(USER_H))
@@ -135,41 +175,25 @@ fn user_menu(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> i
         .when(collapsed, |row| row.justify_center())
         .when(!collapsed, |row| {
             row.pl(look.px(8.0)).child(avatar(look, &username)).child(
-                look.text(text::BODY, look.ui.text, username.clone())
+                v_flex()
                     .flex_1()
-                    .truncate()
-                    .font_semibold(),
+                    .min_w_0()
+                    .child(
+                        look.text(text::BODY, look.ui.text, username)
+                            .truncate()
+                            .font_semibold(),
+                    )
+                    .child(
+                        look.text(
+                            text::LABEL,
+                            look.ui.dim,
+                            format!("DoClip {}", env!("CARGO_PKG_VERSION")),
+                        )
+                        .truncate(),
+                    ),
             )
         })
-        .child(
-            trigger.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-                let theme_view = view.clone();
-                let mut menu = menu.item(look.menu_item(
-                    tr(lang, if dark { "theme.light" } else { "theme.dark" }),
-                    if dark {
-                        LucideIcon::Sun
-                    } else {
-                        LucideIcon::Moon
-                    },
-                    &theme_view,
-                    |this: &mut DoClipApp, window, cx| this.toggle_theme(window, cx),
-                ));
-                if signed_in {
-                    menu = menu.item(look.menu_item(
-                        tr(lang, "auth.logout"),
-                        LucideIcon::LogOut,
-                        &view,
-                        |this: &mut DoClipApp, window, cx| {
-                            this.stop_video_player(window, cx);
-                            this.preview.clear();
-                            cx.emit(LogoutRequested);
-                        },
-                    ));
-                }
-                menu.separator()
-                    .item(look.note_item(format!("DoClip {}", env!("CARGO_PKG_VERSION"))))
-            }),
-        )
+        .children(logout)
 }
 
 pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> AnyElement {
@@ -189,6 +213,7 @@ pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> An
         .iter()
         .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, cx))
         .collect();
+    let theme = theme_row(app, look, collapsed, cx);
     let update = app.update_control_visible().then(|| {
         render_update_control(
             app,
@@ -259,9 +284,15 @@ pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> An
         .child(header.w_full().flex_shrink_0())
         .child(v_flex().w_full().gap(look.px(ROW_GAP)).children(main))
         .child(div().flex_1().min_h_0())
-        .child(v_flex().w_full().gap(look.px(ROW_GAP)).children(foot))
+        .child(
+            v_flex()
+                .w_full()
+                .gap(look.px(ROW_GAP))
+                .children(foot)
+                .child(theme),
+        )
         .children(update)
-        .child(user_menu(app, collapsed, cx))
+        .child(user_block(app, collapsed, cx))
         .into_any_element()
 }
 

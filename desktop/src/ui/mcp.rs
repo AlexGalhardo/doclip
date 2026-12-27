@@ -409,18 +409,18 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
         .unwrap_or_else(|_| "doclip-desktop.exe".to_string());
     let db = app.backend.db_path().display().to_string();
 
-    h_flex()
-        .w_full()
+    let content = div()
+        .flex()
         .flex_wrap()
-        .items_start()
+        .w_full()
+        .min_h_full()
         .gap(look.px(16.0))
         .child(
             v_flex()
                 .flex_1()
                 .min_w(look.px(520.0))
-                .max_w(look.px(1100.0))
                 .gap(look.px(16.0))
-                .child(render_steps(app, &exe, &db, cx))
+                .child(render_steps(app, &exe, &db, cx).flex_grow(1.0))
                 .child(render_reference(app, cx)),
         )
         .child(
@@ -429,8 +429,16 @@ pub fn render_mcp_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                 .flex_shrink_0()
                 .gap(look.px(16.0))
                 .child(render_requests(app, cx))
-                .child(render_http(app, cx)),
-        )
+                .child(render_http(app, cx).flex_grow(1.0)),
+        );
+    div().size_full().child(
+        div()
+            .id("mcp-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .child(content)
+            .child(app.mini_room()),
+    )
 }
 
 #[cfg(test)]

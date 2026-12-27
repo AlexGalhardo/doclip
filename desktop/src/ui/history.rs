@@ -14,7 +14,7 @@ use crate::i18n::{Lang, tr};
 use crate::ui::DoClipApp;
 use crate::ui::common::{PageId, category_title, size_label};
 use crate::ui::components::{ButtonKind, Look};
-use crate::ui::library::{clip_menu, inside_row, render_clip_panel};
+use crate::ui::library::{clip_menu, inside_row, kind_icon, render_clip_panel};
 use crate::ui::studio::{asset_poster, poster};
 
 /// The filter chips: what they keep and their label. `organisation` is everything that made no file.
@@ -387,7 +387,8 @@ pub fn render_history_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div 
                             .overflow_y_scrollbar()
                             .p(look.px(8.0))
                             .gap(look.px(2.0))
-                            .children(items),
+                            .children(items)
+                            .child(app.mini_room()),
                     ),
                 ),
         )
@@ -415,7 +416,13 @@ fn media_row(app: &DoClipApp, entry: &HistoryEntry, cx: &mut Context<DoClipApp>)
     let asset = app.history_asset(entry);
     let title = asset.map_or_else(|| stem(&entry.title).to_string(), |a| a.title.clone());
 
-    let picture = poster(look, asset.and_then(asset_poster), look.px(108.0), None);
+    let picture = poster(
+        look,
+        asset.and_then(asset_poster),
+        asset.map_or(LucideIcon::Film, kind_icon),
+        look.px(108.0),
+        None,
+    );
     let picture = match asset.map(|a| a.id) {
         Some(asset_id) => inside_row()
             .id(("hist-play", key))
