@@ -1650,7 +1650,7 @@ pub async fn enable_totp(
             session.forget(PENDING_TOTP);
             Json(json!({ "ok": true, "enabled": true })).into_response()
         }
-        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+        Err(err) => account_error(&err),
     }
 }
 

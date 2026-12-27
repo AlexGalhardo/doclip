@@ -2704,9 +2704,15 @@ async fn find_account(raw_username: &str) -> laravel::Result<Option<Account>> {
     }))
 }
 
+/// One counted attempt: the state of the account before it and after it.
+struct Counted {
+    before: Attempts,
+    after: Attempts,
+}
+
 /// Counts an attempt before its secret is looked at, so that attempts made at the same moment
 /// cannot all pass before one failure is recorded. A success takes the count back.
-async fn count_attempt(user_id: i64, now: u64) -> laravel::Result<()> {
+async fn count_attempt(user_id: i64, now: u64) -> laravel::Result<Counted> {
     // Holds the write lock from the start, so two attempts cannot read the same count.
     let mut tx = db::begin().await?;
     let row = db::query!(
@@ -2742,7 +2748,8 @@ async fn count_attempt(user_id: i64, now: u64) -> laravel::Result<()> {
     )
     .insert()
     .await?;
-    tx.commit().await
+    tx.commit().await?;
+    Ok(Counted { before, after })
 }
 
 async fn reset_attempts(user_id: i64) -> laravel::Result<()> {
@@ -2755,10 +2762,22 @@ async fn reset_attempts(user_id: i64) -> laravel::Result<()> {
 }
 
 /// Takes back the count of one attempt that turned out right, keeping the earlier failures.
-async fn refund_attempt(user_id: i64) -> laravel::Result<()> {
+///
+/// A failure counted meanwhile keeps its wait: clearing it would let whoever knows the password
+/// guess two-factor codes without waiting, by signing in at the same time.
+async fn refund_attempt(user_id: i64, counted: &Counted) -> laravel::Result<()> {
+    let seconds = |at: u64| i64::try_from(at).unwrap_or(i64::MAX);
+    let failures = i64::from(counted.after.failures);
+    let (retry_before, retry_after) = (
+        seconds(counted.before.retry_after),
+        seconds(counted.after.retry_after),
+    );
     db::query!(
         "UPDATE user_security
-            SET failed_attempts = MAX(failed_attempts - 1, 0), retry_after = 0
+            SET retry_after = CASE
+                    WHEN failed_attempts = {failures} AND retry_after = {retry_after}
+                    THEN {retry_before} ELSE retry_after END,
+                failed_attempts = MAX(failed_attempts - 1, 0)
           WHERE user_id = {user_id}"
     )
     .update()
@@ -2766,17 +2785,21 @@ async fn refund_attempt(user_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Checks `password` against the account as one counted attempt. On success the caller takes the
-/// count back.
-async fn try_password(account: &Account, password: &str, now: u64) -> laravel::Result<bool> {
-    count_attempt(account.id, now).await?;
+/// Checks `password` against the account as one counted attempt, returned when it is right for the
+/// caller to take back. `None` means it is wrong.
+async fn try_password(
+    account: &Account,
+    password: &str,
+    now: u64,
+) -> laravel::Result<Option<Counted>> {
+    let counted = count_attempt(account.id, now).await?;
     let (iterations, salt, digest) = (
         account.iterations,
         account.salt.clone(),
         account.digest.clone(),
     );
     let password = password.to_string();
-    off_thread(move || {
+    let matches = off_thread(move || {
         let matches = auth::verify_pbkdf2(iterations, &salt, &digest, &password);
         if !matches {
             // An older, cheaper hash must not answer faster than a name without an account.
@@ -2784,14 +2807,18 @@ async fn try_password(account: &Account, password: &str, now: u64) -> laravel::R
         }
         matches
     })
-    .await
+    .await?;
+    Ok(matches.then_some(counted))
 }
 
 async fn check_current_password(username: &str, password: &str) -> laravel::Result<Account> {
     let Some(account) = find_account(username).await? else {
         return Err(refused(NO_ACCOUNT));
     };
-    if !try_password(&account, password, auth::unix_now()).await? {
+    if try_password(&account, password, auth::unix_now())
+        .await?
+        .is_none()
+    {
         return Err(refused(WRONG_CURRENT_PASSWORD));
     }
     reset_attempts(account.id).await?;
@@ -3029,13 +3056,13 @@ pub async fn sign_in_with_password_at(
         off_thread(|| auth::spend_pbkdf2_time(auth::USER_PASSWORD_ITERATIONS)).await?;
         return Ok(None);
     };
-    if !try_password(&account, password, now).await? {
+    let Some(counted) = try_password(&account, password, now).await? else {
         return Ok(None);
-    }
+    };
     // With a second factor the sign-in is not over: clearing the count here would let whoever
     // knows the password guess codes without ever waiting.
     if account.totp_secret.is_some() {
-        refund_attempt(account.id).await?;
+        refund_attempt(account.id, &counted).await?;
     } else {
         reset_attempts(account.id).await?;
     }
@@ -3337,11 +3364,12 @@ pub async fn enable_user_totp(
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase())
         .collect();
-    if !auth::verify_totp_now(&clean_secret, verification_code) {
-        return Err(laravel::Error::msg(
+    let Some(step) = auth::matching_totp_step(&clean_secret, verification_code, auth::unix_now())
+    else {
+        return Err(refused(
             "Invalid 6-digit authenticator code. Check your phone's clock and try again.",
         ));
-    }
+    };
 
     let clean_user = username.trim().to_ascii_lowercase();
     let user_rows = db::query!(
@@ -3350,13 +3378,15 @@ pub async fn enable_user_totp(
     .select()
     .await?;
     let Some(urow) = user_rows.into_iter().next() else {
-        return Err(laravel::Error::msg("User account not found."));
+        return Err(refused(NO_ACCOUNT));
     };
     let user_id: i64 = urow.try_get("id")?;
     let stored_username: String = urow.try_get("username")?;
     let now = now_timestamp();
 
+    let mut tx = db::begin().await?;
     let written = db::query!(
+        tx,
         "INSERT INTO user_totp (user_id, secret_base32, enabled, created_at, updated_at)
          VALUES ({user_id}, {clean_secret}, 1, {now}, {now})
          ON CONFLICT(user_id) DO UPDATE SET
@@ -3368,10 +3398,21 @@ pub async fn enable_user_totp(
     .update()
     .await?;
     if written == 0 {
-        return Err(laravel::Error::msg(
+        tx.rollback().await?;
+        return Err(refused(
             "2FA is already enabled. Disable it before setting it up again.",
         ));
     }
+    // The code that turned it on is used, so it must not open a session as well.
+    let step = i64::try_from(step).unwrap_or(i64::MAX);
+    db::query!(
+        tx,
+        "INSERT INTO user_security (user_id, last_totp_step) VALUES ({user_id}, {step})
+         ON CONFLICT(user_id) DO UPDATE SET last_totp_step = {step}"
+    )
+    .insert()
+    .await?;
+    tx.commit().await?;
 
     let _ = record_history(
         "totp_enabled",
@@ -3392,7 +3433,9 @@ pub async fn disable_user_totp(username: &str, password_or_code: &str) -> larave
         return Err(refused(NO_ACCOUNT));
     };
     let now = auth::unix_now();
-    let mut confirmed = try_password(&account, password_or_code, now).await?;
+    let mut confirmed = try_password(&account, password_or_code, now)
+        .await?
+        .is_some();
     if !confirmed
         && let Some(secret) = &account.totp_secret
         && let Some(step) = auth::matching_totp_step(secret, password_or_code, now)

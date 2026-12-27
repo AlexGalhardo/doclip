@@ -770,10 +770,16 @@ fn desktop_library_playlist_and_category_rename_move_and_transfer_delete() {
         .expect("enable offline 2fa");
     assert!(backend.is_totp_enabled("joao_dev").expect("totp enabled"));
 
-    // Login 2FA verification accepts valid live TOTP code and rejects invalid code
+    // The code that turned 2FA on is used: the sign-in takes the next one and rejects an invalid one
+    assert!(
+        !backend
+            .verify_user_totp_or_backup("joao_dev", &live_code)
+            .expect("reject the used code")
+    );
+    let next_code = app::auth::totp_code_at(&setup.secret_base32, now_secs + 30).expect("next");
     assert!(
         backend
-            .verify_user_totp_or_backup("joao_dev", &live_code)
+            .verify_user_totp_or_backup("joao_dev", &next_code)
             .expect("verify live code")
     );
     assert!(

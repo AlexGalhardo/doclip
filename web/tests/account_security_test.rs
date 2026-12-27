@@ -338,6 +338,52 @@ async fn knowing_the_password_does_not_give_unlimited_two_factor_guesses() {
 }
 
 #[tokio::test]
+async fn a_right_password_does_not_clear_the_wait_of_a_wrong_code_sent_with_it() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    seeded_app(&tmp)
+        .await
+        .scope(async || {
+            store::register_user_account("both_user", FIRST).await?;
+            enable_totp("both_user").await;
+            let code = || store::verify_user_totp_or_backup_at("both_user", "not-a-code", NOW);
+            for _ in 0..3 {
+                assert!(!code().await?);
+            }
+            // The password is counted first and takes longer to check than the code.
+            let (password, wrong) = tokio::join!(
+                store::sign_in_with_password_at("both_user", FIRST, NOW),
+                code()
+            );
+            assert!(password?.is_some());
+            assert!(!wrong?);
+            assert_eq!(refusal(code().await), waiting(5));
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .expect("wait kept");
+}
+
+#[tokio::test]
+async fn the_code_that_turns_two_factor_on_does_not_sign_in() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    seeded_app(&tmp)
+        .await
+        .scope(async || {
+            store::register_user_account("once_user", FIRST).await?;
+            let secret = auth::generate_totp_secret().expect("secret");
+            let now = auth::unix_now();
+            let code = auth::totp_code_at(&secret, now).expect("code");
+            store::enable_user_totp("once_user", &secret, &code).await?;
+            assert!(!store::verify_user_totp_or_backup_at("once_user", &code, now).await?);
+            let next = auth::totp_code_at(&secret, now + 30).expect("code");
+            assert!(store::verify_user_totp_or_backup_at("once_user", &next, now + 30).await?);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .expect("used code");
+}
+
+#[tokio::test]
 async fn an_older_hash_is_replaced_at_sign_in_without_ending_sessions() {
     let tmp = tempfile::tempdir().expect("temp dir");
     seeded_app(&tmp)
