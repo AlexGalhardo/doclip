@@ -528,6 +528,21 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     let downloads = Rc::new(FakeDownloads::default());
     let bridge: Rc<dyn PlatformBridge> = Rc::<FakeDownloads>::clone(&downloads);
     let wired = wire(&window, backend.clone(), &bridge);
+    {
+        use slint::ComponentHandle as _;
+        assert!(
+            window
+                .global::<slint_kit::ui::KitFormValidation>()
+                .get_ready(),
+            "KitFormValidation must be installed so Enter triggers commit-requested"
+        );
+        assert!(
+            window
+                .global::<slint_kit::ui::KitFieldService>()
+                .get_ready(),
+            "KitFieldService must be installed for text field actions"
+        );
+    }
     let expect_success = |action: &str| {
         let message = window.app().get_status_message();
         assert!(!window.app().get_status_is_error(), "{action}: {message}");
