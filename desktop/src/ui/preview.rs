@@ -15,7 +15,7 @@ use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::video_player::LiveVideoStream;
 use crate::ui::DoClipApp;
 use crate::ui::common::{PageId, highlight};
-use crate::ui::player_controls::{PlayerSliders, control_chip};
+use crate::ui::player_controls::{PlayerSliders, control_chip, repeat_chip};
 
 /// Metadata for a locally selected (unsaved) video preview.
 #[derive(Debug, Clone)]
@@ -265,7 +265,7 @@ impl PreviewState {
 }
 
 /// Panels narrower than this, in design units, get the short volume control.
-const NARROW_PLAYER: f32 = 520.0;
+const NARROW_PLAYER: f32 = 530.0;
 
 /// The clips before and after the one on the player.
 #[derive(Debug, Default)]
@@ -330,9 +330,9 @@ pub(crate) fn render_player(
     // for videos of an hour or more.
     let narrow = width < app.look().px(NARROW_PLAYER);
     let long_clock = preview.active_duration() >= 3600.0;
-    let slider = (width >= app.look().px(if long_clock { 460.0 } else { 400.0 }))
+    let slider = (width >= app.look().px(if long_clock { 490.0 } else { 430.0 }))
         .then(|| px(if narrow { 48.0 } else { 90.0 }));
-    let clock = width >= app.look().px(320.0);
+    let clock = width >= app.look().px(350.0);
 
     let left = h_flex()
         .min_w_0()
@@ -390,6 +390,7 @@ pub(crate) fn render_player(
         .flex_shrink_0()
         .items_center()
         .gap_1()
+        .child(repeat_chip(app, "lib-repeat", white, on_video, cx))
         .when(audio, |row| {
             row.child(
                 overlay_control(
@@ -538,6 +539,13 @@ pub fn render_video_fullscreen(app: &DoClipApp, cx: &Context<DoClipApp>) -> Stat
                             h_flex()
                                 .items_center()
                                 .gap_1()
+                                .child(repeat_chip(
+                                    app,
+                                    "yt-repeat",
+                                    white,
+                                    highlight(app.accent, true).color,
+                                    cx,
+                                ))
                                 .child(speed_chip(session.speed, cx))
                                 .child(
                                     control_chip("yt-exit-fullscreen", white)

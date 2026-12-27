@@ -2,6 +2,7 @@
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -162,6 +163,29 @@ pub fn control_chip(id: &'static str, fg: Hsla) -> Stateful<Div> {
         .font_semibold()
         .text_color(fg)
         .cursor_pointer()
+}
+
+/// The "Repeat" toggle every player shares: the icon and the edge take `accent` while it is on.
+pub(crate) fn repeat_chip(
+    app: &DoClipApp,
+    id: &'static str,
+    fg: Hsla,
+    accent: Hsla,
+    cx: &Context<DoClipApp>,
+) -> Stateful<Div> {
+    let on = app.repeat;
+    let name = tr(app.lang, "ui.player.repeat");
+    control_chip(id, fg)
+        .role(accesskit::Role::Button)
+        .aria_label(name)
+        .aria_toggled(accesskit::Toggled::from(on))
+        .when(on, |chip| chip.border_color(accent))
+        .child(Icon::new(LucideIcon::Repeat).text_color(if on { accent } else { fg }))
+        .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+        .on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.toggle_repeat(cx);
+        }))
 }
 
 /// Keeps a press on a slider from reaching the click-to-pause surface behind it.
