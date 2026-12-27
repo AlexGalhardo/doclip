@@ -1920,6 +1920,9 @@ pub struct AppPrefs {
     pub accent: AccentColor,
     #[serde(default)]
     pub setup_completed: bool,
+    /// Whether the players start the same video or audio again when it ends.
+    #[serde(default)]
+    pub repeat: bool,
     /// Automatic error reports (see `shared/telemetry.rs`). The GitHub token is not a preference.
     #[serde(default = "default_error_reports")]
     pub error_reports: bool,
@@ -1947,6 +1950,7 @@ impl Default for AppPrefs {
             volume_pct: DEFAULT_VOLUME_PCT,
             accent: AccentColor::Green,
             setup_completed: false,
+            repeat: false,
             error_reports: true,
             yt_dlp_path: String::new(),
             ffmpeg_path: String::new(),
