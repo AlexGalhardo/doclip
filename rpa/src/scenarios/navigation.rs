@@ -38,7 +38,7 @@ fn sidebar(c: &mut Context) -> Result<()> {
             "Edit Video",
             "60 Seconds",
             "History",
-            "Assistants",
+            "Agents",
             "Settings",
             "Changelog",
         ] {
