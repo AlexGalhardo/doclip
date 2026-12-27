@@ -12,8 +12,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ### Fixed
 
-- **media:** Unwrap Windows Scoop shims and NTFS junctions under RedirectionGuard ([32d804e](https://github.com/AlexGalhardo/doclip/commit/32d804e2b4ef722f373b345bd4a7947c7d804023))
-- **ui:** Rename sidebar Assistants entry to Agents ([1cdbd7a](https://github.com/AlexGalhardo/doclip/commit/1cdbd7ab5d83d4fb2125d1fe41815e1a9bcfa8e8))
+- **media:** Unwrap Windows Scoop shims and NTFS junctions under RedirectionGuard ([e12cae5](https://github.com/AlexGalhardo/doclip/commit/e12cae5bf50ab272f319b95fcf5da06f2258cb39))
+- **ui:** Rename sidebar Assistants entry to Agents ([5d3bf41](https://github.com/AlexGalhardo/doclip/commit/5d3bf41352c60145dc9d846765c857cc87fcc3a5))
 
 ## [0.17.0] - 2026-12-27
 
