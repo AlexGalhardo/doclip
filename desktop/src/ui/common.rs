@@ -6,6 +6,7 @@ use gpui_kit::{App, Hsla, Window, px, rgb};
 use crate::design::{DARK, LIGHT, Palette, radius};
 use crate::domain::{AccentColor, DisplayProfile, normalize_zoom_pct};
 use crate::i18n::{Lang, tr};
+use crate::learn;
 
 /// All sidebar destinations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -18,6 +19,7 @@ pub enum PageId {
     Mcp,
     Configuracoes,
     Changelog,
+    Learn,
 }
 
 impl PageId {
@@ -32,6 +34,7 @@ impl PageId {
             Self::Mcp => tr(lang, "ui.nav.assistants"),
             Self::Configuracoes => tr(lang, "nav.settings"),
             Self::Changelog => tr(lang, "ui.nav.changelog"),
+            Self::Learn => tr(lang, "ui.nav.learn"),
         }
     }
 
@@ -46,6 +49,8 @@ impl PageId {
             Self::Mcp => tr(lang, "ui.sub.assistants"),
             Self::Configuracoes => "",
             Self::Changelog => tr(lang, "ui.sub.changelog"),
+            // Of the first tab: the header shows the one of the open tab.
+            Self::Learn => learn::content(lang).tabs[0].subtitle,
         }
     }
 }

@@ -7,6 +7,7 @@ pub mod download;
 pub mod edit_video;
 pub mod error_reports;
 pub mod history;
+pub mod learn;
 pub mod library;
 pub mod login;
 pub mod mcp;
@@ -57,6 +58,7 @@ use crate::ui::edit_video::{
 };
 use crate::ui::error_reports::ReportUiState;
 use crate::ui::history::render_history_page;
+use crate::ui::learn::{LearnTab, learn_subtitle, render_learn_page, render_learn_tabs};
 use crate::ui::library::{
     FormatFilter, LibraryUiState, render_library_header, render_library_page,
 };
@@ -134,6 +136,7 @@ pub struct DoClipApp {
     pub mcp_server: Option<McpHttpServer>,
     pub assistant_ui: AssistantUi,
     pub changelog_ui: ChangelogUiState,
+    pub learn_tab: LearnTab,
     pub report_ui: ReportUiState,
     pub totp_ui: two_factor::TotpUiState,
 
@@ -290,6 +293,7 @@ impl DoClipApp {
             mcp_server: None,
             assistant_ui: AssistantUi::default(),
             changelog_ui: ChangelogUiState::default(),
+            learn_tab: LearnTab::default(),
             report_ui,
             totp_ui,
             _cat_input_sub: cat_input_sub,
@@ -2484,6 +2488,7 @@ impl Render for DoClipApp {
         let look = self.look();
         let in_library = active_page == PageId::Library;
         let library_header = in_library.then(|| render_library_header(self, cx));
+        let learn_tabs = (active_page == PageId::Learn).then(|| render_learn_tabs(self, cx));
         let library_pad = px((self.view().pad * self.view().unit).round());
         let theme = cx.theme();
         let background = theme.background;
@@ -2518,28 +2523,39 @@ impl Render for DoClipApp {
                             .min_w_0()
                             .when_some(library_header, |column, header| column.child(header))
                             .when(!in_library, |column| {
-                                let subtitle = active_page.subtitle_for(lang);
+                                let subtitle = match active_page {
+                                    PageId::Learn => learn_subtitle(self),
+                                    page => page.subtitle_for(lang),
+                                };
+                                let title = v_flex()
+                                    .flex_1()
+                                    .min_w(look.px(360.0))
+                                    .child(
+                                        look.text(
+                                            text::TITLE,
+                                            look.ui.text,
+                                            active_page.label_for(lang),
+                                        )
+                                        .font_bold(),
+                                    )
+                                    .when(!subtitle.is_empty(), |header| {
+                                        header.child(look.text(
+                                            text::SUPPORT,
+                                            look.ui.muted,
+                                            subtitle,
+                                        ))
+                                    });
                                 column.child(
-                                    v_flex()
+                                    h_flex()
                                         .w_full()
                                         .flex_shrink_0()
+                                        // Tabs that do not fit beside the title go below it.
+                                        .flex_wrap()
+                                        .gap(look.px(16.0))
                                         .px(library_pad)
                                         .py(look.px(16.0))
-                                        .child(
-                                            look.text(
-                                                text::TITLE,
-                                                look.ui.text,
-                                                active_page.label_for(lang),
-                                            )
-                                            .font_bold(),
-                                        )
-                                        .when(!subtitle.is_empty(), |header| {
-                                            header.child(look.text(
-                                                text::SUPPORT,
-                                                look.ui.muted,
-                                                subtitle,
-                                            ))
-                                        }),
+                                        .child(title)
+                                        .children(learn_tabs),
                                 )
                             })
                             // Every screen reaches the bottom and scrolls its own panels.
@@ -2560,6 +2576,7 @@ impl Render for DoClipApp {
                                             render_configuracoes_page(self, cx)
                                         }
                                         PageId::Changelog => render_changelog_page(self, cx),
+                                        PageId::Learn => render_learn_page(self, cx),
                                     }),
                             )
                             // A flex sibling of the page, so it never covers its content.

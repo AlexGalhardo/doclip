@@ -1,4 +1,4 @@
-//! The sidebar: seven entries, the theme and the user. It never scrolls.
+//! The sidebar: the pages, the theme and the user. It never scrolls.
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::tooltip::Tooltip;
@@ -21,31 +21,43 @@ const MAIN_ITEMS: [(PageId, LucideIcon); 5] = [
     (PageId::Split60, LucideIcon::Timer),
     (PageId::History, LucideIcon::RotateCcwClock),
 ];
-const FOOT_ITEMS: [(PageId, LucideIcon); 3] = [
+const FOOT_ITEMS: [(PageId, LucideIcon); 4] = [
     (PageId::Mcp, LucideIcon::Bot),
     (PageId::Configuracoes, LucideIcon::Settings),
     (PageId::Changelog, LucideIcon::Info),
+    (PageId::Learn, LucideIcon::GraduationCap),
 ];
 
 /// Heights in design units.
 const HEADER_H: f32 = 72.0;
 const ROW_H: f32 = 42.0;
+/// The shortest row, in a window too short for all of them at `ROW_H`.
+const MIN_ROW_H: f32 = 36.0;
 const ROW_GAP: f32 = 4.0;
 const UPDATE_H: f32 = 42.0;
 const USER_H: f32 = 66.0;
 /// Space between the blocks and under the last one.
 const BLOCK_GAP: f32 = 8.0;
 
-/// Height of everything in the column, so it can be checked against the window.
-#[cfg(test)]
-const fn content_height(with_update: bool) -> f32 {
-    let rows = (MAIN_ITEMS.len() + FOOT_ITEMS.len() + 1) as f32;
+/// The pages and the theme switch.
+const ROWS: usize = MAIN_ITEMS.len() + FOOT_ITEMS.len() + 1;
+
+/// Height of everything in the column but its rows.
+const fn fixed_height(with_update: bool) -> f32 {
+    // Header, pages, spacer, foot and user, plus the update button: a gap between each.
     let update = if with_update {
         UPDATE_H + BLOCK_GAP
     } else {
         0.0
     };
-    HEADER_H + rows * (ROW_H + ROW_GAP) + update + USER_H + BLOCK_GAP * 2.0
+    // The rows are in two groups, each with a gap between its rows.
+    HEADER_H + USER_H + BLOCK_GAP * 4.0 + update + (ROWS - 2) as f32 * ROW_GAP
+}
+
+/// Height of a row in a window of `view_height`: they get shorter before the column overflows.
+fn row_height(view_height: f32, with_update: bool) -> f32 {
+    let share = (view_height - fixed_height(with_update)) / ROWS as f32;
+    share.floor().clamp(MIN_ROW_H, ROW_H)
 }
 
 /// One line of the column: an icon and its label, which becomes a tooltip in the collapsed bar.
@@ -56,10 +68,11 @@ fn side_row(
     icon: LucideIcon,
     active: bool,
     collapsed: bool,
+    height: f32,
 ) -> Stateful<Div> {
     let ui = look.ui;
     look.row(id, active)
-        .h(look.px(ROW_H))
+        .h(look.px(height))
         .flex_shrink_0()
         .items_center()
         .gap(look.px(12.0))
@@ -90,6 +103,7 @@ fn nav_row(
     page: PageId,
     icon: LucideIcon,
     collapsed: bool,
+    height: f32,
     cx: &mut Context<DoClipApp>,
 ) -> Stateful<Div> {
     side_row(
@@ -99,6 +113,7 @@ fn nav_row(
         icon,
         app.active_page == page,
         collapsed,
+        height,
     )
     .on_click(cx.listener(move |this, _, window, cx| {
         this.navigate_to(page, window, cx);
@@ -128,6 +143,7 @@ fn theme_row(
     app: &DoClipApp,
     look: Look,
     collapsed: bool,
+    height: f32,
     cx: &mut Context<DoClipApp>,
 ) -> Stateful<Div> {
     let (key, icon) = if app.dark {
@@ -142,6 +158,7 @@ fn theme_row(
         icon,
         false,
         collapsed,
+        height,
     )
     .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)))
 }
@@ -208,17 +225,19 @@ pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> An
     let collapsed = view.side_collapsed;
     // A window too narrow for the labels forces the collapsed bar, so there is nothing to toggle.
     let forced = collapsed && !app.side_min;
+    let with_update = app.update_control_visible();
+    let row_h = row_height(view.height, with_update);
 
     let main: Vec<_> = MAIN_ITEMS
         .iter()
-        .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, cx))
+        .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, row_h, cx))
         .collect();
     let foot: Vec<_> = FOOT_ITEMS
         .iter()
-        .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, cx))
+        .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, row_h, cx))
         .collect();
-    let theme = theme_row(app, look, collapsed, cx);
-    let update = app.update_control_visible().then(|| {
+    let theme = theme_row(app, look, collapsed, row_h, cx);
+    let update = with_update.then(|| {
         render_update_control(
             app,
             "side-update-cta",
@@ -303,11 +322,18 @@ pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> An
 #[cfg(test)]
 mod tests {
     // Not `super::*`, which would pull in GPUI's `test` attribute.
-    use super::content_height;
+    use super::{ROW_GAP, ROW_H, ROWS, fixed_height, row_height};
     use crate::domain::{DisplayProfile, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 
     /// Native title bar, subtracted when the minimum size applies to the whole window.
     const TITLE_BAR: f32 = 40.0;
+
+    #[test]
+    fn rows_only_shrink_when_the_window_is_short() {
+        let full = fixed_height(true) + ROWS as f32 * ROW_H;
+        assert_eq!(row_height(full, true), ROW_H);
+        assert!(row_height(full - ROW_GAP * ROWS as f32, true) < ROW_H);
+    }
 
     #[test]
     fn everything_fits_without_scrolling_on_any_window_and_zoom() {
@@ -328,7 +354,8 @@ mod tests {
                 for zoom in [80, 100, 120] {
                     let view = profile.view(zoom, false);
                     let case = format!("{screen_w}x{screen_h}, window {height} @{zoom}%");
-                    assert!(content_height(true) <= view.height, "{case}: {view:?}");
+                    let used = fixed_height(true) + ROWS as f32 * row_height(view.height, true);
+                    assert!(used <= view.height + 0.01, "{case}: {view:?}");
                 }
             }
         }

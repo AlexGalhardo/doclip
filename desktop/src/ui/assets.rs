@@ -7,25 +7,75 @@ const LOGO_SVG: &[u8] = include_bytes!("../../assets/logo.svg");
 pub const LOGO_ASSET_PATH: &str = "assets/logo.png";
 pub const LOGO_SVG_PATH: &str = "assets/logo.svg";
 
+/// Three frames of a film, for the drawing of a file on the Learn screen.
+pub const LEARN_FRAMES: [&str; 3] = [
+    "assets/learn/frame_1.jpg",
+    "assets/learn/frame_2.jpg",
+    "assets/learn/frame_3.jpg",
+];
+/// One frame compressed again and again: the original, then the 1st, 3rd and 10th time.
+pub const LEARN_COPIES: [&str; 4] = [
+    LEARN_FRAMES[0],
+    "assets/learn/copy_1.jpg",
+    "assets/learn/copy_3.jpg",
+    "assets/learn/copy_10.jpg",
+];
+const LEARN_PICTURES: [(&str, &[u8]); 6] = [
+    (
+        LEARN_FRAMES[0],
+        include_bytes!("../../../shared/assets/learn/frame_1.jpg"),
+    ),
+    (
+        LEARN_FRAMES[1],
+        include_bytes!("../../../shared/assets/learn/frame_2.jpg"),
+    ),
+    (
+        LEARN_FRAMES[2],
+        include_bytes!("../../../shared/assets/learn/frame_3.jpg"),
+    ),
+    (
+        LEARN_COPIES[1],
+        include_bytes!("../../../shared/assets/learn/copy_1.jpg"),
+    ),
+    (
+        LEARN_COPIES[2],
+        include_bytes!("../../../shared/assets/learn/copy_3.jpg"),
+    ),
+    (
+        LEARN_COPIES[3],
+        include_bytes!("../../../shared/assets/learn/copy_10.jpg"),
+    ),
+];
+
 // Lucide icons outside the default bundle of GPUI Kit. One that is missing here is drawn as an empty
 // box, so add the name of every new icon the test below complains about.
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
+        Archive,
         AudioLines,
         Bug,
+        Captions,
         Circle,
         CircleDot,
         Download,
         FileArchive,
         Film,
+        GraduationCap,
+        Headphones,
         Image,
         LayoutGrid,
         Library,
+        Lightbulb,
         Link,
         Lock,
         LogOut,
+        MessageCircle,
+        Minimize2,
+        Monitor,
+        MonitorSmartphone,
         Music,
+        Package,
         Pencil,
         RotateCcw,
         RotateCcwClock,
@@ -43,8 +93,8 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
-/// Combined asset source serving the embedded DoClip logo (SVG + PNG) alongside the Lucide icons of
-/// GPUI Kit and [`ExtraIcons`].
+/// Combined asset source serving the embedded DoClip logo (SVG + PNG) and the pictures of the Learn
+/// screen alongside the Lucide icons of GPUI Kit and [`ExtraIcons`].
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
@@ -54,6 +104,9 @@ impl AssetSource for AppAssets {
         }
         if path == LOGO_SVG_PATH {
             return Ok(Some(Cow::Borrowed(LOGO_SVG)));
+        }
+        if let Some(&(_, picture)) = LEARN_PICTURES.iter().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(picture)));
         }
         if let Some(icon) = ExtraIcons.load(path)? {
             return Ok(Some(icon));
@@ -70,6 +123,12 @@ impl AssetSource for AppAssets {
         if LOGO_SVG_PATH.starts_with(path) {
             items.push(LOGO_SVG_PATH.into());
         }
+        items.extend(
+            LEARN_PICTURES
+                .iter()
+                .filter(|(name, _)| name.starts_with(path))
+                .map(|&(name, _)| name.into()),
+        );
         Ok(items)
     }
 }
@@ -125,6 +184,18 @@ mod tests {
             .collect();
 
         assert!(missing.is_empty(), "add to ExtraIcons: {missing:?}");
+    }
+
+    #[test]
+    fn every_picture_of_the_learn_screen_is_served() {
+        for path in LEARN_FRAMES.into_iter().chain(LEARN_COPIES) {
+            let picture = AppAssets.load(path).expect("load picture");
+            assert!(
+                picture.is_some_and(|bytes| bytes.starts_with(&[0xff, 0xd8])),
+                "{path} is not a JPEG"
+            );
+        }
+        assert_eq!(AppAssets.list("assets/learn").expect("list").len(), 6);
     }
 
     #[test]
