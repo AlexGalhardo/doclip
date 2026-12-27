@@ -69,7 +69,7 @@ interface LibraryPageProps {
 
 type OpenDialog =
     | { kind: "upload" }
-    | { kind: "new-playlist" }
+    | { kind: "new-playlist"; parentId?: number | null }
     | { kind: "new-category" }
     // The item is fixed when the dialog opens; its data follows the library.
     | { kind: "edit-playlist" | "delete-playlist"; id: number }
@@ -170,8 +170,8 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
 
     const scope = useMemo(
         () =>
-            clipsInScope(assets, { vaultId: selectedVaultId, categoryId: selectedCategoryId }),
-        [assets, selectedVaultId, selectedCategoryId]
+            clipsInScope(assets, { vaultId: selectedVaultId, categoryId: selectedCategoryId }, vaults),
+        [assets, vaults, selectedVaultId, selectedCategoryId]
     );
     const clips = useMemo(
         () => matchingClips(scope, { format, search }),
@@ -179,10 +179,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
     );
     const uncompressed = useMemo(
         () =>
-            clipsInScope(assets, { vaultId: selectedVaultId, categoryId: "all" }).filter(
+            clipsInScope(assets, { vaultId: selectedVaultId, categoryId: "all" }, vaults).filter(
                 (a) => !a.compressed
             ).length,
-        [assets, selectedVaultId]
+        [assets, vaults, selectedVaultId]
     );
 
     useEffect(() => {
@@ -378,7 +378,10 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
             // The folders on disk, as in the list at the side; a category is only a set of clips.
             selectedCategory
                 ? scope.reduce((sum, a) => sum + a.size_bytes, 0)
-                : (selectedVault ? [selectedVault] : vaults).reduce((sum, v) => sum + v.size_bytes, 0),
+                : (selectedVault ? [selectedVault] : vaults.filter((v) => !v.name.includes("/"))).reduce(
+                      (sum, v) => sum + v.size_bytes,
+                      0
+                  ),
             lang
         ),
     ].filter(Boolean);
@@ -405,12 +408,17 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                                 return;
                             }
                             setSelectedCategoryId(id);
-                            const inPlaylist = assets.some(
-                                (a) => a.vault_id === selectedVaultId && a.category_id === id
-                            );
+                            const inPlaylist = clipsInScope(
+                                assets,
+                                { vaultId: selectedVaultId, categoryId: id },
+                                vaults
+                            ).length > 0;
                             if (!inPlaylist) setSelectedVaultId("all");
                         }}
                         onNewPlaylist={() => setDialog({ kind: "new-playlist" })}
+                        onNewPlaylistIn={(parentId) =>
+                            setDialog({ kind: "new-playlist", parentId })
+                        }
                         onNewCategory={() => setDialog({ kind: "new-category" })}
                         onEditPlaylist={editPlaylist}
                         onCopyFolder={copyFolder}
@@ -552,7 +560,12 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                 />
             )}
             {dialog?.kind === "new-playlist" && (
-                <NewPlaylistDialog lang={lang} vaults={vaults} onClose={closeDialog} />
+                <NewPlaylistDialog
+                    lang={lang}
+                    vaults={vaults}
+                    initialParentId={dialog.parentId ?? null}
+                    onClose={closeDialog}
+                />
             )}
             {dialog?.kind === "new-category" && (
                 <NewCategoryDialog lang={lang} categories={categories} onClose={closeDialog} />
