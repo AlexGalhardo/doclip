@@ -19,6 +19,7 @@ Proposal of 2026-12-26 for every screen of DoClip, made with the FigCraft MCP (0
 | `tema-claro/` | Light theme samples (desktop and Android, including sign-in) |
 | `monitors/` | The desktop/web screens in JPG, contact sheets, and an editable `.figcraft` for each size, on the ten most used desktop sizes (StatCounter, November 2026), plus 3440x1440 and 3840x2160 |
 | `antes-e-depois/` | v0.16.0 and the proposal side by side, both at 1440x900 |
+| `learn/` | **Proposal for v0.17.2, waiting for approval:** the Learn screen about video and audio formats (4 desktop and web tabs, 5 Android frames and the `.figcraft`), built by `python learn.py`. File sizes shown are estimates, not yet measured |
 
 ## Rebuild
 

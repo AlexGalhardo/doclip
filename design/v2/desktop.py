@@ -29,30 +29,30 @@ from ds import (
 )
 
 CLIPS = [
-    ("sintel_open_movie", "animation", "ANIMATION", "#2dd4a7", "14:48", "179,9 MB", "sintel", "YouTube", "872p"),
-    ("bunny_butterfly", "animation", "ANIMATION", "#2dd4a7", "00:45", "12,2 MB", "bunny", "Corte", "1080p"),
-    ("llama_chase_reel", "shorts", "SHORTS", "#9b72f7", "00:25", "4,7 MB", "llama", "Corte", "608p"),
-    ("caminandes_audio", "nature", "NATURE", "#5b9df9", "02:30", "3,2 MB", None, "Áudio", "MP3"),
-    ("agent_327_barbershop", "comedy", "COMEDY", "#f5a524", "03:52", "40,2 MB", "agent", "YouTube", "858p"),
-    ("big_buck_bunny", "animation", "ANIMATION", "#2dd4a7", "10:35", "229,2 MB", "bunny_sad", "YouTube", "1080p"),
-    ("spring_open_movie", "fantasy", "FANTASY", "#f06bb2", "07:44", "77,4 MB", "spring", "YouTube", "858p"),
-    ("charge_open_movie", "sci_fi", "SCI FI", "#38c6d9", "04:23", "60,4 MB", "charge", "YouTube", "804p"),
-    ("wing_it", "comedy", "COMEDY", "#f5a524", "03:58", "62,7 MB", "wing_ship", "YouTube", "1080p"),
-    ("caminandes_llamigos", "nature", "NATURE", "#5b9df9", "02:30", "25,2 MB", "penguin", "YouTube", "1080p"),
-    ("coffee_run", "shorts", "SHORTS", "#9b72f7", "03:05", "29,1 MB", "coffee_run", "YouTube", "858p"),
-    ("squirrel_moment", "animation", "ANIMATION", "#2dd4a7", "00:18", "3,1 MB", "squirrel", "Corte", "1080p"),
-    ("coffee_bar_scene", "shorts", "SHORTS", "#9b72f7", "00:32", "5,0 MB", "coffee_bar", "Corte", "858p"),
-    ("wing_sky_loop", "comedy", "COMEDY", "#f5a524", "00:12", "2,2 MB", "wing_sky", "Corte", "1080p"),
-    ("spring_audio", "fantasy", "FANTASY", "#f06bb2", "07:44", "9,9 MB", None, "Áudio", "MP3"),
-    ("coffee_wedding", "shorts", "SHORTS", "#9b72f7", "00:21", "3,8 MB", "coffee_wedding", "Corte", "858p"),
+    ("neon_night_walk", "fashion", "FASHION", "#f5a524", "14:48", "179,9 MB", "neon", "YouTube", "872p"),
+    ("helmet_reflection", "cinematic", "CINEMATIC", "#2dd4a7", "00:45", "12,2 MB", "astronaut", "Corte", "1080p"),
+    ("skater_bowl_reel", "sports", "SPORTS", "#38c6d9", "00:25", "4,7 MB", "skater", "Corte", "608p"),
+    ("alpine_ambience", "travel", "TRAVEL", "#5b9df9", "02:30", "3,2 MB", None, "Áudio", "MP3"),
+    ("chrome_editorial", "fashion", "FASHION", "#f5a524", "03:52", "40,2 MB", "chrome", "YouTube", "858p"),
+    ("astronaut_bloom", "cinematic", "CINEMATIC", "#2dd4a7", "10:35", "229,2 MB", "helmet", "YouTube", "1080p"),
+    ("underwater_dance", "music", "MUSIC", "#f06bb2", "07:44", "77,4 MB", "underwater", "YouTube", "858p"),
+    ("desert_drift", "sports", "SPORTS", "#38c6d9", "04:23", "60,4 MB", "desert", "YouTube", "804p"),
+    ("cyber_skyline", "cinematic", "CINEMATIC", "#2dd4a7", "03:58", "62,7 MB", "cyber", "YouTube", "1080p"),
+    ("snow_fox_leap", "travel", "TRAVEL", "#5b9df9", "02:30", "25,2 MB", "fox", "YouTube", "1080p"),
+    ("citrus_splash", "food", "FOOD", "#9b72f7", "03:05", "29,1 MB", "citrus", "YouTube", "858p"),
+    ("ridge_view", "cinematic", "CINEMATIC", "#2dd4a7", "00:18", "3,1 MB", "ridge", "Corte", "1080p"),
+    ("ramen_closeup", "food", "FOOD", "#9b72f7", "00:32", "5,0 MB", "ramen", "Corte", "858p"),
+    ("surf_barrel_loop", "sports", "SPORTS", "#38c6d9", "00:12", "2,2 MB", "surf", "Corte", "1080p"),
+    ("underwater_theme", "music", "MUSIC", "#f06bb2", "07:44", "9,9 MB", None, "Áudio", "MP3"),
+    ("stage_lights", "music", "MUSIC", "#f06bb2", "00:21", "3,8 MB", "stage", "Corte", "858p"),
 ]
-LISTS = [("animation", 4, "424 MB"), ("comedy", 3, "105 MB"), ("fantasy", 2, "87 MB"), ("nature", 2, "28 MB"),
-         ("sci_fi", 1, "60 MB"), ("shorts", 4, "43 MB")]
-CATS = [("ANIMATION", 4, "#2dd4a7"), ("COMEDY", 3, "#f5a524"), ("FANTASY", 2, "#f06bb2"), ("NATURE", 2, "#5b9df9"),
-        ("SCI FI", 1, "#38c6d9"), ("SHORTS", 4, "#9b72f7")]
+LISTS = [("cinematic", 4, "424 MB"), ("fashion", 2, "105 MB"), ("music", 3, "87 MB"), ("travel", 2, "28 MB"),
+         ("sports", 3, "60 MB"), ("food", 2, "43 MB")]
+CATS = [("CINEMATIC", 4, "#2dd4a7"), ("FASHION", 2, "#f5a524"), ("MUSIC", 3, "#f06bb2"), ("TRAVEL", 2, "#5b9df9"),
+        ("SPORTS", 3, "#38c6d9"), ("FOOD", 2, "#9b72f7")]
 NAV = [("Biblioteca", "library"), ("Baixar", "download"), ("Editar vídeo", "scissors"), ("60 segundos", "timer"),
        ("Histórico", "history")]
-NAV2 = [("Assistentes", "bot"), ("Configurações", "settings")]
+NAV2 = [("Agentes", "bot"), ("Configurações", "settings"), ("Changelog", "info"), ("Learn", "graduation-cap")]
 
 
 class View:
@@ -90,9 +90,9 @@ def chrome(v: View, active: str, title: str | None = None, sub: str | None = Non
         item(84 + i * 50, label, icon)
     foot_items = [*NAV2, ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")]
     for i, (label, icon) in enumerate(foot_items):
-        item(v.h - 230 + i * 50, label, icon)
+        item(v.h - 330 + i * 50, label, icon)
     out += [hr(12, v.h - 76, v.side - 24), R(20, v.h - 56, 36, 36, "raised", 18), M(20, v.h - 38, "D", 16, "text", 1, 36, "center"),
-            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.16.0", 13, "dim", 0, v.side - 114),
+            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.17.2", 13, "dim", 0, v.side - 114),
             I(v.side - 40, v.h - 49, "log-out", 20, "muted")]
     if title:
         out.append(T(v.x, 20, title, 27, "text", 2))
@@ -220,18 +220,18 @@ def library(v: View) -> list[Node]:
 
 def clip_panel(v: View, x: float, y: float, w: float, extra: bool = True) -> list[Node]:
     ph = round(w * 9 / 16)
-    out = [panel(x, y, w, v.bottom - y), *player(x, y, w, ph, "sintel_big.jpg", "04:12", "14:48", 0.284)]
+    out = [panel(x, y, w, v.bottom - y), *player(x, y, w, ph, "neon_big.jpg", "04:12", "14:48", 0.284)]
     ix, iw = x + 20, w - 40
     y += ph + 18
-    out += [T(ix, y, "sintel_open_movie", 21, "text", 2, iw - 50), *iconbtn(x + w - 60, y - 6, "pencil", 40),
+    out += [T(ix, y, "neon_night_walk", 21, "text", 2, iw - 50), *iconbtn(x + w - 60, y - 6, "pencil", 40),
             T(ix, y + 31, "872p · 179,9 MB · baixado hoje às 08:20", 15, "muted", 0, iw)]
     y += 68
     half = (iw - 10) / 2
     out += B(ix, y, "Editar", "scissors", w=half) + B(ix + half + 10, y, "Cortar em 60 s", "timer", w=half)
     out += B(ix, y + 54, "Salvar MP3", "music", w=half) + B(ix + half + 10, y + 54, "Abrir pasta", "folder", w=half)
     y += 122
-    rows = [("Playlist", "animation", "chevron-down"), ("Categoria", "Animation", "chevron-down"), ("Origem", "youtube.com/watch?v=eRsG…", "copy"),
-            ("Arquivo", "animation\\video\\sintel_open_movie.mp4", "copy")]
+    rows = [("Playlist", "cinematic", "chevron-down"), ("Categoria", "Cinematic", "chevron-down"), ("Origem", "youtube.com/watch?v=eRsG…", "copy"),
+            ("Arquivo", "cinematic\\video\\neon_night_walk.mp4", "copy")]
     if extra:
         for label, value, icon in rows:
             if y + 46 > v.bottom - 6:
@@ -254,11 +254,11 @@ def floating_video(v: View) -> tuple[list[Node], float]:
     cy = my + stage_h + 24
     out = [
         R(mx, my, mw, mh, "card", 8, ON_VIDEO, 2, name="floating-video"),
-        R(mx + 2, my + 2, mw - 4, stage_h, "#000000", 6, img="sintel_big.jpg"),
+        R(mx + 2, my + 2, mw - 4, stage_h, "#000000", 6, img="neon_big.jpg"),
         R(mx + mw - 38, my + 10, 28, 28, "#000000b3", 5),
         I(mx + mw - 32, my + 16, "x", 16, "#ffffff"),
         I(mx + 12, cy - 9, "pause", 18, "text", solid=True),
-        M(mx + 40, cy, "sintel_open_movie", 14, "text", 1, mw - 148),
+        M(mx + 40, cy, "neon_night_walk", 14, "text", 1, mw - 148),
         M(mx + mw - 102, cy, "Abrir", 13, "acc", 1),
         I(mx + mw - 36, cy - 9, "maximize", 18, "text"),
         R(mx + 12, my + mh - 14, mw - 24, 4, "raised", 2),
@@ -309,7 +309,7 @@ def download(v: View) -> list[Node]:
     cw = v.aside()
     x, w = v.x, v.right - cw - v.pad - v.x
     y = v.top
-    out += field(x, y, w - 150, None, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "link", 58, 18, focus=True)
+    out += field(x, y, w - 150, None, "https://www.youtube.com/watch?v=demo-video", "link", 58, 18, focus=True)
     out += B(x + w - 142, y, "Limpar", "x", h=58, w=142)
     y += 76
     out += tag(x, y, "YouTube", "ok", "circle-check", 15, 32)
@@ -321,35 +321,35 @@ def download(v: View) -> list[Node]:
     vh = round(vw * 9 / 16)
     ph = v.bottom - y
     out.append(panel(x, y, w, ph))
-    out += player(ix, y + 24, vw, vh, "bunny_big.jpg", "00:00", "10:35", 0.0, playing=False)
+    out += player(ix, y + 24, vw, vh, "astronaut_big.jpg", "00:00", "10:35", 0.0, playing=False)
     if split:
-        out += [T(ix, y + vh + 42, "Big Buck Bunny", 21, "text", 2, vw), T(ix, y + vh + 73, "Blender · 10:35 · 1080p", 15, "muted")]
+        out += [T(ix, y + vh + 42, "Astronaut Bloom", 21, "text", 2, vw), T(ix, y + vh + 73, "DoClip Demo · 10:35 · 1080p", 15, "muted")]
         fx, fy, fw = ix + vw + 32, y + 24, iw - vw - 32
     else:
-        out += [T(ix + vw + 24, y + 30, "Big Buck Bunny", 21, "text", 2, iw - vw - 24),
-                T(ix + vw + 24, y + 62, "Blender · 10:35 · 1080p", 15, "muted", 0, iw - vw - 24)]
+        out += [T(ix + vw + 24, y + 30, "Astronaut Bloom", 21, "text", 2, iw - vw - 24),
+                T(ix + vw + 24, y + 62, "DoClip Demo · 10:35 · 1080p", 15, "muted", 0, iw - vw - 24)]
         fx, fy, fw = ix, y + vh + 46, iw
     if split:
         out.append(T(fx, fy, "Formato", 15, "muted", 1))
         out += segmented(fx, fy + 28, ["Vídeo MP4", "Áudio MP3"], 0, 48, 17, fw)[0]
-        out += field(fx, fy + 96, fw, "Nome", "big_buck_bunny", hint="Letras minúsculas, números e _")
-        out += field(fx, fy + 218, fw, "Playlist", "animation", select=True)
-        out += field(fx, fy + 308, fw, "Categoria", "Animation", select=True)
+        out += field(fx, fy + 96, fw, "Nome", "astronaut_bloom", hint="Letras minúsculas, números e _")
+        out += field(fx, fy + 218, fw, "Playlist", "cinematic", select=True)
+        out += field(fx, fy + 308, fw, "Categoria", "Cinematic", select=True)
         by = min(fy + 416, y + ph - 82)
         out += B(fx, by, "Baixar vídeo", "download", "primary", 58, 19, fw)
         if by + 96 < y + ph:
-            out.append(T(fx, by + 70, "Vai para animation\\video\\big_buck_bunny.mp4", 14, "muted", 0, fw))
+            out.append(T(fx, by + 70, "Vai para cinematic\\video\\astronaut_bloom.mp4", 14, "muted", 0, fw))
     else:
         half = (fw - 16) / 2
         out.append(T(ix + vw + 24, y + 108, "Formato", 15, "muted", 1))
         out += segmented(ix + vw + 24, y + 136, ["Vídeo MP4", "Áudio MP3"], 0, 48, 16, iw - vw - 24)[0]
-        out += field(fx, fy, fw, "Nome", "big_buck_bunny", hint="Letras minúsculas, números e _")
-        out += field(fx, fy + 120, half, "Playlist", "animation", select=True)
-        out += field(fx + half + 16, fy + 120, half, "Categoria", "Animation", select=True)
+        out += field(fx, fy, fw, "Nome", "astronaut_bloom", hint="Letras minúsculas, números e _")
+        out += field(fx, fy + 120, half, "Playlist", "cinematic", select=True)
+        out += field(fx + half + 16, fy + 120, half, "Categoria", "Cinematic", select=True)
         by = fy + 226
         out += B(fx, by, "Baixar vídeo", "download", "primary", 58, 19, fw)
         if by + 92 < y + ph:
-            out.append(T(fx, by + 70, "Vai para animation\\video\\big_buck_bunny.mp4", 14, "muted", 0, fw))
+            out.append(T(fx, by + 70, "Vai para cinematic\\video\\astronaut_bloom.mp4", 14, "muted", 0, fw))
     rx = v.right - cw
     return out + _recent_downloads(v, rx, cw, v.bottom - 6)
 
@@ -366,7 +366,7 @@ def edit(v: View) -> list[Node]:
     out = chrome(v, "Editar vídeo", "Editar vídeo", "Escolha o trecho, ajuste o enquadramento e salve um clipe novo. O original não muda.")
     cw = round(min(520, max(360, v.w * 0.19)))
     x, w = v.x, v.right - cw - v.pad - v.x
-    out += source_strip(v, x, w, "caminandes_llamigos", "llama", "nature · 02:30 · 1080p · 25,2 MB")
+    out += source_strip(v, x, w, "snow_fox_leap", "fox", "travel · 02:30 · 1080p · 25,2 MB")
     th = 196
     y = v.top + 72 + v.pad
     ph = v.bottom - th - v.pad - y
@@ -375,7 +375,7 @@ def edit(v: View) -> list[Node]:
     vw = min(w, vh * 16 / 9)
     vh = vw * 9 / 16
     vx, vy = x + (w - vw) / 2, y + (ph - 56 - vh) / 2
-    out.append(R(vx, vy, vw, vh, "#000000", 0, img="llama_big.jpg"))
+    out.append(R(vx, vy, vw, vh, "#000000", 0, img="fox.jpg"))
     kw = vh * 9 / 16
     kx = vx + vw * 0.42 - kw / 2
     out += [R(vx, vy, kx - vx, vh, "#000000a6", 0), R(kx + kw, vy, vx + vw - kx - kw, vh, "#000000a6", 0), R(kx, vy, kw, vh, None, 0, ON_VIDEO, 3)]
@@ -389,7 +389,7 @@ def edit(v: View) -> list[Node]:
     out.append(M(x + 20, ty + 26, "Trecho: 24 segundos", 16, "acc", 1, w - 40, "right"))
     tx, tw_, sy, sh = x + 28, w - 56, ty + 54, 84
     n = max(8, round(tw_ / 128))
-    imgs = ["llama", "penguin", "llama", "llama", "penguin"]
+    imgs = ["fox", "fox", "fox", "fox", "fox"]
     for i in range(n):
         out.append(R(tx + i * tw_ / n, sy, tw_ / n - 2, sh, "raised", 3, img=f"{imgs[i % 5]}.jpg"))
     a, b = tx + tw_ * 0.24, tx + tw_ * 0.42
@@ -410,8 +410,8 @@ def edit(v: View) -> list[Node]:
                 M(bx, y + 149, label, 14, "text" if i == 1 else "muted", 1 if i == 1 else 0, rw, "center")]
     half = (iw - 12) / 2
     out += field(ix, y + 184, half, "Início", "00:36") + field(ix + half + 12, y + 184, half, "Fim", "01:00")
-    out += field(ix, y + 276, iw, "Nome", "llama_chase_reel")
-    out += field(ix, y + 368, iw, "Playlist", "shorts", select=True) + field(ix, y + 460, iw, "Categoria", "Shorts", select=True)
+    out += field(ix, y + 276, iw, "Nome", "snow_fox_jump")
+    out += field(ix, y + 368, iw, "Playlist", "travel", select=True) + field(ix, y + 460, iw, "Categoria", "Travel", select=True)
     by = v.bottom - 78
     out += B(ix, by, "Salvar clipe de 24 s", "check", "primary", 58, 18, iw)
     if by - 58 > y + 542:
@@ -425,7 +425,7 @@ def pick(v: View) -> list[Node]:
     x, w, y = v.x, v.right - v.x, v.top
     uw = button(0, 0, "Enviar arquivo", "upload")[1]
     out += field(x, y, min(560, w - uw - 20), None, "Buscar por nome", "search", 44, 16, placeholder=True) + B(v.right - uw, y, "Enviar arquivo", "upload")
-    out += chips(x, y + 60, ["Recentes", "animation", "comedy", "fantasy", "nature", "sci_fi", "shorts"], 0, 38, 15)
+    out += chips(x, y + 60, ["Recentes", "cinematic", "fashion", "music", "travel", "sports", "food"], 0, 38, 15)
     cols = max(4, round(w / 380))
     card = (w - (cols - 1) * 18) / cols
     ih = card * 9 / 16
@@ -446,7 +446,7 @@ def split60(v: View) -> list[Node]:
     out = chrome(v, "60 segundos", "60 segundos", "Divida um vídeo longo em partes de 1 minuto para Reels, Shorts e TikTok.")
     cw = round(min(480, max(340, v.w * 0.18)))
     x, w = v.x, v.right - cw - v.pad - v.x
-    out += source_strip(v, x, w, "sintel_open_movie", "sintel", "animation · 14:48 · 872p · dá 15 partes")
+    out += source_strip(v, x, w, "neon_night_walk", "neon", "cinematic · 14:48 · 872p · dá 15 partes")
     y = v.top + 72 + v.pad
     out += [panel(x, y, w, v.bottom - y), M(x + 20, y + 30, "Escolha as partes", 18, "text", 1)]
     label = "Desmarcar todas"
@@ -461,8 +461,8 @@ def split60(v: View) -> list[Node]:
         if rows * (ih + 62) - 14 <= gh or cols >= 8:
             break
         cols += 1
-    imgs = ["sintel", "penguin", "bunny", "squirrel", "bunny_sad", "spring", "agent", "wing_ship", "coffee_run", "llama", "charge", "wing_sky",
-            "coffee_bar", "coffee_wedding", "llama"]
+    imgs = ["neon", "fox", "astronaut", "ridge", "helmet", "underwater", "chrome", "cyber", "citrus", "skater", "desert", "surf",
+            "ramen", "stage", "skater"]
     for i in range(15):
         cx, cy = gx + (i % cols) * (card + 14), gy + (i // cols) * (ih + 62)
         if cy + ih + 44 > v.bottom - 4:
@@ -479,8 +479,8 @@ def split60(v: View) -> list[Node]:
     px, ix, iw = v.right - cw, v.right - cw + 20, cw - 40
     y = v.top
     out += [panel(px, y, cw, v.bottom - y), M(ix, y + 30, "Novos clipes", 20, "text", 2)]
-    out += field(ix, y + 62, iw, "Nome base", "sintel_parte", hint="sintel_parte_01, sintel_parte_02…")
-    out += field(ix, y + 190, iw, "Playlist", "shorts", select=True) + field(ix, y + 282, iw, "Categoria", "Shorts", select=True)
+    out += field(ix, y + 62, iw, "Nome base", "neon_night_walk_parte", hint="neon_night_walk_parte_01, neon_night_walk_parte_02…")
+    out += field(ix, y + 190, iw, "Playlist", "fashion", select=True) + field(ix, y + 282, iw, "Categoria", "Fashion", select=True)
     note = "A última parte tem 48 segundos"
     out += [R(ix, y + 384, iw, 48, "infosoft", 6), I(ix + 14, y + 398, "info", 20, "info"), M(ix + 44, y + 408, note, 15, "text", 0, iw - 58)]
     return out + B(ix, v.bottom - 78, "Criar 14 clipes", "timer", "primary", 58, 18, iw)
@@ -495,19 +495,19 @@ def history(v: View) -> list[Node]:
         out += field(x + w - 280, v.top, 280, None, "Buscar", "search", 46, 16, placeholder=True)
     y = v.top + 62
     out.append(panel(x, y, w, v.bottom - y))
-    events = [("Hoje", None, None, None), ("sintel_open_movie", "Baixado do YouTube · animation · 179,9 MB", "sintel", "08:20"),
-              ("bunny_butterfly", "Corte de 45 s de big_buck_bunny · animation", "bunny", "08:17"),
-              ("llama_chase_reel", "Corte 9:16 de caminandes_llamigos · shorts", "llama", "08:16"),
-              ("caminandes_audio", "Áudio MP3 de caminandes_llamigos · nature", None, "08:16"),
-              ("*", "6 playlists criadas: animation, comedy, fantasy, nature, sci_fi, shorts", "folder", "08:16"),
-              ("Ontem", None, None, None), ("agent_327_barbershop", "Baixado do YouTube · comedy · 40,2 MB", "agent", "21:09"),
-              ("*", "coffee_run foi para a playlist shorts", "arrow-right", "20:58"),
-              ("wing_it", "Baixado do YouTube · comedy · 62,7 MB", "wing_ship", "20:41"),
-              ("spring_open_movie", "Baixado do YouTube · fantasy · 77,4 MB", "spring", "20:33"),
-              ("charge_open_movie", "Baixado do YouTube · sci_fi · 60,4 MB", "charge", "20:10"),
-              ("coffee_run", "Baixado do YouTube · shorts · 29,1 MB", "coffee_run", "20:02"),
-              ("squirrel_moment", "Corte de 18 s de big_buck_bunny · animation", "squirrel", "19:47"),
-              ("wing_sky_loop", "Corte de 12 s de wing_it · comedy", "wing_sky", "19:40")]
+    events = [("Hoje", None, None, None), ("neon_night_walk", "Baixado do YouTube · cinematic · 179,9 MB", "neon", "08:20"),
+              ("helmet_reflection", "Corte de 45 s de astronaut_bloom · cinematic", "astronaut", "08:17"),
+              ("snow_fox_jump", "Corte 9:16 de snow_fox_leap · travel", "fox", "08:16"),
+              ("alpine_ambience", "Áudio MP3 de snow_fox_leap · travel", None, "08:16"),
+              ("*", "6 playlists criadas: cinematic, fashion, music, travel, sports, food", "folder", "08:16"),
+              ("Ontem", None, None, None), ("chrome_editorial", "Baixado do YouTube · fashion · 40,2 MB", "chrome", "21:09"),
+              ("*", "citrus_splash foi para a playlist food", "arrow-right", "20:58"),
+              ("cyber_skyline", "Baixado do YouTube · cinematic · 62,7 MB", "cyber", "20:41"),
+              ("underwater_dance", "Baixado do YouTube · music · 77,4 MB", "underwater", "20:33"),
+              ("desert_drift", "Baixado do YouTube · sports · 60,4 MB", "desert", "20:10"),
+              ("citrus_splash", "Baixado do YouTube · food · 29,1 MB", "citrus", "20:02"),
+              ("ridge_view", "Corte de 18 s de astronaut_bloom · cinematic", "ridge", "19:47"),
+              ("surf_barrel_loop", "Corte de 12 s de cyber_skyline · fashion", "surf", "19:40")]
     ry, first = y + 10, True
     for name, meta, img, time in events:
         need = 44 if meta is None else 46 if name == "*" else 82
@@ -535,7 +535,7 @@ def history(v: View) -> list[Node]:
 
 
 def assistants(v: View) -> list[Node]:
-    out = chrome(v, "Assistentes", "Assistentes", "Peça em uma frase e o seu assistente de IA baixa, corta e organiza os clipes.")
+    out = chrome(v, "Agentes", "Agentes", "Peça em uma frase e o seu assistente de IA baixa, corta e organiza os clipes.")
     full = v.right - v.x
     cw = min(600, round(full * 0.34))
     w = full - cw - v.pad
@@ -569,7 +569,7 @@ def assistants(v: View) -> list[Node]:
             *B(x + w - 20 - show_w, ref_y + 12, "Mostrar", None, "quiet", 40, 15)]
     rx, rw = x + w + v.pad, min(cw, v.right - (x + w + v.pad))
     asks = [
-        "Baixe este link na playlist shorts",
+        "Baixe este link na playlist food",
         "Corte de 0:36 a 1:00 em 9:16",
         "Divida o último vídeo em 60 s",
         "Renomeie os clipes sem categoria",
@@ -661,7 +661,7 @@ def settings(v: View) -> list[Node]:
 
     def extras(px: float, py: float) -> float:
         rows = [("Pasta dos clipes", "C:\\DoClip\\exports", "Abrir"), ("Ferramentas de vídeo", "yt-dlp e FFmpeg encontrados e atualizados", "Verificar"),
-                ("Atualizações automáticas", "Versão 0.16.0, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
+                ("Atualizações automáticas", "Versão 0.17.2, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
         shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 <= v.bottom + 2]
         if not shown:
             return py
@@ -699,7 +699,7 @@ def _auth_shell(v: View, title: str, note: str | None, body_h: float) -> tuple[l
         out.append(T(x, y + 108, note, 15, "muted", 0, fw, "center"))
     theme_label, theme_icon = ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")
     out += B(x, fy, theme_label, theme_icon, "quiet", 40, 15)
-    out.append(M(x, fy + 20, "DoClip 0.16.0", 14, "dim", 0, fw, "right"))
+    out.append(M(x, fy + 20, "DoClip 0.17.2", 14, "dim", 0, fw, "right"))
     return out, x, y + head_h + 12, fw
 
 
@@ -762,9 +762,9 @@ def dialog(v: View) -> list[Node]:
     x, y = (v.w - w) / 2, (v.h - h) / 2
     ix, iw = x + 28, w - 56
     out += [R(0, 0, v.w, v.h, "scrim", 0), R(x, y, w, h, "card", 10, "line"), M(ix, y + 40, "Editar playlist", 23, "text", 2), *iconbtn(x + w - 64, y + 18, "x", 44)]
-    out += [R(ix, y + 84, 148, 148, "raised", 8, img="cover_animation.jpg"), *B(ix, y + 242, "Trocar capa", "upload", h=42, size=15, w=148)]
-    out += field(ix + 172, y + 80, iw - 172, "Nome", "animation", hint="A pasta no computador muda junto")
-    out += field(ix + 172, y + 200, iw - 172, "Descrição", "Filmes abertos da Blender")
+    out += [R(ix, y + 84, 148, 148, "raised", 8, img="cover_cinematic.jpg"), *B(ix, y + 242, "Trocar capa", "upload", h=42, size=15, w=148)]
+    out += field(ix + 172, y + 80, iw - 172, "Nome", "cinematic", hint="A pasta no computador muda junto")
+    out += field(ix + 172, y + 200, iw - 172, "Descrição", "Filmes abertos da DoClip Demo")
     out += [hr(ix, y + 320, iw), T(ix, y + 338, "Mover os 4 clipes para outra playlist", 17, "text", 1)]
     mw = button(0, 0, "Mover", "arrow-right", h=48)[1]
     out += field(ix, y + 370, iw - mw - 12, None, "Escolha a playlist", placeholder=True, select=True) + B(ix + iw - mw, y + 370, "Mover", "arrow-right", h=48)
