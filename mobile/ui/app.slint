@@ -25,6 +25,8 @@ export component DoClipWindow inherits Window {
     min-height: 320px;
 
     property <bool> keyboard-open: root.virtual-keyboard-size.height > 0px;
+    // Sideways there is no room to keep the 60-second form under the list.
+    property <bool> short-screen: root.height - root.virtual-keyboard-size.height < 560px;
     // The floating video is a window of its own, which would cover sheets and buttons.
     property <string> floating-video: AppState.floating-video;
     changed floating-video => { AppState.player-command(AppState.floating-video, ""); }
@@ -172,8 +174,12 @@ export component DoClipWindow inherits Window {
                             if AppState.active-tab == 0: LibraryScreen {}
                             if AppState.active-tab == 1: DownloadScreen {}
                             if picking: PickerScreen { body-width: scroll.visible-width - 32px; }
-                            if AppState.active-tab == 6 && AppState.edit-ready: EditScreen { body-width: scroll.visible-width - 32px; }
+                            if AppState.active-tab == 6 && AppState.edit-ready: EditScreen {
+                                body-width: scroll.visible-width - 32px;
+                                max-stage-height: root.height / 2;
+                            }
                             if AppState.active-tab == 7 && AppState.split-ready: SplitScreen {}
+                            if AppState.active-tab == 7 && AppState.split-ready && root.short-screen: SplitFooter { side-padding: 0px; }
                             if AppState.active-tab == 9: HistoryScreen {}
                             if AppState.active-tab == 8: SettingsScreen {}
                         }
@@ -194,7 +200,7 @@ export component DoClipWindow inherits Window {
                             }
                         }
 
-                        if AppState.active-tab == 7 && AppState.split-ready: SplitFooter {}
+                        if AppState.active-tab == 7 && AppState.split-ready && !root.short-screen: SplitFooter {}
 
                         if AppState.player-mode == 1 && !root.keyboard-open: MiniAudioBar {
                             title: AppState.player-title;
@@ -252,12 +258,18 @@ export component DoClipWindow inherits Window {
                         }
                     }
                 }
+
+                // Above the tabs and whatever button is pinned over them.
+                if AppState.status-message != "": Toast {
+                    x: 8px;
+                    y: parent.height - self.height - chrome.height - 8px;
+                    width: parent.width - 16px;
+                }
             }
 
-            if AppState.status-message != "": Toast {
+            if !AppState.logged-in && AppState.status-message != "": Toast {
                 x: 8px;
-                y: parent.height - self.height - (AppState.logged-in && !root.keyboard-open ? 72px : 0px)
-                    - (AppState.logged-in && AppState.player-mode == 1 && !root.keyboard-open ? 66px : 0px) - 8px;
+                y: parent.height - self.height - 8px;
                 width: parent.width - 16px;
             }
 

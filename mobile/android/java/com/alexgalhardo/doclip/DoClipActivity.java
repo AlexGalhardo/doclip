@@ -134,6 +134,9 @@ public final class DoClipActivity extends NativeActivity {
         window.setNavigationBarColor(navigation);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(true);
+            // Android 11 crashes when the controller is asked for before the window has a decor,
+            // which is the case of the player dialog.
+            window.getDecorView();
             WindowInsetsController bars = window.getInsetsController();
             if (bars == null) return;
             int icons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
