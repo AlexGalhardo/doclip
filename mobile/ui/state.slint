@@ -28,7 +28,6 @@ export global AppState {
     // Auth state
     in-out property <bool> logged-in: false;
     in-out property <string> auth-mode: "login"; // "login", "totp", "register", "backup-codes", "recover"
-    in-out property <bool> first-setup: false;
     in-out property <string> current-user: "";
     in-out property <string> login-username: "";
     in-out property <string> login-password: "";
@@ -87,7 +86,6 @@ export global AppState {
     in-out property <string> modal-kind <=> Tokens.sheet;
     in-out property <int> modal-target-id: 0;
     in-out property <string> modal-target-label: "";
-    in-out property <string> edit-asset-title: "";
     in-out property <string> edit-asset-stem: "";
 
     // Library and the sheet that edits playlists and categories
@@ -212,7 +210,6 @@ export global AppState {
     callback select-history-filter(string);
     callback select-vault(int);
     callback select-category(int);
-    callback create-vault(string);
     callback create-vault-in-parent(string, bool);
     callback create-category(string);
     callback refresh-history();

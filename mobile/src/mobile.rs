@@ -1420,7 +1420,6 @@ pub fn wire(
 
     let initial_users = backend.list_users().unwrap_or_default();
     let is_first_setup = !prefs.setup_completed && initial_users.len() <= 1;
-    window.app().set_first_setup(is_first_setup);
     if is_first_setup {
         window.app().set_auth_mode("register".into());
         window.app().set_login_username("".into());
@@ -1600,7 +1599,6 @@ pub fn wire(
                     ui.app().set_login_totp_code("".into());
                     ui.app().set_auth_mode("totp".into());
                 } else {
-                    ui.app().set_first_setup(false);
                     ui.app().set_logged_in(true);
                     ui.app().set_current_user(session.username.into());
                     ui.app().set_totp_enabled(false);
@@ -1635,7 +1633,6 @@ pub fn wire(
                 .unwrap_or(false);
             if ok {
                 *pending_2fa.borrow_mut() = None;
-                ui.app().set_first_setup(false);
                 ui.app().set_logged_in(true);
                 ui.app().set_current_user(session.username.into());
                 ui.app().set_totp_enabled(true);
@@ -1891,7 +1888,6 @@ pub fn wire(
                         created.backup_codes.into_iter().map(Into::into).collect();
                     ui.app()
                         .set_generated_backup_codes(ModelRc::new(VecModel::from(model_codes)));
-                    ui.app().set_first_setup(false);
                     ui.app().set_login_error("".into());
                     ui.app().set_login_password("".into());
                     ui.app().set_auth_mode("backup-codes".into());
@@ -2120,25 +2116,6 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.app().on_create_vault(move |name| {
-            let Some(ui) = weak.upgrade() else { return };
-            let res = st.borrow().backend.create_vault(name.as_str());
-            match res {
-                Ok(()) => {
-                    st.borrow_mut().reload();
-                    st.borrow().sync_window(&ui);
-                    notify(&ui, "mobile.playlist_created", &name);
-                }
-                Err(err) => {
-                    ui.app().set_status_is_error(true);
-                    ui.app().set_status_message(err.into());
-                }
-            }
-        });
-    }
-    {
-        let st = Rc::clone(&state);
-        let weak = user.clone();
         window
             .app()
             .on_create_vault_in_parent(move |name, as_subfolder| {
@@ -2332,7 +2309,6 @@ pub fn wire(
                     .unwrap_or(&a.title)
                     .to_string();
                 ui.app().set_modal_target_id(aid);
-                ui.app().set_edit_asset_title(a.title.into());
                 ui.app().set_edit_asset_stem(stem.into());
                 ui.app()
                     .set_edit_asset_vault_id(i32::try_from(a.vault_id).unwrap_or(0));
