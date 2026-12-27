@@ -39,17 +39,17 @@ The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.m
 | [026](026-ui-v2-tokens.md) | UI v2: one set of design tokens | P1 | S | 015 | DONE |
 | [027](027-ui-v2-web.md) | UI v2: web | P1 | L | 026 | DONE |
 | [028](028-ui-v2-desktop.md) | UI v2: desktop | P1 | L | 011, 026 | DONE |
-| [029](029-ui-v2-android.md) | UI v2: Android | P1 | L | 017, 026 | IN PROGRESS (delivered, `advisor/mobile`; tested on the emulator, one defect left) |
+| [029](029-ui-v2-android.md) | UI v2: Android | P1 | L | 017, 026 | DONE |
 | [030](030-library-follows-its-folder.md) | A library that changes folder keeps its clips | P1 | M | 005, 010 | DONE |
 | [022](022-ios-app.md) | iPhone app, developed from Windows | - | L | v0.17.0 released | STANDBY (owner decides) |
-| [031](031-playlists-and-channels-through-mcp.md) | Whole playlists and channels through MCP, in parallel | P1 | L | 028 | IN PROGRESS (`advisor/core`: written, last checks and review missing) |
-| [032](032-no-ready-made-account.md) | DoClip comes without a ready-made account | P1 | M | 018 | IN PROGRESS (delivered, `advisor/web`; the reviewer still has to read and open it) |
-| [033](033-human-qa-robot.md) | QA robot that uses DoClip like a person | P1 | L | 018, 028, 031, 032, 034 | TODO |
-| [034](034-links-work-without-setup.md) | Reddit without cookies; a site check that can be audited | P1 | M | 031 | TODO (`senior-b`, after 031) |
-| [035](035-design-files-match-the-app.md) | The design files match the app again | P2 | M | 028, 029, 031, 032 | TODO |
-| [036](036-cancel-active-download.md) | Cancel an active download before it finishes | P1 | M | v0.17.0 | TODO (v0.18.0) |
-| [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | TODO (v0.18.0) |
-| [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | TODO (v0.18.0) |
+| [031](031-playlists-and-channels-through-mcp.md) | Whole playlists and channels through MCP, in parallel | P1 | L | 028 | DONE |
+| [032](032-no-ready-made-account.md) | DoClip comes without a ready-made account | P1 | M | 018 | DONE |
+| [033](033-human-qa-robot.md) | QA robot that uses DoClip like a person | P1 | L | 018, 028, 031, 032, 034 | DONE |
+| [034](034-links-work-without-setup.md) | Reddit without cookies; a site check that can be audited | P1 | M | 031 | DONE |
+| [035](035-design-files-match-the-app.md) | The design files match the app again | P2 | M | 028, 029, 031, 032 | DONE |
+| [036](036-cancel-active-download.md) | Cancel an active download before it finishes | P1 | M | v0.17.0 | DONE |
+| [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | DONE |
+| [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | DONE |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with the reason), REJECTED (with the reason),
 STANDBY (kept for later; starts only when the owner asks for that plan by name).

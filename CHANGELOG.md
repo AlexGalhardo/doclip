@@ -8,6 +8,98 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-27
+
+### Added
+
+- **design:** Add one set of colors, sizes and spacing for the three apps ([79157f6](https://github.com/AlexGalhardo/doclip/commit/79157f690f5e3c867e7f9ae926c1b7de376ed38b))
+- **web:** Rebuild the web interface in the new design ([b842793](https://github.com/AlexGalhardo/doclip/commit/b842793dfbc65ca6703eff86843f40f36829f58b))
+- **ui:** Rebuild the desktop interface in the new design, joining Home and Library ([09e1c00](https://github.com/AlexGalhardo/doclip/commit/09e1c00c8fa99c2992a704f3bb3b13cd948d3d2b))
+- **rpa:** Add Windows UI Automation QA robot for DoClip desktop ([db73e49](https://github.com/AlexGalhardo/doclip/commit/db73e4964f74c6d69afdece9e23463a2d4a0c0c6))
+- **web:** Change your password and get new backup codes, ending other sessions ([8442f47](https://github.com/AlexGalhardo/doclip/commit/8442f47023ffd4221b92f7f21397b9d954544bd8))
+- **web:** Reach the bottom of the window in every screen and simplify the sign-in and the sidebar ([c96c1b0](https://github.com/AlexGalhardo/doclip/commit/c96c1b029db76e649c3bef16e1354f0fe15b8d0b))
+- **mobile:** Rebuild the Android interface in the new design with five tabs and bottom sheets ([beab626](https://github.com/AlexGalhardo/doclip/commit/beab626d3901350f2e4e94c59c6cf6644c808212))
+- **mcp:** Download whole YouTube playlists and channels in parallel, with MP3 encoded once ([452db70](https://github.com/AlexGalhardo/doclip/commit/452db7065031a471a9054a70e18815c9d71859df))
+- **media:** Download Reddit posts without cookies, try cookies last and auto-update managed yt-dlp ([001709f](https://github.com/AlexGalhardo/doclip/commit/001709f23d41dbb823dd160409c7bf2ec118f3b9))
+- **media:** Cancel downloads, quality selector, 11 formats, HLS/DASH, and subtitles ([df636ff](https://github.com/AlexGalhardo/doclip/commit/df636ffc42641ddd48e9a5cc5441c8bb971fef7e))
+- **ui:** Add live GitHub Releases changelog, Login title, and desktop a11y/RPA fixes ([ed9605a](https://github.com/AlexGalhardo/doclip/commit/ed9605a38d5c19a987efb9e8c1039478d4ddbaaf))
+
+### Changed
+
+- **auth:** Create your own account on first run, with no ready-made one ([558eb0b](https://github.com/AlexGalhardo/doclip/commit/558eb0b26aac8835a753c321cacf2b0e33a668db))
+
+### Fixed
+
+- **mobile:** Start on-device downloads instead of running out of memory ([afdb9f5](https://github.com/AlexGalhardo/doclip/commit/afdb9f50c6372674401b97879dc600911e48fa62))
+- **mobile:** Refresh the built-in yt-dlp after an app update and undo an update that fails ([a1a4214](https://github.com/AlexGalhardo/doclip/commit/a1a4214906ef613b8f4e5b915c1fa1004aeacc4a))
+- **mobile:** Keep accents and other alphabets in downloaded file names ([5a412cf](https://github.com/AlexGalhardo/doclip/commit/5a412cfcf1104265c55610f1990c5a27141e34b1))
+- **mobile:** Keep the app open after renaming, moving or deleting an item ([a186f5e](https://github.com/AlexGalhardo/doclip/commit/a186f5e0e81d61e5f6d974f045173feaeb2869a5))
+- **mobile:** Run one download at a time and save it in the folder and category chosen for it ([fab41bc](https://github.com/AlexGalhardo/doclip/commit/fab41bcbf4a4431289ac32ae319f4fd3ec765cf4))
+- **mobile:** Say that compression needs FFmpeg instead of marking items as compressed ([42f02ad](https://github.com/AlexGalhardo/doclip/commit/42f02add5005cf1dab644f6058ddd85943e7c35b))
+- **mobile:** Stay logged in while the app is in use and turn deletion off again on logout ([e48dc63](https://github.com/AlexGalhardo/doclip/commit/e48dc632a8ffa578f74eafa8b95dae403774dfc2))
+- **mobile:** Start cuts on a clean frame, with their sound and the rotation of the video ([de5ee90](https://github.com/AlexGalhardo/doclip/commit/de5ee903eba43941149190e30cf1eb52e2c7508f))
+- **mobile:** Refuse audio that is not MP3 and delete the private copies of picked videos ([c6e5b77](https://github.com/AlexGalhardo/doclip/commit/c6e5b774bc12ecdcc4ed8932c6523d597b45fc6b))
+- **mobile:** Show drawn icons instead of empty boxes and center the playlist covers ([c881087](https://github.com/AlexGalhardo/doclip/commit/c881087fad431060bd14ac9be56aec2ca30bde13))
+- **mobile:** Take video posters after the black opening instead of from it ([8255c24](https://github.com/AlexGalhardo/doclip/commit/8255c244c5f3a3027635409b8f176fe8ca6f38f2))
+- **mobile:** Drop other brands and internal tools from the screen titles and the menu ([477bc2d](https://github.com/AlexGalhardo/doclip/commit/477bc2df2b1f505e78c71801669cf5d93b5c758f))
+- **mobile:** Say why an item could not be deleted, compressed or moved to another category ([0d238ea](https://github.com/AlexGalhardo/doclip/commit/0d238ea39eb22da49e76da7d0a64fd3ed9c40838))
+- **mobile:** Sign every apk with the same certificate, so updates never ask to uninstall ([8f75078](https://github.com/AlexGalhardo/doclip/commit/8f75078875897677c7e6d8ffe0be6eae80f20e4d))
+- **mobile:** Ship an optimized build of the android app instead of a debug one ([430825e](https://github.com/AlexGalhardo/doclip/commit/430825e6e87c93a1d53467d804a0e45d0e8892f1))
+- **downloads:** Save clips whose name or folder has accents on Windows ([94134d3](https://github.com/AlexGalhardo/doclip/commit/94134d3ce5e7880b007a2b6801eba1a09ef274f5))
+- **downloads:** Refuse live and scheduled streams instead of recording until the disk is full ([45a0005](https://github.com/AlexGalhardo/doclip/commit/45a0005a88f5afc60ad834dbae481ab58516b974))
+- **downloads:** Accept a video of exactly 2 hours and show 100% only when the clip is ready ([a901bd7](https://github.com/AlexGalhardo/doclip/commit/a901bd750a6cb679d14efc1ae441a8d1fa64e64e))
+- **library:** Keep subfolders and their clips when the parent folder is renamed ([d418584](https://github.com/AlexGalhardo/doclip/commit/d4185848446aa2a184795fd66daa75ccd7f470fb))
+- **library:** Refuse to delete a folder that still has subfolders ([c383922](https://github.com/AlexGalhardo/doclip/commit/c383922caef8b7e2b2058407496c3cbe02790eb5))
+- **library:** Keep an item listed when its file cannot be deleted ([33d88b9](https://github.com/AlexGalhardo/doclip/commit/33d88b92da9b5edbcbf8cc1e8ab3bc654e3e709f))
+- **library:** Count the files of a subfolder once in the total disk usage ([535b731](https://github.com/AlexGalhardo/doclip/commit/535b731877001b7f6460294e7b4762782b748a2a))
+- **library:** Give every clip its own poster image ([71e897a](https://github.com/AlexGalhardo/doclip/commit/71e897a3e1ea66f284c81db90f86fcecf1bd4211))
+- **library:** Stop compressing split parts and extracted MP3s a second time ([fedbc5f](https://github.com/AlexGalhardo/doclip/commit/fedbc5fb3a853b1ad88952006dfb3aa5a7c36980))
+- **editor:** Check the names of parts and imports before converting the video ([646b1ef](https://github.com/AlexGalhardo/doclip/commit/646b1efda0d038d405664dee42d23deb8f28327e))
+- **library:** Remove link previews older than a day and the files of a clip that was not saved ([ffdf009](https://github.com/AlexGalhardo/doclip/commit/ffdf0090b8811ff87e83b667ca913539f9cd7968))
+- **library:** Never delete clips or posters that still belong to another folder or clip ([d0b5cca](https://github.com/AlexGalhardo/doclip/commit/d0b5cca18a68cd90dfe8b8264b65b07cdbe7f562))
+- **settings:** Show a monitored folder only when DoClip looks for builds in one ([a9f66f0](https://github.com/AlexGalhardo/doclip/commit/a9f66f05aaccc45c275190417c83c429af1eedba))
+- **library:** Never damage the original in a compression and ignore unfinished files in a scan ([591826c](https://github.com/AlexGalhardo/doclip/commit/591826c75d21562cfeffb23a52669e6ddd0b72c3))
+- **library:** Keep new libraries in the user folder when the app folder is read-only ([0bf8fb5](https://github.com/AlexGalhardo/doclip/commit/0bf8fb5cef879a38ae9742982c57f31a8c0b0fd2))
+- **desktop:** Say why DoClip could not start instead of closing silently ([d7686a4](https://github.com/AlexGalhardo/doclip/commit/d7686a40704187dd3555601b907bf87147a80523))
+- **library:** Find the clips again after the library folder is moved ([46f90c6](https://github.com/AlexGalhardo/doclip/commit/46f90c6ad1f80d08708ff27e4b1938b0cbe6a565))
+- **downloads:** Find the yt-dlp and FFmpeg that Homebrew installs on macOS ([3593eca](https://github.com/AlexGalhardo/doclip/commit/3593eca90f4f5a12498c82485879711413de22f5))
+- **web:** Keep the playlist selected in manage library and confirm before deleting ([2240bed](https://github.com/AlexGalhardo/doclip/commit/2240bed903d31b8debd765aff6ba92a6e42b515c))
+- **web:** Show the current name and folder of a clip right after it is edited ([5c0a61a](https://github.com/AlexGalhardo/doclip/commit/5c0a61a89ebbe4c0ad23f2a472623596fa36926c))
+- **web:** Keep the filters of the home screen when a link from history was opened ([4d17447](https://github.com/AlexGalhardo/doclip/commit/4d17447c48daee98a4c3cca7a690f37f746ec936))
+- **web:** Turn delete protection back on after signing out ([c8aa97f](https://github.com/AlexGalhardo/doclip/commit/c8aa97f6e3a301cfcb8c8b2435fe3a308f250ad2))
+- **web:** Show a new playlist cover right after it is uploaded ([207be46](https://github.com/AlexGalhardo/doclip/commit/207be460516af08ad5a55907d27e75ca7be9cd4a))
+- **mcp:** Refuse arguments of the wrong type and accept http bodies that arrive late ([4e5e1b6](https://github.com/AlexGalhardo/doclip/commit/4e5e1b6b73cc1ce6391718d6b1450f3ce1999d95))
+- **mcp:** Trim with only a start or an end and keep the category of a renamed clip ([4966c53](https://github.com/AlexGalhardo/doclip/commit/4966c533c96df62bf703f1a529ebe1992d99add0))
+- **mcp:** Ask for confirmation before deleting a playlist folder from disk ([9492f29](https://github.com/AlexGalhardo/doclip/commit/9492f29ddaa803c1a605e1383770e9a44073eabd))
+- **mcp:** Refuse unknown arguments and answer notifications and event streams by the protocol ([29a3ba2](https://github.com/AlexGalhardo/doclip/commit/29a3ba2075dcb231c84904c553a93e93b2c68b9a))
+- **web:** Close the delete dialogs with esc, with the clip count and a warning about subfolders ([2298d38](https://github.com/AlexGalhardo/doclip/commit/2298d387296f0bb3fc170d81fa5e86e160cb7932))
+- **web:** Keep uploads and posters next to the database chosen at startup ([a307dd8](https://github.com/AlexGalhardo/doclip/commit/a307dd82341fd7be6a85e54e81ec762edf86cb29))
+- **web:** Show an error page instead of an empty library when it cannot be read ([35d1609](https://github.com/AlexGalhardo/doclip/commit/35d16094df91fe7dfcbf9ada976716e736f8efea))
+- **web:** Refuse a clip name that is taken before a download, edit, split or upload starts ([8dfd54f](https://github.com/AlexGalhardo/doclip/commit/8dfd54fa45a3a423faa4cf77df26d626687a7411))
+- **web:** Finish compressing and extracting MP3 after the browser tab is closed ([68bd669](https://github.com/AlexGalhardo/doclip/commit/68bd669880b11590655fea39521eabb80772dbb0))
+- **settings:** Keep the saved preferences when they cannot be read before a change ([8bf88f4](https://github.com/AlexGalhardo/doclip/commit/8bf88f485bdbcefd414ebdf851e98c54c69017e8))
+- **desktop:** Show the volume, folder, open and play icons on the players ([70e5b7e](https://github.com/AlexGalhardo/doclip/commit/70e5b7ee986a797da802408eb9cf9c833495dd31))
+- **desktop:** Keep the window responsive while checking for updates and scanning a folder ([e780ee9](https://github.com/AlexGalhardo/doclip/commit/e780ee940b45818d1172f3e0e558ec59681674a2))
+- **editor:** Stop and say so when a video cannot be played, instead of restarting it forever ([bb04f8b](https://github.com/AlexGalhardo/doclip/commit/bb04f8bc3916cf3c6b27c288b49976199e60492f))
+- **editor:** Show the picture of the local video that was picked ([31f416d](https://github.com/AlexGalhardo/doclip/commit/31f416dcbcfb68e84a8bbe74feecddf3eea153ac))
+- **library:** Choose posters that show the video instead of a black intro ([cdac813](https://github.com/AlexGalhardo/doclip/commit/cdac8133020481d60d32a4e30279333951d6adda))
+- **web:** Say why an action failed and cut videos at the exact time chosen ([3116138](https://github.com/AlexGalhardo/doclip/commit/311613858d0a04f8c77331a3344aa7eda3def98c))
+- **mobile:** Keep the 60-second player in view, submit auth on Enter and show paused floating video ([7e2ceaf](https://github.com/AlexGalhardo/doclip/commit/7e2ceafc86bb5d5f5d3da81c6a87219db7e02dbe))
+- **media:** Isolate parallel temp files and close ffmpeg stdin ([3e5a025](https://github.com/AlexGalhardo/doclip/commit/3e5a02514670362228aee6d5f9cfaab687bd7dee))
+- **ui:** Add accessibility labels and placeholders for desktop UI automation ([99b1c6f](https://github.com/AlexGalhardo/doclip/commit/99b1c6f0bfa609eb882cc332f65b3006338da617))
+- **rpa:** Handle first-run account creation and DOCLIP_DESKTOP_EXE override ([24c5a48](https://github.com/AlexGalhardo/doclip/commit/24c5a48ef700666ecf5384f58309b566595d3acf))
+
+### Security
+
+- **mobile:** Keep the app's data closed to debuggers and refuse plain http ([88e99d3](https://github.com/AlexGalhardo/doclip/commit/88e99d351d6bf8f1be55528bc62b63c44e29b497))
+- **security:** Start programs by their full path and never from the app folder or a shell ([2edb2b7](https://github.com/AlexGalhardo/doclip/commit/2edb2b7bcfa83bafae6d292ba27413a57825b172))
+- **security:** Only download from the supported sites ([054dd0b](https://github.com/AlexGalhardo/doclip/commit/054dd0b128e460b5700fa5f148d5c98e90797f7b))
+- **security:** Check yt-dlp against its published SHA-256 before installing it ([0833980](https://github.com/AlexGalhardo/doclip/commit/083398045203c924a7532c0bb5b0c2831740776b))
+- **security:** Stop running yt-dlp and FFmpeg found beside the app ([ca430f3](https://github.com/AlexGalhardo/doclip/commit/ca430f3f27b9bda2d30032f544f35c20ac2fe295))
+- **mcp:** Refuse http requests that come from web pages ([db507e3](https://github.com/AlexGalhardo/doclip/commit/db507e3d139b3078a7715682e7e0a6a33f0e44ce))
+- **web:** Show an error instead of skipping the second factor when accounts cannot be read ([2f2b1be](https://github.com/AlexGalhardo/doclip/commit/2f2b1be04e0e9ea1e6240ff29956c29335c7ff41))
+- **security:** Harden password hashing, single-use 2FA codes, login backoff and recovery ([e41bfda](https://github.com/AlexGalhardo/doclip/commit/e41bfdaf2fb8f7d178c978e5f4661c1f3357c54c))
+
 ## [0.16.0] - 2026-12-22
 
 ### Added
@@ -291,7 +383,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/AlexGalhardo/doclip/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/AlexGalhardo/doclip/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/AlexGalhardo/doclip/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/AlexGalhardo/doclip/compare/v0.13.0...v0.14.0
