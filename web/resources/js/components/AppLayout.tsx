@@ -4,6 +4,7 @@ import {
     ArrowUpCircle,
     Download,
     FileText,
+    GraduationCap,
     History,
     Library,
     LogOut,
@@ -42,7 +43,15 @@ function signOut(): void {
     router.post("/logout");
 }
 
-export type NavId = "library" | "download" | "edit" | "split60" | "history" | "settings" | "changelog";
+export type NavId =
+    | "library"
+    | "download"
+    | "edit"
+    | "split60"
+    | "history"
+    | "settings"
+    | "changelog"
+    | "learn";
 
 /** One line of the sidebar. */
 function sideRowClass(collapsed: boolean): string {
@@ -360,6 +369,13 @@ export function AppLayout({
                     icon={FileText}
                     label={t(lang, "nav.changelog")}
                     active={active === "changelog"}
+                    {...navProps}
+                />
+                <NavItem
+                    href="/learn"
+                    icon={GraduationCap}
+                    label={t(lang, "nav.learn")}
+                    active={active === "learn"}
                     {...navProps}
                 />
 
