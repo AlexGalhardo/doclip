@@ -591,12 +591,21 @@ public final class DoClipActivity extends NativeActivity {
         return "video_" + System.currentTimeMillis() + ".mp4";
     }
 
+    private static boolean isMuxerSupportedInput(String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".mp4") || lower.endsWith(".webm");
+    }
+
     /**
      * Native Android MP4 trim using MediaExtractor + MediaMuxer (works offline on Android API 26+).
      */
     public void trimVideoLocal(String inputPath, String outputPath, String startSecsStr, String endSecsStr) {
         new Thread(() -> {
             try {
+                if (!isMuxerSupportedInput(inputPath)) {
+                    throw new IOException("Android trim supports MP4 and WebM videos only.");
+                }
                 double startSecs = Double.parseDouble(startSecsStr);
                 double endSecs = Double.parseDouble(endSecsStr);
                 double durationSecs = muxSegment(inputPath, outputPath, (long) (startSecs * 1_000_000.0), (long) (endSecs * 1_000_000.0));
@@ -624,6 +633,9 @@ public final class DoClipActivity extends NativeActivity {
         new Thread(() -> {
             List<File> written = new ArrayList<>();
             try {
+                if (!isMuxerSupportedInput(inputPath)) {
+                    throw new IOException("Android 60s split supports MP4 and WebM videos only.");
+                }
                 double totalDur = Double.parseDouble(totalDurStr);
                 Set<Integer> selected = new HashSet<>();
                 for (String index : selectedCsv.split(",")) {
@@ -677,6 +689,34 @@ public final class DoClipActivity extends NativeActivity {
                 fail("split", "Error splitting video: " + ex.getMessage(), "@mobile.err_split", ex);
             }
         }, "DoClip-Split60").start();
+    }
+
+    /**
+     * Cancels the currently running on-device yt-dlp download and removes partial files.
+     */
+    public void cancelActiveDownload() {
+        LocalYtDlpEngine.cancelActiveDownload();
+    }
+
+    /**
+     * Probes remote URL metadata (available video qualities and subtitle tracks) on device.
+     */
+    public void probeUrl(String url, String cookiesFile) {
+        new Thread(() -> {
+            try {
+                String probeJson = LocalYtDlpEngine.probeUrl(this, url, cookiesFile);
+                onMediaJobFinished("probe", probeJson);
+            } catch (Exception | OutOfMemoryError | LinkageError ex) {
+                try {
+                    JSONObject err = new JSONObject();
+                    err.put("url", url == null ? "" : url);
+                    err.put("error", ex.getMessage() == null ? "Probe failed" : ex.getMessage());
+                    onMediaJobFinished("probe_failed", err.toString());
+                } catch (JSONException ignored) {
+                    onMediaJobFinished("probe_failed", "{}");
+                }
+            }
+        }, "DoClip-Probe").start();
     }
 
     /**
@@ -794,6 +834,9 @@ public final class DoClipActivity extends NativeActivity {
                 }
             }
 
+            if (videoTrack < 0 || trackMap.isEmpty()) {
+                throw new IOException("No compatible video track found for MediaMuxer.");
+            }
             muxer.start();
             long baseUs = seekToSegmentStart(extractor, videoTrack, startUs);
 

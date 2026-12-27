@@ -1,4 +1,5 @@
 /** Rules behind the Edit Video, 60 Seconds and History screens. */
+import { isVideoFormat } from "./library";
 import type { HistoryEntry, MediaAsset } from "./types";
 
 export const RECENT_LIMIT = 20;
@@ -23,7 +24,7 @@ export function filterLibrary(
 ): MediaAsset[] {
     const needle = query.trim().toLowerCase();
     const eligible = (a: MediaAsset) =>
-        a.format.toLowerCase() === "mp4" && (longerThan <= 0 || a.duration_secs > longerThan);
+        isVideoFormat(a.format) && (longerThan <= 0 || a.duration_secs > longerThan);
     const list = assets.filter(
         (a) =>
             eligible(a) &&

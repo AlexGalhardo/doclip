@@ -131,12 +131,23 @@ export global AppState {
     in-out property <string> download-site: "";
     in-out property <string> download-name: "";
     in-out property <bool> download-is-mp3: false;
+    in-out property <string> dl-format: "mp4";
+    in-out property <bool> dl-format-is-audio: false;
+    in-out property <bool> dl-probing: false;
+    in-out property <bool> dl-cancelling: false;
+    in-out property <[string]> dl-qualities;
+    in-out property <string> dl-quality: "";
+    in-out property <[string]> dl-subtitles;
+    in-out property <string> dl-subtitle: "";
+    in-out property <string> dl-subtitle-format: "srt";
+    in-out property <bool> dl-subtitles-only: false;
     in-out property <int> download-vault-id: 0;
     in-out property <string> download-vault-label: "";
     in-out property <int> download-category-id: 0;
     in-out property <string> download-category-label: "";
     in-out property <[AssetItemData]> download-recent-assets;
     in-out property <int> download-stage: 0;
+    out property <bool> dl-busy: root.download-stage > 0;
     in-out property <int> download-progress: 0;
     // The last failed download, shown where it was started.
     in-out property <string> download-error-title: "";
@@ -230,6 +241,13 @@ export global AppState {
     callback select-download-vault(int);
     callback select-download-category(int);
     callback start-download();
+    callback cancel-download();
+    callback select-format(string);
+    callback select-quality(string);
+    callback select-subtitle(string);
+    callback select-subtitle-format(string);
+    callback toggle-subtitles-only();
+    callback probe-download-url();
     callback start-edit();
     callback edit-trim-changed(float, float);
     callback preview-source(bool);

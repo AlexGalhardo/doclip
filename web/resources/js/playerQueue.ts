@@ -1,3 +1,4 @@
+import { isAudioFormat } from "./library";
 import type { MediaAsset } from "./types";
 
 export interface PlayerTrack {
@@ -7,6 +8,7 @@ export interface PlayerTrack {
     assetId: number | null;
     vaultId: number | null;
     kind: "audio" | "video";
+    format?: string;
     title: string;
     folder: string;
     posterUrl: string | null;
@@ -24,7 +26,8 @@ export function trackFromAsset(asset: MediaAsset, originUrl: string): PlayerTrac
         src: `/media/${asset.id}`,
         assetId: asset.id,
         vaultId: asset.vault_id,
-        kind: asset.format.toLowerCase() === "mp3" ? "audio" : "video",
+        kind: isAudioFormat(asset.format) ? "audio" : "video",
+        format: asset.format,
         title: asset.title,
         folder: asset.vault_name,
         posterUrl: asset.thumbnail_path ? `/thumb/${asset.id}` : null,

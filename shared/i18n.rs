@@ -3937,6 +3937,63 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "player.close") => "Close",
         (Lang::Pt, "player.close") => "Fechar",
         (Lang::Es, "player.close") => "Cerrar",
+
+        // Plans 036-038: cancel download, video quality, expanded formats, streaming and subtitles
+        (Lang::En, "ui.dl.cancel") => "Cancel download",
+        (Lang::Pt, "ui.dl.cancel") => "Cancelar download",
+        (Lang::Es, "ui.dl.cancel") => "Cancelar descarga",
+        (Lang::En, "ui.dl.cancelling") => "Cancelling...",
+        (Lang::Pt, "ui.dl.cancelling") => "Cancelando...",
+        (Lang::Es, "ui.dl.cancelling") => "Cancelando...",
+        (Lang::En, "ui.dl.cancelled") => "Download cancelled.",
+        (Lang::Pt, "ui.dl.cancelled") => "Download cancelado.",
+        (Lang::Es, "ui.dl.cancelled") => "Descarga cancelada.",
+        (Lang::En, "ui.dl.quality") => "Quality",
+        (Lang::Pt, "ui.dl.quality") => "Qualidade",
+        (Lang::Es, "ui.dl.quality") => "Calidad",
+        (Lang::En, "ui.dl.quality_auto") => "Best available",
+        (Lang::Pt, "ui.dl.quality_auto") => "Melhor disponível",
+        (Lang::Es, "ui.dl.quality_auto") => "Mejor disponible",
+        (Lang::En, "ui.dl.video_formats") => "Video",
+        (Lang::Pt, "ui.dl.video_formats") => "Vídeo",
+        (Lang::Es, "ui.dl.video_formats") => "Video",
+        (Lang::En, "ui.dl.audio_formats") => "Audio",
+        (Lang::Pt, "ui.dl.audio_formats") => "Áudio",
+        (Lang::Es, "ui.dl.audio_formats") => "Audio",
+        (Lang::En, "ui.dl.subtitles") => "Subtitles",
+        (Lang::Pt, "ui.dl.subtitles") => "Legendas",
+        (Lang::Es, "ui.dl.subtitles") => "Subtítulos",
+        (Lang::En, "ui.dl.subtitles_none") => "No subtitles",
+        (Lang::Pt, "ui.dl.subtitles_none") => "Sem legendas",
+        (Lang::Es, "ui.dl.subtitles_none") => "Sin subtítulos",
+        (Lang::En, "ui.dl.subtitles_only") => "Subtitles only",
+        (Lang::Pt, "ui.dl.subtitles_only") => "Só legenda",
+        (Lang::Es, "ui.dl.subtitles_only") => "Solo subtítulos",
+        (Lang::En, "ui.dl.subtitle_format") => "Subtitle format",
+        (Lang::Pt, "ui.dl.subtitle_format") => "Formato da legenda",
+        (Lang::Es, "ui.dl.subtitle_format") => "Formato de subtítulo",
+        (Lang::En, "ui.dl.subtitles_saved") => "Subtitles saved: {name}",
+        (Lang::Pt, "ui.dl.subtitles_saved") => "Legenda salva: {name}",
+        (Lang::Es, "ui.dl.subtitles_saved") => "Subtítulos guardados: {name}",
+        (Lang::En, "ui.clip.subtitles") => "Subtitles",
+        (Lang::Pt, "ui.clip.subtitles") => "Legendas",
+        (Lang::Es, "ui.clip.subtitles") => "Subtítulos",
+        (Lang::En, "err.media.drm_protected") => {
+            "This stream is DRM-protected and cannot be downloaded."
+        }
+        (Lang::Pt, "err.media.drm_protected") => {
+            "Este stream tem proteção DRM e não pode ser baixado."
+        }
+        (Lang::Es, "err.media.drm_protected") => {
+            "Este stream tiene protección DRM y no se puede descargar."
+        }
+        (Lang::En, "err.media.no_subtitles") => "No subtitles were found for the chosen language.",
+        (Lang::Pt, "err.media.no_subtitles") => {
+            "Nenhuma legenda foi encontrada para o idioma escolhido."
+        }
+        (Lang::Es, "err.media.no_subtitles") => {
+            "No se encontraron subtítulos para el idioma elegido."
+        }
         _ => "",
     }
 }

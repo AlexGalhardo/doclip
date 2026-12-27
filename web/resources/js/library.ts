@@ -1,5 +1,5 @@
 /** Rules behind the Library screen. */
-import type { MediaAsset } from "./types";
+import { AUDIO_FORMATS, VIDEO_FORMATS, type MediaAsset } from "./types";
 
 export type FormatFilter = "all" | "mp4" | "mp3";
 
@@ -17,8 +17,22 @@ export const NO_FILTER: ClipFilter = {
     search: "",
 };
 
+const AUDIO_FORMAT_SET = new Set<string>(AUDIO_FORMATS);
+const VIDEO_FORMAT_SET = new Set<string>(VIDEO_FORMATS);
+
+export function isAudioFormat(fmt: string): boolean {
+    const normalized = fmt.trim().replace(/^\./, "").toLowerCase();
+    return AUDIO_FORMAT_SET.has(normalized) || normalized === "vorbis";
+}
+
+export function isVideoFormat(fmt: string): boolean {
+    const normalized = fmt.trim().replace(/^\./, "").toLowerCase();
+    if (AUDIO_FORMAT_SET.has(normalized) || normalized === "vorbis") return false;
+    return VIDEO_FORMAT_SET.has(normalized);
+}
+
 export function isAudioClip(asset: Pick<MediaAsset, "format">): boolean {
-    return asset.format.toLowerCase() === "mp3";
+    return isAudioFormat(asset.format);
 }
 
 /** Clips of the chosen playlist and category, before the format and the search. */
@@ -46,7 +60,7 @@ export function matchingClips(
     );
 }
 
-export type DownloadPlatform = "youtube" | "x" | "reddit" | "instagram" | "tiktok";
+export type DownloadPlatform = "youtube" | "x" | "reddit" | "instagram" | "tiktok" | "stream";
 
 export const PLATFORM_NAMES: Record<DownloadPlatform, string> = {
     youtube: "YouTube",
@@ -54,9 +68,12 @@ export const PLATFORM_NAMES: Record<DownloadPlatform, string> = {
     reddit: "Reddit",
     instagram: "Instagram",
     tiktok: "TikTok",
+    stream: "HLS / DASH",
 };
 
-const PLATFORM_HOSTS: Record<DownloadPlatform, { exact: string[]; suffix: string[] }> = {
+type SitePlatform = Exclude<DownloadPlatform, "stream">;
+
+const PLATFORM_HOSTS: Record<SitePlatform, { exact: string[]; suffix: string[] }> = {
     youtube: {
         exact: ["youtu.be", "youtube.com", "youtube-nocookie.com"],
         suffix: [".youtube.com", ".youtube-nocookie.com"],
@@ -70,17 +87,57 @@ const PLATFORM_HOSTS: Record<DownloadPlatform, { exact: string[]; suffix: string
     tiktok: { exact: ["tiktok.com"], suffix: [".tiktok.com"] },
 };
 
+/** Mirrors `is_public_stream_manifest_url` in shared/domain.rs (blocks loopback/private/link-local hosts). */
+function isPublicStreamManifestUrl(lower: string): boolean {
+    if (!lower.startsWith("https://")) return false;
+    const rest = lower.slice("https://".length);
+    const authority = rest.split(/[/?#]/)[0] ?? "";
+    if (!authority || authority.includes("@")) return false;
+    const host = authority.startsWith("[")
+        ? (authority.slice(1).split("]")[0] ?? "")
+        : (authority.split(":")[0] ?? "");
+    if (
+        !host ||
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        !host.includes(".")
+    ) {
+        return false;
+    }
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (ipv4) {
+        const [a, b, c, d] = ipv4.slice(1).map(Number);
+        if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+        const disallowed =
+            a === 0 ||
+            a === 10 ||
+            a === 127 ||
+            (a === 169 && b === 254) ||
+            (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168) ||
+            (a === 100 && (b & 0xc0) === 64) ||
+            (a >= 224 && a <= 239) ||
+            (a === 255 && b === 255 && c === 255 && d === 255);
+        if (disallowed) return false;
+    }
+    const pathOnly = (rest.split(/[?#]/)[0] ?? "").slice(authority.length);
+    return pathOnly.endsWith(".m3u8") || pathOnly.endsWith(".mpd") || pathOnly.endsWith(".m3u");
+}
+
 /** Mirrors `MediaPlatform::detect_from_url` in shared/domain.rs, which checks the link again. */
 export function detectPlatform(raw: string): DownloadPlatform | null {
     const lower = raw.trim().toLowerCase();
     const rest = /^https?:\/\/(.*)$/s.exec(lower)?.[1];
     if (rest === undefined) return null;
     const host = rest.split(/[/?#]/)[0];
-    const found = (Object.keys(PLATFORM_HOSTS) as DownloadPlatform[]).find((platform) => {
+    const found = (Object.keys(PLATFORM_HOSTS) as SitePlatform[]).find((platform) => {
         const { exact, suffix } = PLATFORM_HOSTS[platform];
         return exact.includes(host) || suffix.some((end) => host.endsWith(end));
     });
-    return found ?? null;
+    if (found) return found;
+    return isPublicStreamManifestUrl(lower) ? "stream" : null;
 }
 
 /** A length in words, for the sum of many clips. */
@@ -94,7 +151,7 @@ export function formatTotalDuration(secs: number): string {
 
 /** The short side of the video, as in "1080p", whether it is wide or tall. */
 export function qualityOf(asset: Pick<MediaAsset, "format" | "width" | "height">): string {
-    if (isAudioClip(asset)) return "MP3";
+    if (isAudioClip(asset)) return asset.format.trim().toUpperCase() || "AUDIO";
     const side = Math.min(asset.width, asset.height);
     return side > 0 ? `${side}p` : "";
 }

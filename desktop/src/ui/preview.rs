@@ -223,9 +223,7 @@ impl PreviewState {
 
     #[must_use]
     pub fn is_audio(&self) -> bool {
-        self.asset
-            .as_ref()
-            .is_some_and(|a| a.format.eq_ignore_ascii_case("mp3"))
+        self.asset.as_ref().is_some_and(MediaAsset::is_audio)
     }
 
     /// Position the timeline and clock should show.

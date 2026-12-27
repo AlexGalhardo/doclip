@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use laravel::Application;
@@ -19,9 +20,9 @@ use crate::design;
 use crate::domain::validate_duration;
 use crate::domain::{
     AccentColor, AppPrefs, CreatedAccount, DEFAULT_VOLUME_PCT, DownloadFormat, HistoryEntry,
-    MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultSnapshot, format_duration, hex_color,
-    normalize_auto_logout_mins, plan_60s_splits, sanitize_filename, split_part_stem,
-    validate_asset_name, vault_media_subdir,
+    MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, SubtitleFormat, SubtitleTrack, VaultSnapshot,
+    VideoQualityOption, format_duration, hex_color, normalize_auto_logout_mins, plan_60s_splits,
+    sanitize_filename, split_part_stem, validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 #[cfg(target_os = "android")]
@@ -72,6 +73,12 @@ pub trait PlatformBridge {
     /// Queues frames of a video; `kind` is `grid` for one poster or `strip` for the timeline.
     fn request_thumbnail(&self, _kind: &str, _video_path: &str) {}
     fn local_download(&self, request_json: &str, output_dir: &str) -> Result<(), String>;
+    fn cancel_active_download(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn probe_remote_url(&self, _url: &str, _cookies_file: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn update_ytdlp(&self) -> Result<(), String>;
     fn check_pending_share(&self) {}
     fn query_safe_insets(&self) {}
@@ -86,11 +93,26 @@ pub trait PlatformBridge {
     }
 }
 
+#[cfg(not(target_os = "android"))]
+static PREVIEW_WINDOW: std::sync::Mutex<Option<Weak<DoClipWindow>>> = std::sync::Mutex::new(None);
+
+#[cfg(not(target_os = "android"))]
+thread_local! {
+    static PREVIEW_CONTROLLER: RefCell<Option<Rc<RefCell<UiController>>>> = const { RefCell::new(None) };
+}
+
 /// Host preview stub when running `cargo run` on Windows/Linux.
 pub struct PreviewBridge;
 
 impl PlatformBridge for PreviewBridge {
-    fn configure(&self, _: Weak<DoClipWindow>) {}
+    fn configure(&self, window: Weak<DoClipWindow>) {
+        #[cfg(not(target_os = "android"))]
+        if let Ok(mut guard) = PREVIEW_WINDOW.lock() {
+            *guard = Some(window);
+        }
+        #[cfg(target_os = "android")]
+        let _ = window;
+    }
     fn play_video(&self, path: &str, title: &str, options: &str) -> Result<(), String> {
         let _ = (path, title, options);
         Ok(())
@@ -106,6 +128,56 @@ impl PlatformBridge for PreviewBridge {
     }
     fn local_download(&self, _: &str, _: &str) -> Result<(), String> {
         Err("Motor yt-dlp embutido disponível no APK Android.".into())
+    }
+    fn probe_remote_url(&self, url: &str, cookies_file: &str) -> Result<(), String> {
+        #[cfg(not(target_os = "android"))]
+        {
+            let url_owned = url.to_string();
+            let cookies_owned = cookies_file.to_string();
+            std::thread::spawn(move || {
+                let tools =
+                    crate::media::discover_tools_with_cookies("", "", "", "", &cookies_owned);
+                let result = crate::media::probe_remote_url(&tools, &url_owned);
+                let (kind, payload) = match result {
+                    Ok(probe) => (
+                        "probe",
+                        serde_json::json!({
+                            "url": url_owned,
+                            "title": probe.title,
+                            "duration_secs": probe.duration_secs,
+                            "width": probe.width,
+                            "height": probe.height,
+                            "available_qualities": probe.available_qualities,
+                            "subtitles": probe.subtitles,
+                        })
+                        .to_string(),
+                    ),
+                    Err(err) => (
+                        "probe_failed",
+                        serde_json::json!({
+                            "url": url_owned,
+                            "error": err,
+                        })
+                        .to_string(),
+                    ),
+                };
+                if let Some(win) = PREVIEW_WINDOW.lock().ok().and_then(|g| g.clone()) {
+                    let _ = win.upgrade_in_event_loop(move |ui| {
+                        PREVIEW_CONTROLLER.with(|cell| {
+                            if let Some(ctrl) = cell.borrow().as_ref() {
+                                handle_media_job_finished(ctrl, &ui, kind, &payload);
+                            }
+                        });
+                    });
+                }
+            });
+            Ok(())
+        }
+        #[cfg(target_os = "android")]
+        {
+            let _ = (url, cookies_file);
+            Ok(())
+        }
     }
     fn update_ytdlp(&self) -> Result<(), String> {
         Err("Atualização do yt-dlp embutido disponível no APK Android.".into())
@@ -609,11 +681,14 @@ impl MobileBackend {
                 summary.skipped_already_compressed += 1;
                 continue;
             }
-            let fmt = if asset.format.eq_ignore_ascii_case("mp3") {
-                DownloadFormat::Mp3
-            } else {
-                DownloadFormat::Mp4
+            let Some(fmt) = DownloadFormat::parse(&asset.format) else {
+                summary.skipped_already_compressed += 1;
+                continue;
             };
+            if fmt.is_lossless() {
+                summary.skipped_already_compressed += 1;
+                continue;
+            }
             match telemetry::watch_media(
                 "compress",
                 tools,
@@ -709,6 +784,16 @@ pub(crate) struct UiController {
     /// Playlist and category picked on the Download screen; 0 follows the Library.
     download_vault_pick: i64,
     download_category_pick: i64,
+    download_cancel: Arc<AtomicBool>,
+    download_format: DownloadFormat,
+    download_max_height: Option<u32>,
+    download_subtitle_lang: Option<String>,
+    download_subtitle_auto: bool,
+    download_subtitle_format: SubtitleFormat,
+    download_subtitles_only: bool,
+    probed_url: String,
+    probed_qualities: Vec<VideoQualityOption>,
+    probed_subtitles: Vec<SubtitleTrack>,
     format_filter: String,
     history_filter: String,
     search: String,
@@ -795,8 +880,9 @@ impl UiController {
 
     /// A clip as the lists and the actions sheet show it. `with_poster` asks for its picture.
     fn asset_item(&self, a: &MediaAsset, lang: Lang, with_poster: bool) -> AssetItemData {
-        let is_video = !a.format.eq_ignore_ascii_case("mp3");
-        let (has_thumb, thumb) = if with_poster && Path::new(&a.file_path).is_file() {
+        let is_video = a.is_video();
+        let file_exists = Path::new(&a.file_path).is_file();
+        let (has_thumb, thumb) = if with_poster && file_exists {
             self.thumbnail(&a.file_path)
         } else {
             (false, slint::Image::default())
@@ -811,6 +897,15 @@ impl UiController {
         if a.compressed {
             details.push(tr(lang, "lbl.compressed").to_string());
         }
+        let subtitles_label = if file_exists {
+            let subs = crate::media::list_clip_subtitles(Path::new(&a.file_path));
+            subs.iter()
+                .map(|s| format!("{} ({})", s.lang, s.format.extension().to_ascii_uppercase()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            String::new()
+        };
         AssetItemData {
             id: i32::try_from(a.id).unwrap_or(0),
             title: a.title.clone().into(),
@@ -824,10 +919,122 @@ impl UiController {
                 .and_then(|id| i32::try_from(id).ok())
                 .unwrap_or(0),
             category_color: css_color(&a.category_color),
-            can_split: is_video && a.duration_secs > SPLIT_CHUNK_SECS,
+            can_split: is_video
+                && screens::is_muxer_supported_path(&a.file_path)
+                && a.duration_secs > SPLIT_CHUNK_SECS,
             source_url: a.source_url.clone().into(),
             row_line: format!("{} · {size}", a.vault_name).into(),
             details: details.join(" · ").into(),
+            subtitles_label: subtitles_label.into(),
+        }
+    }
+
+    fn format_quality_chip(opt: &VideoQualityOption, lang: Lang) -> String {
+        match opt.estimated_bytes {
+            Some(bytes) if bytes > 0 => format!("{} · {}", opt.label, size_label(bytes, lang)),
+            _ => opt.label.clone(),
+        }
+    }
+
+    fn format_subtitle_chip(track: &SubtitleTrack) -> String {
+        if track.label.eq_ignore_ascii_case(&track.lang) {
+            track.lang.clone()
+        } else {
+            format!("{} [{}]", track.label, track.lang)
+        }
+    }
+
+    fn clear_download_probe(&mut self, ui: &DoClipWindow) {
+        self.probed_url.clear();
+        self.probed_qualities.clear();
+        self.probed_subtitles.clear();
+        self.download_max_height = None;
+        self.download_subtitle_lang = None;
+        self.download_subtitle_auto = false;
+        self.download_subtitles_only = false;
+        ui.app().set_dl_probing(false);
+        ui.app()
+            .set_dl_qualities(ModelRc::new(VecModel::<SharedString>::default()));
+        ui.app().set_dl_quality("".into());
+        ui.app()
+            .set_dl_subtitles(ModelRc::new(VecModel::<SharedString>::default()));
+        ui.app().set_dl_subtitle("".into());
+        ui.app().set_dl_subtitles_only(false);
+    }
+
+    fn sync_download_probe_ui(&self, ui: &DoClipWindow) {
+        let lang = current_lang(ui);
+        if self.probed_qualities.is_empty() {
+            ui.app()
+                .set_dl_qualities(ModelRc::new(VecModel::<SharedString>::default()));
+            ui.app().set_dl_quality("".into());
+        } else {
+            let auto_label = tr(lang, "ui.dl.quality_auto").to_string();
+            let mut items: Vec<SharedString> = Vec::with_capacity(self.probed_qualities.len() + 1);
+            items.push(auto_label.as_str().into());
+            let mut selected = auto_label;
+            for opt in &self.probed_qualities {
+                let chip = Self::format_quality_chip(opt, lang);
+                if self.download_max_height == Some(opt.height) {
+                    selected.clone_from(&chip);
+                }
+                items.push(chip.into());
+            }
+            ui.app()
+                .set_dl_qualities(ModelRc::new(VecModel::from(items)));
+            ui.app().set_dl_quality(selected.into());
+        }
+
+        if self.probed_subtitles.is_empty() {
+            ui.app()
+                .set_dl_subtitles(ModelRc::new(VecModel::<SharedString>::default()));
+            ui.app().set_dl_subtitle("".into());
+            ui.app().set_dl_subtitles_only(false);
+        } else {
+            let none_label = tr(lang, "ui.dl.subtitles_none").to_string();
+            let mut items: Vec<SharedString> = Vec::with_capacity(self.probed_subtitles.len() + 1);
+            items.push(none_label.as_str().into());
+            let mut selected = none_label;
+            for track in &self.probed_subtitles {
+                let chip = Self::format_subtitle_chip(track);
+                if self.download_subtitle_lang.as_deref() == Some(track.lang.as_str()) {
+                    selected.clone_from(&chip);
+                }
+                items.push(chip.into());
+            }
+            ui.app()
+                .set_dl_subtitles(ModelRc::new(VecModel::from(items)));
+            ui.app().set_dl_subtitle(selected.into());
+            ui.app().set_dl_subtitles_only(
+                self.download_subtitles_only && self.download_subtitle_lang.is_some(),
+            );
+        }
+    }
+
+    fn trigger_download_probe(&mut self, ui: &DoClipWindow) {
+        if ui.app().get_download_stage() != 0 {
+            return;
+        }
+        let url = ui.app().get_download_url().trim().to_string();
+        if MediaPlatform::detect_from_url(&url).is_none() {
+            if !self.probed_url.is_empty() {
+                self.clear_download_probe(ui);
+            }
+            return;
+        }
+        if url == self.probed_url {
+            return;
+        }
+        self.clear_download_probe(ui);
+        self.probed_url = url.clone();
+        ui.app().set_dl_probing(true);
+        let cookies_file = self
+            .backend
+            .load_prefs()
+            .map(|p| p.yt_dlp_cookies_file)
+            .unwrap_or_default();
+        if self.bridge.probe_remote_url(&url, &cookies_file).is_err() {
+            ui.app().set_dl_probing(false);
         }
     }
 
@@ -845,6 +1052,8 @@ impl UiController {
             ui.app().set_download_name("".into());
             ui.app().set_download_site("".into());
             ui.app().set_download_progress(0);
+            ui.app().set_dl_cancelling(false);
+            self.clear_download_probe(ui);
         }
     }
 
@@ -921,10 +1130,23 @@ impl UiController {
                 {
                     return false;
                 }
-                if self.format_filter != "all"
-                    && !a.format.eq_ignore_ascii_case(&self.format_filter)
-                {
-                    return false;
+                match self.format_filter.as_str() {
+                    "all" | "" => {}
+                    "mp4" | "video" => {
+                        if !a.is_video() {
+                            return false;
+                        }
+                    }
+                    "mp3" | "audio" => {
+                        if !a.is_audio() {
+                            return false;
+                        }
+                    }
+                    other => {
+                        if !a.format.eq_ignore_ascii_case(other) {
+                            return false;
+                        }
+                    }
                 }
                 if !q.is_empty() {
                     // Task 7a: Search strictly by asset name / description
@@ -936,7 +1158,7 @@ impl UiController {
                 true
             })
             .map(|a| {
-                let visible = active_tab == 0 && !a.format.eq_ignore_ascii_case("mp3");
+                let visible = active_tab == 0 && a.is_video();
                 self.asset_item(a, lang, visible)
             })
             .collect();
@@ -1058,18 +1280,21 @@ impl UiController {
                 .into(),
         );
         set_download_site(ui);
+        self.sync_download_probe_ui(ui);
 
         let recent: Vec<AssetItemData> = if active_tab == DOWNLOAD_TAB {
             self.snapshot
                 .assets
                 .iter()
                 .filter(|a| {
-                    MediaPlatform::download_platforms()
-                        .iter()
-                        .any(|p| a.platform.eq_ignore_ascii_case(p.as_str()))
+                    a.platform
+                        .eq_ignore_ascii_case(MediaPlatform::DirectStream.as_str())
+                        || MediaPlatform::download_platforms()
+                            .iter()
+                            .any(|p| a.platform.eq_ignore_ascii_case(p.as_str()))
                 })
                 .take(8)
-                .map(|a| self.asset_item(a, lang, !a.format.eq_ignore_ascii_case("mp3")))
+                .map(|a| self.asset_item(a, lang, a.is_video()))
                 .collect()
         } else {
             Vec::new()
@@ -1160,10 +1385,28 @@ fn set_download_site(ui: &DoClipWindow) {
 /// A message from the Java side, translated. A failed download is shown where it was started.
 pub(crate) fn handle_status_message(ui: &DoClipWindow, raw: &str, is_error: bool) {
     let lang = current_lang(ui);
+    if crate::media::is_download_cancelled_error(raw) {
+        ui.app().set_download_stage(0);
+        ui.app().set_download_progress(0);
+        ui.app().set_dl_cancelling(false);
+        clear_download_error(ui);
+        ui.app().set_status_is_error(false);
+        ui.app()
+            .set_status_message(tr(lang, "ui.dl.cancelled").into());
+        return;
+    }
     let (key, message) = display::java_message(raw, lang);
     if key == "mobile.download_failed" {
-        let detail = raw.split_once('|').map_or("", |(_, detail)| detail);
-        show_download_error(ui, &message, detail, true);
+        ui.app().set_download_stage(0);
+        ui.app().set_download_progress(0);
+        ui.app().set_dl_cancelling(false);
+        let raw_detail = raw.split_once('|').map_or("", |(_, detail)| detail);
+        let detail = if raw_detail.starts_with('@') {
+            display::java_message(raw_detail, lang).1
+        } else {
+            raw_detail.to_string()
+        };
+        show_download_error(ui, &message, &detail, true);
         return;
     }
     ui.app().set_status_is_error(is_error);
@@ -1372,6 +1615,7 @@ pub struct WiredWindow {
     state: Rc<RefCell<UiController>>,
     _idle_logout: slint::Timer,
     _reports: slint::Timer,
+    _probe_debounce: Rc<slint::Timer>,
 }
 
 impl WiredWindow {
@@ -1487,6 +1731,16 @@ pub fn wire(
         download_category_id: None,
         download_vault_pick: 0,
         download_category_pick: 0,
+        download_cancel: Arc::new(AtomicBool::new(false)),
+        download_format: DownloadFormat::Mp4,
+        download_max_height: None,
+        download_subtitle_lang: None,
+        download_subtitle_auto: false,
+        download_subtitle_format: SubtitleFormat::Srt,
+        download_subtitles_only: false,
+        probed_url: String::new(),
+        probed_qualities: Vec::new(),
+        probed_subtitles: Vec::new(),
         format_filter: "all".into(),
         history_filter: "all".into(),
         search: String::new(),
@@ -1500,6 +1754,10 @@ pub fn wire(
     // Register global JNI event hooks via Slint callbacks or shared Rc
     #[cfg(target_os = "android")]
     crate::android::register_controller(Rc::clone(&state));
+    #[cfg(not(target_os = "android"))]
+    PREVIEW_CONTROLLER.with(|cell| {
+        *cell.borrow_mut() = Some(Rc::clone(&state));
+    });
 
     // Auto-upgrade check against public GitHub Releases (`latest`) at session start + every 1 hour
     if prefs.auto_upgrade {
@@ -2418,12 +2676,160 @@ pub fn wire(
     }
 
     // The download form: the site follows the link, and an old error leaves once it is edited.
+    let probe_debounce = Rc::new(slint::Timer::default());
     {
+        let st = Rc::clone(&state);
+        let timer = Rc::clone(&probe_debounce);
         let weak = user.clone();
         window.app().on_download_inputs_changed(move || {
             if let Some(ui) = weak.upgrade() {
                 clear_download_error(&ui);
                 set_download_site(&ui);
+                let url = ui.app().get_download_url().trim().to_string();
+                let url_changed = st.borrow().probed_url != url;
+                if url_changed {
+                    st.borrow_mut().clear_download_probe(&ui);
+                    timer.stop();
+                    if MediaPlatform::detect_from_url(&url).is_some()
+                        && ui.app().get_download_stage() == 0
+                    {
+                        let st_t = Rc::clone(&st);
+                        let weak_t = weak.clone();
+                        timer.start(
+                            slint::TimerMode::SingleShot,
+                            Duration::from_millis(650),
+                            move || {
+                                if let Some(ui) = weak_t.upgrade() {
+                                    st_t.borrow_mut().trigger_download_probe(&ui);
+                                }
+                            },
+                        );
+                    }
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_probe_download_url(move || {
+            if let Some(ui) = weak.upgrade() {
+                st.borrow_mut().trigger_download_probe(&ui);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_select_format(move |fmt| {
+            let Some(ui) = weak.upgrade() else { return };
+            let parsed = DownloadFormat::parse(&fmt).unwrap_or(DownloadFormat::Mp4);
+            st.borrow_mut().download_format = parsed;
+            ui.app().set_dl_format(parsed.extension().into());
+            ui.app().set_dl_format_is_audio(parsed.is_audio());
+            ui.app().set_download_is_mp3(parsed.is_audio());
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_select_quality(move |label| {
+            let Some(ui) = weak.upgrade() else { return };
+            let lang = current_lang(&ui);
+            let label_str = label.as_str();
+            let chosen = if label_str.is_empty() || label_str == tr(lang, "ui.dl.quality_auto") {
+                None
+            } else {
+                st.borrow()
+                    .probed_qualities
+                    .iter()
+                    .find(|opt| {
+                        UiController::format_quality_chip(opt, lang) == label_str
+                            || opt.label == label_str
+                    })
+                    .map(|opt| opt.height)
+            };
+            st.borrow_mut().download_max_height = chosen;
+            ui.app().set_dl_quality(label);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_select_subtitle(move |label| {
+            let Some(ui) = weak.upgrade() else { return };
+            let lang = current_lang(&ui);
+            let label_str = label.as_str();
+            if label_str.is_empty() || label_str == tr(lang, "ui.dl.subtitles_none") {
+                let mut ctrl = st.borrow_mut();
+                ctrl.download_subtitle_lang = None;
+                ctrl.download_subtitle_auto = false;
+                ctrl.download_subtitles_only = false;
+                ui.app().set_dl_subtitles_only(false);
+            } else {
+                let found = st
+                    .borrow()
+                    .probed_subtitles
+                    .iter()
+                    .find(|t| {
+                        UiController::format_subtitle_chip(t) == label_str
+                            || t.lang == label_str
+                            || t.label == label_str
+                    })
+                    .cloned();
+                let mut ctrl = st.borrow_mut();
+                if let Some(track) = found {
+                    ctrl.download_subtitle_lang = Some(track.lang);
+                    ctrl.download_subtitle_auto = track.auto_generated;
+                } else {
+                    ctrl.download_subtitle_lang = None;
+                    ctrl.download_subtitle_auto = false;
+                    ctrl.download_subtitles_only = false;
+                    ui.app().set_dl_subtitles_only(false);
+                }
+            }
+            ui.app().set_dl_subtitle(label);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_select_subtitle_format(move |fmt| {
+            let Some(ui) = weak.upgrade() else { return };
+            let parsed = SubtitleFormat::parse(&fmt).unwrap_or(SubtitleFormat::Srt);
+            st.borrow_mut().download_subtitle_format = parsed;
+            ui.app().set_dl_subtitle_format(parsed.extension().into());
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_toggle_subtitles_only(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut ctrl = st.borrow_mut();
+            if ctrl.download_subtitle_lang.is_none() {
+                ctrl.download_subtitles_only = false;
+                ui.app().set_dl_subtitles_only(false);
+                return;
+            }
+            ctrl.download_subtitles_only = !ctrl.download_subtitles_only;
+            ui.app().set_dl_subtitles_only(ctrl.download_subtitles_only);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let br = Rc::clone(bridge);
+        let weak = user.clone();
+        window.app().on_cancel_download(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.app().get_download_stage() == 0 || ui.app().get_dl_cancelling() {
+                return;
+            }
+            st.borrow().download_cancel.store(true, Ordering::Relaxed);
+            ui.app().set_dl_cancelling(true);
+            if let Err(err) = br.cancel_active_download() {
+                ui.app().set_dl_cancelling(false);
+                show_error(&ui, err);
             }
         });
     }
@@ -2474,7 +2880,34 @@ pub fn wire(
                 show_download_error(&ui, tr(lang, "mobile.name_rule"), "", false);
                 return;
             };
-            if screens::name_taken(&st.borrow().snapshot.assets, &custom_name) {
+            let (
+                subtitles_only,
+                subtitle_lang,
+                subtitle_format,
+                subtitle_auto,
+                max_height,
+                cookies_file,
+            ) = {
+                let ctrl = st.borrow();
+                let cookies = ctrl
+                    .backend
+                    .load_prefs()
+                    .map(|p| p.yt_dlp_cookies_file)
+                    .unwrap_or_default();
+                (
+                    ctrl.download_subtitles_only,
+                    ctrl.download_subtitle_lang.clone(),
+                    ctrl.download_subtitle_format,
+                    ctrl.download_subtitle_auto,
+                    ctrl.download_max_height,
+                    cookies,
+                )
+            };
+            if subtitles_only && subtitle_lang.is_none() {
+                show_download_error(&ui, tr(lang, "err.media.no_subtitles"), "", false);
+                return;
+            }
+            if !subtitles_only && screens::name_taken(&st.borrow().snapshot.assets, &custom_name) {
                 // The download would overwrite that file, or fail to be saved in the library.
                 show_download_error(&ui, tr(lang, "mobile.name_taken"), "", false);
                 return;
@@ -2483,13 +2916,27 @@ pub fn wire(
                 show_download_error(&ui, tr(lang, "mobile.need_playlist"), "", false);
                 return;
             };
-            let format = if ui.app().get_download_is_mp3() {
-                DownloadFormat::Mp3
+            let format = {
+                let raw = ui.app().get_dl_format();
+                let parsed = DownloadFormat::parse(raw.as_str()).unwrap_or(DownloadFormat::Mp4);
+                if parsed == DownloadFormat::Mp4 && ui.app().get_download_is_mp3() {
+                    DownloadFormat::Mp3
+                } else {
+                    parsed
+                }
+            };
+            let effective_max_height = if format.is_video() {
+                max_height.unwrap_or(0)
             } else {
-                DownloadFormat::Mp4
+                0
             };
             let category_id = st.borrow().download_category();
-            st.borrow_mut().download_category_id = category_id;
+            {
+                let mut ctrl = st.borrow_mut();
+                ctrl.download_category_id = category_id;
+                ctrl.download_format = format;
+                ctrl.download_cancel.store(false, Ordering::Relaxed);
+            }
             let payload = serde_json::json!({
                 "platform": platform.as_str(),
                 "url": url,
@@ -2497,9 +2944,16 @@ pub fn wire(
                 "format": format.extension(),
                 "vault_id": vault_id,
                 "category_id": category_id,
+                "max_height": effective_max_height,
+                "subtitle_lang": subtitle_lang.unwrap_or_default(),
+                "subtitle_format": subtitle_format.extension(),
+                "subtitle_auto": subtitle_auto,
+                "subtitles_only": subtitles_only,
+                "cookies_file": cookies_file,
             })
             .to_string();
 
+            ui.app().set_dl_cancelling(false);
             ui.app().set_download_stage(1);
             ui.app().set_download_progress(15);
             ui.app().set_status_message("".into());
@@ -2508,6 +2962,7 @@ pub fn wire(
             let target_dir_str = target_dir.to_string_lossy().to_string();
             if let Err(err) = br.local_download(&payload, &target_dir_str) {
                 ui.app().set_download_stage(0);
+                ui.app().set_dl_cancelling(false);
                 show_download_error(&ui, tr(lang, "mobile.download_failed"), &err, true);
             }
         });
@@ -3015,6 +3470,7 @@ pub fn wire(
         state,
         _idle_logout: idle_logout,
         _reports: reports,
+        _probe_debounce: probe_debounce,
     }
 }
 
@@ -3105,11 +3561,11 @@ pub(crate) fn handle_video_picked(
                 };
                 (vid, dir, ctrl.active_target_category())
             };
-            let ext = if name.to_ascii_lowercase().ends_with(".mp3") {
-                "mp3"
-            } else {
-                "mp4"
-            };
+            let ext = Path::new(&name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .and_then(DownloadFormat::parse)
+                .map_or("mp4", DownloadFormat::extension);
             let media_dir = vault_media_subdir(Path::new(&folder_path), ext);
             let _ = std::fs::create_dir_all(&media_dir);
             let dest = unique_output_path(&media_dir, &sanitize_filename(&name, "video"), ext);
@@ -3156,7 +3612,7 @@ pub(crate) fn handle_video_picked(
     }
 }
 
-/// Called by Android JNI when a trim, a split or a download completes.
+/// Called by Android JNI when a trim, a split, a probe or a download completes.
 pub(crate) fn handle_media_job_finished(
     ctrl_rc: &Rc<RefCell<UiController>>,
     ui: &DoClipWindow,
@@ -3167,6 +3623,53 @@ pub(crate) fn handle_media_job_finished(
         return;
     };
     match kind {
+        "probe" => {
+            let probed_url = val["url"].as_str().unwrap_or("").trim();
+            let current_url = ui.app().get_download_url().trim().to_string();
+            ui.app().set_dl_probing(false);
+            if !probed_url.is_empty() && probed_url != current_url {
+                return;
+            }
+            let qualities: Vec<VideoQualityOption> =
+                serde_json::from_value(val["available_qualities"].clone()).unwrap_or_default();
+            let subtitles: Vec<SubtitleTrack> =
+                serde_json::from_value(val["subtitles"].clone()).unwrap_or_default();
+            {
+                let mut ctrl = ctrl_rc.borrow_mut();
+                ctrl.probed_url = if probed_url.is_empty() {
+                    current_url
+                } else {
+                    probed_url.to_string()
+                };
+                ctrl.probed_qualities = qualities;
+                ctrl.probed_subtitles = subtitles;
+                ctrl.download_max_height = None;
+                ctrl.download_subtitle_lang = None;
+                ctrl.download_subtitle_auto = false;
+                ctrl.download_subtitles_only = false;
+                ctrl.sync_download_probe_ui(ui);
+            }
+            return;
+        }
+        "probe_failed" => {
+            ui.app().set_dl_probing(false);
+            return;
+        }
+        "download_cancelled" => {
+            let lang = current_lang(ui);
+            ctrl_rc
+                .borrow()
+                .download_cancel
+                .store(false, Ordering::Relaxed);
+            ui.app().set_download_stage(0);
+            ui.app().set_download_progress(0);
+            ui.app().set_dl_cancelling(false);
+            clear_download_error(ui);
+            ui.app().set_status_is_error(false);
+            ui.app()
+                .set_status_message(tr(lang, "ui.dl.cancelled").into());
+            return;
+        }
         "edit" | "edit_failed" => ui.app().set_edit_busy(false),
         "split60" | "split60_failed" => ui.app().set_split_busy(false),
         _ => {}
@@ -3259,6 +3762,29 @@ pub(crate) fn handle_media_job_finished(
             }
         }
         "download" => {
+            ctrl_rc
+                .borrow()
+                .download_cancel
+                .store(false, Ordering::Relaxed);
+            ui.app().set_download_stage(0);
+            ui.app().set_download_progress(0);
+            ui.app().set_dl_cancelling(false);
+            if val["subtitles_only"].as_bool().unwrap_or(false) {
+                let lang = current_lang(ui);
+                let name = val["file_name"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| val["title"].as_str())
+                    .unwrap_or("subtitles");
+                clear_download_error(ui);
+                ui.app().set_status_is_error(false);
+                ui.app().set_status_message(
+                    tr(lang, "ui.dl.subtitles_saved")
+                        .replace("{name}", name)
+                        .into(),
+                );
+                return;
+            }
             let rec = NewAssetRecord {
                 vault_id,
                 category_id,
@@ -3280,9 +3806,11 @@ pub(crate) fn handle_media_job_finished(
                 size_bytes: val["local_size_bytes"].as_u64().unwrap_or(0),
                 thumbnail_path: String::new(),
             };
-            // The engine writes the MP3 already compressed, unless the site served one as it is.
-            let compressed = rec.format == "mp3"
-                && !crate::media::is_oversized_mp3(rec.size_bytes, rec.duration_secs);
+            // Lossless audio is never re-compressed; MP3 is already compressed unless oversized.
+            let parsed_fmt = DownloadFormat::parse(&rec.format);
+            let compressed = parsed_fmt.is_some_and(DownloadFormat::is_lossless)
+                || (parsed_fmt == Some(DownloadFormat::Mp3)
+                    && !crate::media::is_oversized_mp3(rec.size_bytes, rec.duration_secs));
             let created = ctrl_rc
                 .borrow()
                 .backend
@@ -3309,7 +3837,11 @@ pub(crate) fn handle_media_job_finished(
             ui.app().set_download_url("".into());
             ui.app().set_download_name("".into());
             clear_download_error(ui);
-            ctrl_rc.borrow_mut().reload();
+            {
+                let mut ctrl = ctrl_rc.borrow_mut();
+                ctrl.clear_download_probe(ui);
+                ctrl.reload();
+            }
             ctrl_rc.borrow().sync_window(ui);
             let lang = current_lang(ui);
             let message = tr(lang, "mobile.downloaded")
@@ -3398,6 +3930,7 @@ pub(crate) fn handle_shared_link(ui: &DoClipWindow, url: &str) {
     clear_download_error(ui);
     ui.app().set_download_url(url.into());
     set_download_site(ui);
+    ui.app().invoke_probe_download_url();
     notify(ui, "mobile.shared_link", "");
 }
 

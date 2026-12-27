@@ -3,7 +3,7 @@
 
 use chrono::NaiveDate;
 
-use crate::domain::HistoryEntry;
+use crate::domain::{DownloadFormat, HistoryEntry};
 use crate::i18n::{Lang, tr};
 
 const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
@@ -52,10 +52,12 @@ pub fn category_title(name: &str) -> String {
 /// A file name as the title of a clip.
 #[must_use]
 pub fn clip_title(name: &str) -> &str {
-    [".mp4", ".mp3"]
-        .iter()
-        .find_map(|ext| name.strip_suffix(ext))
-        .unwrap_or(name)
+    if let Some((stem, ext)) = name.rsplit_once('.')
+        && DownloadFormat::parse(ext).is_some()
+    {
+        return stem;
+    }
+    name
 }
 
 /// What a row of the History says.

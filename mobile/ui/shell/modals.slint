@@ -114,6 +114,12 @@ export component Modals inherits Rectangle {
                     color: Tokens.muted;
                     wrap: word-wrap;
                 }
+                if AppState.sheet-clip.subtitles-label != "": Text {
+                    text: AppState.text.clip-subtitles + ": " + AppState.sheet-clip.subtitles-label;
+                    font-size: Tokens.text-caption;
+                    color: Tokens.acc;
+                    wrap: word-wrap;
+                }
             }
         }
         Rectangle {

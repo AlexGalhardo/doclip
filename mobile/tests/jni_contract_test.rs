@@ -285,3 +285,37 @@ fn paused_video_primes_a_frame_when_reattached_to_a_new_surface() {
     assert!(SESSION.contains("player.setVolume(0f, 0f);"));
     assert!(SESSION.contains("cancelPriming(true);"));
 }
+
+#[test]
+fn download_engine_supports_cancellation_probing_11_formats_and_subtitles() {
+    assert!(ACTIVITY.contains("public void cancelActiveDownload()"));
+    assert!(ACTIVITY.contains("public void probeUrl(String url, String cookiesFile)"));
+    assert!(BRIDGE.contains("self.call(\"cancelActiveDownload\", &[])"));
+    assert!(BRIDGE.contains("self.call(\"probeUrl\", &[url, cookies_file])"));
+
+    assert!(ENGINE.contains("AtomicBoolean CANCELLED"));
+    assert!(ENGINE.contains("AtomicReference<Process> ACTIVE_PROCESS"));
+    assert!(ENGINE.contains("static void cancelActiveDownload()"));
+    assert!(ENGINE.contains("\"download_cancelled\""));
+    assert!(ENGINE.contains("static String probeUrl("));
+    assert!(ENGINE.contains("\"available_qualities\""));
+    assert!(ENGINE.contains("\"subtitles\""));
+    assert!(!ENGINE.contains("height<=1080"));
+    for fmt in [
+        "mp4", "mkv", "webm", "mov", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus",
+    ] {
+        assert!(
+            ENGINE.contains(&format!("\"{fmt}\"")),
+            "missing format {fmt}"
+        );
+    }
+    assert!(ENGINE.contains("--write-subs"));
+    assert!(ENGINE.contains("--convert-subs"));
+    assert!(ENGINE.contains("--skip-download"));
+}
+
+#[test]
+fn media_muxer_guards_against_unsupported_containers() {
+    assert!(ACTIVITY.contains("isMuxerSupportedInput(inputPath)"));
+    assert!(SCREENS.contains("is_muxer_supported_path("));
+}

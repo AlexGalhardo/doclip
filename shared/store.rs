@@ -869,16 +869,14 @@ pub async fn assert_unique_asset_name(
 ) -> laravel::Result<String> {
     let clean = validate_asset_name(raw_name).map_err(laravel::Error::msg)?;
     let lower_stem = clean.to_ascii_lowercase();
-    let lower_mp4 = format!("{lower_stem}.mp4");
-    let lower_mp3 = format!("{lower_stem}.mp3");
+    let lower_dot = format!("{lower_stem}.");
     let exclude_id = exclude_asset_id.unwrap_or(-1);
 
     let dup = db::query!(
         "SELECT id, title FROM assets
           WHERE id != {exclude_id}
             AND (LOWER(title) = {lower_stem}
-                 OR LOWER(file_name) = {lower_mp4}
-                 OR LOWER(file_name) = {lower_mp3})
+                 OR LOWER(file_name) = {lower_dot} || LOWER(format))
           LIMIT 1"
     )
     .select()
@@ -1897,6 +1895,9 @@ fn remove_media_file(file_path: &str) -> laravel::Result<()> {
             "Could not delete '{name}': {err}. Close any program using it and try again."
         )));
     }
+    if !file_path.is_empty() {
+        crate::media::remove_clip_subtitles(path);
+    }
     Ok(())
 }
 
@@ -2261,6 +2262,9 @@ fn move_file_between_dirs(src: &Path, dest_dir: &Path, file_name: &str) -> Resul
         std::fs::copy(src, &candidate).map_err(|err| format!("Erro ao copiar arquivo: {err}"))?;
         let _ = retry_while_locked(|| std::fs::remove_file(src));
     }
+    if src != candidate {
+        crate::media::move_clip_subtitles(src, &candidate);
+    }
     Ok(candidate)
 }
 
@@ -2322,6 +2326,7 @@ pub async fn edit_asset_full(
                 retry_while_locked(|| std::fs::rename(src, &dst)).map_err(|err| {
                     laravel::Error::msg(format!("Erro ao renomear arquivo no disco: {err}"))
                 })?;
+                crate::media::move_clip_subtitles(src, &dst);
             }
             file_name = desired_name;
             file_path = dst.to_string_lossy().to_string();

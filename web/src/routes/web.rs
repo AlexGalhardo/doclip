@@ -12,6 +12,7 @@ pub fn routes(route: &mut Router) {
     route.get("/fonts/{name}", pages::font);
     route.middleware(RequireSession).group(|files| {
         files.get("/media/{id}", pages::stream_media);
+        files.get("/media/{id}/subtitles/{file}", pages::stream_subtitle);
         files.get("/thumb/{id}", pages::stream_thumb);
         files.get("/filmstrip/{id}/{index}", pages::stream_filmstrip_frame);
         files.get("/vault-cover/{id}", pages::stream_vault_cover);

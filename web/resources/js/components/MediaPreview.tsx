@@ -1,14 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { usePage } from "@inertiajs/react";
-import { Film, Gauge, Music, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
+import {
+    Captions,
+    Download,
+    Film,
+    Gauge,
+    Music,
+    Pause,
+    Play,
+    RotateCcw,
+    SkipBack,
+    SkipForward,
+} from "lucide-react";
 import {
     MAX_DURATION_SECS,
     MediaAsset,
     PLAYBACK_SPEEDS,
     SharedProps,
+    SubtitleFile,
     formatDuration,
 } from "../types";
+import { apiJson } from "../api";
 import { normalizeLang, t } from "../i18n";
+import { isAudioFormat } from "../library";
 import { PlayerTrack, pathOf, trackFromAsset } from "../playerQueue";
 import { setSpeed, useElementState, usePreviewMedia } from "../playerSession";
 import { applyVolume, usePlayerVolume } from "../playerVolume";
@@ -97,9 +111,16 @@ export function MediaPreview({
     const isFullscreen = useIsFullscreen(stageRef);
 
     const src = localUrl || (asset ? `/media/${asset.id}` : null);
-    const isAudio = asset ? asset.format.toLowerCase() === "mp3" : false;
+    const isAudio = asset ? isAudioFormat(asset.format) : false;
+    const formatLabel = (asset?.format || "mp3").toUpperCase();
     const title = localName || asset?.title || "DoClip Player";
     const originUrl = pathOf(url);
+    const [fetchedSubtitles, setFetchedSubtitles] = useState<SubtitleFile[]>([]);
+    const [playbackError, setPlaybackError] = useState(false);
+    const subtitles = useMemo(
+        () => (isAudio ? [] : (asset?.subtitles ?? fetchedSubtitles)),
+        [isAudio, asset?.subtitles, fetchedSubtitles]
+    );
 
     let track: PlayerTrack | null = null;
     if (localUrl) {
@@ -131,6 +152,59 @@ export function MediaPreview({
     useEffect(() => {
         if (element) applyVolume(element, volume);
     }, [element, volume]);
+
+    useEffect(() => {
+        if (!asset || isAudio || asset.subtitles !== undefined) {
+            setFetchedSubtitles([]);
+            return;
+        }
+        let cancelled = false;
+        void apiJson<{ subtitles?: SubtitleFile[] }>(`/api/v1/assets/${asset.id}/subtitles`)
+            .then((reply) => {
+                if (!cancelled) setFetchedSubtitles(reply.subtitles ?? []);
+            })
+            .catch(() => {
+                if (!cancelled) setFetchedSubtitles([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [asset?.id, asset?.subtitles, isAudio]);
+
+    useEffect(() => {
+        if (!element || !asset || isAudio) return;
+        const removeOwnedTracks = () => {
+            element.querySelectorAll("track[data-doclip-sub='1']").forEach((node) => node.remove());
+        };
+        removeOwnedTracks();
+        for (const sub of subtitles) {
+            if (sub.format !== "vtt") continue;
+            const trackEl = document.createElement("track");
+            trackEl.kind = "subtitles";
+            trackEl.src = `/media/${asset.id}/subtitles/${encodeURIComponent(sub.file_name)}`;
+            trackEl.srclang = sub.lang;
+            trackEl.label = sub.lang;
+            trackEl.dataset.doclipSub = "1";
+            element.appendChild(trackEl);
+        }
+        return removeOwnedTracks;
+    }, [element, asset?.id, isAudio, subtitles]);
+
+    useEffect(() => {
+        setPlaybackError(false);
+        if (!element || isAudio) return;
+        if (element.error) setPlaybackError(true);
+        const onError = () => setPlaybackError(true);
+        const onReady = () => setPlaybackError(false);
+        element.addEventListener("error", onError);
+        element.addEventListener("loadedmetadata", onReady);
+        element.addEventListener("canplay", onReady);
+        return () => {
+            element.removeEventListener("error", onError);
+            element.removeEventListener("loadedmetadata", onReady);
+            element.removeEventListener("canplay", onReady);
+        };
+    }, [element, src, isAudio]);
 
     // Handled once: a new element must not replay an old request and take over the session.
     const handledSeek = useRef(0);
@@ -402,7 +476,7 @@ export function MediaPreview({
                         <div className="max-w-full text-center">
                             <div className="truncate text-sm font-bold text-[#fff]">{title}</div>
                             <div className="mt-0.5 text-xs text-neutral-300">
-                                {t(lang, playing ? "player.playing" : "player.paused")} · MP3
+                                {t(lang, playing ? "player.playing" : "player.paused")} · {formatLabel}
                             </div>
                         </div>
                         <MediaSlot element={element} className="hidden" />
@@ -478,8 +552,33 @@ export function MediaPreview({
                             </div>
                         </div>
 
+                        {/* Non-breaking fallback when browser cannot decode container inline (e.g., MKV/MOV) */}
+                        {playbackError && asset && (
+                            <div
+                                role="status"
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/85 px-6 text-center text-[#fff]"
+                            >
+                                <Film aria-hidden="true" className="size-9 opacity-75" />
+                                <p className="max-w-md text-support text-neutral-200">
+                                    {t(lang, "player.browser_preview_unsupported").replace(
+                                        "{format}",
+                                        asset.format.toLowerCase()
+                                    )}
+                                </p>
+                                <a
+                                    href={`/media/${asset.id}`}
+                                    download={asset.file_name}
+                                    className="inline-flex items-center gap-2 rounded-control border border-white/40 bg-white/10 px-4 py-2 text-support font-semibold text-[#fff] transition hover:bg-white/20"
+                                >
+                                    <Download aria-hidden="true" className="size-4" />
+                                    {t(lang, "player.download_clip")}
+                                </a>
+                            </div>
+                        )}
+
                         {/* Center Play Overlay when Paused */}
-                        {!playing && (!interactiveCrop || isFullscreen) && (
+                        {!playing && !playbackError && (!interactiveCrop || isFullscreen) && (
                             <button
                                 type="button"
                                 onClick={togglePlayPause}
@@ -634,6 +733,27 @@ export function MediaPreview({
                             );
                         })}
                     </div>
+                </div>
+            )}
+
+            {/* Companion Subtitle Download Links */}
+            {!isAudio && asset && subtitles.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-neutral-800 bg-[#0a0a0a] px-3 py-2 text-xs text-neutral-200">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-neutral-300">
+                        <Captions aria-hidden="true" className="size-4" />
+                        {t(lang, "clip.subtitles")}
+                    </span>
+                    {subtitles.map((sub) => (
+                        <a
+                            key={sub.file_name}
+                            href={`/media/${asset.id}/subtitles/${encodeURIComponent(sub.file_name)}`}
+                            download={sub.file_name}
+                            className="inline-flex items-center gap-1 rounded-md border border-neutral-700 px-2 py-0.5 font-mono text-xs text-[#fff] transition hover:bg-neutral-800"
+                        >
+                            <Download aria-hidden="true" className="size-3" />
+                            {sub.lang.toUpperCase()}.{sub.format}
+                        </a>
+                    ))}
                 </div>
             )}
 

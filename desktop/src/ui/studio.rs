@@ -71,8 +71,7 @@ pub fn filter_library<'a>(
 ) -> Vec<&'a MediaAsset> {
     let needle = query.trim().to_lowercase();
     let eligible = |asset: &MediaAsset| {
-        asset.format.eq_ignore_ascii_case("mp4")
-            && (longer_than <= 0.0 || asset.duration_secs > longer_than)
+        asset.is_video() && (longer_than <= 0.0 || asset.duration_secs > longer_than)
     };
     let mut list: Vec<&MediaAsset> = assets
         .iter()

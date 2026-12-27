@@ -3,14 +3,15 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
 
 use crate::domain::{
     AppPrefs, Category, CropRect, DownloadFormat, HistoryEntry, MediaAsset, MediaPlatform,
-    TrimRange, UserAccount, VaultFolder, VaultSnapshot, detect_upload_format, validate_duration,
-    vault_media_subdir,
+    SubtitleFile, SubtitleFormat, TrimRange, UserAccount, VaultFolder, VaultSnapshot,
+    detect_upload_format, validate_asset_name, validate_duration, vault_media_subdir,
 };
 use crate::media::{
     self, DownloadRequest, EditRequest, MediaProbe, MediaTools, ProcessedMedia, RemoteProbe,
@@ -25,6 +26,30 @@ use std::os::windows::process::CommandExt as _;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Optional quality, subtitle, and cancellation settings for a remote download.
+#[derive(Debug, Clone, Default)]
+pub struct DownloadOptions {
+    pub max_height: Option<u32>,
+    pub subtitle_lang: Option<String>,
+    pub subtitle_format: Option<SubtitleFormat>,
+    pub subtitle_auto: bool,
+    pub subtitles_only: bool,
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+/// Result of a completed download: either a saved library asset (with optional companion
+/// subtitles) or standalone subtitle files when `subtitles_only` was requested.
+#[derive(Debug, Clone)]
+pub enum DownloadOutcome {
+    Asset {
+        asset: Box<MediaAsset>,
+        subtitles: Vec<SubtitleFile>,
+    },
+    SubtitlesOnly {
+        subtitles: Vec<SubtitleFile>,
+    },
+}
 
 /// Thread-safe handle to the in-process Laravel Rust + SQLite backend and media pipeline.
 #[derive(Clone)]
@@ -221,6 +246,106 @@ impl DesktopBackend {
         )
     }
 
+    /// Stage 2 of two-stage download: downloads media or companion subtitles with optional
+    /// cancellation, quality cap, and live 0..100% progress callbacks.
+    #[allow(clippy::too_many_arguments)]
+    pub fn download_media_cancellable<F>(
+        &self,
+        platform: MediaPlatform,
+        url: &str,
+        custom_name: &str,
+        format: DownloadFormat,
+        vault_id: i64,
+        category_id: Option<i64>,
+        prefetched: Option<RemoteProbe>,
+        options: DownloadOptions,
+        on_progress: F,
+    ) -> Result<DownloadOutcome, String>
+    where
+        F: FnMut(f32),
+    {
+        if options
+            .cancel
+            .as_deref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            return Err(media::DOWNLOAD_CANCELLED_ERR.to_string());
+        }
+        let clean_name = if options.subtitles_only {
+            validate_asset_name(custom_name)?
+        } else {
+            self.rt
+                .block_on(
+                    self.app
+                        .scope(async || store::assert_unique_asset_name(custom_name, None).await),
+                )
+                .map_err(|err| err.to_string())?
+        };
+        let snap = self.load_snapshot()?;
+        let vault = snap
+            .vaults
+            .into_iter()
+            .find(|v| v.id == vault_id)
+            .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
+        let tools = self.discover_tools();
+        let req = DownloadRequest {
+            platform,
+            url: url.to_string(),
+            custom_name: clean_name,
+            format,
+            output_dir: PathBuf::from(&vault.folder_path),
+            thumb_dir: self.thumb_dir.clone(),
+            max_height: options.max_height,
+            subtitle_lang: options.subtitle_lang,
+            subtitle_format: options.subtitle_format,
+            subtitle_auto: options.subtitle_auto,
+            subtitles_only: options.subtitles_only,
+        };
+        let raw = media::download_from_platform_cancellable(
+            &tools,
+            &req,
+            prefetched,
+            options.cancel.as_deref(),
+            on_progress,
+        );
+        if let Err(ref err) = raw
+            && media::is_download_cancelled_error(err)
+        {
+            return Err(media::DOWNLOAD_CANCELLED_ERR.to_string());
+        }
+        let processed = telemetry::watch_media(
+            "download",
+            &tools,
+            &[&req.custom_name],
+            &[
+                ("platform", platform.as_str()),
+                ("format", format.extension()),
+            ],
+            raw,
+        )?;
+        if req.subtitles_only {
+            return Ok(DownloadOutcome::SubtitlesOnly {
+                subtitles: processed.subtitles,
+            });
+        }
+        let id = self.save_output(
+            &processed,
+            vault_id,
+            category_id,
+            platform.as_str(),
+            url.to_string(),
+        )?;
+        let asset = self
+            .rt
+            .block_on(self.app.scope(async || store::find_asset(id).await))
+            .map_err(|err| err.to_string())?
+            .ok_or_else(|| "Falha ao recarregar asset salvo.".to_string())?;
+        Ok(DownloadOutcome::Asset {
+            asset: Box::new(asset),
+            subtitles: processed.subtitles,
+        })
+    }
+
     /// Stage 2 of two-stage download: downloads media with live 0..100% progress callbacks.
     #[allow(clippy::too_many_arguments)]
     pub fn download_media_with_progress<F>(
@@ -237,49 +362,20 @@ impl DesktopBackend {
     where
         F: FnMut(f32),
     {
-        let clean_name = self
-            .rt
-            .block_on(
-                self.app
-                    .scope(async || store::assert_unique_asset_name(custom_name, None).await),
-            )
-            .map_err(|err| err.to_string())?;
-        let snap = self.load_snapshot()?;
-        let vault = snap
-            .vaults
-            .into_iter()
-            .find(|v| v.id == vault_id)
-            .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
-        let tools = self.discover_tools();
-        let req = DownloadRequest {
+        match self.download_media_cancellable(
             platform,
-            url: url.to_string(),
-            custom_name: clean_name,
+            url,
+            custom_name,
             format,
-            output_dir: PathBuf::from(&vault.folder_path),
-            thumb_dir: self.thumb_dir.clone(),
-        };
-        let processed = telemetry::watch_media(
-            "download",
-            &tools,
-            &[&req.custom_name],
-            &[
-                ("platform", platform.as_str()),
-                ("format", format.extension()),
-            ],
-            media::download_from_platform_with_progress(&tools, &req, prefetched, on_progress),
-        )?;
-        let id = self.save_output(
-            &processed,
             vault_id,
             category_id,
-            platform.as_str(),
-            url.to_string(),
-        )?;
-        self.rt
-            .block_on(self.app.scope(async || store::find_asset(id).await))
-            .map_err(|err| err.to_string())?
-            .ok_or_else(|| "Falha ao recarregar asset salvo.".into())
+            prefetched,
+            DownloadOptions::default(),
+            on_progress,
+        )? {
+            DownloadOutcome::Asset { asset, .. } => Ok(*asset),
+            DownloadOutcome::SubtitlesOnly { .. } => Err("Falha ao recarregar asset salvo.".into()),
+        }
     }
 
     #[must_use]
@@ -710,9 +806,9 @@ impl DesktopBackend {
                     .and_then(|s| s.to_str())
                     .unwrap_or("")
                     .to_ascii_lowercase();
-                if ext != "mp4" && ext != "mp3" {
+                let Some(fmt) = DownloadFormat::parse(&ext) else {
                     continue;
-                }
+                };
                 let path_str = path.to_string_lossy().to_string();
                 if existing_paths.contains(&path_str) {
                     continue;
@@ -734,7 +830,7 @@ impl DesktopBackend {
                     .and_then(|s| s.to_str())
                     .unwrap_or("asset")
                     .to_string();
-                let thumb_path = if ext == "mp4" {
+                let thumb_path = if fmt.is_video() {
                     let candidate = media::new_poster_path(&self.thumb_dir);
                     if media::generate_thumbnail(&tools, &path, &candidate) {
                         candidate.to_string_lossy().to_string()
@@ -751,7 +847,7 @@ impl DesktopBackend {
                     title: stem,
                     file_name,
                     file_path: path_str,
-                    format: ext,
+                    format: fmt.extension().to_string(),
                     platform: MediaPlatform::Local.as_str().to_string(),
                     source_url: String::new(),
                     duration_secs: probe.duration_secs,
@@ -785,8 +881,8 @@ impl DesktopBackend {
             .into_iter()
             .find(|a| a.id == asset_id)
             .ok_or_else(|| "Vídeo não encontrado.".to_string())?;
-        if asset.format.eq_ignore_ascii_case("mp3") {
-            return Err("Este asset já é um arquivo de áudio (.mp3).".into());
+        if asset.is_audio() {
+            return Err("Este asset já é um arquivo de áudio.".into());
         }
         let clean_audio_stem = self
             .rt
@@ -835,49 +931,16 @@ impl DesktopBackend {
         vault_id: i64,
         category_id: Option<i64>,
     ) -> Result<MediaAsset, String> {
-        let clean_name = self
-            .rt
-            .block_on(
-                self.app
-                    .scope(async || store::assert_unique_asset_name(custom_name, None).await),
-            )
-            .map_err(|err| err.to_string())?;
-        let snap = self.load_snapshot()?;
-        let vault = snap
-            .vaults
-            .into_iter()
-            .find(|v| v.id == vault_id)
-            .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
-        let tools = self.discover_tools();
-        let req = DownloadRequest {
+        self.download_media_with_progress(
             platform,
-            url: url.to_string(),
-            custom_name: clean_name,
+            url,
+            custom_name,
             format,
-            output_dir: PathBuf::from(&vault.folder_path),
-            thumb_dir: self.thumb_dir.clone(),
-        };
-        let processed = telemetry::watch_media(
-            "download",
-            &tools,
-            &[&req.custom_name],
-            &[
-                ("platform", platform.as_str()),
-                ("format", format.extension()),
-            ],
-            media::download_from_platform(&tools, &req),
-        )?;
-        let id = self.save_output(
-            &processed,
             vault_id,
             category_id,
-            platform.as_str(),
-            url.to_string(),
-        )?;
-        self.rt
-            .block_on(self.app.scope(async || store::find_asset(id).await))
-            .map_err(|err| err.to_string())?
-            .ok_or_else(|| "Falha ao recarregar asset salvo.".into())
+            None,
+            |_| {},
+        )
     }
 
     pub fn edit_video(
@@ -1109,11 +1172,10 @@ impl DesktopBackend {
                 summary.skipped_already_compressed += 1;
                 continue;
             }
-            let fmt = if asset.format.eq_ignore_ascii_case("mp3") {
-                DownloadFormat::Mp3
-            } else {
-                DownloadFormat::Mp4
-            };
+            let fmt = DownloadFormat::parse(&asset.format).unwrap_or(DownloadFormat::Mp4);
+            if fmt.is_lossless() {
+                continue;
+            }
             match telemetry::watch_media(
                 "compress",
                 &tools,

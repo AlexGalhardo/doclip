@@ -1,15 +1,17 @@
+use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::{BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, SplitSegment, TrimRange,
+    CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, STANDARD_VIDEO_HEIGHTS,
+    SplitSegment, SubtitleFile, SubtitleFormat, SubtitleTrack, TrimRange, VideoQualityOption,
     detect_upload_format, plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name,
     validate_duration,
 };
@@ -41,13 +43,32 @@ impl MediaTools {
     }
 }
 
+/// Sentinel error string returned when the user cancels an active download.
+pub const DOWNLOAD_CANCELLED_ERR: &str = "download_cancelled";
+
+/// Whether an error message represents a user-initiated download cancellation.
+#[must_use]
+pub fn is_download_cancelled_error(message: &str) -> bool {
+    let trimmed = message.trim();
+    if trimmed == DOWNLOAD_CANCELLED_ERR || trimmed.contains(DOWNLOAD_CANCELLED_ERR) {
+        return true;
+    }
+    Lang::all()
+        .iter()
+        .any(|&lang| trimmed.eq_ignore_ascii_case(tr(lang, "ui.dl.cancelled")))
+}
+
 /// Metadata extracted from a local media file via `ffprobe`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct MediaProbe {
     pub duration_secs: f64,
     pub width: u32,
     pub height: u32,
     pub size_bytes: u64,
+    pub video_codec: String,
+    pub audio_codec: String,
+    pub container: String,
+    pub bitrate_kbps: u32,
 }
 
 /// Metadata extracted from a remote URL via `yt-dlp --dump-json` prior to download (Stage 1).
@@ -60,6 +81,10 @@ pub struct RemoteProbe {
     pub thumbnail_url: String,
     pub uploader: String,
     pub local_thumbnail: Option<PathBuf>,
+    #[serde(default)]
+    pub available_qualities: Vec<VideoQualityOption>,
+    #[serde(default)]
+    pub subtitles: Vec<SubtitleTrack>,
 }
 
 /// Result of a completed download, upload, edit, or 60s split operation.
@@ -75,6 +100,7 @@ pub struct ProcessedMedia {
     pub size_bytes: u64,
     pub thumbnail_path: PathBuf,
     pub compressed: bool,
+    pub subtitles: Vec<SubtitleFile>,
 }
 
 /// Result of compressing a single `.mp4` or `.mp3` asset in-place.
@@ -97,7 +123,7 @@ pub struct CompressionBatchSummary {
     pub saved_bytes: u64,
 }
 
-/// Parameters for downloading media from a social platform.
+/// Parameters for downloading media from a social platform or direct HLS/DASH stream.
 #[derive(Debug, Clone)]
 pub struct DownloadRequest {
     pub platform: MediaPlatform,
@@ -106,6 +132,17 @@ pub struct DownloadRequest {
     pub format: DownloadFormat,
     pub output_dir: PathBuf,
     pub thumb_dir: PathBuf,
+    /// Optional maximum video height (e.g. `360`, `480`, `720`, `1080`, `1440`, `2160`).
+    /// `None` downloads the best available quality without downscaling.
+    pub max_height: Option<u32>,
+    /// Optional subtitle language code to save alongside the clip (e.g. `"en"`, `"pt"`).
+    pub subtitle_lang: Option<String>,
+    /// Output format for downloaded subtitles (`srt`, `vtt`, `ass`, `ssa`). Defaults to `srt`.
+    pub subtitle_format: Option<SubtitleFormat>,
+    /// Whether the chosen subtitle track is auto-generated.
+    pub subtitle_auto: bool,
+    /// When true, saves only the chosen subtitle track (`--skip-download`) without media.
+    pub subtitles_only: bool,
 }
 
 /// Parameters for trimming and/or cropping a video.
@@ -384,6 +421,15 @@ fn is_rate_limited_error(stderr: &str) -> bool {
     lower.contains("http error 429") || lower.contains("too many requests")
 }
 
+fn is_drm_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("drm")
+        || lower.contains("widevine")
+        || lower.contains("playready")
+        || lower.contains("fairplay")
+        || lower.contains("encrypted stream")
+}
+
 fn is_duration_or_live_error(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("exceeds the maximum")
@@ -456,6 +502,9 @@ fn retry_on_http_403<T>(
 }
 
 fn format_ytdlp_error(stderr: &str, lang: Lang) -> String {
+    if is_drm_error(stderr) {
+        return tr(lang, "err.media.drm_protected").to_string();
+    }
     if is_browser_cookie_lock_error(stderr) {
         return tr(lang, "err.media.cookie_db_locked").to_string();
     }
@@ -1563,6 +1612,8 @@ struct FfprobeStream {
     #[serde(default)]
     codec_type: String,
     #[serde(default)]
+    codec_name: Option<String>,
+    #[serde(default)]
     width: Option<u32>,
     #[serde(default)]
     height: Option<u32>,
@@ -1571,12 +1622,16 @@ struct FfprobeStream {
 #[derive(Default, Deserialize)]
 struct FfprobeFormat {
     #[serde(default)]
+    format_name: Option<String>,
+    #[serde(default)]
     duration: Option<String>,
     #[serde(default)]
     size: Option<String>,
+    #[serde(default)]
+    bit_rate: Option<String>,
 }
 
-/// Inspects a local media file using `ffprobe` (duration, resolution, size).
+/// Inspects a local media file using `ffprobe` (duration, resolution, size, codecs, container, bitrate).
 ///
 /// # Errors
 /// Returns a Portuguese error if `ffprobe` is missing, fails, or returns invalid JSON.
@@ -1588,10 +1643,8 @@ pub fn probe_local_media(tools: &MediaTools, path: &Path) -> Result<MediaProbe, 
 
     let Some(ffprobe) = tools.ffprobe.as_deref() else {
         return Ok(MediaProbe {
-            duration_secs: 0.0,
-            width: 0,
-            height: 0,
             size_bytes: fs_size,
+            ..MediaProbe::default()
         });
     };
 
@@ -1634,15 +1687,61 @@ pub fn probe_local_media(tools: &MediaTools, path: &Path) -> Result<MediaProbe, 
         .unwrap_or(fs_size);
 
     let video_stream = parsed.streams.iter().find(|s| s.codec_type == "video");
+    let audio_stream = parsed.streams.iter().find(|s| s.codec_type == "audio");
     let width = video_stream.and_then(|s| s.width).unwrap_or(0);
     let height = video_stream.and_then(|s| s.height).unwrap_or(0);
+    let video_codec = video_stream
+        .and_then(|s| s.codec_name.clone())
+        .unwrap_or_default();
+    let audio_codec = audio_stream
+        .and_then(|s| s.codec_name.clone())
+        .unwrap_or_default();
+    let container = parsed
+        .format
+        .format_name
+        .as_deref()
+        .and_then(|s| s.split(',').next())
+        .unwrap_or("")
+        .to_string();
+    let bitrate_kbps = parsed
+        .format
+        .bit_rate
+        .as_deref()
+        .and_then(|s| s.parse::<u64>().ok())
+        .map_or(0, |bps| u32::try_from(bps / 1000).unwrap_or(u32::MAX));
 
     Ok(MediaProbe {
         duration_secs,
         width,
         height,
         size_bytes,
+        video_codec,
+        audio_codec,
+        container,
+        bitrate_kbps,
     })
+}
+
+#[derive(Deserialize)]
+struct YtDlpFormat {
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
+    vcodec: Option<String>,
+    #[serde(default)]
+    acodec: Option<String>,
+    #[serde(default)]
+    filesize: Option<u64>,
+    #[serde(default)]
+    filesize_approx: Option<u64>,
+    #[serde(default)]
+    tbr: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct YtDlpSubEntry {
+    #[serde(default)]
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1663,6 +1762,167 @@ struct YtDlpJson {
     is_live: Option<bool>,
     #[serde(default)]
     live_status: Option<String>,
+    #[serde(default)]
+    formats: Vec<YtDlpFormat>,
+    #[serde(default)]
+    subtitles: BTreeMap<String, Vec<YtDlpSubEntry>>,
+    #[serde(default)]
+    automatic_captions: BTreeMap<String, Vec<YtDlpSubEntry>>,
+}
+
+/// Maps a probed stream height onto the closest DoClip standard quality tier.
+fn map_height_to_standard_tier(height: u32) -> Option<u32> {
+    if height >= 2000 {
+        Some(2160)
+    } else if height >= 1300 {
+        Some(1440)
+    } else if height >= 960 {
+        Some(1080)
+    } else if height >= 640 {
+        Some(720)
+    } else if height >= 420 {
+        Some(480)
+    } else if height >= 300 {
+        Some(360)
+    } else {
+        None
+    }
+}
+
+/// Extracts selectable video qualities present in `yt-dlp --dump-json`, sorted highest first.
+fn extract_available_qualities(
+    formats: &[YtDlpFormat],
+    fallback_height: u32,
+    duration_secs: f64,
+) -> Vec<VideoQualityOption> {
+    let best_audio_bytes = formats
+        .iter()
+        .filter(|f| {
+            f.vcodec.as_deref() == Some("none") && f.acodec.as_deref().is_some_and(|a| a != "none")
+        })
+        .filter_map(|f| {
+            f.filesize.or(f.filesize_approx).or_else(|| {
+                let tbr = f.tbr?;
+                (duration_secs > 0.0 && tbr > 0.0)
+                    .then(|| (tbr * 1000.0 / 8.0 * duration_secs) as u64)
+            })
+        })
+        .max()
+        .unwrap_or(0);
+
+    let mut by_tier: BTreeMap<u32, Option<u64>> = BTreeMap::new();
+    for fmt in formats {
+        let Some(h) = fmt.height.filter(|&h| h > 0) else {
+            continue;
+        };
+        if fmt.vcodec.as_deref() == Some("none") {
+            continue;
+        }
+        let Some(tier) = map_height_to_standard_tier(h) else {
+            continue;
+        };
+        let video_only = fmt.acodec.as_deref() == Some("none");
+        let stream_bytes = fmt.filesize.or(fmt.filesize_approx).or_else(|| {
+            let tbr = fmt.tbr?;
+            (duration_secs > 0.0 && tbr > 0.0).then(|| (tbr * 1000.0 / 8.0 * duration_secs) as u64)
+        });
+        let est = stream_bytes.map(|b| {
+            if video_only {
+                b.saturating_add(best_audio_bytes)
+            } else {
+                b
+            }
+        });
+        let entry = by_tier.entry(tier).or_insert(None);
+        if let Some(bytes) = est {
+            *entry = Some(entry.map_or(bytes, |prev| prev.max(bytes)));
+        }
+    }
+
+    if by_tier.is_empty()
+        && let Some(tier) = map_height_to_standard_tier(fallback_height)
+    {
+        by_tier.insert(tier, None);
+    }
+
+    STANDARD_VIDEO_HEIGHTS
+        .iter()
+        .rev()
+        .filter_map(|&tier| {
+            by_tier
+                .get(&tier)
+                .map(|&estimated_bytes| VideoQualityOption {
+                    height: tier,
+                    label: format!("{tier}p"),
+                    estimated_bytes,
+                })
+        })
+        .collect()
+}
+
+const PRIMARY_AUTO_SUB_LANGS: &[&str] = &[
+    "en", "en-us", "en-gb", "en-orig", "pt", "pt-br", "pt-pt", "es", "es-419", "fr", "de", "it",
+    "ja", "ko", "zh", "zh-hans", "zh-hant", "ru",
+];
+
+fn is_valid_sub_lang_code(lang: &str) -> bool {
+    !lang.is_empty()
+        && lang.len() <= 24
+        && lang != "live_chat"
+        && lang
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Extracts manual subtitles first, followed by primary auto-generated captions.
+fn extract_subtitle_tracks(parsed: &YtDlpJson) -> Vec<SubtitleTrack> {
+    let mut tracks = Vec::new();
+    let mut seen_lower = std::collections::HashSet::new();
+
+    for (lang, entries) in &parsed.subtitles {
+        if !is_valid_sub_lang_code(lang) {
+            continue;
+        }
+        let label = entries
+            .iter()
+            .find_map(|e| e.name.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+            .unwrap_or(lang)
+            .to_string();
+        seen_lower.insert(lang.to_ascii_lowercase());
+        tracks.push(SubtitleTrack {
+            lang: lang.clone(),
+            label,
+            auto_generated: false,
+        });
+    }
+
+    for (lang, entries) in &parsed.automatic_captions {
+        if !is_valid_sub_lang_code(lang) {
+            continue;
+        }
+        let lower = lang.to_ascii_lowercase();
+        if seen_lower.contains(&lower) {
+            continue;
+        }
+        let keep = parsed.automatic_captions.len() <= 20
+            || PRIMARY_AUTO_SUB_LANGS.contains(&lower.as_str())
+            || lower.ends_with("-orig");
+        if !keep {
+            continue;
+        }
+        let base_label = entries
+            .iter()
+            .find_map(|e| e.name.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+            .unwrap_or(lang);
+        seen_lower.insert(lower);
+        tracks.push(SubtitleTrack {
+            lang: lang.clone(),
+            label: format!("{base_label} (auto)"),
+            auto_generated: true,
+        });
+    }
+
+    tracks
 }
 
 /// Refuses streams that are live or scheduled: they have no end, so a download would only stop
@@ -2088,6 +2348,10 @@ fn probe_ytdlp_url(
         validate_duration(duration_secs)?;
     }
 
+    let height = parsed.height.unwrap_or(0);
+    let available_qualities = extract_available_qualities(&parsed.formats, height, duration_secs);
+    let subtitles = extract_subtitle_tracks(&parsed);
+
     let thumbnail_url = parsed.thumbnail.unwrap_or_default();
     let local_thumbnail = if let Some(dir) = thumb_dir
         && !thumbnail_url.is_empty()
@@ -2101,10 +2365,12 @@ fn probe_ytdlp_url(
         title: parsed.title.unwrap_or_else(|| "video".into()),
         duration_secs,
         width: parsed.width.unwrap_or(0),
-        height: parsed.height.unwrap_or(0),
+        height,
         thumbnail_url,
         uploader: parsed.uploader.unwrap_or_default(),
         local_thumbnail,
+        available_qualities,
+        subtitles,
     })
 }
 
@@ -2284,8 +2550,112 @@ pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     dir.join(format!("{base}_{}.{}", std::process::id(), ext))
 }
 
-/// Removes the media file and the poster of an operation whose result was not saved in the library.
+/// Lists companion subtitle files (`<stem>.<lang>.<ext>`) stored next to `media_path`.
+#[must_use]
+pub fn list_clip_subtitles(media_path: &Path) -> Vec<SubtitleFile> {
+    let Some(dir) = media_path.parent() else {
+        return Vec::new();
+    };
+    let Some(stem) = media_path.file_stem().and_then(|s| s.to_str()) else {
+        return Vec::new();
+    };
+    list_clip_subtitles_in_dir(dir, stem)
+}
+
+/// Lists subtitle files `<stem>.<lang>.<ext>` (or `<stem>.<ext>`) inside `dir`.
+#[must_use]
+pub fn list_clip_subtitles_in_dir(dir: &Path, stem: &str) -> Vec<SubtitleFile> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let prefix = format!("{stem}.");
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix(&prefix) else {
+            continue;
+        };
+        let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(format) = SubtitleFormat::parse(ext) else {
+            continue;
+        };
+        let lang = rest
+            .strip_suffix(&format!(".{ext}"))
+            .or_else(|| {
+                let lower_rest = rest.to_ascii_lowercase();
+                let suffix = format!(".{}", ext.to_ascii_lowercase());
+                lower_rest
+                    .ends_with(&suffix)
+                    .then(|| &rest[..rest.len() - suffix.len()])
+            })
+            .unwrap_or("")
+            .trim_matches('.')
+            .to_string();
+        let size_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        found.push(SubtitleFile {
+            file_name: name.to_string(),
+            file_path: path.to_string_lossy().into_owned(),
+            lang,
+            format,
+            size_bytes,
+        });
+    }
+    found.sort_by(|a, b| {
+        a.lang
+            .cmp(&b.lang)
+            .then_with(|| a.file_name.cmp(&b.file_name))
+    });
+    found
+}
+
+/// Moves/renames companion subtitle files alongside a renamed or moved clip.
+pub fn move_clip_subtitles(old_media_path: &Path, new_media_path: &Path) {
+    let Some(new_dir) = new_media_path.parent() else {
+        return;
+    };
+    let Some(new_stem) = new_media_path.file_stem().and_then(|s| s.to_str()) else {
+        return;
+    };
+    let subs = list_clip_subtitles(old_media_path);
+    if subs.is_empty() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(new_dir);
+    for sub in subs {
+        let src = PathBuf::from(&sub.file_path);
+        let dst_name = if sub.lang.is_empty() {
+            format!("{new_stem}.{}", sub.format.extension())
+        } else {
+            format!("{new_stem}.{}.{}", sub.lang, sub.format.extension())
+        };
+        let dst = new_dir.join(dst_name);
+        if src == dst {
+            continue;
+        }
+        if std::fs::rename(&src, &dst).is_err() && std::fs::copy(&src, &dst).is_ok() {
+            let _ = std::fs::remove_file(&src);
+        }
+    }
+}
+
+/// Removes companion subtitle files belonging to a deleted clip.
+pub fn remove_clip_subtitles(media_path: &Path) {
+    for sub in list_clip_subtitles(media_path) {
+        let _ = std::fs::remove_file(&sub.file_path);
+    }
+}
+
+/// Removes the media file, its companion subtitles, and its poster when an operation is discarded.
 pub fn discard_output(output: &ProcessedMedia) {
+    remove_clip_subtitles(&output.file_path);
     let _ = std::fs::remove_file(&output.file_path);
     if !output.thumbnail_path.as_os_str().is_empty() {
         let _ = std::fs::remove_file(&output.thumbnail_path);
@@ -2364,10 +2734,144 @@ pub fn generate_thumbnail(tools: &MediaTools, video_path: &Path, thumb_path: &Pa
         })
 }
 
-/// Downloads a video or audio clip from YouTube, X.com, Reddit, Instagram, or TikTok.
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::Relaxed))
+}
+
+fn kill_process_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        let pid = child.id().to_string();
+        let _ = new_hidden_command(&system_tool("taskkill.exe", "taskkill"))
+            .args(["/F", "/T", "/PID", &pid])
+            .output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Builds `yt-dlp` format arguments for video and audio formats, respecting an optional `max_height`.
+#[must_use]
+pub fn build_ytdlp_format_args(format: DownloadFormat, max_height: Option<u32>) -> Vec<String> {
+    if format.is_audio() {
+        let audio_fmt = format.yt_dlp_audio_format().unwrap_or("mp3");
+        let mut args = vec![
+            "-x".to_string(),
+            "--audio-format".to_string(),
+            audio_fmt.to_string(),
+        ];
+        match format {
+            DownloadFormat::Mp3 => {
+                args.push("--audio-quality".to_string());
+                args.push(MP3_VBR_QUALITY.to_string());
+            }
+            DownloadFormat::Ogg => {
+                args.push("--audio-quality".to_string());
+                args.push("5".to_string());
+            }
+            DownloadFormat::M4a | DownloadFormat::Aac | DownloadFormat::Opus => {
+                args.push("--audio-quality".to_string());
+                args.push("0".to_string());
+            }
+            DownloadFormat::Flac | DownloadFormat::Wav => {}
+            DownloadFormat::Mp4
+            | DownloadFormat::Mkv
+            | DownloadFormat::Webm
+            | DownloadFormat::Mov => {}
+        }
+        return args;
+    }
+
+    let h_filter = max_height
+        .map(|h| format!("[height<={h}]"))
+        .unwrap_or_default();
+    let selector = match format {
+        DownloadFormat::Mp4 | DownloadFormat::Mov => {
+            if h_filter.is_empty() {
+                "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b".to_string()
+            } else {
+                format!("bv*{h_filter}[ext=mp4]+ba[ext=m4a]/bv*{h_filter}+ba/b{h_filter}/bv*+ba/b")
+            }
+        }
+        DownloadFormat::Webm => {
+            if h_filter.is_empty() {
+                "bv*[ext=webm]+ba[ext=webm]/b[ext=webm]/bv*+ba/b".to_string()
+            } else {
+                format!(
+                    "bv*{h_filter}[ext=webm]+ba[ext=webm]/bv*{h_filter}+ba/b{h_filter}/bv*+ba/b"
+                )
+            }
+        }
+        DownloadFormat::Mkv => {
+            if h_filter.is_empty() {
+                "bv*+ba/b".to_string()
+            } else {
+                format!("bv*{h_filter}+ba/b{h_filter}/bv*+ba/b")
+            }
+        }
+        _ => "bv*+ba/b".to_string(),
+    };
+    let mut args = vec![
+        "-f".to_string(),
+        selector,
+        "--merge-output-format".to_string(),
+        format.extension().to_string(),
+    ];
+    if format == DownloadFormat::Mov {
+        args.push("--remux-video".to_string());
+        args.push("mov".to_string());
+    }
+    args
+}
+
+/// Builds `yt-dlp` subtitle arguments when a subtitle language is requested.
+#[must_use]
+pub fn build_ytdlp_subtitle_args(
+    subtitle_lang: Option<&str>,
+    subtitle_format: Option<SubtitleFormat>,
+    subtitle_auto: bool,
+    subtitles_only: bool,
+) -> Vec<String> {
+    let Some(lang) = subtitle_lang
+        .map(str::trim)
+        .filter(|l| is_valid_sub_lang_code(l))
+    else {
+        return Vec::new();
+    };
+    let fmt = subtitle_format.unwrap_or(SubtitleFormat::Srt);
+    let mut args = vec!["--write-subs".to_string()];
+    if subtitle_auto {
+        args.push("--write-auto-subs".to_string());
+    }
+    args.push("--sub-langs".to_string());
+    args.push(lang.to_string());
+    args.push("--convert-subs".to_string());
+    args.push(fmt.extension().to_string());
+    if subtitles_only {
+        args.push("--skip-download".to_string());
+    }
+    args
+}
+
+fn is_already_compressed_video_codec(codec: &str) -> bool {
+    matches!(
+        codec.to_ascii_lowercase().as_str(),
+        "h264" | "avc1" | "hevc" | "h265" | "vp9" | "vp8" | "av1"
+    )
+}
+
+fn sweep_new_stem_files(target_dir: &Path, stem: &str, preexisting: &[PathBuf]) {
+    for leftover in files_with_stem(target_dir, stem) {
+        if !preexisting.contains(&leftover) {
+            let _ = std::fs::remove_file(leftover);
+        }
+    }
+}
+
+/// Downloads a video or audio clip from YouTube, X.com, Reddit, Instagram, TikTok, or HLS/DASH.
 ///
 /// # Errors
-/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 2 hours, or download fails.
+/// Returns a localized error when URL/filename are missing or invalid, exceeds 2 hours, or download fails.
 pub fn download_from_platform(
     tools: &MediaTools,
     req: &DownloadRequest,
@@ -2378,7 +2882,7 @@ pub fn download_from_platform(
 /// Two-stage download with live 0..100% progress callbacks (reusing an optional Stage 1 `RemoteProbe`).
 ///
 /// # Errors
-/// Returns a Portuguese error when URL/filename are missing or invalid, exceeds 2 hours, or download fails.
+/// Returns a localized error when URL/filename are missing or invalid, exceeds 2 hours, or download fails.
 pub fn download_from_platform_with_progress<F>(
     tools: &MediaTools,
     req: &DownloadRequest,
@@ -2388,7 +2892,27 @@ pub fn download_from_platform_with_progress<F>(
 where
     F: FnMut(f32),
 {
-    try_download_from_platform(tools, req, prefetched_probe, on_progress)
+    try_download_from_platform_cancellable(tools, req, prefetched_probe, None, on_progress)
+        .map_err(|failure| failure.message)
+}
+
+/// Two-stage cancellable download with live 0..100% progress callbacks.
+/// When `cancel` becomes `true`, the child process tree is killed, partial files are deleted,
+/// and `Err(DOWNLOAD_CANCELLED_ERR)` is returned.
+///
+/// # Errors
+/// Returns [`DOWNLOAD_CANCELLED_ERR`] if cancelled, or a localized error string on failure.
+pub fn download_from_platform_cancellable<F>(
+    tools: &MediaTools,
+    req: &DownloadRequest,
+    prefetched_probe: Option<RemoteProbe>,
+    cancel: Option<&AtomicBool>,
+    on_progress: F,
+) -> Result<ProcessedMedia, String>
+where
+    F: FnMut(f32),
+{
+    try_download_from_platform_cancellable(tools, req, prefetched_probe, cancel, on_progress)
         .map_err(|failure| failure.message)
 }
 
@@ -2400,13 +2924,43 @@ pub fn try_download_from_platform<F>(
     tools: &MediaTools,
     req: &DownloadRequest,
     prefetched_probe: Option<RemoteProbe>,
+    on_progress: F,
+) -> Result<ProcessedMedia, DownloadFailure>
+where
+    F: FnMut(f32),
+{
+    try_download_from_platform_cancellable(tools, req, prefetched_probe, None, on_progress)
+}
+
+/// Cancellable variant of [`try_download_from_platform`].
+///
+/// # Errors
+/// Returns a [`DownloadFailure`] (`message == DOWNLOAD_CANCELLED_ERR` on user cancel).
+pub fn try_download_from_platform_cancellable<F>(
+    tools: &MediaTools,
+    req: &DownloadRequest,
+    prefetched_probe: Option<RemoteProbe>,
+    cancel: Option<&AtomicBool>,
     mut on_progress: F,
 ) -> Result<ProcessedMedia, DownloadFailure>
 where
     F: FnMut(f32),
 {
+    if is_cancelled(cancel) {
+        return Err(DOWNLOAD_CANCELLED_ERR.to_string().into());
+    }
     let url = req.platform.validate_url(&req.url)?;
     let chosen_stem = validate_asset_name(&req.custom_name)?;
+
+    if req.subtitles_only
+        && !req
+            .subtitle_lang
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(is_valid_sub_lang_code)
+    {
+        return Err(tr(tools.lang, "err.media.no_subtitles").to_string().into());
+    }
 
     let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
         "yt-dlp / youtube-dl não encontrado. Instale via botão 'Instalar yt-dlp' nas Configurações."
@@ -2437,6 +2991,10 @@ where
             (url.clone(), false, None, None)
         };
 
+    if is_cancelled(cancel) {
+        return Err(DOWNLOAD_CANCELLED_ERR.to_string().into());
+    }
+
     let remote = match prefetched_probe {
         Some(probe) => probe,
         None => match resolved_reddit.as_ref() {
@@ -2451,16 +3009,30 @@ where
         },
     };
 
+    if is_cancelled(cancel) {
+        return Err(DOWNLOAD_CANCELLED_ERR.to_string().into());
+    }
+
     let dest_path = target_dir.join(format!("{chosen_stem}.{ext}"));
-    if dest_path.exists() {
+    if !req.subtitles_only && dest_path.exists() {
         return Err(
             format!("File '{chosen_stem}.{ext}' already exists. Choose a unique name.").into(),
         );
     }
     let stem = chosen_stem.clone();
     let template = ytdlp_output_template(&target_dir, &stem);
+    let format_args = build_ytdlp_format_args(req.format, req.max_height);
+    let subtitle_args = build_ytdlp_subtitle_args(
+        req.subtitle_lang.as_deref(),
+        req.subtitle_format,
+        req.subtitle_auto,
+        req.subtitles_only,
+    );
 
     let run_download_once = |with_cookies: bool, on_pct: &mut F| -> Result<Output, String> {
+        if is_cancelled(cancel) {
+            return Err(DOWNLOAD_CANCELLED_ERR.to_string());
+        }
         let mut cmd = new_hidden_command(yt_dlp);
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
@@ -2477,20 +3049,10 @@ where
         if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
             cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
         }
-        match req.format {
-            DownloadFormat::Mp4 => {
-                cmd.args([
-                    "-f",
-                    "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
-                    "--merge-output-format",
-                    "mp4",
-                ]);
-            }
-            DownloadFormat::Mp3 => {
-                cmd.args(["-x", "--audio-format", "mp3", "--audio-quality"])
-                    .arg(MP3_VBR_QUALITY);
-            }
+        if !req.subtitles_only {
+            cmd.args(&format_args);
         }
+        cmd.args(&subtitle_args);
         cmd.arg("-o")
             .arg(&template)
             .args(["--", &download_url])
@@ -2503,6 +3065,59 @@ where
 
         on_pct(0.0);
 
+        if let Some(flag) = cancel {
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
+            let (tx, rx) = mpsc::channel::<f32>();
+
+            let out_handle = std::thread::spawn(move || {
+                if let Some(out) = stdout {
+                    read_ytdlp_progress(BufReader::new(out), |pct| {
+                        let _ = tx.send(pct);
+                    });
+                }
+            });
+            let err_handle = std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                if let Some(mut err) = stderr {
+                    let _ = err.read_to_end(&mut buf);
+                }
+                buf
+            });
+
+            let status = loop {
+                while let Ok(pct) = rx.try_recv() {
+                    on_pct(pct * DOWNLOAD_PROGRESS_SHARE);
+                }
+                if flag.load(Ordering::Relaxed) {
+                    kill_process_tree(&mut child);
+                    let _ = out_handle.join();
+                    let _ = err_handle.join();
+                    return Err(DOWNLOAD_CANCELLED_ERR.to_string());
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => break status,
+                    Ok(None) => std::thread::sleep(Duration::from_millis(80)),
+                    Err(err) => {
+                        kill_process_tree(&mut child);
+                        let _ = out_handle.join();
+                        let _ = err_handle.join();
+                        return Err(format!("Falha ao aguardar término do download: {err}"));
+                    }
+                }
+            };
+            while let Ok(pct) = rx.try_recv() {
+                on_pct(pct * DOWNLOAD_PROGRESS_SHARE);
+            }
+            let _ = out_handle.join();
+            let stderr_bytes = err_handle.join().unwrap_or_default();
+            return Ok(Output {
+                status,
+                stdout: Vec::new(),
+                stderr: stderr_bytes,
+            });
+        }
+
         if let Some(stdout) = child.stdout.take() {
             read_ytdlp_progress(BufReader::new(stdout), |pct| {
                 on_pct(pct * DOWNLOAD_PROGRESS_SHARE);
@@ -2514,14 +3129,14 @@ where
             .map_err(|err| format!("Falha ao aguardar término do download: {err}"))
     };
 
-    // Snapshot so a failed attempt only removes its own leftovers, never another asset's files.
+    // Snapshot so a failed or cancelled attempt only removes its own leftovers.
     let preexisting = files_with_stem(&target_dir, &stem);
     let run_download_with_retries = |on_pct: &mut F| -> Result<Output, String> {
         retry_on_http_403(
             HTTP_403_BACKOFF,
             || -> Result<Output, String> {
-                let output = if force_cookies {
-                    run_download_once(true, on_pct)?
+                let result = if force_cookies {
+                    run_download_once(true, on_pct)
                 } else {
                     run_cookies_last(
                         has_configured_cookies(tools),
@@ -2530,22 +3145,29 @@ where
                             !out.status.success()
                                 && is_auth_required_error(&String::from_utf8_lossy(&out.stderr))
                         },
-                    )?
+                    )
                 };
-                if !output.status.success() {
-                    // A stale `.part` would be resumed against the new (re-signed) media URL.
-                    for leftover in files_with_stem(&target_dir, &stem) {
-                        if !preexisting.contains(&leftover) {
-                            let _ = std::fs::remove_file(leftover);
+                match result {
+                    Ok(output) => {
+                        if !output.status.success() {
+                            sweep_new_stem_files(&target_dir, &stem, &preexisting);
                         }
+                        Ok(output)
+                    }
+                    Err(err) => {
+                        sweep_new_stem_files(&target_dir, &stem, &preexisting);
+                        Err(err)
                     }
                 }
-                Ok(output)
             },
-            failed_with_http_403,
+            |res| !is_cancelled(cancel) && failed_with_http_403(res),
         )
     };
     let mut output = run_download_with_retries(&mut on_progress)?;
+    if is_cancelled(cancel) {
+        sweep_new_stem_files(&target_dir, &stem, &preexisting);
+        return Err(DOWNLOAD_CANCELLED_ERR.to_string().into());
+    }
     if !output.status.success()
         && maybe_auto_update_managed_yt_dlp(yt_dlp, &String::from_utf8_lossy(&output.stderr))
     {
@@ -2568,6 +3190,29 @@ where
         });
     }
 
+    let subtitles = list_clip_subtitles_in_dir(&target_dir, &stem);
+    if req.subtitles_only {
+        if subtitles.is_empty() {
+            return Err(tr(tools.lang, "err.media.no_subtitles").to_string().into());
+        }
+        let first = &subtitles[0];
+        let total_size: u64 = subtitles.iter().map(|s| s.size_bytes).sum();
+        on_progress(100.0);
+        return Ok(ProcessedMedia {
+            title: stem,
+            file_name: first.file_name.clone(),
+            file_path: PathBuf::from(&first.file_path),
+            format: req.format,
+            duration_secs: remote.duration_secs,
+            width: 0,
+            height: 0,
+            size_bytes: total_size,
+            thumbnail_path: PathBuf::new(),
+            compressed: true,
+            subtitles,
+        });
+    }
+
     let final_path = if dest_path.is_file() {
         dest_path
     } else {
@@ -2576,6 +3221,11 @@ where
                 .to_string()
         })?
     };
+
+    if is_cancelled(cancel) {
+        sweep_new_stem_files(&target_dir, &stem, &preexisting);
+        return Err(DOWNLOAD_CANCELLED_ERR.to_string().into());
+    }
 
     let probe = probe_output(tools, &final_path)?;
     let duration_secs = if probe.duration_secs > 0.0 {
@@ -2586,14 +3236,22 @@ where
     if duration_secs > 0.0
         && let Err(err) = validate_downloaded_duration(duration_secs)
     {
-        let _ = std::fs::remove_file(&final_path);
+        sweep_new_stem_files(&target_dir, &stem, &preexisting);
         return Err(err.into());
     }
 
-    // A video is encoded again to save disk space. `yt-dlp` already wrote the MP3 at that quality,
-    // and a second lossy pass would only take longer and lose sound.
-    let needs_pass =
-        req.format == DownloadFormat::Mp4 || is_oversized_mp3(probe.size_bytes, duration_secs);
+    // Never auto-compress lossless audio (FLAC/WAV), and never downscale or re-encode video
+    // streams that already arrived compressed in the chosen container (H.264/HEVC/VP9/AV1).
+    let needs_pass = if req.format.is_lossless() {
+        false
+    } else if req.format == DownloadFormat::Mp3 {
+        is_oversized_mp3(probe.size_bytes, duration_secs)
+    } else if req.format.is_video() {
+        let already_compressed = is_already_compressed_video_codec(&probe.video_codec);
+        !already_compressed && req.max_height.is_none_or(|h| h <= 1080)
+    } else {
+        false
+    };
     let compressed = !needs_pass || compress_media_in_place(tools, &final_path, req.format).is_ok();
     let final_probe = probe_local_media(tools, &final_path).unwrap_or(probe.clone());
 
@@ -2603,7 +3261,7 @@ where
         .unwrap_or("meme.mp4")
         .to_string();
 
-    let thumb_path = if req.format == DownloadFormat::Mp4 {
+    let thumb_path = if req.format.is_video() {
         let candidate = new_poster_path(&req.thumb_dir);
         if generate_thumbnail(tools, &final_path, &candidate) {
             candidate
@@ -2634,6 +3292,7 @@ where
         size_bytes: final_probe.size_bytes,
         thumbnail_path: thumb_path,
         compressed,
+        subtitles,
     })
 }
 
@@ -2699,12 +3358,15 @@ fn select_video_encoder_args(ffmpeg: &Path) -> Vec<&'static str> {
 
 /// Editing and splitting produce `.mp4`, so an audio-only source would yield a video with no picture.
 fn ensure_video_source(path: &Path) -> Result<(), String> {
-    match detect_upload_format(path) {
-        Ok(DownloadFormat::Mp3) => {
-            Err("Selecione um vídeo: arquivos de áudio não podem ser cortados aqui.".into())
-        }
-        _ => Ok(()),
+    let ext_audio = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .and_then(DownloadFormat::parse)
+        .is_some_and(DownloadFormat::is_audio);
+    if ext_audio || matches!(detect_upload_format(path), Ok(fmt) if fmt.is_audio()) {
+        return Err("Selecione um vídeo: arquivos de áudio não podem ser cortados aqui.".into());
     }
+    Ok(())
 }
 
 /// `TrimTimeline` and `MM:SS` fields round the end up, hence the half-second tolerance.
@@ -2821,6 +3483,7 @@ pub fn edit_video(tools: &MediaTools, req: &EditRequest) -> Result<ProcessedMedi
         size_bytes: out_probe.size_bytes,
         thumbnail_path,
         compressed: true,
+        subtitles: Vec::new(),
     })
 }
 
@@ -3056,6 +3719,7 @@ pub fn split_video_60s(
                 size_bytes: probe.size_bytes,
                 thumbnail_path,
                 compressed: true,
+                subtitles: Vec::new(),
             });
         }
         Ok(())
@@ -3143,6 +3807,7 @@ pub fn extract_audio_mp3(
         size_bytes: probe.size_bytes,
         thumbnail_path: PathBuf::new(),
         compressed: true,
+        subtitles: Vec::new(),
     })
 }
 
@@ -3154,6 +3819,10 @@ const COMPRESSION_FILE_PREFIX: &str = ".doclip_cmp_";
 #[must_use]
 pub fn is_work_file(file_name: &str) -> bool {
     if file_name.starts_with('.') {
+        return true;
+    }
+    let lower = file_name.to_ascii_lowercase();
+    if lower.ends_with(".part") || lower.ends_with(".ytdl") {
         return true;
     }
     let Some(tag) = Path::new(file_name)
@@ -3188,14 +3857,48 @@ fn encode_compressed_copy(
     let mut cmd = new_hidden_command(ffmpeg);
     cmd.args(["-y", "-i"]).arg(source);
     match format {
-        DownloadFormat::Mp4 => {
+        DownloadFormat::Mp4 | DownloadFormat::Mov => {
             let enc = select_video_encoder_args(ffmpeg);
-            cmd.args(["-vf", "scale='min(1920,iw)':-2"])
+            cmd.args(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
                 .args(&enc)
                 .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
         }
+        DownloadFormat::Mkv => {
+            let enc = select_video_encoder_args(ffmpeg);
+            cmd.args(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
+                .args(&enc)
+                .args(["-c:a", "aac", "-b:a", "96k"]);
+        }
+        DownloadFormat::Webm => {
+            cmd.args([
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:v",
+                "libvpx-vp9",
+                "-crf",
+                "32",
+                "-b:v",
+                "0",
+                "-c:a",
+                "libopus",
+                "-b:a",
+                "96k",
+            ]);
+        }
         DownloadFormat::Mp3 => {
             cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", MP3_VBR_QUALITY]);
+        }
+        DownloadFormat::M4a | DownloadFormat::Aac => {
+            cmd.args(["-vn", "-c:a", "aac", "-b:a", "128k"]);
+        }
+        DownloadFormat::Ogg => {
+            cmd.args(["-vn", "-c:a", "libvorbis", "-q:a", "4"]);
+        }
+        DownloadFormat::Opus => {
+            cmd.args(["-vn", "-c:a", "libopus", "-b:a", "96k"]);
+        }
+        DownloadFormat::Flac | DownloadFormat::Wav => {
+            return Err("Lossless audio formats (FLAC/WAV) are not lossy-compressed.".into());
         }
     }
     let output = cmd
@@ -3267,13 +3970,23 @@ pub fn compress_media_in_place(
     path: &Path,
     format: DownloadFormat,
 ) -> Result<CompressResult, String> {
-    let ffmpeg = tools.ffmpeg.as_deref().ok_or_else(|| {
-        "FFmpeg not found. Install FFmpeg to compress videos and audios.".to_string()
-    })?;
     if !path.is_file() {
         return Err(format!("Media file not found: {}", path.display()));
     }
     let original_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if format.is_lossless() {
+        return Ok(CompressResult {
+            original_bytes,
+            final_bytes: original_bytes,
+            saved_bytes: 0,
+            width: 0,
+            height: 0,
+            replaced: false,
+        });
+    }
+    let ffmpeg = tools.ffmpeg.as_deref().ok_or_else(|| {
+        "FFmpeg not found. Install FFmpeg to compress videos and audios.".to_string()
+    })?;
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let tmp_path = work_file_path(parent, format.extension());
 
@@ -3299,10 +4012,8 @@ pub fn compress_media_in_place(
     let final_bytes = compressed_bytes.unwrap_or(original_bytes);
 
     let probe = probe_local_media(tools, path).unwrap_or(MediaProbe {
-        duration_secs: 0.0,
-        width: 0,
-        height: 0,
         size_bytes: final_bytes,
+        ..MediaProbe::default()
     });
     Ok(CompressResult {
         original_bytes,
@@ -3376,16 +4087,13 @@ pub fn import_local_media_to_vault(
     let compressed = if let Some(ffmpeg) = tools.ffmpeg.as_deref() {
         let mut cmd = new_hidden_command(ffmpeg);
         cmd.args(["-y", "-i"]).arg(source_path);
-        match format {
-            DownloadFormat::Mp4 => {
-                let enc = select_video_encoder_args(ffmpeg);
-                cmd.args(["-vf", "scale='min(1920,iw)':-2"])
-                    .args(&enc)
-                    .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
-            }
-            DownloadFormat::Mp3 => {
-                cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", MP3_VBR_QUALITY]);
-            }
+        if format.is_video() {
+            let enc = select_video_encoder_args(ffmpeg);
+            cmd.args(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
+                .args(&enc)
+                .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
+        } else {
+            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", MP3_VBR_QUALITY]);
         }
         cmd.arg(&dest_path);
         let output = cmd
@@ -3427,7 +4135,7 @@ pub fn import_local_media_to_vault(
     };
 
     let out_probe = probe_local_media(tools, &dest_path).unwrap_or(src_probe);
-    let thumbnail_path = if format == DownloadFormat::Mp4 {
+    let thumbnail_path = if format.is_video() {
         let _ = std::fs::create_dir_all(thumb_dir);
         let candidate = new_poster_path(thumb_dir);
         if generate_thumbnail(tools, &dest_path, &candidate) {
@@ -3456,6 +4164,7 @@ pub fn import_local_media_to_vault(
         size_bytes: out_probe.size_bytes,
         thumbnail_path,
         compressed,
+        subtitles: Vec::new(),
     })
 }
 
@@ -4309,6 +5018,216 @@ mod tests {
             assert!(!geo.is_empty() && !error_suggests_cookies(&geo));
             assert!(!offline.is_empty() && !error_suggests_cookies(&offline));
             assert!(!auth.is_empty() && error_suggests_cookies(&auth));
+            let drm = format_ytdlp_error("ERROR: This video is DRM protected (Widevine)", lang);
+            assert!(!drm.is_empty() && !error_suggests_cookies(&drm));
         }
+    }
+
+    #[test]
+    fn probes_qualities_and_subtitles_from_ytdlp_json() {
+        let json = r#"{
+            "title": "Demo 4K",
+            "duration": 120.0,
+            "width": 3840,
+            "height": 2160,
+            "formats": [
+                {"height": 360, "vcodec": "avc1", "acodec": "none", "filesize": 5000000},
+                {"height": 720, "vcodec": "avc1", "acodec": "none", "filesize": 15000000},
+                {"height": 1080, "vcodec": "avc1", "acodec": "none", "filesize": 30000000},
+                {"height": 2160, "vcodec": "vp9", "acodec": "none", "filesize": 120000000},
+                {"height": null, "vcodec": "none", "acodec": "opus", "filesize": 2000000}
+            ],
+            "subtitles": {
+                "en": [{"name": "English"}],
+                "pt": [{"name": "Portuguese"}],
+                "live_chat": [{"name": "Chat"}]
+            },
+            "automatic_captions": {
+                "en": [{"name": "English"}],
+                "es": [{"name": "Spanish"}]
+            }
+        }"#;
+        let parsed: YtDlpJson = serde_json::from_str(json).expect("ytdlp json");
+        let qualities = extract_available_qualities(&parsed.formats, 2160, 120.0);
+        let heights: Vec<u32> = qualities.iter().map(|q| q.height).collect();
+        assert_eq!(heights, [2160, 1080, 720, 360]);
+        assert_eq!(qualities[0].estimated_bytes, Some(122_000_000));
+
+        let subs = extract_subtitle_tracks(&parsed);
+        assert_eq!(subs.len(), 3);
+        assert_eq!(subs[0].lang, "en");
+        assert!(!subs[0].auto_generated);
+        assert_eq!(subs[1].lang, "pt");
+        assert!(!subs[1].auto_generated);
+        assert_eq!(subs[2].lang, "es");
+        assert!(subs[2].auto_generated);
+    }
+
+    #[test]
+    fn builds_format_and_subtitle_args_for_all_core_formats() {
+        let mp4_720 = build_ytdlp_format_args(DownloadFormat::Mp4, Some(720));
+        assert!(mp4_720.iter().any(|a| a.contains("[height<=720]")));
+        assert!(mp4_720.contains(&"mp4".to_string()));
+
+        let mkv_2160 = build_ytdlp_format_args(DownloadFormat::Mkv, Some(2160));
+        assert!(mkv_2160.iter().any(|a| a.contains("[height<=2160]")));
+        assert!(mkv_2160.contains(&"mkv".to_string()));
+
+        let mov_auto = build_ytdlp_format_args(DownloadFormat::Mov, None);
+        assert!(mov_auto.contains(&"--remux-video".to_string()));
+        assert!(mov_auto.contains(&"mov".to_string()));
+
+        let ogg = build_ytdlp_format_args(DownloadFormat::Ogg, None);
+        assert!(ogg.contains(&"vorbis".to_string()));
+
+        let flac = build_ytdlp_format_args(DownloadFormat::Flac, None);
+        assert!(flac.contains(&"flac".to_string()));
+        assert!(!flac.contains(&"--audio-quality".to_string()));
+
+        let subs_only =
+            build_ytdlp_subtitle_args(Some("pt-BR"), Some(SubtitleFormat::Vtt), true, true);
+        assert!(subs_only.contains(&"--write-subs".to_string()));
+        assert!(subs_only.contains(&"--write-auto-subs".to_string()));
+        assert!(subs_only.contains(&"pt-BR".to_string()));
+        assert!(subs_only.contains(&"vtt".to_string()));
+        assert!(subs_only.contains(&"--skip-download".to_string()));
+    }
+
+    #[test]
+    fn companion_subtitles_list_move_and_delete_with_clip() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let video_a = dir.path().join("my_clip.mp4");
+        let sub_en = dir.path().join("my_clip.en.srt");
+        let sub_pt = dir.path().join("my_clip.pt.vtt");
+        let other = dir.path().join("other_clip.en.srt");
+        std::fs::write(&video_a, b"vid").expect("write video");
+        std::fs::write(&sub_en, b"1\n00:00:00,000 --> 00:00:01,000\nhi\n").expect("write en");
+        std::fs::write(&sub_pt, b"WEBVTT\n\n00:00.000 --> 00:01.000\noi\n").expect("write pt");
+        std::fs::write(&other, b"other").expect("write other");
+
+        let listed = list_clip_subtitles(&video_a);
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].lang, "en");
+        assert_eq!(listed[0].format, SubtitleFormat::Srt);
+        assert_eq!(listed[1].lang, "pt");
+        assert_eq!(listed[1].format, SubtitleFormat::Vtt);
+
+        let moved_dir = dir.path().join("dest");
+        let video_b = moved_dir.join("renamed_clip.mp4");
+        move_clip_subtitles(&video_a, &video_b);
+        assert!(!sub_en.exists());
+        assert!(!sub_pt.exists());
+        assert!(moved_dir.join("renamed_clip.en.srt").is_file());
+        assert!(moved_dir.join("renamed_clip.pt.vtt").is_file());
+        assert!(other.is_file());
+
+        remove_clip_subtitles(&video_b);
+        assert!(!moved_dir.join("renamed_clip.en.srt").exists());
+        assert!(!moved_dir.join("renamed_clip.pt.vtt").exists());
+        assert!(other.is_file());
+    }
+
+    #[test]
+    fn lossless_formats_are_never_lossy_compressed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let flac = dir.path().join("track.flac");
+        std::fs::write(&flac, b"fLaC-demo").expect("write flac");
+        let res = compress_media_in_place(&MediaTools::default(), &flac, DownloadFormat::Flac)
+            .expect("lossless skip");
+        assert!(!res.replaced);
+        assert_eq!(res.saved_bytes, 0);
+        assert_eq!(std::fs::read(&flac).expect("read"), b"fLaC-demo");
+    }
+
+    #[test]
+    fn cancelling_active_download_kills_child_and_leaves_no_part_files() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let vault_dir = dir.path().join("vault");
+        let thumb_dir = dir.path().join("thumbs");
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let cancel_bg = std::sync::Arc::clone(&cancel);
+
+        // Build a fake yt-dlp script that creates a .part file and sleeps long enough to cancel.
+        #[cfg(windows)]
+        let fake_ytdlp = {
+            let script = dir.path().join("fake-yt-dlp.bat");
+            let video_dir = vault_dir.join("video");
+            std::fs::create_dir_all(&video_dir).expect("video dir");
+            let part = video_dir.join("cancel_demo.mp4.part");
+            std::fs::write(
+                &script,
+                format!(
+                    "@echo off\r\necho DOCLIP_PCT: 25.0%%\r\necho partial>\"{}\"\r\nping -n 20 127.0.0.1 >nul\r\n",
+                    part.display()
+                ),
+            )
+            .expect("write bat");
+            script
+        };
+        #[cfg(not(windows))]
+        let fake_ytdlp = {
+            use std::os::unix::fs::PermissionsExt as _;
+            let script = dir.path().join("fake-yt-dlp.sh");
+            let video_dir = vault_dir.join("video");
+            std::fs::create_dir_all(&video_dir).expect("video dir");
+            let part = video_dir.join("cancel_demo.mp4.part");
+            std::fs::write(
+                &script,
+                format!(
+                    "#!/bin/sh\necho 'DOCLIP_PCT: 25.0%'\necho partial > \"{}\"\nsleep 20\n",
+                    part.display()
+                ),
+            )
+            .expect("write sh");
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+            script
+        };
+
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(350));
+            cancel_bg.store(true, Ordering::Relaxed);
+        });
+
+        let tools = MediaTools {
+            yt_dlp: Some(fake_ytdlp),
+            ..MediaTools::default()
+        };
+        let probe = RemoteProbe {
+            title: "Cancel Demo".into(),
+            duration_secs: 30.0,
+            width: 1280,
+            height: 720,
+            thumbnail_url: String::new(),
+            uploader: String::new(),
+            local_thumbnail: None,
+            available_qualities: Vec::new(),
+            subtitles: Vec::new(),
+        };
+        let req = DownloadRequest {
+            platform: MediaPlatform::YouTube,
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ".into(),
+            custom_name: "cancel_demo".into(),
+            format: DownloadFormat::Mp4,
+            output_dir: vault_dir.clone(),
+            thumb_dir,
+            max_height: None,
+            subtitle_lang: None,
+            subtitle_format: None,
+            subtitle_auto: false,
+            subtitles_only: false,
+        };
+
+        let res =
+            download_from_platform_cancellable(&tools, &req, Some(probe), Some(&cancel), |_| {});
+        let _ = trigger.join();
+
+        let err = res.expect_err("must cancel");
+        assert!(is_download_cancelled_error(&err), "unexpected error: {err}");
+        let leftovers: Vec<_> = std::fs::read_dir(vault_dir.join("video"))
+            .expect("read video dir")
+            .flatten()
+            .collect();
+        assert!(leftovers.is_empty(), "leftover files: {leftovers:?}");
     }
 }

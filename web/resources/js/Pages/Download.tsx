@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, router, usePage } from "@inertiajs/react";
 import { Copy, Download as DownloadIcon, Film, KeyRound, Library, Link2, X } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
@@ -9,19 +9,34 @@ import { copyText } from "../components/library/text";
 import { Button, IconButton, buttonClass } from "../components/ui/Button";
 import { Field, Select } from "../components/ui/Field";
 import { Panel } from "../components/ui/Panel";
-import { Segmented } from "../components/ui/Segmented";
 import { StatusBar, Tag } from "../components/ui/StatusBar";
-import { ApiError, AssetReply, apiJson, failureText, jsonBody } from "../api";
+import { Checkbox } from "../components/ui/Toggle";
+import { ApiError, AssetReply, apiFetch, apiJson, failureText, jsonBody } from "../api";
 import { Lang, normalizeLang, t } from "../i18n";
-import { DownloadPlatform, PLATFORM_NAMES, detectPlatform, qualityOf, categoryTitle } from "../library";
+import {
+    DownloadPlatform,
+    PLATFORM_NAMES,
+    categoryTitle,
+    detectPlatform,
+    isAudioFormat,
+    isVideoFormat,
+    qualityOf,
+} from "../library";
 import { sessionAssetOn } from "../playerSession";
 import {
+    AUDIO_FORMATS,
     Category,
+    DownloadFormat,
+    DownloadJobStage,
     MAX_ASSET_NAME_LEN,
     MIN_ASSET_NAME_LEN,
     MediaAsset,
     RemotePreviewInfo,
+    SUBTITLE_FORMATS,
     SharedProps,
+    SubtitleFile,
+    SubtitleFormat,
+    VIDEO_FORMATS,
     VaultFolder,
     findById,
     formatBytes,
@@ -44,10 +59,15 @@ type Probe =
     | { kind: "failed"; message: string | null };
 
 interface DownloadJob extends AssetReply {
-    stage: "downloading" | "done" | "error";
+    stage: DownloadJobStage;
     percent: number;
     error: string | null;
+    subtitles?: SubtitleFile[];
 }
+
+type DownloadOutcome =
+    | { kind: "done"; asset: MediaAsset | null; subtitles: SubtitleFile[] }
+    | { kind: "cancelled" };
 
 /** Pause after the last key before the link is read. */
 const PROBE_DELAY_MS = 500;
@@ -55,11 +75,16 @@ const PROBE_DELAY_MS = 500;
 async function waitForDownload(
     jobId: string,
     onProgress: (percent: number) => void
-): Promise<MediaAsset | null> {
+): Promise<DownloadOutcome> {
     for (;;) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         const job = await apiJson<DownloadJob>(`/api/v1/downloads/jobs/${jobId}`);
-        if (job.stage === "done") return job.asset;
+        if (job.stage === "done") {
+            return { kind: "done", asset: job.asset, subtitles: job.subtitles ?? [] };
+        }
+        if (job.stage === "cancelled") {
+            return { kind: "cancelled" };
+        }
         if (job.stage === "error") throw new ApiError("refused", job.error ?? "");
         onProgress(job.percent);
     }
@@ -172,11 +197,18 @@ export default function Download({ vaults, categories, recent_assets }: Download
 
     const [url, setUrl] = useState(() => linkFromAddress(pageUrl));
     const [typedName, setTypedName] = useState<string | null>(null);
-    const [format, setFormat] = useState<"mp4" | "mp3">("mp4");
+    const [format, setFormat] = useState<DownloadFormat>("mp4");
+    const [maxHeight, setMaxHeight] = useState<number | null>(null);
+    const [subtitleLang, setSubtitleLang] = useState<string>("");
+    const [subtitleFormat, setSubtitleFormat] = useState<SubtitleFormat>("srt");
+    const [subtitlesOnly, setSubtitlesOnly] = useState<boolean>(false);
     const [vaultId, setVaultId] = useState<number>(vaults[0]?.id ?? 0);
     const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
     const [probe, setProbe] = useState<Probe>({ kind: "idle" });
     const [percent, setPercent] = useState<number | null>(null);
+    const [activeJobId, setActiveJobId] = useState<string | null>(null);
+    const [cancelling, setCancelling] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [shownId, setShownId] = useState<number | null>(
         () => sessionAssetOn(recent_assets, "/download")?.id ?? null
@@ -190,6 +222,16 @@ export default function Download({ vaults, categories, recent_assets }: Download
     const platform = detectPlatform(url);
     const busy = percent !== null;
     const info = probe.kind === "ready" && probe.url === url ? probe.info : null;
+    const availableQualities = useMemo(
+        () => [...(info?.available_qualities ?? [])].sort((a, b) => b.height - a.height),
+        [info?.available_qualities]
+    );
+    const availableSubtitles = useMemo(() => info?.subtitles ?? [], [info?.subtitles]);
+    const selectedSubtitle = useMemo(
+        () => availableSubtitles.find((track) => track.lang === subtitleLang) ?? null,
+        [availableSubtitles, subtitleLang]
+    );
+
     // The title of the video is the suggestion until a name is typed.
     const name =
         typedName ?? (info ? sanitizeVaultFolderName(info.title).slice(0, MAX_ASSET_NAME_LEN) : "");
@@ -221,26 +263,59 @@ export default function Download({ vaults, categories, recent_assets }: Download
     useEffect(() => {
         setProbe({ kind: "idle" });
         setFailure(null);
+        setNotice(null);
         setShowCookies(false);
+        setMaxHeight(null);
+        setSubtitleLang("");
+        setSubtitlesOnly(false);
         if (!detectPlatform(url)) return;
         const timer = window.setTimeout(() => void readLink(url), PROBE_DELAY_MS);
         return () => window.clearTimeout(timer);
     }, [url]);
 
+    useEffect(() => {
+        if (maxHeight !== null && !availableQualities.some((q) => q.height === maxHeight)) {
+            setMaxHeight(null);
+        }
+    }, [availableQualities, maxHeight]);
+
+    useEffect(() => {
+        if (subtitleLang !== "" && !availableSubtitles.some((s) => s.lang === subtitleLang)) {
+            setSubtitleLang("");
+            setSubtitlesOnly(false);
+        }
+    }, [availableSubtitles, subtitleLang]);
+
     const clearLink = () => {
         setUrl("");
         setTypedName(null);
+        setNotice(null);
         linkRef.current?.focus();
+    };
+
+    const cancelDownload = async () => {
+        if (!activeJobId || cancelling) return;
+        setCancelling(true);
+        try {
+            await apiFetch(`/api/v1/downloads/${encodeURIComponent(activeJobId)}/cancel`, {
+                method: "POST",
+            });
+        } catch {
+            // Polling will observe the job's final state.
+        }
     };
 
     const download = async (event: React.FormEvent) => {
         event.preventDefault();
         setFailure(null);
+        setNotice(null);
+        setCancelling(false);
         setPercent(0);
         try {
             const video = info ?? (await readLink(url));
             if (!video) return;
             const fileName = typedName ?? sanitizeVaultFolderName(video.title);
+            const useSubtitles = subtitleLang !== "";
             const { job_id } = await apiJson<{ job_id: string }>(
                 "/api/v1/downloads/start",
                 jsonBody("POST", {
@@ -249,35 +324,63 @@ export default function Download({ vaults, categories, recent_assets }: Download
                     format,
                     vault_id: vaultId,
                     category_id: categoryId || null,
+                    max_height: isVideoFormat(format) && !subtitlesOnly ? maxHeight : null,
+                    subtitle_lang: useSubtitles ? subtitleLang : null,
+                    subtitle_format: useSubtitles ? subtitleFormat : null,
+                    subtitle_auto: selectedSubtitle?.auto_generated ?? false,
+                    subtitles_only: useSubtitles ? subtitlesOnly : false,
                 })
             );
-            const asset = await waitForDownload(job_id, setPercent);
-            if (asset) {
-                setShownId(asset.id);
+            setActiveJobId(job_id);
+            const outcome = await waitForDownload(job_id, setPercent);
+            if (outcome.kind === "cancelled") {
+                setNotice(t(lang, "dl.cancelled"));
+                return;
+            }
+            if (outcome.asset) {
+                setShownId(outcome.asset.id);
                 pushToast(
                     "success",
                     t(lang, "msg.downloaded")
-                        .replace("{name}", () => asset.file_name)
-                        .replace("{size}", formatBytes(asset.size_bytes, lang))
+                        .replace("{name}", () => outcome.asset!.file_name)
+                        .replace("{size}", formatBytes(outcome.asset.size_bytes, lang))
                 );
+                setUrl("");
+                setTypedName(null);
+                router.reload({ only: ["recent_assets", "vaults"] });
+            } else if (outcome.subtitles.length > 0) {
+                const names = outcome.subtitles.map((s) => s.file_name).join(", ");
+                const message = t(lang, "dl.subtitles_saved").replace("{name}", () => names);
+                pushToast("success", message);
+                setNotice(message);
+                setSubtitleLang("");
+                setSubtitlesOnly(false);
             }
-            setUrl("");
-            setTypedName(null);
-            router.reload({ only: ["recent_assets", "vaults"] });
         } catch (error) {
             setFailure(failureText(lang, error));
         } finally {
             setPercent(null);
+            setActiveJobId(null);
+            setCancelling(false);
         }
     };
 
     const vault = findById(vaults, vaultId) ?? vaults[0] ?? null;
-    const subfolder = format === "mp3" ? "audio" : "video";
+    const audioFormat = isAudioFormat(format);
+    const subfolder = audioFormat ? "audio" : "video";
     const stem = name.trim() ? sanitizeFilename(name, "clip") : "…";
+    const targetFileName =
+        subtitlesOnly && subtitleLang
+            ? `${stem}.${subtitleLang}.${subtitleFormat}`
+            : `${stem}.${format}`;
     const separator = vault?.folder_path.includes("\\") ? "\\" : "/";
     const fullPath = vault
-        ? [vault.folder_path.replace(/[\\/]+$/, ""), subfolder, `${stem}.${format}`].join(separator)
+        ? [vault.folder_path.replace(/[\\/]+$/, ""), subfolder, targetFileName].join(separator)
         : "";
+    const submitLabel =
+        subtitlesOnly && subtitleLang
+            ? t(lang, "dl.download_subtitles")
+            : t(lang, audioFormat ? "dl.download_audio" : "dl.download_video");
 
     const cookiesBrowser = shared.prefs?.yt_dlp_cookies_browser ?? "";
     const cookiesFile = shared.prefs?.yt_dlp_cookies_file ?? "";
@@ -352,21 +455,98 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                         onRetry={() => void readLink(url)}
                                     />
                                     <form onSubmit={download} className="flex min-w-0 flex-col gap-4">
-                                        <div>
-                                            <p aria-hidden="true" className="mb-2 text-label font-semibold text-muted">
-                                                {t(lang, "lib.format")}
-                                            </p>
-                                            <Segmented<"mp4" | "mp3">
-                                                label={t(lang, "lib.format")}
-                                                value={format}
-                                                onChange={setFormat}
-                                                options={[
-                                                    { value: "mp4", label: t(lang, "dl.video") },
-                                                    { value: "mp3", label: t(lang, "dl.audio") },
-                                                ]}
-                                                className="h-field"
-                                            />
-                                        </div>
+                                        <Select
+                                            label={t(lang, "lib.format")}
+                                            value={format}
+                                            disabled={busy || subtitlesOnly}
+                                            onChange={(e) => setFormat(e.target.value as DownloadFormat)}
+                                        >
+                                            <optgroup label={t(lang, "dl.video_formats")}>
+                                                {VIDEO_FORMATS.map((fmt) => (
+                                                    <option key={fmt} value={fmt}>
+                                                        {fmt.toUpperCase()}
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                            <optgroup label={t(lang, "dl.audio_formats")}>
+                                                {AUDIO_FORMATS.map((fmt) => (
+                                                    <option key={fmt} value={fmt}>
+                                                        {fmt.toUpperCase()}
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        </Select>
+
+                                        {isVideoFormat(format) && !subtitlesOnly && availableQualities.length > 0 && (
+                                            <Select
+                                                label={t(lang, "dl.quality")}
+                                                value={maxHeight === null ? "" : String(maxHeight)}
+                                                disabled={busy}
+                                                onChange={(e) => {
+                                                    const raw = e.target.value;
+                                                    setMaxHeight(raw ? Number(raw) : null);
+                                                }}
+                                            >
+                                                <option value="">{t(lang, "dl.quality_auto")}</option>
+                                                {availableQualities.map((option) => (
+                                                    <option key={option.height} value={String(option.height)}>
+                                                        {option.estimated_bytes
+                                                            ? `${option.label} (~${formatBytes(option.estimated_bytes, lang)})`
+                                                            : option.label}
+                                                    </option>
+                                                ))}
+                                            </Select>
+                                        )}
+
+                                        {availableSubtitles.length > 0 && (
+                                            <>
+                                                <Select
+                                                    label={t(lang, "dl.subtitles")}
+                                                    value={subtitleLang}
+                                                    disabled={busy}
+                                                    onChange={(e) => {
+                                                        const next = e.target.value;
+                                                        setSubtitleLang(next);
+                                                        if (!next) setSubtitlesOnly(false);
+                                                    }}
+                                                >
+                                                    <option value="">{t(lang, "dl.subtitles_none")}</option>
+                                                    {availableSubtitles.map((track) => (
+                                                        <option key={`${track.lang}-${track.auto_generated ? "auto" : "man"}`} value={track.lang}>
+                                                            {track.auto_generated
+                                                                ? `${track.label} (${track.lang} · ${t(lang, "dl.subtitles_auto_badge")})`
+                                                                : `${track.label} (${track.lang})`}
+                                                        </option>
+                                                    ))}
+                                                </Select>
+
+                                                {subtitleLang !== "" && (
+                                                    <div className="flex flex-col gap-3">
+                                                        <Select
+                                                            label={t(lang, "dl.subtitle_format")}
+                                                            value={subtitleFormat}
+                                                            disabled={busy}
+                                                            onChange={(e) =>
+                                                                setSubtitleFormat(e.target.value as SubtitleFormat)
+                                                            }
+                                                        >
+                                                            {SUBTITLE_FORMATS.map((fmt) => (
+                                                                <option key={fmt} value={fmt}>
+                                                                    {fmt.toUpperCase()}
+                                                                </option>
+                                                            ))}
+                                                        </Select>
+                                                        <Checkbox
+                                                            label={t(lang, "dl.subtitles_only")}
+                                                            checked={subtitlesOnly}
+                                                            disabled={busy}
+                                                            onChange={(e) => setSubtitlesOnly(e.target.checked)}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </>
+                                        )}
+
                                         <Field
                                             label={t(lang, "form.name")}
                                             hint={t(lang, "form.name_hint")}
@@ -407,11 +587,31 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                                 <StatusBar tone="danger">{failure}</StatusBar>
                                             </div>
                                         )}
+                                        {notice && !failure && (
+                                            <div role="status">
+                                                <StatusBar tone="info">{notice}</StatusBar>
+                                            </div>
+                                        )}
                                         {busy && (
                                             <div role="status">
-                                                <StatusBar tone="info">
+                                                <StatusBar
+                                                    tone="info"
+                                                    action={
+                                                        activeJobId && (percent ?? 0) < 100 ? (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="quiet"
+                                                                icon={X}
+                                                                disabled={cancelling}
+                                                                onClick={() => void cancelDownload()}
+                                                            >
+                                                                {t(lang, cancelling ? "dl.cancelling" : "dl.cancel")}
+                                                            </Button>
+                                                        ) : undefined
+                                                    }
+                                                >
                                                     <label className="block">
-                                                        {t(lang, "dl.progress").replace(
+                                                        {t(lang, cancelling ? "dl.cancelling" : "dl.progress").replace(
                                                             "{percent}",
                                                             String(Math.round(percent ?? 0))
                                                         )}
@@ -431,14 +631,14 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                             disabled={busy || !vault}
                                             className="h-14"
                                         >
-                                            {t(lang, format === "mp3" ? "dl.download_audio" : "dl.download_video")}
+                                            {submitLabel}
                                         </Button>
                                         {vault ? (
                                             <div className="flex items-center gap-2 text-label text-dim">
                                                 <p className="min-w-0 flex-1 break-all">
                                                     {t(lang, "dl.goes_to").replace(
                                                         "{path}",
-                                                        () => `${vault.name}/${subfolder}/${stem}.${format}`
+                                                        () => `${vault.name}/${subfolder}/${targetFileName}`
                                                     )}
                                                 </p>
                                                 <IconButton

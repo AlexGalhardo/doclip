@@ -330,6 +330,11 @@ fn run_one(
         format,
         output_dir: out_dir.to_path_buf(),
         thumb_dir: thumb_dir.to_path_buf(),
+        max_height: None,
+        subtitle_lang: None,
+        subtitle_format: None,
+        subtitle_auto: false,
+        subtitles_only: false,
     };
     let processed =
         match media::download_from_platform_with_progress(tools, &req, Some(probe), |_| {}) {

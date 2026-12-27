@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::Query;
@@ -14,14 +15,15 @@ use serde_json::json;
 use crate::auth;
 use crate::config::paths::Paths;
 use crate::domain::{
-    AccentColor, CropRect, DownloadFormat, MediaAsset, MediaPlatform, TrimRange, VaultFolder,
-    detect_upload_format, normalize_auto_logout_mins, normalize_volume_pct, normalize_zoom_pct,
-    parse_timestamp, sanitize_filename, validate_asset_name, vault_media_subdir,
+    AccentColor, CropRect, DownloadFormat, MediaAsset, MediaPlatform, SubtitleFormat, TrimRange,
+    VaultFolder, detect_upload_format, normalize_auto_logout_mins, normalize_volume_pct,
+    normalize_zoom_pct, parse_timestamp, sanitize_filename, validate_asset_name,
+    vault_media_subdir,
 };
 use crate::http::guard::current_session;
 use crate::http::handlers::pages::sign_in;
 use crate::http::inertia::current_tools_status;
-use crate::http::jobs::{self, Exclusive};
+use crate::http::jobs::{self, DownloadOutcome, Exclusive, PublicSubtitleFile};
 use crate::media::{self, DownloadRequest, EditRequest, ProcessedMedia, Split60Request};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::telemetry;
@@ -653,6 +655,23 @@ pub async fn delete_asset(Params(id): Params<i64>) -> Response {
     }
 }
 
+/// Lists companion subtitle files for an existing clip without exposing local host paths.
+pub async fn list_asset_subtitles(Params(id): Params<i64>) -> Response {
+    let Ok(Some(asset)) = store::find_asset(id).await else {
+        return json_err(StatusCode::NOT_FOUND, "Asset não encontrado.");
+    };
+    let asset_path = PathBuf::from(&asset.file_path);
+    let subtitles = tokio::task::spawn_blocking(move || {
+        media::list_clip_subtitles(&asset_path)
+            .iter()
+            .map(PublicSubtitleFile::from)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    Json(json!({ "subtitles": subtitles })).into_response()
+}
+
 /// Extracts `.mp3` audio from an existing video asset directly into `<vault>/audio/`.
 /// Blocks extracting the same audio twice and enforces global name uniqueness.
 pub async fn extract_asset_mp3(Params(id): Params<i64>) -> Response {
@@ -669,10 +688,10 @@ async fn extract_mp3(id: i64) -> Response {
     let Ok(Some(asset)) = store::find_asset(id).await else {
         return json_err(StatusCode::NOT_FOUND, "Vídeo não encontrado.");
     };
-    if asset.format.eq_ignore_ascii_case("mp3") {
+    if asset.is_audio() {
         return json_err(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Este asset já é um arquivo de áudio (.mp3).",
+            "Este asset já é um arquivo de áudio.",
         );
     }
     let audio_stem = match store::assert_audio_not_extracted_yet(&asset).await {
@@ -884,11 +903,14 @@ async fn execute_compress(payload: CompressAssetsPayload) -> Response {
             summary.skipped_already_compressed += 1;
             continue;
         }
-        let fmt = if asset.format.eq_ignore_ascii_case("mp3") {
-            DownloadFormat::Mp3
-        } else {
-            DownloadFormat::Mp4
+        let Some(fmt) = DownloadFormat::parse(&asset.format) else {
+            summary.skipped_already_compressed += 1;
+            continue;
         };
+        if fmt.is_lossless() {
+            summary.skipped_already_compressed += 1;
+            continue;
+        }
         let path = PathBuf::from(&asset.file_path);
         let t = tools.clone();
         let title = asset.title.clone();
@@ -944,6 +966,16 @@ pub struct DownloadPayload {
     pub vault_id: i64,
     #[serde(default)]
     pub category_id: Option<i64>,
+    #[serde(default)]
+    pub max_height: Option<u32>,
+    #[serde(default)]
+    pub subtitle_lang: Option<String>,
+    #[serde(default)]
+    pub subtitle_format: Option<String>,
+    #[serde(default)]
+    pub subtitle_auto: Option<bool>,
+    #[serde(default)]
+    pub subtitles_only: Option<bool>,
 }
 
 fn default_mp4() -> String {
@@ -958,11 +990,19 @@ struct PreparedDownload {
     name: Exclusive,
 }
 
+enum DownloadRunResult {
+    Completed {
+        asset: Option<Box<MediaAsset>>,
+        subtitles: Vec<PublicSubtitleFile>,
+    },
+    Cancelled,
+}
+
 /// The site a link downloads from: the one the caller names, or else the one the link is from.
 fn platform_of(named: &str, url: &str) -> Result<MediaPlatform, String> {
     if named.is_empty() {
         return MediaPlatform::detect_from_url(url).ok_or_else(|| {
-            "Este link não é do YouTube, X, Reddit, Instagram ou TikTok.".to_string()
+            "Este link não é do YouTube, X, Reddit, Instagram, TikTok ou HLS/DASH.".to_string()
         });
     }
     let platform: MediaPlatform = named.parse()?;
@@ -978,17 +1018,54 @@ async fn prepare_download(
     let platform = platform_of(&payload.platform, &payload.url).map_err(refuse)?;
     let format: DownloadFormat = payload.format.parse().map_err(refuse)?;
     let clean_name = validate_asset_name(&payload.custom_name).map_err(refuse)?;
+    let subtitle_lang = payload
+        .subtitle_lang
+        .map(|lang| lang.trim().to_string())
+        .filter(|lang| !lang.is_empty());
+    let subtitle_format = match payload
+        .subtitle_format
+        .as_deref()
+        .map(str::trim)
+        .filter(|fmt| !fmt.is_empty())
+    {
+        Some(raw) => Some(SubtitleFormat::parse(raw).ok_or_else(|| {
+            refuse(format!(
+                "Formato de legenda inválido '{raw}'. Use srt, vtt, ass ou ssa."
+            ))
+        })?),
+        None => None,
+    };
+    let subtitle_auto = payload.subtitle_auto.unwrap_or(false);
+    let subtitles_only = payload.subtitles_only.unwrap_or(false);
+    if subtitles_only && subtitle_lang.is_none() {
+        return Err(refuse(
+            "Selecione um idioma de legenda antes de baixar só a legenda.".into(),
+        ));
+    }
+    let lock_kind = if subtitles_only { "subs" } else { "media" };
     // Taken before asking the library, or a download that ends in between would go unnoticed.
-    let name = start_exclusive(&format!("download of {}", clean_name.to_lowercase()))
-        .ok_or_else(|| refuse(format!("'{clean_name}' is already being downloaded.")))?;
-    let custom_name = store::assert_unique_asset_name(&clean_name, None)
-        .await
-        .map_err(|err| refuse(err.to_string()))?;
+    let name = start_exclusive(&format!(
+        "download of {} ({lock_kind})",
+        clean_name.to_lowercase()
+    ))
+    .ok_or_else(|| refuse(format!("'{clean_name}' is already being downloaded.")))?;
+    let custom_name = if subtitles_only {
+        clean_name
+    } else {
+        store::assert_unique_asset_name(&clean_name, None)
+            .await
+            .map_err(|err| refuse(err.to_string()))?
+    };
     let Ok(Some(vault)) = store::find_vault(payload.vault_id).await else {
         return Err((
             StatusCode::NOT_FOUND,
             "Pasta (Vault) selecionada não encontrada.".into(),
         ));
+    };
+    let max_height = if format.is_video() {
+        payload.max_height.filter(|&height| height > 0)
+    } else {
+        None
     };
     Ok(PreparedDownload {
         request: DownloadRequest {
@@ -998,6 +1075,11 @@ async fn prepare_download(
             format,
             output_dir: PathBuf::from(&vault.folder_path),
             thumb_dir: store::resolve_thumb_dir(&resolve_db_path()),
+            max_height,
+            subtitle_lang,
+            subtitle_format,
+            subtitle_auto,
+            subtitles_only,
         },
         vault_id: vault.id,
         category_id: payload.category_id,
@@ -1007,8 +1089,9 @@ async fn prepare_download(
 
 async fn run_download(
     download: PreparedDownload,
+    cancel: Option<Arc<AtomicBool>>,
     on_progress: impl FnMut(f32) + Send + 'static,
-) -> Result<Option<MediaAsset>, (StatusCode, String)> {
+) -> Result<DownloadRunResult, (StatusCode, String)> {
     let PreparedDownload {
         request,
         vault_id,
@@ -1017,10 +1100,24 @@ async fn run_download(
     } = download;
     let platform = request.platform;
     let url = request.url.clone();
+    let subtitles_only = request.subtitles_only;
     let tools = resolve_tools().await;
-    let processed = tokio::task::spawn_blocking(move || {
-        let result =
-            media::download_from_platform_with_progress(&tools, &request, None, on_progress);
+    let cancel_for_worker = cancel.clone();
+    let raw_result = tokio::task::spawn_blocking(move || {
+        let result = media::download_from_platform_cancellable(
+            &tools,
+            &request,
+            None,
+            cancel_for_worker.as_deref(),
+            on_progress,
+        );
+        // Never report user-initiated cancellations to error telemetry.
+        if result
+            .as_ref()
+            .is_err_and(|err| media::is_download_cancelled_error(err))
+        {
+            return result;
+        }
         telemetry::watch_media(
             "download",
             &tools,
@@ -1033,20 +1130,64 @@ async fn run_download(
         )
     })
     .await
-    .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?
-    .map_err(|err| (StatusCode::UNPROCESSABLE_ENTITY, err))?;
-    save_output(processed, vault_id, category_id, platform.as_str(), url)
+    .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
+
+    let processed = match raw_result {
+        Ok(processed) => processed,
+        Err(err) if media::is_download_cancelled_error(&err) => {
+            return Ok(DownloadRunResult::Cancelled);
+        }
+        Err(err) => return Err((StatusCode::UNPROCESSABLE_ENTITY, err)),
+    };
+
+    if cancel
+        .as_deref()
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    {
+        if !subtitles_only {
+            media::discard_output(&processed);
+        }
+        return Ok(DownloadRunResult::Cancelled);
+    }
+
+    let subtitles: Vec<PublicSubtitleFile> = processed
+        .subtitles
+        .iter()
+        .map(PublicSubtitleFile::from)
+        .collect();
+
+    if subtitles_only {
+        return Ok(DownloadRunResult::Completed {
+            asset: None,
+            subtitles,
+        });
+    }
+
+    let asset = save_output(processed, vault_id, category_id, platform.as_str(), url)
         .await
-        .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err))
+        .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err))?
+        .map(Box::new);
+    Ok(DownloadRunResult::Completed { asset, subtitles })
 }
 
 pub async fn download_media(AxumJson(payload): AxumJson<DownloadPayload>) -> Response {
     let result = match prepare_download(payload).await {
-        Ok(download) => run_download(download, |_| {}).await,
+        Ok(download) => run_download(download, None, |_| {}).await,
         Err(refusal) => Err(refusal),
     };
     match result {
-        Ok(asset) => asset_response(Ok(asset)),
+        Ok(DownloadRunResult::Completed { asset, subtitles }) => Json(json!({
+            "ok": true,
+            "asset": asset,
+            "subtitles": subtitles,
+        }))
+        .into_response()
+        .with_status(StatusCode::CREATED),
+        Ok(DownloadRunResult::Cancelled) => Json(json!({
+            "ok": false,
+            "cancelled": true,
+        }))
+        .into_response(),
         Err((status, err)) => json_err(status, err),
     }
 }
@@ -1084,6 +1225,8 @@ pub async fn probe_download(AxumJson(payload): AxumJson<ProbePayload>) -> Respon
             "height": probe.height,
             "thumbnail_url": probe.thumbnail_url,
             "uploader": probe.uploader,
+            "available_qualities": probe.available_qualities,
+            "subtitles": probe.subtitles,
         }))
         .into_response(),
         Ok(Err(err)) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
@@ -1097,24 +1240,42 @@ pub async fn start_download_job(AxumJson(payload): AxumJson<DownloadPayload>) ->
         Ok(download) => download,
         Err((status, err)) => return json_err(status, err),
     };
-    let job_id = jobs::start_download();
+    let (job_id, cancel_flag) = jobs::start_download();
     let job = job_id.clone();
     // Not `tokio::spawn`: that drops the application context the store needs to save the asset.
     laravel::task::spawn(async move {
         let progress_job = job.clone();
-        let result = run_download(download, move |percent| {
+        let outcome = match run_download(download, Some(cancel_flag), move |percent| {
             jobs::set_download_progress(&progress_job, percent);
         })
-        .await;
-        if let Err((StatusCode::INTERNAL_SERVER_ERROR, err)) = &result {
-            telemetry::capture("server", err, |report| report);
-        }
-        jobs::finish_download(&job, result.map_err(|(_, err)| err));
+        .await
+        {
+            Ok(DownloadRunResult::Completed { asset, subtitles }) => {
+                DownloadOutcome::Completed { asset, subtitles }
+            }
+            Ok(DownloadRunResult::Cancelled) => DownloadOutcome::Cancelled,
+            Err((status, err)) => {
+                if status == StatusCode::INTERNAL_SERVER_ERROR {
+                    telemetry::capture("server", &err, |report| report);
+                }
+                DownloadOutcome::Failed(err)
+            }
+        };
+        jobs::finish_download(&job, outcome);
     });
 
     Json(json!({ "job_id": job_id }))
         .into_response()
         .with_status(StatusCode::ACCEPTED)
+}
+
+/// Requests cancellation of an active background download job.
+pub async fn cancel_download_job(Params(job_id): Params<String>) -> Response {
+    if jobs::cancel_job(&job_id) {
+        Json(json!({ "ok": true, "job_id": job_id, "cancelled": true })).into_response()
+    } else {
+        json_err(StatusCode::NOT_FOUND, "Job de download não encontrado.")
+    }
 }
 
 /// Polls live progress (0..100%) for a background download job.
