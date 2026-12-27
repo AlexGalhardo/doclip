@@ -1,5 +1,6 @@
 pub mod assets;
 pub mod common;
+pub mod components;
 pub mod configuracoes;
 pub mod download;
 pub mod edit_video;
@@ -17,40 +18,37 @@ pub mod split60;
 pub mod studio;
 pub mod two_factor;
 pub mod update;
-pub mod vault;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::domain::{
     AUTO_UPGRADE_CHECK_INTERVAL_SECS, AccentColor, AuthSession, DisplayProfile, HistoryEntry,
     MAX_CATEGORIES, MediaAsset, MediaPlatform, RemoteReleaseInfo, SPLIT_CHUNK_SECS, TrimRange,
-    VaultFolder, VaultSnapshot, format_bytes, format_duration, normalize_auto_logout_mins,
+    VaultFolder, VaultSnapshot, ViewLayout, format_duration, normalize_auto_logout_mins,
     normalize_zoom_pct, parse_timestamp, plan_60s_splits, validate_asset_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::{self, MediaTools};
 use crate::services::audio_player::LiveAudioPlayer;
 use crate::services::backend::DesktopBackend;
-use crate::services::display::detect_primary_monitor;
+use crate::services::display::{screen_size, window_profile};
 use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
 use crate::services::video_player::{LiveVideoStream, VideoQuality};
 use crate::telemetry;
-use crate::ui::common::{PageId, apply_theme_and_zoom};
-use crate::ui::configuracoes::render_configuracoes_page;
+use crate::ui::common::{PageId, Ui, apply_theme_and_zoom, size_label};
+use crate::ui::components::Look;
+use crate::ui::configuracoes::{SettingsUi, render_configuracoes_page};
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{
     CropFormat, EditVideoUiState, TrimDragMode, VisualCropBox, preset_crop, render_edit_video_page,
@@ -58,20 +56,17 @@ use crate::ui::edit_video::{
 use crate::ui::error_reports::ReportUiState;
 use crate::ui::history::render_history_page;
 use crate::ui::library::{
-    LibraryUiState, pick_and_upload_media, render_library_page, run_batch_compress_media,
+    FormatFilter, LibraryUiState, render_library_header, render_library_page,
 };
-use crate::ui::mcp::render_mcp_page;
-use crate::ui::mini_player::{
-    drop_live_frame, render_audio_bar, render_video_window, video_window_size,
-};
-use crate::ui::modals::{ActiveModal, ManageTab, ModalInputs, render_active_modal};
+use crate::ui::mcp::{AssistantUi, render_mcp_page};
+use crate::ui::mini_player::{drop_live_frame, render_audio_bar, render_video_window};
+use crate::ui::modals::{ActiveModal, ModalInputs, render_active_modal};
 use crate::ui::player_controls::{PlayerSliders, PlayerTarget};
 use crate::ui::preview::{LocalPreview, PreviewState, render_video_fullscreen};
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::split60::{Split60UiState, chosen_parts, render_split60_page};
 use crate::ui::studio::Filmstrip;
 use crate::ui::update::UpdateUiState;
-use crate::ui::vault::{VaultUiState, render_vault_page};
 
 pub struct LogoutRequested;
 
@@ -96,12 +91,12 @@ pub struct DoClipApp {
     pub side_min: bool,
     pub zoom_pct: u16,
     pub display_profile: DisplayProfile,
-    /// Monitor size, which decides the ultrawide layout even when the window is narrower.
+    /// Logical size of the monitor, which decides the sizes even when the window is smaller.
     screen_size: (u32, u32),
     pub fullscreen: bool,
     pub auto_upgrade: bool,
     pub auto_logout_mins: u32,
-    pub auto_logout_dropdown_open: bool,
+    pub settings_ui: SettingsUi,
     pub last_activity_at: Instant,
     /// Session-only safety toggle (always starts `false`, matching Patrimonio).
     pub session_delete_enabled: bool,
@@ -122,7 +117,6 @@ pub struct DoClipApp {
     pub player_sliders: PlayerSliders,
     pub mini_sliders: PlayerSliders,
     pub video_fullscreen: Option<VideoFullscreen>,
-    pub vault_ui: VaultUiState,
     pub library_ui: LibraryUiState,
     pub download_ui: DownloadUiState,
     pub edit_ui: EditVideoUiState,
@@ -136,11 +130,11 @@ pub struct DoClipApp {
     pub history_selected: Option<i64>,
     pub filmstrip: Filmstrip,
     pub mcp_server: Option<McpHttpServer>,
+    pub assistant_ui: AssistantUi,
     pub report_ui: ReportUiState,
     pub totp_ui: two_factor::TotpUiState,
 
     _cat_input_sub: Subscription,
-    _manage_cat_input_sub: Subscription,
     _video_pump_task: Option<Task<()>>,
     _audio_pump_task: Option<Task<()>>,
     _download_poll_task: Option<Task<()>>,
@@ -170,10 +164,9 @@ impl DoClipApp {
         let fullscreen = prefs.fullscreen;
         let auto_upgrade = prefs.auto_upgrade;
         let auto_logout_mins = normalize_auto_logout_mins(prefs.auto_logout_mins);
-        let monitor = detect_primary_monitor();
-        let display_profile = monitor.to_display_profile();
+        let display_profile = window_profile(window, cx);
 
-        apply_theme_and_zoom(dark, zoom_pct, display_profile, window, cx);
+        apply_theme_and_zoom(dark, prefs.accent, zoom_pct, display_profile, window, cx);
         if fullscreen != window.is_fullscreen() {
             window.toggle_fullscreen();
         }
@@ -186,9 +179,8 @@ impl DoClipApp {
             preview.set_asset(first);
         }
 
-        let vault_ui = VaultUiState::new(window, cx);
-        let library_ui = LibraryUiState::new(window, cx);
-        let download_ui = DownloadUiState::new(window, cx);
+        let library_ui = LibraryUiState::new(lang, window, cx);
+        let download_ui = DownloadUiState::new(lang, window, cx);
         let edit_ui = EditVideoUiState::new(lang, window, cx);
         let split_ui = Split60UiState::new(lang, window, cx);
         let history_search =
@@ -240,51 +232,9 @@ impl DoClipApp {
             },
         );
 
-        let manage_cat_input_sub = cx.subscribe_in(
-            &modal_inputs.manage_category_name_input,
-            window,
-            |this, input, event, window, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let cur = input.read(cx).value().to_string();
-                    let filtered: String =
-                        cur.chars()
-                            .filter_map(|ch| {
-                                if ch.is_ascii_alphanumeric() || ch == ' ' {
-                                    Some(ch.to_ascii_uppercase())
-                                } else {
-                                    match ch {
-                                        'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã'
-                                        | 'Ä' => Some('A'),
-                                        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => {
-                                            Some('E')
-                                        }
-                                        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => {
-                                            Some('I')
-                                        }
-                                        'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ'
-                                        | 'Ö' => Some('O'),
-                                        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => {
-                                            Some('U')
-                                        }
-                                        'ç' | 'Ç' => Some('C'),
-                                        'ñ' | 'Ñ' => Some('N'),
-                                        _ => None,
-                                    }
-                                }
-                            })
-                            .take(48)
-                            .collect();
-                    if filtered != cur {
-                        input.update(cx, |state, cx| state.set_value(filtered, window, cx));
-                    }
-                    let _ = this;
-                    cx.notify();
-                }
-            },
-        );
-
         let totp_ui = two_factor::TotpUiState::new(
             backend.is_totp_enabled(&session.username).unwrap_or(false),
+            lang,
             window,
             cx,
         );
@@ -301,18 +251,18 @@ impl DoClipApp {
             side_min,
             zoom_pct,
             display_profile,
-            screen_size: (monitor.screen_width, monitor.screen_height),
+            screen_size: screen_size(window, cx),
             fullscreen,
             auto_upgrade,
             auto_logout_mins,
-            auto_logout_dropdown_open: false,
+            settings_ui: SettingsUi::new(),
             last_activity_at: Instant::now(),
             session_delete_enabled: false,
             update_check: None,
             remote_update: None,
             update_error: None,
             update_ui: UpdateUiState::default(),
-            active_page: PageId::Vault,
+            active_page: PageId::Library,
             installing_yt_dlp: false,
             checking_updates: false,
             scanning_vault: false,
@@ -323,7 +273,6 @@ impl DoClipApp {
             player_sliders,
             mini_sliders,
             video_fullscreen: None,
-            vault_ui,
             library_ui,
             download_ui,
             edit_ui,
@@ -336,10 +285,10 @@ impl DoClipApp {
             history_selected: None,
             filmstrip: Filmstrip::default(),
             mcp_server: None,
+            assistant_ui: AssistantUi::default(),
             report_ui,
             totp_ui,
             _cat_input_sub: cat_input_sub,
-            _manage_cat_input_sub: manage_cat_input_sub,
             _video_pump_task: None,
             _audio_pump_task: None,
             _download_poll_task: None,
@@ -355,30 +304,25 @@ impl DoClipApp {
         app
     }
 
-    /// Watches monitor dimensions in the background so switching displays or resolution
-    /// automatically re-adapts the UI tier, sidebar width, panel proportions, and font size.
+    /// Watches the monitor of the window, so moving it to another screen or changing the
+    /// resolution adapts the sizes without a resize.
     fn start_display_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let task = cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
-                let detected = cx
-                    .background_executor()
-                    .spawn(async move { detect_primary_monitor() })
-                    .await;
                 let keep_going = this
                     .update_in(cx, |app, window, cx| {
-                        let vp = window.viewport_size();
+                        app.screen_size = screen_size(window, cx);
+                        let viewport = window.viewport_size();
                         // Same size `render` uses: on a second, larger monitor any other value
                         // would restyle the whole app back and forth.
-                        let vp_w = f32::from(vp.width).round().max(800.0) as u32;
-                        let vp_h = f32::from(vp.height).round().max(600.0) as u32;
-                        app.screen_size = (detected.screen_width, detected.screen_height);
-                        if app.adopt_display_profile(vp_w, vp_h, window, cx) {
+                        let width = f32::from(viewport.width).round().max(800.0) as u32;
+                        let height = f32::from(viewport.height).round().max(500.0) as u32;
+                        if app.adopt_display_profile(width, height, window, cx) {
                             cx.notify();
                         }
-                        true
                     })
-                    .unwrap_or(false);
+                    .is_ok();
                 if !keep_going {
                     break;
                 }
@@ -401,7 +345,7 @@ impl DoClipApp {
             || (next.base_font_px - self.display_profile.base_font_px).abs() > 0.1;
         self.display_profile = next;
         if restyle {
-            apply_theme_and_zoom(self.dark, self.zoom_pct, next, window, cx);
+            apply_theme_and_zoom(self.dark, self.accent, self.zoom_pct, next, window, cx);
         }
         restyle
     }
@@ -409,6 +353,7 @@ impl DoClipApp {
     pub fn reload_snapshot(&mut self) {
         if let Ok(snap) = self.backend.load_snapshot() {
             self.snapshot = snap;
+            self.library_ui.forget_missing(&self.snapshot);
             self.reconcile_playback();
         }
         self.refresh_history();
@@ -424,7 +369,7 @@ impl DoClipApp {
     pub fn toggle_mcp_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(server) = self.mcp_server.take() {
             server.stop();
-            self.toast_success("Local HTTP MCP server stopped.", window, cx);
+            self.toast_success(tr(self.lang, "ui.msg.mcp_stopped"), window, cx);
             return;
         }
         match McpHttpServer::start(self.backend.clone(), DEFAULT_MCP_HTTP_PORT) {
@@ -432,7 +377,7 @@ impl DoClipApp {
                 let url = server.endpoint_url();
                 self.mcp_server = Some(server);
                 self.toast_success(
-                    format!("Local HTTP MCP server running at {url}"),
+                    tr(self.lang, "ui.msg.mcp_running").replace("{url}", &url),
                     window,
                     cx,
                 );
@@ -492,20 +437,67 @@ impl DoClipApp {
             (&self.edit_ui.picker.search_input, "picker.search"),
             (&self.split_ui.picker.search_input, "picker.search"),
             (&self.history_search, "history.search"),
+            (&self.library_ui.search_input, "ui.lib.search"),
+            (&self.library_ui.link_input, "ui.link.hint"),
+            (&self.download_ui.url_input, "ui.link.hint"),
             (&self.report_ui.token_input, "report.token_placeholder"),
+            (
+                &self.totp_ui.disable_input,
+                "ui.cfg.2fa_disable_placeholder",
+            ),
         ] {
             input.update(cx, |state, cx| {
                 state.set_placeholder(tr(lang, key), window, cx);
             });
         }
         self.persist_prefs();
-        self.toast_success(format!("Language: {}", lang.label()), window, cx);
+        let message = tr(lang, "ui.msg.language").replace("{name}", lang.label());
+        self.toast_success(message, window, cx);
     }
 
-    pub fn set_accent(&mut self, accent: AccentColor, cx: &mut Context<Self>) {
+    pub fn set_accent(&mut self, accent: AccentColor, window: &mut Window, cx: &mut Context<Self>) {
         self.accent = accent;
+        self.apply_theme(window, cx);
         self.persist_prefs();
         cx.notify();
+    }
+
+    fn apply_theme(&self, window: &mut Window, cx: &mut App) {
+        apply_theme_and_zoom(
+            self.dark,
+            self.accent,
+            self.zoom_pct,
+            self.display_profile,
+            window,
+            cx,
+        );
+    }
+
+    /// Colors of the current theme and accent.
+    #[must_use]
+    pub(crate) fn ui(&self) -> Ui {
+        Ui::new(self.dark, self.accent)
+    }
+
+    /// Widths of the window in design units at the current zoom.
+    #[must_use]
+    pub(crate) fn view(&self) -> ViewLayout {
+        self.display_profile.view(self.zoom_pct, self.side_min)
+    }
+
+    /// What the base components need to draw on this monitor and zoom.
+    #[must_use]
+    pub(crate) fn look(&self) -> Look {
+        Look::new(self.ui(), self.view().unit)
+    }
+
+    /// Closes the open dialog. Returns `false` when there was none.
+    pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) -> bool {
+        let closed = self.active_modal.take().is_some();
+        if closed {
+            cx.notify();
+        }
+        closed
     }
 
     /// Sidebar width for the current collapse state and UI zoom.
@@ -523,7 +515,8 @@ impl DoClipApp {
     pub fn open_create_category_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.snapshot.categories.len() >= MAX_CATEGORIES {
             self.toast_warning(
-                format!("Category limit reached ({MAX_CATEGORIES} maximum)."),
+                tr(self.lang, "ui.msg.category_limit")
+                    .replace("{max}", &MAX_CATEGORIES.to_string()),
                 window,
                 cx,
             );
@@ -532,83 +525,20 @@ impl DoClipApp {
         self.modal_inputs
             .category_name_input
             .update(cx, |s, cx| s.set_value("", window, cx));
-        self.active_modal = Some(ActiveModal::CategoryForm);
-        cx.notify();
-    }
-
-    pub fn open_manage_library_modal(
-        &mut self,
-        tab: ManageTab,
-        preselect_vault: Option<i64>,
-        preselect_category: Option<i64>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let selected_vault_id =
-            preselect_vault.or_else(|| self.snapshot.vaults.first().map(|v| v.id));
-        let target_vault_id = selected_vault_id.and_then(|sv| {
-            self.snapshot
-                .vaults
-                .iter()
-                .find(|v| v.id != sv)
-                .map(|v| v.id)
-        });
-        if let Some(vault) =
-            selected_vault_id.and_then(|vid| self.snapshot.vaults.iter().find(|v| v.id == vid))
-        {
-            let leaf = vault
-                .name
-                .rsplit('/')
-                .next()
-                .unwrap_or(&vault.name)
-                .to_string();
-            let desc = vault.description.clone();
-            self.modal_inputs
-                .manage_vault_name_input
-                .update(cx, |s, cx| s.set_value(leaf, window, cx));
-            self.modal_inputs
-                .manage_vault_desc_input
-                .update(cx, |s, cx| s.set_value(desc, window, cx));
-        }
-
-        let selected_category_id =
-            preselect_category.or_else(|| self.snapshot.categories.first().map(|c| c.id));
-        let target_category_id = selected_category_id.and_then(|sc| {
-            self.snapshot
-                .categories
-                .iter()
-                .find(|c| c.id != sc)
-                .map(|c| c.id)
-        });
-        if let Some(cat) = selected_category_id
-            .and_then(|cid| self.snapshot.categories.iter().find(|c| c.id == cid))
-        {
-            let cname = cat.name.clone();
-            self.modal_inputs
-                .manage_category_name_input
-                .update(cx, |s, cx| s.set_value(cname, window, cx));
-        }
-
-        self.active_modal = Some(ActiveModal::ManageLibrary {
-            tab,
-            selected_vault_id,
-            target_vault_id,
-            also_delete_disk: false,
-            selected_category_id,
-            target_category_id,
-        });
+        self.active_modal = Some(ActiveModal::NewCategory);
         cx.notify();
     }
 
     /// Picks a `cookies.txt` file on a dedicated OS thread so Win32 COM never re-enters GPUI.
     pub fn pick_cookies_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = tr(self.lang, "ui.pick.cookies");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("doclip-pick-cookies".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
                     .add_filter("Cookies (.txt)", &["txt"])
-                    .set_title("Select Netscape cookies.txt for yt-dlp (Reddit / social auth)")
+                    .set_title(title)
                     .pick_file();
                 let _ = tx.send(picked);
             })
@@ -624,13 +554,8 @@ impl DoClipApp {
             };
             let _ = this.update_in(cx, |app, window, cx| {
                 let path_str = path.display().to_string();
-                app.save_cookies(
-                    "",
-                    &path_str,
-                    format!("Cookies file configured: {path_str}"),
-                    window,
-                    cx,
-                );
+                let done = tr(app.lang, "ui.msg.cookies_saved").to_string();
+                app.save_cookies("", &path_str, done, window, cx);
             });
         })
         .detach();
@@ -642,13 +567,8 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.save_cookies(
-            browser,
-            "",
-            format!("Browser cookies enabled for yt-dlp: {browser}"),
-            window,
-            cx,
-        );
+        let done = tr(self.lang, "ui.msg.cookies_saved").to_string();
+        self.save_cookies(browser, "", done, window, cx);
     }
 
     fn save_cookies(
@@ -673,19 +593,16 @@ impl DoClipApp {
     }
 
     pub fn clear_cookies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_cookies("", "", "Cookies cleared.".into(), window, cx);
+        let done = tr(self.lang, "ui.msg.cookies_cleared").to_string();
+        self.save_cookies("", "", done, window, cx);
     }
 
     pub fn toggle_session_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.session_delete_enabled = !self.session_delete_enabled;
         if self.session_delete_enabled {
-            self.toast_warning("Deletion ENABLED for this session only.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.delete_on"), window, cx);
         } else {
-            self.toast_success(
-                "Deletion DISABLED for this session (protected).",
-                window,
-                cx,
-            );
+            self.toast_success(tr(self.lang, "ui.msg.delete_off"), window, cx);
         }
     }
 
@@ -767,7 +684,6 @@ impl DoClipApp {
     pub fn set_auto_logout_mins(&mut self, mins: u32, window: &mut Window, cx: &mut Context<Self>) {
         let normalized = normalize_auto_logout_mins(mins);
         self.auto_logout_mins = normalized;
-        self.auto_logout_dropdown_open = false;
         self.last_activity_at = Instant::now();
         self.persist_prefs();
         let label = match normalized {
@@ -793,12 +709,12 @@ impl DoClipApp {
             self.remote_update = None;
             self._update_poll_task = None;
         }
-        let msg = if self.auto_upgrade {
-            "Auto-upgrade enabled (checks GitHub Releases on startup and every 1 hour)."
+        let key = if self.auto_upgrade {
+            "ui.msg.upgrade_on"
         } else {
-            "Auto-upgrade disabled."
+            "ui.msg.upgrade_off"
         };
-        self.toast_success(msg, window, cx);
+        self.toast_success(tr(self.lang, key), window, cx);
     }
 
     pub fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -843,11 +759,8 @@ impl DoClipApp {
                 let tag = remote.tag_name.clone();
                 self.remote_update = Some(remote);
                 self.update_error = None;
-                self.toast_success(
-                    format!("New release available on GitHub: {tag}."),
-                    window,
-                    cx,
-                );
+                let message = tr(self.lang, "ui.msg.release").replace("{version}", &tag);
+                self.toast_success(message, window, cx);
             }
             Ok(None) => {
                 self.remote_update = None;
@@ -861,23 +774,22 @@ impl DoClipApp {
             Ok((result, cleanup)) => {
                 let cleanup_note = match cleanup.removed_files.len() {
                     0 => String::new(),
-                    1 => " 1 old binary removed.".to_string(),
-                    n => format!(" {n} old binaries removed."),
+                    n => format!(
+                        " {}",
+                        tr(self.lang, "ui.msg.cleaned").replace("{n}", &n.to_string())
+                    ),
                 };
                 if self.remote_update.is_none() {
                     self.update_error = None;
                     let msg = match &result {
-                        UpdateCheckResult::Available(u) => format!(
-                            "New local build found: {} (Build {}).{}",
-                            u.file_name, u.build_display, cleanup_note
-                        ),
-                        UpdateCheckResult::UpToDate {
-                            current_display, ..
-                        } => format!(
-                            "Up to date (v{} · Build {current_display}).{cleanup_note}",
-                            crate::VERSION
-                        ),
+                        UpdateCheckResult::Available(u) => {
+                            tr(self.lang, "ui.msg.local_build").replace("{build}", &u.build_display)
+                        }
+                        UpdateCheckResult::UpToDate { .. } => {
+                            tr(self.lang, "ui.msg.up_to_date").replace("{version}", crate::VERSION)
+                        }
                     };
+                    let msg = format!("{msg}{cleanup_note}");
                     self.toast_success(msg, window, cx);
                 }
                 self.update_check = Some(result);
@@ -885,7 +797,8 @@ impl DoClipApp {
             Err(err) => {
                 if self.remote_update.is_none() {
                     self.update_error = Some(err.clone());
-                    self.toast_error(format!("Update check failed: {err}"), window, cx);
+                    let message = tr(self.lang, "ui.msg.check_failed").replace("{error}", &err);
+                    self.toast_error(message, window, cx);
                 }
             }
         }
@@ -911,11 +824,9 @@ impl DoClipApp {
                 match result {
                     Ok(count) => {
                         app.reload_snapshot();
-                        app.toast_success(
-                            format!("Scanned folder: {count} new file(s) imported."),
-                            window,
-                            cx,
-                        );
+                        let message =
+                            tr(app.lang, "ui.msg.scanned").replace("{n}", &count.to_string());
+                        app.toast_success(message, window, cx);
                     }
                     Err(err) => app.toast_error(err, window, cx),
                 }
@@ -936,7 +847,8 @@ impl DoClipApp {
             }
             Err(err) => {
                 self.update_error = Some(err.clone());
-                self.toast_error(format!("Upgrade failed: {err}"), window, cx);
+                let message = tr(self.lang, "ui.msg.upgrade_failed").replace("{error}", &err);
+                self.toast_error(message, window, cx);
             }
         }
     }
@@ -956,27 +868,34 @@ impl DoClipApp {
     pub fn set_zoom_pct(&mut self, zoom_pct: u16, window: &mut Window, cx: &mut Context<Self>) {
         let normalized = normalize_zoom_pct(zoom_pct);
         self.zoom_pct = normalized;
-        apply_theme_and_zoom(self.dark, normalized, self.display_profile, window, cx);
+        apply_theme_and_zoom(
+            self.dark,
+            self.accent,
+            normalized,
+            self.display_profile,
+            window,
+            cx,
+        );
         self.persist_prefs();
-        self.toast_success(format!("Zoom: {normalized}%"), window, cx);
+        let message = tr(self.lang, "ui.msg.zoom").replace("{n}", &normalized.to_string());
+        self.toast_success(message, window, cx);
     }
 
     pub fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dark = !self.dark;
-        apply_theme_and_zoom(self.dark, self.zoom_pct, self.display_profile, window, cx);
+        self.apply_theme(window, cx);
         self.persist_prefs();
         cx.notify();
     }
 
     pub fn open_create_vault_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.vault_ui
-            .vault_name_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
-        self.vault_ui
-            .vault_desc_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
-        self.active_modal = Some(ActiveModal::VaultForm {
-            editing_vault_id: None,
+        for input in [
+            &self.modal_inputs.vault_name_input,
+            &self.modal_inputs.vault_desc_input,
+        ] {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.active_modal = Some(ActiveModal::NewPlaylist {
             parent_vault_id: None,
         });
         cx.notify();
@@ -988,15 +907,22 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.vault_ui
+        // Only the last part is renamed; a playlist stays inside its parent.
+        let leaf = vault
+            .name
+            .rsplit('/')
+            .next()
+            .unwrap_or(&vault.name)
+            .to_string();
+        self.modal_inputs
             .vault_name_input
-            .update(cx, |s, cx| s.set_value(vault.name, window, cx));
-        self.vault_ui
+            .update(cx, |s, cx| s.set_value(leaf, window, cx));
+        self.modal_inputs
             .vault_desc_input
             .update(cx, |s, cx| s.set_value(vault.description, window, cx));
-        self.active_modal = Some(ActiveModal::VaultForm {
-            editing_vault_id: Some(vault.id),
-            parent_vault_id: None,
+        self.active_modal = Some(ActiveModal::EditPlaylist {
+            vault_id: vault.id,
+            move_to: None,
         });
         cx.notify();
     }
@@ -1051,15 +977,9 @@ impl DoClipApp {
                 match result {
                     Ok(mp3) => {
                         app.reload_snapshot();
-                        app.toast_success(
-                            format!(
-                                "MP3 saved to audio/: {} ({})",
-                                mp3.file_name,
-                                format_bytes(mp3.size_bytes)
-                            ),
-                            window,
-                            cx,
-                        );
+                        let message =
+                            tr(app.lang, "ui.msg.mp3_saved").replace("{name}", &mp3.file_name);
+                        app.toast_success(message, window, cx);
                     }
                     Err(err) => app.toast_error(err, window, cx),
                 }
@@ -1076,8 +996,6 @@ impl DoClipApp {
             self.detach_session();
             drop_live_frame(&mut self.preview, window);
             self.preview.clear();
-            self.vault_ui.open_dropdown = None;
-            self.download_ui.open_dropdown = None;
             if !self.edit_ui.busy {
                 self.edit_ui.selected_asset_id = None;
                 self.edit_ui.local_file = None;
@@ -1146,18 +1064,18 @@ impl DoClipApp {
         }
         let Some(asset) = found else {
             self.refresh_history();
-            self.toast_warning("Asset was deleted or is no longer available.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.clip_gone"), window, cx);
             return;
         };
         if !std::path::Path::new(&asset.file_path).is_file() {
             self.refresh_history();
-            self.toast_warning("Media file no longer exists on disk.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.file_gone"), window, cx);
             return;
         }
         self.select_and_play_asset(asset, window, cx);
     }
 
-    /// Navigates to the Home/Vault screen filtered to the asset's folder and selects that asset.
+    /// Shows the clip in the Library, filtered to its playlist.
     pub fn view_history_asset_in_folder(
         &mut self,
         asset_id: i64,
@@ -1172,23 +1090,21 @@ impl DoClipApp {
             .find(|a| a.id == asset_id)
             .cloned()
         else {
-            self.toast_warning("Asset was deleted or is no longer available.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.clip_gone"), window, cx);
             return;
         };
         if !std::path::Path::new(&asset.file_path).is_file() {
-            self.toast_warning("Media file no longer exists on disk.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.file_gone"), window, cx);
             return;
         }
         self.detach_session();
-        self.vault_ui.open_dropdown = None;
-        self.download_ui.open_dropdown = None;
-        self.vault_ui.selected_vault_id = Some(asset.vault_id);
-        self.vault_ui.selected_category_id = None;
-        self.vault_ui.format_filter = "all".into();
-        self.vault_ui
+        self.library_ui.selected_vault_id = Some(asset.vault_id);
+        self.library_ui.selected_category_id = None;
+        self.library_ui.format_filter = FormatFilter::All;
+        self.library_ui
             .search_input
             .update(cx, |s, cx| s.set_value("", window, cx));
-        self.active_page = PageId::Vault;
+        self.active_page = PageId::Library;
         self.show_in_preview(asset, window);
         cx.notify();
     }
@@ -1235,11 +1151,7 @@ impl DoClipApp {
             return;
         }
         let Some(ffmpeg) = self.tools.ffmpeg.clone() else {
-            self.toast_error(
-                "FFmpeg not found for inline MP3 audio playback.",
-                window,
-                cx,
-            );
+            self.toast_error(tr(self.lang, "ui.msg.no_ffmpeg_audio"), window, cx);
             return;
         };
 
@@ -1506,7 +1418,7 @@ impl DoClipApp {
             return;
         }
         let Some(ffmpeg) = self.tools.ffmpeg.clone() else {
-            self.toast_error("FFmpeg not found for inline video playback.", window, cx);
+            self.toast_error(tr(self.lang, "ui.msg.no_ffmpeg_video"), window, cx);
             return;
         };
 
@@ -1573,11 +1485,7 @@ impl DoClipApp {
                                 StreamEnd::Stop => app.session_mut().stop_stream(),
                                 StreamEnd::Unplayable => {
                                     app.session_mut().stop_stream();
-                                    app.toast_error(
-                                        "This video could not be played. The file may be damaged or in a format FFmpeg does not support.",
-                                        window,
-                                        cx,
-                                    );
+                                    app.toast_error(tr(app.lang, "ui.msg.unplayable"), window, cx);
                                 }
                             }
                             cx.notify();
@@ -1656,14 +1564,13 @@ impl DoClipApp {
     }
 
     pub fn cycle_video_speed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let speeds = crate::domain::PLAYBACK_SPEEDS;
-        let cur = self.controlled_mut().speed;
-        let idx = speeds
-            .iter()
-            .position(|&s| (s - cur).abs() < 0.05)
-            .unwrap_or(1);
-        let next = speeds[(idx + 1) % speeds.len()];
+        let next = next_speed(self.controlled_mut().speed);
         self.set_video_speed(next, window, cx);
+    }
+
+    pub fn cycle_audio_speed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = next_speed(self.controlled_mut().speed);
+        self.set_audio_speed(next, window, cx);
     }
 
     pub fn install_yt_dlp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1671,7 +1578,7 @@ impl DoClipApp {
             return;
         }
         self.installing_yt_dlp = true;
-        self.toast_success("Downloading official yt-dlp.exe...", window, cx);
+        self.toast_success(tr(self.lang, "ui.msg.ytdlp_downloading"), window, cx);
 
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
@@ -1682,11 +1589,9 @@ impl DoClipApp {
                 app.installing_yt_dlp = false;
                 app.tools = app.backend.discover_tools();
                 match result {
-                    Ok(path) => app.toast_success(
-                        format!("yt-dlp installed at {}", path.display()),
-                        window,
-                        cx,
-                    ),
+                    Ok(_) => {
+                        app.toast_success(tr(app.lang, "ui.msg.ytdlp_installed"), window, cx);
+                    }
                     Err(err) => app.toast_error(err, window, cx),
                 }
             });
@@ -1711,7 +1616,7 @@ impl DoClipApp {
             .target_vault_id
             .or_else(|| self.snapshot.vaults.first().map(|v| v.id))
         else {
-            self.toast_error("Create a Vault folder before downloading.", window, cx);
+            self.toast_error(tr(self.lang, "ui.dl.no_playlists"), window, cx);
             return;
         };
         let category_id = self
@@ -1723,30 +1628,37 @@ impl DoClipApp {
             self.toast_error(err, window, cx);
             return;
         }
-        if let Err(err) = validate_asset_name(&custom_name) {
-            self.toast_warning(err, window, cx);
+        if validate_asset_name(&custom_name).is_err() {
+            self.toast_warning(tr(self.lang, "ui.form.name_hint"), window, cx);
             return;
         }
 
-        self.detach_session();
+        let read = self
+            .download_ui
+            .probe
+            .as_ref()
+            .filter(|(link, _)| link.as_str() == url.trim())
+            .map(|(_, probe)| probe.clone());
         self.download_ui.stage = DownloadStage::FetchingPreview;
         cx.notify();
         let origin_page = self.active_page;
 
         let backend = self.backend.clone();
-        let url_input = self.download_ui.url_input.clone();
-        let name_input = self.download_ui.name_input.clone();
         let pct_x10 = Arc::new(AtomicU32::new(0));
         let pct_poll = Arc::clone(&pct_x10);
         let pct_worker = Arc::clone(&pct_x10);
 
         let task = cx.spawn_in(window, async move |this, cx| {
-            let backend_probe = backend.clone();
-            let url_probe = url.clone();
-            let probe_res = cx
-                .background_executor()
-                .spawn(async move { backend_probe.probe_remote_url(platform, &url_probe) })
-                .await;
+            let probe_res = match read {
+                Some(probe) => Ok(probe),
+                None => {
+                    let backend_probe = backend.clone();
+                    let url_probe = url.clone();
+                    cx.background_executor()
+                        .spawn(async move { backend_probe.probe_remote_url(platform, &url_probe) })
+                        .await
+                }
+            };
 
             let probe = match probe_res {
                 Ok(p) => p,
@@ -1759,11 +1671,8 @@ impl DoClipApp {
                 }
             };
 
-            let _ = this.update(cx, |app, cx| {
-                if app.active_page == origin_page {
-                    app.detach_session();
-                    app.preview.set_remote_preview(probe.clone());
-                }
+            let _ = this.update_in(cx, |app, window, cx| {
+                app.keep_download_probe(url.trim().to_string(), probe.clone(), window, cx);
                 app.download_ui.stage = DownloadStage::Downloading { percent: 0.0 };
                 cx.notify();
             });
@@ -1812,29 +1721,20 @@ impl DoClipApp {
                 app.download_ui.stage = DownloadStage::Idle;
                 match result {
                     Ok(asset) => {
-                        let msg = format!(
-                            "Download saved (100%): {} ({})",
-                            asset.file_name,
-                            format_bytes(asset.size_bytes)
-                        );
+                        let msg = tr(app.lang, "ui.msg.downloaded")
+                            .replace("{name}", &asset.file_name)
+                            .replace("{size}", &size_label(asset.size_bytes, app.lang));
+                        app.clear_download_link(window, cx);
                         // Finishing in the background must not take over what is playing.
                         if app.active_page == origin_page {
+                            let id = asset.id;
                             app.select_and_play_asset(asset, window, cx);
+                            app.download_ui.watching = Some(id);
                         }
                         app.reload_snapshot();
                         app.toast_success(msg, window, cx);
-                        url_input.update(cx, |s, cx| s.set_value("", window, cx));
-                        name_input.update(cx, |s, cx| s.set_value("", window, cx));
                     }
-                    Err(err) => {
-                        if app.preview.remote_preview.take().is_some()
-                            && let Some(asset) = app.preview.asset.clone()
-                        {
-                            // Brings back the poster the remote thumbnail had replaced.
-                            app.preview.set_asset(asset);
-                        }
-                        app.toast_error(err, window, cx);
-                    }
+                    Err(err) => app.toast_error(err, window, cx),
                 }
             });
         });
@@ -1910,13 +1810,15 @@ impl DoClipApp {
 
     /// Picks a local video for Edit Video on a dedicated OS thread (fixes Win32 COM GPUI crash).
     pub fn pick_edit_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = tr(self.lang, "ui.pick.video");
+        let videos = tr(self.lang, "ui.lib.tab_videos");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("doclip-pick-edit-video".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
-                    .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
-                    .set_title("Select local video to edit (max 2 h)")
+                    .add_filter(videos, &["mp4", "mov", "mkv", "webm"])
+                    .set_title(title)
                     .pick_file();
                 let _ = tx.send(picked);
             })
@@ -1964,6 +1866,7 @@ impl DoClipApp {
                         height: probe.height,
                         frame,
                     };
+                    app.edit_ui.picker.open = false;
                     app.fill_edit_local(&local, window, cx);
                     app.stop_video_player(window, cx);
                     app.preview.set_local(local);
@@ -2009,7 +1912,7 @@ impl DoClipApp {
         let sw = self.edit_ui.local_width;
         let sh = self.edit_ui.local_height;
         if sw == 0 || sh == 0 {
-            self.toast_warning("Select a video first to apply a crop preset.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.choose_video"), window, cx);
             return;
         }
         self.edit_ui.crop_box = Some(preset_crop(sw, sh, ratio_w, ratio_h));
@@ -2027,7 +1930,7 @@ impl DoClipApp {
         {
             PathBuf::from(&a.file_path)
         } else {
-            self.toast_warning("Select a Vault video or upload a file first.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.msg.choose_video"), window, cx);
             return;
         };
 
@@ -2036,7 +1939,7 @@ impl DoClipApp {
             .target_vault_id
             .or_else(|| self.snapshot.vaults.first().map(|v| v.id))
         else {
-            self.toast_error("Create a destination Vault folder first.", window, cx);
+            self.toast_error(tr(self.lang, "ui.msg.need_playlist"), window, cx);
             return;
         };
         let category_id = self
@@ -2103,11 +2006,7 @@ impl DoClipApp {
                 app.edit_ui.busy = false;
                 match result {
                     Ok(asset) => {
-                        let msg = format!(
-                            "Edited video saved: {} ({})",
-                            asset.file_name,
-                            format_bytes(asset.size_bytes)
-                        );
+                        let msg = tr(app.lang, "ui.edit.saved").replace("{name}", &asset.file_name);
                         if app.active_page == PageId::EditVideo {
                             app.select_and_play_asset(asset, window, cx);
                         }
@@ -2128,8 +2027,11 @@ impl DoClipApp {
         cx: &mut Context<Self>,
     ) {
         self.split_ui.generated_clips.clear();
+        self.split_ui.watching = false;
         self.fill_split_inputs(&asset, window, cx);
-        self.select_and_play_asset(asset, window, cx);
+        self.stop_video_player(window, cx);
+        self.preview.set_asset(asset);
+        cx.notify();
     }
 
     fn fill_edit_inputs(
@@ -2245,13 +2147,15 @@ impl DoClipApp {
 
     /// Picks a local video for 60 Seconds Split on a dedicated OS thread (fixes Win32 COM GPUI crash).
     pub fn pick_split60_local_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = tr(self.lang, "ui.pick.video");
+        let videos = tr(self.lang, "ui.lib.tab_videos");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("doclip-pick-split60-video".into())
             .spawn(move || {
                 let picked = rfd::FileDialog::new()
-                    .add_filter("Videos", &["mp4", "mov", "mkv", "webm"])
-                    .set_title("Select local video (> 1 min, max 2 h) to split into 60s Reels")
+                    .add_filter(videos, &["mp4", "mov", "mkv", "webm"])
+                    .set_title(title)
                     .pick_file();
                 let _ = tx.send(picked);
             })
@@ -2294,10 +2198,12 @@ impl DoClipApp {
                         frame,
                     };
                     app.split_ui.generated_clips.clear();
+                    app.split_ui.picker.open = false;
+                    app.split_ui.watching = false;
                     app.fill_split_local(&local, window, cx);
                     app.stop_video_player(window, cx);
                     app.preview.set_local(local);
-                    app.start_live_video_stream(0.0, window, cx);
+                    cx.notify();
                 }
                 Err(err) => app.toast_error(err, window, cx),
             });
@@ -2316,7 +2222,7 @@ impl DoClipApp {
         {
             PathBuf::from(&a.file_path)
         } else {
-            self.toast_warning("Upload or select a video > 1 minute first.", window, cx);
+            self.toast_warning(tr(self.lang, "ui.split.pick_hint"), window, cx);
             return;
         };
         let Some(vault_id) = self
@@ -2324,7 +2230,7 @@ impl DoClipApp {
             .target_vault_id
             .or_else(|| self.snapshot.vaults.first().map(|v| v.id))
         else {
-            self.toast_error("Create a destination Vault folder first.", window, cx);
+            self.toast_error(tr(self.lang, "ui.msg.need_playlist"), window, cx);
             return;
         };
         let category_id = self
@@ -2360,12 +2266,13 @@ impl DoClipApp {
                         if app.active_page == PageId::Split60
                             && let Some(first) = clips.first().cloned()
                         {
+                            app.split_ui.watching = true;
                             app.select_and_play_asset(first, window, cx);
                         }
                         app.split_ui.generated_clips = clips;
                         app.reload_snapshot();
                         app.toast_success(
-                            tr(app.lang, "split.saved").replace("{n}", &count.to_string()),
+                            tr(app.lang, "ui.split.saved").replace("{n}", &count.to_string()),
                             window,
                             cx,
                         );
@@ -2376,6 +2283,16 @@ impl DoClipApp {
         })
         .detach();
     }
+}
+
+/// The speed after `current` in the list, back to the slowest after the fastest.
+fn next_speed(current: f32) -> f32 {
+    let speeds = crate::domain::PLAYBACK_SPEEDS;
+    let index = speeds
+        .iter()
+        .position(|&s| (s - current).abs() < 0.05)
+        .unwrap_or(1);
+    speeds[(index + 1) % speeds.len()]
 }
 
 /// What to do when the decoder has no more frames.
@@ -2404,7 +2321,8 @@ impl Render for DoClipApp {
         let vp = window.viewport_size();
         let vp_w = f32::from(vp.width).round() as u32;
         let vp_h = f32::from(vp.height).round() as u32;
-        if vp_w >= 800 && vp_h >= 600 {
+        // A window of the minimum height has less than 600 px inside its frame.
+        if vp_w >= 800 && vp_h >= 500 {
             self.adopt_display_profile(vp_w, vp_h, window, cx);
         }
 
@@ -2413,18 +2331,15 @@ impl Render for DoClipApp {
         if let Some(mini) = &self.mini {
             self.mini_sliders.sync(mini, window, cx);
         }
-        let floating_video = self
-            .mini
-            .as_ref()
-            .is_some_and(|mini| !mini.is_audio() && self.video_fullscreen.is_none());
-
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let border = theme.border;
         let lang = self.lang;
         let active_page = self.active_page;
-        let dp = self.display_profile;
-        let compact = dp.is_compact();
+        let look = self.look();
+        let in_library = active_page == PageId::Library;
+        let library_header = in_library.then(|| render_library_header(self, cx));
+        let library_pad = px((self.view().pad * self.view().unit).round());
+        let theme = cx.theme();
+        let background = theme.background;
+        let foreground = theme.foreground;
 
         div()
             .relative()
@@ -2444,267 +2359,59 @@ impl Render for DoClipApp {
             .child(
                 h_flex()
                     .size_full()
-                    .bg(theme.background)
-                    .text_color(theme.foreground)
-                    .child(render_sidebar(self, window, cx))
+                    .bg(background)
+                    .text_color(foreground)
+                    .child(render_sidebar(self, cx))
                     // Main workspace area (NO fixed status/error banners — floating top-right Toasts only!)
                     .child(
                         v_flex()
                             .flex_1()
                             .h_full()
                             .min_w_0()
-                            .child(
-                                h_flex()
-                                    .justify_between()
-                                    .items_center()
-                                    .px(px(dp.page_pad_px))
-                                    .py(if compact { px(8.) } else { px(14.) })
-                                    .border_b_1()
-                                    .border_color(border)
-                                    .child(
-                                        v_flex()
-                                            .child(
-                                                div()
-                                                    .when(
-                                                        active_page == PageId::Mcp && !compact,
-                                                        |d| d.text_size(rems(1.6875)),
-                                                    )
-                                                    .when(
-                                                        active_page == PageId::Mcp && compact,
-                                                        |d| d.text_xl(),
-                                                    )
-                                                    .when(active_page != PageId::Mcp, |d| {
-                                                        d.text_lg()
-                                                    })
-                                                    .font_bold()
-                                                    .child(active_page.label_for(lang)),
+                            .when_some(library_header, |column, header| column.child(header))
+                            .when(!in_library, |column| {
+                                let subtitle = active_page.subtitle_for(lang);
+                                column.child(
+                                    v_flex()
+                                        .w_full()
+                                        .flex_shrink_0()
+                                        .px(library_pad)
+                                        .py(look.px(16.0))
+                                        .child(
+                                            look.text(
+                                                text::TITLE,
+                                                look.ui.text,
+                                                active_page.label_for(lang),
                                             )
-                                            .when(
-                                                active_page != PageId::Library
-                                                    && active_page != PageId::Vault,
-                                                |col| {
-                                                    col.child(
-                                                        div()
-                                                            .when(
-                                                                active_page == PageId::Mcp
-                                                                    && !compact,
-                                                                |d| d.text_size(rems(1.125)),
-                                                            )
-                                                            .when(
-                                                                active_page != PageId::Mcp
-                                                                    || compact,
-                                                                |d| d.text_xs(),
-                                                            )
-                                                            .text_color(muted)
-                                                            .child(active_page.subtitle_for(lang)),
-                                                    )
-                                                },
-                                            ),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .flex_wrap()
-                                            .justify_end()
-                                            .gap(if compact { px(6.) } else { px(8.) })
-                                            .items_center()
-                                            // Home & Library header actions -> Upload + Compress + Manage + Create Folder + Create Category
-                                            .when(
-                                                active_page == PageId::Vault
-                                                    || active_page == PageId::Library,
-                                                |hdr| {
-                                                    let cur_vid = if active_page == PageId::Library
-                                                    {
-                                                        self.library_ui.selected_vault_id
-                                                    } else {
-                                                        self.vault_ui.selected_vault_id
-                                                    };
-                                                    hdr.child(
-                                                        Button::new("hdr-btn-upload-media")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::ArrowUp)
-                                                            .label(tr(lang, "btn.upload_media"))
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    pick_and_upload_media(
-                                                                        this, cur_vid, window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-compress-media")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Check)
-                                                            .label(if self.compressing_media {
-                                                                "Compressing...".to_string()
-                                                            } else {
-                                                                tr(lang, "btn.compress_media")
-                                                                    .to_string()
-                                                            })
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    run_batch_compress_media(
-                                                                        this, cur_vid, window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-manage-library")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Settings2)
-                                                            .label(tr(lang, "lib.manage_btn"))
-                                                            .on_click(cx.listener(
-                                                                move |this, _, window, cx| {
-                                                                    this.open_manage_library_modal(
-                                                                        ManageTab::Playlists,
-                                                                        cur_vid,
-                                                                        None,
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-create-folder")
-                                                            .primary()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Plus)
-                                                            .label(tr(lang, "btn.create_folder"))
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.open_create_vault_modal(
-                                                                        window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        Button::new("hdr-btn-create-category")
-                                                            .outline()
-                                                            .when(compact, |b| b.xsmall())
-                                                            .when(!compact, |b| b.small())
-                                                            .icon(IconName::Plus)
-                                                            .label(tr(lang, "btn.create_category"))
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.open_create_category_modal(
-                                                                        window, cx,
-                                                                    );
-                                                                },
-                                                            )),
-                                                    )
-                                                },
-                                            )
-                                            .when(
-                                                active_page != PageId::Vault
-                                                    && active_page != PageId::Library,
-                                                |hdr| {
-                                                    hdr.child(
-                                                        div()
-                                                            .px_3()
-                                                            .py_1()
-                                                            .rounded_full()
-                                                            .border_1()
-                                                            .border_color(border)
-                                                            .text_xs()
-                                                            .text_color(muted)
-                                                            .child(format!(
-                                                                "Zoom: {}%",
-                                                                self.zoom_pct
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .px_3()
-                                                            .py_1()
-                                                            .rounded_full()
-                                                            .border_1()
-                                                            .border_color(border)
-                                                            .text_xs()
-                                                            .text_color(muted)
-                                                            .child(tr(lang, "header.limit")),
-                                                    )
-                                                },
-                                            ),
-                                    ),
-                            )
+                                            .font_bold(),
+                                        )
+                                        .when(!subtitle.is_empty(), |header| {
+                                            header.child(look.text(
+                                                text::SUPPORT,
+                                                look.ui.muted,
+                                                subtitle,
+                                            ))
+                                        }),
+                                )
+                            })
+                            // Every screen reaches the bottom and scrolls its own panels.
                             .child(
                                 div()
                                     .flex_1()
                                     .min_h_0()
-                                    .overflow_y_scrollbar()
-                                    .p(px(dp.page_pad_px))
-                                    .child(
-                                        // Lets the content scroll clear of the floating video.
-                                        v_flex()
-                                            .w_full()
-                                            .gap_4()
-                                            .when(floating_video, |page| {
-                                                page.pb(px(video_window_size(self).1 + 96.0))
-                                            })
-                                            .child(match active_page {
-                                                PageId::Vault => {
-                                                    render_vault_page(self, cx).into_any_element()
-                                                }
-                                                PageId::Library => {
-                                                    render_library_page(self, cx).into_any_element()
-                                                }
-                                                PageId::YouTube => render_download_page(
-                                                    self,
-                                                    MediaPlatform::YouTube,
-                                                    cx,
-                                                )
-                                                .into_any_element(),
-                                                PageId::X => {
-                                                    render_download_page(self, MediaPlatform::X, cx)
-                                                        .into_any_element()
-                                                }
-                                                PageId::Reddit => render_download_page(
-                                                    self,
-                                                    MediaPlatform::Reddit,
-                                                    cx,
-                                                )
-                                                .into_any_element(),
-                                                PageId::Instagram => render_download_page(
-                                                    self,
-                                                    MediaPlatform::Instagram,
-                                                    cx,
-                                                )
-                                                .into_any_element(),
-                                                PageId::TikTok => render_download_page(
-                                                    self,
-                                                    MediaPlatform::TikTok,
-                                                    cx,
-                                                )
-                                                .into_any_element(),
-                                                PageId::EditVideo => {
-                                                    render_edit_video_page(self, cx)
-                                                        .into_any_element()
-                                                }
-                                                PageId::Split60 => {
-                                                    render_split60_page(self, cx).into_any_element()
-                                                }
-                                                PageId::History => {
-                                                    render_history_page(self, cx).into_any_element()
-                                                }
-                                                PageId::Mcp => {
-                                                    render_mcp_page(self, cx).into_any_element()
-                                                }
-                                                PageId::Configuracoes => {
-                                                    render_configuracoes_page(self, cx)
-                                                        .into_any_element()
-                                                }
-                                            }),
-                                    ),
+                                    .px(library_pad)
+                                    .pb(library_pad)
+                                    .child(match active_page {
+                                        PageId::Library => render_library_page(self, cx),
+                                        PageId::Download => render_download_page(self, cx),
+                                        PageId::EditVideo => render_edit_video_page(self, cx),
+                                        PageId::Split60 => render_split60_page(self, cx),
+                                        PageId::History => render_history_page(self, cx),
+                                        PageId::Mcp => render_mcp_page(self, cx),
+                                        PageId::Configuracoes => {
+                                            render_configuracoes_page(self, cx)
+                                        }
+                                    }),
                             )
                             // A flex sibling of the page, so it never covers its content.
                             .when_some(
@@ -2713,7 +2420,7 @@ impl Render for DoClipApp {
                             ),
                     ),
             )
-            .when_some(self.mini.as_ref().filter(|_| floating_video), |el, mini| {
+            .when_some(self.floating_video(), |el, mini| {
                 el.child(render_video_window(self, mini, cx))
             })
             .when(self.video_fullscreen.is_some(), |el| {

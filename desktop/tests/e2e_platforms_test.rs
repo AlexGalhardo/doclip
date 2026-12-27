@@ -252,18 +252,19 @@ fn e2e_full_local_pipeline_upload_edit_mp3_split60_rename_move() {
     // 10. Persist i18n language and UI preferences
     let mut prefs = backend.load_prefs().expect("load prefs");
     assert_eq!(prefs.lang, "en", "English must be the default language");
+    assert!(prefs.auto_upgrade, "automatic updates start on");
     prefs.lang = "pt".into();
     prefs.zoom_pct = 120;
     prefs.fullscreen = true;
     prefs.theme = "light".into();
-    prefs.auto_upgrade = true;
+    prefs.auto_upgrade = false;
     backend.save_prefs(&prefs).expect("save prefs");
     let reloaded = backend.load_prefs().expect("reload prefs");
     assert_eq!(reloaded.lang, "pt");
     assert_eq!(reloaded.zoom_pct, 120);
     assert!(reloaded.fullscreen);
     assert_eq!(reloaded.theme, "light");
-    assert!(reloaded.auto_upgrade);
+    assert!(!reloaded.auto_upgrade);
 }
 
 /// Live E2E test with REAL public URLs across all 5 platforms:

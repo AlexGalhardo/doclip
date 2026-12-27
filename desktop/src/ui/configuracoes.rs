@@ -1,1150 +1,702 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+//! The Settings screen: an index on the left and every setting as a row of its section.
+
+use std::path::PathBuf;
+
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::Icon;
+use gpui_kit::component::menu::DropdownMenu as _;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::domain::{AUTO_LOGOUT_OPTIONS, AccentColor};
 use crate::i18n::{Lang, tr};
 use crate::services::backend::reveal_in_explorer;
-use crate::services::updater::{
-    self, GITHUB_RELEASE_UPGRADE_ENABLED, GITHUB_REPO, UpdateCheckResult,
-};
+use crate::services::updater::{self, GITHUB_RELEASE_UPGRADE_ENABLED, UpdateCheckResult};
 use crate::ui::DoClipApp;
-use crate::ui::common::{
-    amber_text, highlight, indigo, indigo_soft, red_soft, red_text, status_soft, status_text,
-};
+use crate::ui::common::highlight;
+use crate::ui::components::{ButtonKind, Look, Tone};
+use crate::ui::download::cookies_select;
+use crate::ui::error_reports::render_error_reports;
+use crate::ui::two_factor::render_two_factor_row;
 use crate::ui::update::{UpdatePhase, render_update_control};
 
-pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
-    let theme = cx.theme();
-    let dark = app.dark;
-    let lang = app.lang;
-    let card_bg = theme.secondary;
-    let subtle_bg = theme.background;
-    let border = theme.border;
-    let muted = theme.muted_foreground;
-    let session_delete_enabled = app.session_delete_enabled;
-    let auto_upgrade = app.auto_upgrade;
-    let auto_logout_mins = app.auto_logout_mins;
-    let auto_logout_open = app.auto_logout_dropdown_open;
-    let auto_logout_label = |mins: u32| -> &'static str {
-        match mins {
-            0 => tr(lang, "cfg.auto_logout_never"),
-            5 => tr(lang, "cfg.auto_logout_5m"),
-            15 => tr(lang, "cfg.auto_logout_15m"),
-            30 => tr(lang, "cfg.auto_logout_30m"),
-            _ => tr(lang, "cfg.auto_logout_60m"),
+/// The sections, in the order of the index.
+const SECTIONS: [(&str, LucideIcon); 5] = [
+    ("cfg.appearance", LucideIcon::Palette),
+    ("ui.cfg.account", LucideIcon::ShieldCheck),
+    ("ui.cfg.folders", LucideIcon::FolderOpen),
+    ("ui.cfg.updates", LucideIcon::Download),
+    ("report.title", LucideIcon::Bug),
+];
+/// Width of the index, and the least each column of sections takes.
+const INDEX_W: f32 = 230.0;
+const COLUMN_MIN_W: f32 = 520.0;
+const ZOOM_CHOICES: [u16; 3] = [80, 100, 120];
+
+/// Where the settings are scrolled to.
+pub struct SettingsUi {
+    section: usize,
+    scroll: ScrollHandle,
+    anchors: [ScrollAnchor; 5],
+}
+
+impl SettingsUi {
+    #[must_use]
+    pub fn new() -> Self {
+        let scroll = ScrollHandle::new();
+        let anchors = std::array::from_fn(|_| ScrollAnchor::for_handle(scroll.clone()));
+        Self {
+            section: 0,
+            scroll,
+            anchors,
         }
-    };
-    let danger = theme.danger;
-    let build_label = match updater::candidate_update_dirs().first() {
-        Some(dir) => format!(
-            "Build {} · Monitored folder: {}",
-            crate::BUILD_DISPLAY,
-            dir.display()
-        ),
-        None => format!("Build {}", crate::BUILD_DISPLAY),
-    };
-    let update_check = app.update_check.clone();
-    let remote_update = app.remote_update.clone();
-    // A local build has its own card below.
-    let offers_release =
-        remote_update.is_some() || !matches!(app.update_ui.phase, UpdatePhase::Idle);
-    let update_control = offers_release
-        .then(|| render_update_control(app, "cfg-apply-remote-update", 34.0, false, cx));
-    let update_failure = match &app.update_ui.phase {
-        UpdatePhase::Failed(err) => Some(err.clone()),
-        _ => None,
-    };
-    let update_error = app.update_error.clone();
+    }
+}
 
-    let exports_path = app.backend.default_vault_root().to_path_buf();
-    let exports_display = std::path::absolute(&exports_path)
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| exports_path.display().to_string());
+impl Default for SettingsUi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
-    let uploads_path = app.backend.uploads_dir();
-    let uploads_display = std::path::absolute(&uploads_path)
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| uploads_path.display().to_string());
+fn auto_logout_label(lang: Lang, mins: u32) -> &'static str {
+    match mins {
+        0 => tr(lang, "cfg.auto_logout_never"),
+        5 => tr(lang, "cfg.auto_logout_5m"),
+        15 => tr(lang, "cfg.auto_logout_15m"),
+        30 => tr(lang, "cfg.auto_logout_30m"),
+        _ => tr(lang, "cfg.auto_logout_60m"),
+    }
+}
 
-    let db_path = app.backend.db_path().to_path_buf();
-    let db_display = std::path::absolute(&db_path)
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| db_path.display().to_string());
-
-    let has_yt_dlp = app.tools.yt_dlp.is_some();
-    let has_ffmpeg = app.tools.ffmpeg.is_some();
-
-    let compact = app.display_profile.is_compact();
-
-    v_flex()
+/// A setting: what it is on the left, how to change it on the right.
+fn setting_row(
+    look: Look,
+    title: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    h_flex()
         .w_full()
-        .max_w(px(app.display_profile.content_max_w))
-        .when(compact, |col| col.gap_3p5())
-        .when(!compact, |col| col.gap_5())
-        // Accent color of the player, Library highlights and badges
+        .justify_between()
+        .gap(look.px(16.0))
+        .py(look.px(12.0))
+        .border_t_1()
+        .border_color(look.ui.line)
         .child(
             v_flex()
-                .when(compact, |c| c.p_4().gap_2p5())
-                .when(!compact, |c| c.p_5().gap_3())
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .child(
-                    v_flex()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_base()
-                                .font_semibold()
-                                .child(tr(lang, "cfg.accent_title")),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(tr(lang, "cfg.accent_desc")),
-                        ),
-                )
-                .child(h_flex().flex_wrap().gap_2().children(
-                    AccentColor::ALL.into_iter().map(|option| {
-                        let color = highlight(option, dark).color;
-                        let active = app.accent == option;
-                        h_flex()
-                            .id(format!("cfg-accent-{}", option.code()))
-                            .px_3()
-                            .py_2()
-                            .gap_2()
-                            .items_center()
-                            .rounded_md()
-                            .bg(subtle_bg)
-                            .border_1()
-                            .border_color(if active { color } else { border })
-                            .cursor_pointer()
-                            .hover(move |s| s.border_color(color))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.set_accent(option, cx);
-                            }))
-                            .child(div().size(px(18.)).rounded_full().bg(color))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(tr(lang, option.label_key())),
-                            )
-                            .when(active, |row| {
-                                row.child(
-                                    div()
-                                        .text_xs()
-                                        .font_bold()
-                                        .text_color(color)
-                                        .child("✓"),
-                                )
-                            })
-                    }),
-                )),
+                .flex_1()
+                .min_w_0()
+                .child(look.text(text::BODY, look.ui.text, title).font_semibold())
+                .child(look.text(text::SUPPORT, look.ui.muted, hint)),
         )
-        .child(crate::ui::two_factor::render_two_factor_card(app, cx))
-        .child(crate::ui::error_reports::render_error_reports_card(
-            app, cx,
-        ))
-        // 0. Language (i18n): English (default), Português, Español
+        .child(div().flex_shrink_0().child(control))
+}
+
+/// A `Select` of a fixed list of choices, each known by its position.
+#[allow(clippy::too_many_arguments)]
+fn setting_select(
+    look: Look,
+    id: &'static str,
+    name: &'static str,
+    choices: Vec<SharedString>,
+    current: usize,
+    pick: fn(&mut DoClipApp, usize, &mut Window, &mut Context<DoClipApp>),
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let view = cx.entity();
+    let value = choices.get(current).cloned().unwrap_or_default();
+    let select = look.select(id, name, value).w_full();
+    div()
+        .w(look.px(180.0))
         .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_3()
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_base()
-                                        .font_semibold()
-                                        .child(tr(lang, "cfg.lang_title")),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "cfg.lang_desc")),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .children(Lang::all().iter().copied().map(|opt| {
-                                    let active = app.lang == opt;
-                                    let btn = Button::new(format!("cfg-lang-{}", opt.code()))
-                                        .small()
-                                        .label(opt.label())
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.set_language(opt, window, cx);
-                                        }));
-                                    if active { btn.primary() } else { btn.outline() }
-                                })),
-                        ),
-                ),
-        )
-        // 0a. Auto Display Profile (background monitor detection)
-        .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_3()
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_base()
-                                        .font_semibold()
-                                        .child(tr(lang, "cfg.display_profile")),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "cfg.display_profile_desc")),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .rounded_sm()
-                                .bg(subtle_bg)
-                                .border_1()
-                                .border_color(border)
-                                .text_xs()
-                                .font_semibold()
-                                .child(format!(
-                                    "{}×{} · {} · {:.1}px · sidebar {:.0}px",
-                                    app.display_profile.width,
-                                    app.display_profile.height,
-                                    app.display_profile.tier.label(),
-                                    app.display_profile.base_font_px,
-                                    app.display_profile.sidebar_width(false, app.zoom_pct),
-                                )),
-                        ),
-                ),
-        )
-        // 0b. Auto-logout inactivity timer dropdown (Nunca, 5m, 15m, 30m default, 1h)
-        .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_3()
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .gap_0p5()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            Icon::new(IconName::User)
-                                                .small()
-                                                .text_color(indigo()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_semibold()
-                                                .child(tr(lang, "cfg.auto_logout_title")),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "cfg.auto_logout_desc")),
-                                ),
-                        )
-                        .child(
-                            v_flex()
-                                .min_w(px(210.))
-                                .gap_1()
-                                .child(
-                                    h_flex()
-                                        .id("cfg-auto-logout-trigger")
-                                        .w_full()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_2()
-                                        .px_3()
-                                        .py_2()
-                                        .rounded_sm()
-                                        .bg(subtle_bg)
-                                        .border_1()
-                                        .border_color(if auto_logout_open {
-                                            indigo()
-                                        } else {
-                                            border
-                                        })
-                                        .text_sm()
-                                        .font_medium()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.auto_logout_dropdown_open =
-                                                !this.auto_logout_dropdown_open;
-                                            cx.notify();
-                                        }))
-                                        .child(auto_logout_label(auto_logout_mins))
-                                        .child(
-                                            Icon::new(if auto_logout_open {
-                                                IconName::ChevronUp
-                                            } else {
-                                                IconName::ChevronDown
-                                            })
-                                            .xsmall()
-                                            .text_color(muted),
-                                        ),
-                                )
-                                .when(auto_logout_open, |el| {
-                                    el.child(
-                                        v_flex()
-                                            .w_full()
-                                            .p_1()
-                                            .rounded_sm()
-                                            .bg(subtle_bg)
-                                            .border_1()
-                                            .border_color(border)
-                                            .gap_0p5()
-                                            .children(AUTO_LOGOUT_OPTIONS.iter().copied().map(
-                                                |opt_mins| {
-                                                    let selected = auto_logout_mins == opt_mins;
-                                                    h_flex()
-                                                        .id(format!(
-                                                            "cfg-auto-logout-opt-{opt_mins}"
-                                                        ))
-                                                        .w_full()
-                                                        .items_center()
-                                                        .justify_between()
-                                                        .px_2p5()
-                                                        .py_1p5()
-                                                        .rounded_md()
-                                                        .text_xs()
-                                                        .font_medium()
-                                                        .cursor_pointer()
-                                                        .when(selected, |row| {
-                                                            row.bg(indigo_soft(dark))
-                                                                .text_color(indigo())
-                                                                .font_semibold()
-                                                        })
-                                                        .when(!selected, |row| {
-                                                            row.hover(|s| s.bg(card_bg))
-                                                        })
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                this.set_auto_logout_mins(
-                                                                    opt_mins, window, cx,
-                                                                );
-                                                            },
-                                                        ))
-                                                        .child(auto_logout_label(opt_mins))
-                                                        .when(selected, |row| {
-                                                            row.child(
-                                                                Icon::new(IconName::Check)
-                                                                    .xsmall()
-                                                                    .text_color(indigo()),
-                                                            )
-                                                        })
-                                                },
-                                            )),
-                                    )
-                                }),
-                        ),
-                ),
-        )
-        // 1. Session Delete Guard (disabled by default — Patrimonio pattern)
-        .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_4()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_start()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            Icon::new(if session_delete_enabled {
-                                                IconName::CircleCheck
-                                            } else {
-                                                IconName::CircleX
-                                            })
-                                            .small()
-                                            .text_color(if session_delete_enabled {
-                                                red_text(dark)
-                                            } else {
-                                                status_text(app.accent, dark)
-                                            }),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_semibold()
-                                                .child(tr(lang, "cfg.delete_title")),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(tr(lang, "cfg.delete_desc")),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .px_2p5()
-                                .py_1()
-                                .rounded_md()
-                                .bg(if session_delete_enabled {
-                                    red_soft(dark)
-                                } else {
-                                    status_soft(app.accent, dark)
-                                })
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(if session_delete_enabled {
-                                    red_text(dark)
-                                } else {
-                                    status_text(app.accent, dark)
-                                })
-                                .child(if session_delete_enabled {
-                                    tr(lang, "cfg.delete_on")
-                                } else {
-                                    tr(lang, "cfg.delete_off")
-                                }),
-                        ),
-                )
-                .child(
-                    h_flex().gap_3().child(
-                        Button::new("cfg-toggle-session-delete")
-                            .outline()
-                            .icon(if session_delete_enabled {
-                                IconName::CircleX
-                            } else {
-                                IconName::CircleCheck
-                            })
-                            .label(if session_delete_enabled {
-                                tr(lang, "cfg.delete_btn_off")
-                            } else {
-                                tr(lang, "cfg.delete_btn_on")
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_session_delete(window, cx);
-                            })),
-                    ),
-                ),
-        )
-        // 2. Auto-upgrade (Patrimonio pattern)
-        .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_4()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_start()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            Icon::new(IconName::RefreshCw)
-                                                .small()
-                                                .text_color(indigo()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_semibold()
-                                                .child(tr(lang, "cfg.upgrade_title")),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(build_label),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .px_2p5()
-                                .py_1()
-                                .rounded_md()
-                                .bg(if auto_upgrade {
-                                    indigo_soft(dark)
-                                } else {
-                                    subtle_bg
-                                })
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(if auto_upgrade { indigo() } else { muted })
-                                .child(if auto_upgrade {
-                                    "Auto-upgrade: ON"
-                                } else {
-                                    "Auto-upgrade: OFF"
-                                }),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_3()
-                        .child(
-                            Button::new("cfg-toggle-auto-upgrade")
-                                .outline()
-                                .icon(if auto_upgrade {
-                                    IconName::CircleCheck
-                                } else {
-                                    IconName::CircleX
-                                })
-                                .label(if auto_upgrade {
-                                    "Disable auto-upgrade"
-                                } else {
-                                    "Enable auto-upgrade"
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.toggle_auto_upgrade(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("cfg-check-updates")
-                                .primary()
-                                .icon(IconName::RefreshCw)
-                                .label(tr(lang, "cfg.upgrade_check"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.check_for_updates(window, cx);
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .bg(subtle_bg)
-                        .border_1()
-                        .border_color(border)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(if GITHUB_RELEASE_UPGRADE_ENABLED {
-                            format!(
-                                "GitHub Releases ({GITHUB_REPO} · latest): Enabled — checks automatically on session start and every 1 hour"
-                            )
-                        } else {
-                            format!("GitHub Releases ({GITHUB_REPO}): Disabled")
-                        }),
-                )
-                .when_some(update_control, |card, control| {
-                    let orange = Hsla::from(rgb(0xf97316));
-                    let orange_bg = if dark {
-                        Hsla::from(rgb(0x2c1404))
-                    } else {
-                        Hsla::from(rgb(0xfff7ed))
-                    };
-                    card.child(
-                        h_flex()
-                            .p_3()
-                            .rounded_sm()
-                            .bg(orange_bg)
-                            .border_2()
-                            .border_color(orange)
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        div().text_sm().font_bold().text_color(orange).child(
-                                            match &remote_update {
-                                                Some(remote) => format!(
-                                                    "{}: {}",
-                                                    tr(lang, "upd.available_title"),
-                                                    remote.tag_name
-                                                ),
-                                                None => tr(lang, "upd.available_title").to_string(),
-                                            },
-                                        ),
-                                    )
-                                    .when_some(remote_update.as_ref(), |col, remote| {
-                                        col.child(div().text_xs().text_color(muted).child(
-                                            if remote.asset_name.is_empty() {
-                                                remote.html_url.clone()
-                                            } else {
-                                                remote.asset_name.clone()
-                                            },
-                                        ))
-                                    }),
-                            )
-                            .child(div().w(px(260.)).flex_shrink_0().child(control)),
-                    )
-                })
-                .when_some(update_failure, |card, err| {
-                    card.child(div().text_xs().text_color(danger).child(err))
-                        .child(
-                            h_flex().child(
-                                Button::new("cfg-update-release-page")
-                                    .outline()
-                                    .small()
-                                    .icon(IconName::ExternalLink)
-                                    .label(tr(lang, "upd.release_page"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        if let Err(err) = updater::open_release_upgrade_url(
-                                            crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL,
-                                        ) {
-                                            this.toast_error(err, window, cx);
-                                        }
-                                    })),
-                            ),
-                        )
-                })
-                .when_some(update_error, |card, err| {
-                    card.child(div().text_xs().text_color(danger).child(err))
-                })
-                .when_some(update_check, |card, result| match result {
-                    UpdateCheckResult::Available(update) => {
-                        let update_for_btn = update.clone();
-                        card.child(
-                            h_flex()
-                                .p_3()
-                                .rounded_sm()
-                                .bg(indigo_soft(dark))
-                                .border_1()
-                                .border_color(indigo())
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    v_flex()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_semibold()
-                                                .text_color(indigo())
-                                                .child(format!(
-                                                    "New local build available: Build {}",
-                                                    update.build_display
-                                                )),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .child(update.file_name),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("cfg-apply-update")
-                                        .primary()
-                                        .small()
-                                        .icon(IconName::ArrowUp)
-                                        .label("Update & Restart")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.apply_local_update(
-                                                update_for_btn.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                ),
-                        )
-                    }
-                    UpdateCheckResult::UpToDate {
-                        current_display,
-                        scanned_dir,
-                    } => card.child(
-                        div()
-                            .text_xs()
-                            .text_color(status_text(app.accent, dark))
-                            .child(format!(
-                                "Up to date (Build {current_display}). No newer build in {scanned_dir}."
-                            )),
-                    ),
-                }),
-        )
-        // 3. Appearance, Fullscreen & Zoom
-        .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_4()
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_base()
-                                        .font_semibold()
-                                        .child(tr(lang, "cfg.appearance")),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(format!(
-                                            "@{} · Build {}",
-                                            app.session.username,
-                                            crate::BUILD_DISPLAY
-                                        )),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    Button::new("cfg-toggle-theme")
-                                        .outline()
-                                        .small()
-                                        .icon(if dark { IconName::Sun } else { IconName::Moon })
-                                        .label(if dark {
-                                            tr(lang, "theme.light")
-                                        } else {
-                                            tr(lang, "theme.dark")
-                                        })
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.toggle_theme(window, cx);
-                                        })),
-                                )
-                                .child({
-                                    let btn = Button::new("cfg-toggle-fullscreen")
-                                        .small()
-                                        .icon(IconName::Maximize)
-                                        .label(if app.fullscreen {
-                                            tr(lang, "cfg.fullscreen_on")
-                                        } else {
-                                            tr(lang, "cfg.fullscreen_off")
-                                        })
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.toggle_fullscreen(window, cx);
-                                        }));
-                                    if app.fullscreen {
-                                        btn.primary()
-                                    } else {
-                                        btn.outline()
-                                    }
-                                }),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .bg(subtle_bg)
-                        .border_1()
-                        .border_color(border)
-                        .child(
-                            div()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(border)
-                                .text_xs()
-                                .font_semibold()
-                                .child("F11"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(tr(lang, "cfg.fullscreen_shortcut")),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .pt_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .child(tr(lang, "cfg.zoom_title")),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .children(
-                                    [
-                                        (80_u16, "cfg-zoom-80", "-20% (80%)"),
-                                        (100_u16, "cfg-zoom-100", "100%"),
-                                        (120_u16, "cfg-zoom-120", "+20% (120%)"),
-                                    ]
-                                    .into_iter()
-                                    .map(|(pct, id, label)| {
-                                        let active = app.zoom_pct == pct;
-                                        let btn = Button::new(id)
-                                            .small()
-                                            .label(label)
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.set_zoom_pct(pct, window, cx);
-                                            }));
-                                        if active { btn.primary() } else { btn.outline() }
-                                    }),
-                                ),
-                        ),
-                ),
-        )
-        // 4. Default folders (exports/, uploads/) + Shared SQLite (shared/doclip.sqlite)
-        .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_3()
-                .child(
-                    div()
-                        .text_base()
-                        .font_semibold()
-                        .child(tr(lang, "cfg.paths_title")),
-                )
-                .child(render_path_row(
-                    "Vault Videos & Audio (exports/)",
-                    exports_display,
-                    exports_path,
-                    "cfg-open-exports",
-                    subtle_bg,
-                    border,
-                    muted,
-                    lang,
-                    cx,
-                ))
-                .child(render_path_row(
-                    "Uploaded Files (uploads/)",
-                    uploads_display,
-                    uploads_path,
-                    "cfg-open-uploads",
-                    subtle_bg,
-                    border,
-                    muted,
-                    lang,
-                    cx,
-                ))
-                .child(render_path_row(
-                    "Shared SQLite Database (shared/doclip.sqlite)",
-                    db_display,
-                    db_path,
-                    "cfg-open-db",
-                    subtle_bg,
-                    border,
-                    muted,
-                    lang,
-                    cx,
-                )),
-        )
-        // 5. Media tools (yt-dlp / FFmpeg)
-        .child(
-            v_flex()
-                .p_5()
-                .rounded_md()
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .gap_3()
-                .child(
-                    div()
-                        .text_base()
-                        .font_semibold()
-                        .child(tr(lang, "cfg.tools_title")),
-                )
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .items_center()
-                        .child(
-                            v_flex()
-                                .child(div().text_sm().font_medium().child("yt-dlp / youtube-dl"))
-                                .child(div().text_xs().text_color(muted).child(
-                                    app.tools
-                                        .yt_dlp
-                                        .as_ref()
-                                        .map(|p| p.display().to_string())
-                                        .unwrap_or_else(|| "Not found".into()),
-                                )),
-                        )
-                        .child(if has_yt_dlp {
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(status_text(app.accent, dark))
-                                .child("OK")
-                                .into_any_element()
-                        } else {
-                            Button::new("cfg-install-ytdlp")
-                                .primary()
-                                .small()
-                                .label(if app.installing_yt_dlp {
-                                    "Downloading..."
-                                } else {
-                                    "Install yt-dlp"
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.install_yt_dlp(window, cx);
-                                }))
-                                .into_any_element()
-                        }),
-                )
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .items_center()
-                        .pt_2()
-                        .border_t_1()
-                        .border_color(border)
-                        .child(
-                            v_flex()
-                                .child(div().text_sm().font_medium().child("FFmpeg / FFprobe"))
-                                .child(div().text_xs().text_color(muted).child(
-                                    app.tools
-                                        .ffmpeg
-                                        .as_ref()
-                                        .map(|p| p.display().to_string())
-                                        .unwrap_or_else(|| "Not found".into()),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(if has_ffmpeg {
-                                    status_text(app.accent, dark)
-                                } else {
-                                    amber_text(dark)
-                                })
-                                .child(if has_ffmpeg { "OK" } else { "Missing" }),
-                        ),
-                )
-                // Reddit / Social Authentication Cookies (yt-dlp --cookies / --cookies-from-browser)
-                .child(
-                    v_flex()
-                        .pt_3()
-                        .border_t_1()
-                        .border_color(border)
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(tr(lang, "reddit.auth_title")),
-                        )
-                        .child(
-                            v_flex()
-                                .gap_1()
-                                .text_xs()
-                                .text_color(muted)
-                                .child("1. Open reddit.com in Brave, Chrome, Edge, or Firefox and sign in to your account.")
-                                .child("2. Install 'Get cookies.txt LOCALLY' and export your reddit.com cookies as cookies.txt.")
-                                .child("3. Click 'Select cookies.txt' below (recommended on Windows — Brave/Chrome/Edge lock their live DB via DPAPI).")
-                                .child("4. YouTube, X.com, Instagram, and TikTok always try anonymous download first so browser cookies never break them."),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    Button::new("cfg-pick-cookies")
-                                        .outline()
-                                        .small()
-                                        .icon(IconName::FolderOpen)
-                                        .label(tr(lang, "reddit.pick_cookies"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.pick_cookies_file(window, cx);
-                                        })),
-                                )
-                                .children(["firefox", "chrome", "edge", "brave"].into_iter().map(
-                                    |b| {
-                                        let active = app
-                                            .tools
-                                            .cookies_browser
-                                            .as_deref()
-                                            .is_some_and(|cur| cur == b);
-                                        let btn = Button::new(format!("cfg-cookies-browser-{b}"))
-                                            .small()
-                                            .label(b)
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.set_cookies_browser(b, window, cx);
-                                            }));
-                                        if active { btn.primary() } else { btn.outline() }
-                                    },
-                                ))
-                                .when(
-                                    app.tools.cookies_file.is_some()
-                                        || app.tools.cookies_browser.is_some(),
-                                    |row| {
-                                        row.child(
-                                            Button::new("cfg-clear-cookies")
-                                                .ghost()
-                                                .small()
-                                                .label(tr(lang, "reddit.clear_cookies"))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.clear_cookies(window, cx);
-                                                })),
-                                        )
-                                    },
-                                ),
-                        )
-                        .when_some(app.tools.cookies_file.clone(), |el, path| {
-                            el.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(status_text(app.accent, dark))
-                                    .child(format!("Active cookies.txt: {}", path.display())),
-                            )
-                        }),
-                ),
+            select.dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                choices
+                    .iter()
+                    .enumerate()
+                    .fold(menu, |menu, (index, label)| {
+                        menu.item(look.choice_item(
+                            label.clone(),
+                            index == current,
+                            &view,
+                            move |this: &mut DoClipApp, window, cx| pick(this, index, window, cx),
+                        ))
+                    })
+            }),
         )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_path_row(
-    label: &str,
-    path_display: String,
-    path: std::path::PathBuf,
-    btn_id: &'static str,
-    subtle_bg: Hsla,
-    border: Hsla,
-    muted: Hsla,
-    lang: Lang,
-    cx: &mut Context<DoClipApp>,
-) -> impl IntoElement {
-    let copy_str = path_display.clone();
-    v_flex()
-        .gap_1()
-        .child(
-            h_flex()
-                .justify_between()
+fn accent_swatches(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let dark = app.dark;
+    h_flex()
+        .gap(look.px(10.0))
+        .children(AccentColor::ALL.into_iter().map(|option| {
+            let tone = highlight(option, dark);
+            let active = app.accent == option;
+            let name = tr(lang, option.label_key());
+            div()
+                .id(SharedString::from(format!("cfg-accent-{}", option.code())))
+                .size(look.px(36.0))
+                .flex()
                 .items_center()
-                .child(div().text_xs().font_semibold().child(label.to_string()))
-                .child(
-                    h_flex()
-                        .gap_1p5()
-                        .child(
-                            Button::new(format!("{btn_id}-copy"))
-                                .outline()
-                                .small()
-                                .icon(IconName::Copy)
-                                .label(tr(lang, "btn.copy_path"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_str.clone(),
-                                    ));
-                                    this.toast_success("Path copied to clipboard.", window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new(btn_id)
-                                .outline()
-                                .small()
-                                .icon(IconName::ExternalLink)
-                                .label(tr(lang, "btn.open_folder"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if let Err(err) = reveal_in_explorer(&path) {
-                                        this.toast_error(err, window, cx);
-                                    }
-                                })),
-                        ),
-                ),
+                .justify_center()
+                .rounded_full()
+                .bg(tone.color)
+                .border_2()
+                .border_color(if active { look.ui.text } else { look.ui.line })
+                .focus_visible(move |s| s.border_color(look.ui.text))
+                .tab_index(0)
+                .cursor_pointer()
+                .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.set_accent(option, window, cx);
+                }))
+                .when(active, |swatch| {
+                    swatch.child(
+                        Icon::new(LucideIcon::Check)
+                            .size(look.px(18.0))
+                            .text_color(tone.foreground),
+                    )
+                })
+        }))
+}
+
+fn appearance_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
+    let look = app.look();
+    let lang = app.lang;
+    let dark = app.dark;
+
+    let view = cx.entity();
+    let themes = [
+        SharedString::from(tr(lang, "ui.cfg.dark")),
+        SharedString::from(tr(lang, "ui.cfg.light")),
+    ];
+    let theme = look.segmented(
+        "cfg-theme",
+        &themes,
+        usize::from(!dark),
+        move |index, window, cx| {
+            view.update(cx, |this, cx| {
+                if this.dark != (index == 0) {
+                    this.toggle_theme(window, cx);
+                }
+            });
+        },
+    );
+
+    let zoom = setting_select(
+        look,
+        "cfg-zoom",
+        tr(lang, "ui.cfg.text_size"),
+        ZOOM_CHOICES.map(|pct| format!("{pct}%").into()).to_vec(),
+        ZOOM_CHOICES
+            .iter()
+            .position(|&pct| pct == app.zoom_pct)
+            .unwrap_or(1),
+        |this, index, window, cx| this.set_zoom_pct(ZOOM_CHOICES[index], window, cx),
+        cx,
+    );
+    let screen = format!(
+        "{}×{}",
+        app.display_profile.width, app.display_profile.height
+    );
+
+    let language = setting_select(
+        look,
+        "cfg-language",
+        tr(lang, "cfg.lang_title"),
+        Lang::all().iter().map(|l| l.label().into()).collect(),
+        Lang::all()
+            .iter()
+            .position(|&l| l == lang)
+            .unwrap_or_default(),
+        |this, index, window, cx| this.set_language(Lang::all()[index], window, cx),
+        cx,
+    );
+
+    let fullscreen = look
+        .switch(
+            "cfg-fullscreen",
+            tr(lang, "ui.cfg.fullscreen"),
+            app.fullscreen,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)));
+
+    vec![
+        setting_row(
+            look,
+            tr(lang, "ui.cfg.theme"),
+            tr(lang, "ui.cfg.theme_hint"),
+            theme,
+        ),
+        setting_row(
+            look,
+            tr(lang, "cfg.accent_title"),
+            tr(lang, "ui.cfg.accent_hint"),
+            accent_swatches(app, cx),
+        ),
+        setting_row(
+            look,
+            tr(lang, "ui.cfg.text_size"),
+            tr(lang, "ui.cfg.text_size_hint").replace("{screen}", &screen),
+            zoom,
+        ),
+        setting_row(
+            look,
+            tr(lang, "cfg.lang_title"),
+            tr(lang, "ui.cfg.lang_hint"),
+            language,
+        ),
+        setting_row(
+            look,
+            tr(lang, "ui.cfg.fullscreen"),
+            format!("{} (F11)", tr(lang, "ui.cfg.fullscreen_hint")),
+            fullscreen,
+        ),
+    ]
+}
+
+fn account_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
+    let look = app.look();
+    let lang = app.lang;
+
+    let logout = setting_select(
+        look,
+        "cfg-auto-logout",
+        tr(lang, "cfg.auto_logout_title"),
+        AUTO_LOGOUT_OPTIONS
+            .iter()
+            .map(|&mins| auto_logout_label(lang, mins).into())
+            .collect(),
+        AUTO_LOGOUT_OPTIONS
+            .iter()
+            .position(|&mins| mins == app.auto_logout_mins)
+            .unwrap_or_default(),
+        |this, index, window, cx| {
+            this.set_auto_logout_mins(AUTO_LOGOUT_OPTIONS[index], window, cx);
+        },
+        cx,
+    );
+    let deletion = look
+        .switch(
+            "cfg-toggle-session-delete",
+            tr(lang, "ui.cfg.delete_title"),
+            app.session_delete_enabled,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_session_delete(window, cx)));
+
+    vec![
+        div()
+            .w_full()
+            .py(look.px(12.0))
+            .border_t_1()
+            .border_color(look.ui.line)
+            .child(render_two_factor_row(app, cx)),
+        setting_row(
+            look,
+            tr(lang, "cfg.auto_logout_title"),
+            tr(lang, "cfg.auto_logout_desc"),
+            logout,
+        ),
+        setting_row(
+            look,
+            tr(lang, "ui.cfg.delete_title"),
+            tr(lang, "ui.cfg.delete_hint"),
+            deletion,
+        ),
+    ]
+}
+
+/// A folder or file of the library, with the ways to copy its path and to open it.
+fn path_row(
+    app: &DoClipApp,
+    id: &'static str,
+    title: &'static str,
+    path: PathBuf,
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+    let shown = std::path::absolute(&path).unwrap_or(path);
+    let copied = shown.display().to_string();
+    let display = copied.clone();
+    let actions = h_flex()
+        .gap(look.px(6.0))
+        .child(
+            look.icon_button(
+                SharedString::from(format!("{id}-copy")),
+                tr(lang, "ui.clip.copy_path"),
+                LucideIcon::Copy,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                this.toast_success(tr(this.lang, "ui.clip.path_copied"), window, cx);
+            })),
+        )
+        .child(
+            look.button(id, ButtonKind::Secondary, None, tr(lang, "ui.cfg.open"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Err(err) = reveal_in_explorer(&shown) {
+                        this.toast_error(err, window, cx);
+                    }
+                })),
+        );
+    setting_row(look, title, display, actions)
+}
+
+fn folder_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
+    let look = app.look();
+    let lang = app.lang;
+    let found = |ready: bool| {
+        if ready {
+            look.tag(Tone::Done, tr(lang, "ui.cfg.tool_ready"))
+        } else {
+            look.tag(Tone::Warning, tr(lang, "ui.cfg.tool_missing"))
+        }
+    };
+    let tool_hint = |path: Option<&PathBuf>| {
+        path.map_or_else(
+            || tr(lang, "ui.cfg.tool_missing_hint").to_string(),
+            |p| p.display().to_string(),
+        )
+    };
+
+    let installing = app.installing_yt_dlp;
+    let yt_dlp = if app.tools.yt_dlp.is_some() {
+        found(true).into_any_element()
+    } else {
+        look.button(
+            "cfg-install-ytdlp",
+            ButtonKind::Secondary,
+            None,
+            tr(
+                lang,
+                if installing {
+                    "ui.cfg.installing"
+                } else {
+                    "ui.cfg.install"
+                },
+            ),
+        )
+        .disabled(installing)
+        .on_click(cx.listener(|this, _, window, cx| this.install_yt_dlp(window, cx)))
+        .into_any_element()
+    };
+
+    vec![
+        path_row(
+            app,
+            "cfg-open-exports",
+            tr(lang, "ui.cfg.clips_folder"),
+            app.backend.default_vault_root().to_path_buf(),
+            cx,
+        ),
+        path_row(
+            app,
+            "cfg-open-uploads",
+            tr(lang, "ui.cfg.uploads_folder"),
+            app.backend.uploads_dir(),
+            cx,
+        ),
+        path_row(
+            app,
+            "cfg-open-db",
+            tr(lang, "ui.cfg.library_file"),
+            app.backend.db_path().to_path_buf(),
+            cx,
+        ),
+        setting_row(look, "yt-dlp", tool_hint(app.tools.yt_dlp.as_ref()), yt_dlp),
+        setting_row(
+            look,
+            "FFmpeg",
+            tool_hint(app.tools.ffmpeg.as_ref()),
+            found(app.tools.ffmpeg.is_some()),
+        ),
+        setting_row(
+            look,
+            tr(lang, "ui.cookies.title"),
+            tr(lang, "ui.cookies.help"),
+            div()
+                .w(look.px(180.0))
+                .child(cookies_select(app, "cfg-cookies", cx)),
+        ),
+        h_flex().w_full().child(
+            look.button(
+                "cfg-check-tools",
+                ButtonKind::Quiet,
+                Some(LucideIcon::RefreshCw),
+                tr(lang, "ui.cfg.check_again"),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.tools = this.backend.discover_tools();
+                cx.notify();
+            })),
+        ),
+    ]
+}
+
+fn update_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
+    let look = app.look();
+    let lang = app.lang;
+
+    let automatic = look
+        .switch(
+            "cfg-toggle-auto-upgrade",
+            tr(lang, "ui.cfg.auto_upgrade"),
+            app.auto_upgrade,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_auto_upgrade(window, cx)));
+    let check = look
+        .button(
+            "cfg-check-updates",
+            ButtonKind::Secondary,
+            Some(LucideIcon::RefreshCw),
+            tr(lang, "ui.cfg.check_updates"),
+        )
+        .disabled(app.checking_updates)
+        .on_click(cx.listener(|this, _, window, cx| this.check_for_updates(window, cx)));
+    let watched = updater::candidate_update_dirs().first().map_or_else(
+        || format!("Build {}", crate::BUILD_DISPLAY),
+        |dir| {
+            tr(lang, "ui.cfg.watched_folder")
+                .replace("{build}", crate::BUILD_DISPLAY)
+                .replace("{path}", &dir.display().to_string())
+        },
+    );
+
+    let mut rows = vec![
+        setting_row(
+            look,
+            tr(lang, "ui.cfg.auto_upgrade"),
+            tr(lang, "ui.cfg.auto_upgrade_hint"),
+            automatic,
+        ),
+        setting_row(
+            look,
+            tr(lang, "ui.cfg.version").replace("{version}", crate::VERSION),
+            watched,
+            check,
+        ),
+    ];
+    let note = |content: &'static str| {
+        div()
+            .w_full()
+            .child(look.text(text::LABEL, look.ui.dim, content))
+    };
+    if !GITHUB_RELEASE_UPGRADE_ENABLED {
+        rows.push(note(tr(lang, "ui.cfg.github_off")));
+    }
+
+    // A local build has its own message below.
+    if app.remote_update.is_some() || !matches!(app.update_ui.phase, UpdatePhase::Idle) {
+        let control = render_update_control(app, "cfg-apply-remote-update", 34.0, false, cx);
+        let title = app.remote_update.as_ref().map_or_else(
+            || tr(lang, "upd.available_title").to_string(),
+            |remote| format!("{}: {}", tr(lang, "upd.available_title"), remote.tag_name),
+        );
+        rows.push(
+            h_flex()
+                .w_full()
+                .gap(look.px(12.0))
+                .child(look.status_bar(Tone::Warning, title, None).flex_1())
+                .child(div().w(look.px(220.0)).flex_shrink_0().child(control)),
+        );
+    }
+    if let UpdatePhase::Failed(err) = &app.update_ui.phase {
+        let page = look
+            .button(
+                "cfg-update-release-page",
+                ButtonKind::Secondary,
+                Some(LucideIcon::ExternalLink),
+                tr(lang, "upd.release_page"),
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Err(err) =
+                    updater::open_release_upgrade_url(crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL)
+                {
+                    this.toast_error(err, window, cx);
+                }
+            }));
+        rows.push(
+            div()
+                .w_full()
+                .child(look.status_bar(Tone::Error, err.clone(), Some(page))),
+        );
+    }
+    if let Some(err) = app.update_error.clone() {
+        rows.push(
+            div()
+                .w_full()
+                .child(look.status_bar(Tone::Error, err, None)),
+        );
+    }
+    match app.update_check.clone() {
+        Some(UpdateCheckResult::Available(update)) => {
+            let ready = tr(lang, "ui.cfg.new_build").replace("{build}", &update.build_display);
+            let apply = look
+                .button(
+                    "cfg-apply-update",
+                    ButtonKind::Primary,
+                    Some(LucideIcon::ArrowUp),
+                    tr(lang, "ui.cfg.update_restart"),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.apply_local_update(update.clone(), window, cx);
+                }));
+            rows.push(
+                div()
+                    .w_full()
+                    .child(look.status_bar(Tone::Info, ready, Some(apply))),
+            );
+        }
+        Some(UpdateCheckResult::UpToDate { .. }) if app.remote_update.is_none() => {
+            let message = tr(lang, "ui.msg.up_to_date").replace("{version}", crate::VERSION);
+            rows.push(
+                div()
+                    .w_full()
+                    .child(look.status_bar(Tone::Done, message, None)),
+            );
+        }
+        _ => {}
+    }
+    rows
+}
+
+/// One section of the page, which the index scrolls to.
+fn section(app: &DoClipApp, index: usize, rows: Vec<Div>) -> Stateful<Div> {
+    let look = app.look();
+    let title = tr(app.lang, SECTIONS[index].0);
+    let signed_in = (index == 1).then(|| {
+        look.text(
+            text::SUPPORT,
+            look.ui.muted,
+            tr(app.lang, "ui.cfg.signed_in_as").replace("{name}", &app.session.username),
+        )
+    });
+    div()
+        .id(("cfg-section", index))
+        .anchor_scroll(Some(app.settings_ui.anchors[index].clone()))
+        .w_full()
+        .child(
+            look.panel().w_full().child(
+                v_flex()
+                    .w_full()
+                    .p(look.px(20.0))
+                    .gap(look.px(4.0))
+                    .child(
+                        look.text(text::SECTION, look.ui.text, title)
+                            .font_bold()
+                            .pb(look.px(6.0)),
+                    )
+                    .children(signed_in)
+                    .children(rows),
+            ),
+        )
+}
+
+pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let lang = app.lang;
+
+    let index = SECTIONS.iter().enumerate().map(|(at, &(key, icon))| {
+        let active = app.settings_ui.section == at;
+        let ink = if active { look.ui.text } else { look.ui.muted };
+        look.row(("cfg-index", at), active)
+            .gap(look.px(12.0))
+            .px(look.px(16.0))
+            .h(look.px(44.0))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settings_ui.section = at;
+                this.settings_ui.anchors[at].scroll_to(window, cx);
+                cx.notify();
+            }))
+            .child(Icon::new(icon).size(look.px(18.0)).text_color(if active {
+                look.ui.accent
+            } else {
+                ink
+            }))
+            .child(
+                look.text(text::SUPPORT, ink, tr(lang, key))
+                    .when(active, |label| label.font_semibold()),
+            )
+    });
+    let index = index.collect::<Vec<_>>();
+
+    let appearance = section(app, 0, appearance_rows(app, cx));
+    let account = section(app, 1, account_rows(app, cx));
+    let folders = section(app, 2, folder_rows(app, cx));
+    let updates = section(app, 3, update_rows(app, cx));
+    let reports = section(app, 4, vec![render_error_reports(app, cx)]);
+    // One column keeps the order of the index.
+    let view = app.view();
+    let room = view.width - view.side - view.pad * 2.0 - INDEX_W - 16.0;
+    let two_columns = room >= COLUMN_MIN_W * 2.0 + 16.0;
+    let column = || {
+        v_flex()
+            .flex_1()
+            .min_w(look.px(COLUMN_MIN_W))
+            .max_w(look.px(760.0))
+            .gap(look.px(16.0))
+    };
+
+    h_flex()
+        .size_full()
+        .items_start()
+        .gap(look.px(16.0))
+        .child(
+            v_flex()
+                .w(look.px(INDEX_W))
+                .flex_shrink_0()
+                .gap(look.px(4.0))
+                .children(index),
         )
         .child(
             div()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .bg(subtle_bg)
-                .border_1()
-                .border_color(border)
-                .text_xs()
-                .text_color(muted)
-                .child(path_display),
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(
+                    div()
+                        .id("cfg-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&app.settings_ui.scroll)
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .items_start()
+                                .gap(look.px(16.0))
+                                .map(|page| {
+                                    if two_columns {
+                                        page.child(
+                                            column()
+                                                .child(appearance)
+                                                .child(folders)
+                                                .child(updates),
+                                        )
+                                        .child(column().child(account).child(reports))
+                                    } else {
+                                        page.child(
+                                            column()
+                                                .child(appearance)
+                                                .child(account)
+                                                .child(folders)
+                                                .child(updates)
+                                                .child(reports),
+                                        )
+                                    }
+                                }),
+                        )
+                        .child(app.mini_room()),
+                )
+                .vertical_scrollbar(&app.settings_ui.scroll),
         )
 }

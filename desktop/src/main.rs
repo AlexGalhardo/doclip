@@ -9,6 +9,7 @@ use app::services::updater::{self, UpdateCheckResult};
 use app::store::resolve_usable_db_path;
 use app::telemetry::{self, ErrorReport, ProcessTransport, ReportTarget, Reporter};
 use app::ui::assets::AppAssets;
+use app::ui::common::load_fonts;
 use app::ui::login::DesktopRoot;
 use gpui_kit::component::Root;
 use gpui_kit::{AppContext as _, Bounds, TaskExt as _, WindowBounds, WindowOptions, px, size};
@@ -118,6 +119,9 @@ fn main() -> ExitCode {
         .with_assets(AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            if let Err(err) = load_fonts(cx) {
+                eprintln!("{err}");
+            }
             let monitor = app::services::display::detect_primary_monitor();
             let (win_w, win_h) = app::domain::DisplayProfile::initial_window_size(
                 monitor.work_width,
