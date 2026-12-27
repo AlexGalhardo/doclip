@@ -8,6 +8,13 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-27
+
+### Fixed
+
+- **media:** Unwrap Windows Scoop shims and NTFS junctions under RedirectionGuard ([32d804e](https://github.com/AlexGalhardo/doclip/commit/32d804e2b4ef722f373b345bd4a7947c7d804023))
+- **ui:** Rename sidebar Assistants entry to Agents ([1cdbd7a](https://github.com/AlexGalhardo/doclip/commit/1cdbd7ab5d83d4fb2125d1fe41815e1a9bcfa8e8))
+
 ## [0.17.0] - 2026-12-27
 
 ### Added
@@ -383,7 +390,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/AlexGalhardo/doclip/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/AlexGalhardo/doclip/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/AlexGalhardo/doclip/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/AlexGalhardo/doclip/compare/v0.14.0...v0.15.0
