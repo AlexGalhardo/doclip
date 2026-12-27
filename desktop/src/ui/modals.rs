@@ -200,6 +200,11 @@ impl DoClipApp {
             .backend
             .create_vault_in_parent(&name, parent, &description)
             .map(|_| tr(self.lang, "ui.msg.playlist_created").replace("{name}", &leaf));
+        if created.is_ok()
+            && let Some(parent_id) = parent
+        {
+            self.library_ui.expanded_parents.insert(parent_id);
+        }
         self.finish_dialog(created, window, cx);
     }
 
@@ -508,15 +513,64 @@ fn new_playlist(app: &DoClipApp, parent: Option<i64>, cx: &mut Context<DoClipApp
     let look = app.look();
     let lang = app.lang;
     let name = app.modal_inputs.vault_name_input.read(cx).value();
+    let top_level: Vec<(Option<i64>, SharedString)> = app
+        .snapshot
+        .vaults
+        .iter()
+        .filter(|v| vault_depth(&v.name) == 1)
+        .map(|v| (Some(v.id), v.name.clone().into()))
+        .collect();
+    let first_parent_id = top_level.first().and_then(|(id, _)| *id);
+    let is_nested = parent.is_some();
+
+    let mode_bar = h_flex()
+        .w_full()
+        .gap(look.px(8.0))
+        .child(
+            look.button(
+                "new-vault-mode-artist",
+                if is_nested {
+                    ButtonKind::Secondary
+                } else {
+                    ButtonKind::Primary
+                },
+                None,
+                tr(lang, "ui.dlg.kind_artist"),
+            )
+            .flex_1()
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(ActiveModal::NewPlaylist { parent_vault_id }) = &mut this.active_modal {
+                    *parent_vault_id = None;
+                    cx.notify();
+                }
+            })),
+        )
+        .child(
+            look.button(
+                "new-vault-mode-playlist",
+                if is_nested {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Secondary
+                },
+                None,
+                tr(lang, "ui.dlg.kind_playlist"),
+            )
+            .flex_1()
+            .disabled(first_parent_id.is_none())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(ActiveModal::NewPlaylist { parent_vault_id }) = &mut this.active_modal
+                    && parent_vault_id.is_none()
+                {
+                    *parent_vault_id = first_parent_id;
+                    cx.notify();
+                }
+            })),
+        );
+
     let parents: Vec<(Option<i64>, SharedString)> =
         std::iter::once((None, tr(lang, "ui.dlg.top").into()))
-            .chain(
-                app.snapshot
-                    .vaults
-                    .iter()
-                    .filter(|v| vault_depth(&v.name) == 1)
-                    .map(|v| (Some(v.id), v.name.clone().into())),
-            )
+            .chain(top_level)
             .collect();
     let select = dialog_select(
         look,
@@ -546,7 +600,14 @@ fn new_playlist(app: &DoClipApp, parent: Option<i64>, cx: &mut Context<DoClipApp
             "dialog-confirm",
             ButtonKind::Primary,
             None,
-            tr(lang, "ui.dlg.create_playlist"),
+            tr(
+                lang,
+                if is_nested {
+                    "ui.dlg.create_playlist"
+                } else {
+                    "ui.dlg.create_artist"
+                },
+            ),
         )
         .on_click(cx.listener(move |this, _, window, cx| {
             this.create_playlist(parent, window, cx);
@@ -555,7 +616,10 @@ fn new_playlist(app: &DoClipApp, parent: Option<i64>, cx: &mut Context<DoClipApp
     let body = v_flex()
         .w_full()
         .gap(look.px(14.0))
-        .child(look.field(tr(lang, "ui.dlg.parent"), select, None))
+        .child(mode_bar)
+        .when(is_nested, |el| {
+            el.child(look.field(tr(lang, "ui.dlg.parent"), select, None))
+        })
         .child(look.field(
             tr(lang, "ui.form.name"),
             look.input(&app.modal_inputs.vault_name_input, None),
@@ -568,7 +632,20 @@ fn new_playlist(app: &DoClipApp, parent: Option<i64>, cx: &mut Context<DoClipApp
             None,
         ))
         .child(footer(look, lang, create, cx));
-    framed(app, 560.0, tr(lang, "ui.dlg.new_playlist"), body, cx)
+    framed(
+        app,
+        560.0,
+        tr(
+            lang,
+            if is_nested {
+                "ui.dlg.new_playlist"
+            } else {
+                "ui.dlg.new_artist"
+            },
+        ),
+        body,
+        cx,
+    )
 }
 
 fn edit_playlist(
