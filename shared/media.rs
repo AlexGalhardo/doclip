@@ -494,6 +494,7 @@ fn find_in_dirs(
 ) -> Option<PathBuf> {
     let file_name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let skipped: Vec<PathBuf> = skipped.iter().filter_map(|dir| dir_identity(dir)).collect();
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut fallback: Option<PathBuf> = None;
     for dir in dirs {
         if !dir.is_absolute()
@@ -847,6 +848,7 @@ fn resolve_binary_in(
     path_dirs: &[PathBuf],
     extra_dirs: &[PathBuf],
 ) -> Option<PathBuf> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut fallback: Option<PathBuf> = None;
 
     let trimmed = preferred.trim();
