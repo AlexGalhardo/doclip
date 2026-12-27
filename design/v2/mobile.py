@@ -77,7 +77,7 @@ def _auth_footer() -> list[Node]:
     return [
         *B(16, H - 112, "Português", "languages", "quiet", 48, 14, 140),
         *B(W - 156, H - 112, theme_label, theme_icon, "quiet", 48, 14, 140),
-        M(16, H - 44, "DoClip 0.17.2", 13, "muted", 0, W - 32, "center"),
+        M(16, H - 44, "DoClip 0.18.1", 13, "muted", 0, W - 32, "center"),
         R(W / 2 - 60, H - 9, 120, 4, "muted", 2),
     ]
 
