@@ -272,6 +272,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             "auto_upgrade": false,
             "lang": "pt",
             "volume_pct": 180,
+            "repeat": true,
             "accent": "purple"
         }))
         .await;
@@ -283,6 +284,16 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
     assert_eq!(prefs_json["prefs"]["lang"], "pt");
     assert_eq!(prefs_json["prefs"]["volume_pct"], 100);
     assert_eq!(prefs_json["prefs"]["accent"], "purple");
+
+    // An update that changes nothing answers with what was stored.
+    let prefs_stored = application
+        .put("/api/v1/prefs")
+        .with_session(&session)
+        .json(json!({}))
+        .await;
+    prefs_stored.assert_ok();
+    let stored_json: serde_json::Value = prefs_stored.json();
+    assert_eq!(stored_json["prefs"]["repeat"], true);
 
     // 8. Subfolder creation (max 2 levels) + History API
     let games_create = application

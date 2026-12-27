@@ -155,6 +155,8 @@ export interface AppPrefs {
     auto_upgrade: boolean;
     auto_logout_mins?: number;
     volume_pct?: number;
+    /** Every player starts its media again when it ends. */
+    repeat?: boolean;
     accent?: AccentCode;
     setup_completed?: boolean;
     error_reports?: boolean;

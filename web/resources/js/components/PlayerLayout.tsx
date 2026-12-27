@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { router, usePage } from "@inertiajs/react";
 import { useReportPrompt } from "../errorReports";
 import { normalizeLang } from "../i18n";
+import { applyRepeat, usePlayerRepeat } from "../playerRepeat";
 import { closeSession, revalidateSession, usePlayerSession } from "../playerSession";
 import { applyVolume, usePlayerVolume } from "../playerVolume";
 import { SharedProps } from "../types";
@@ -13,6 +14,7 @@ export function PlayerLayout({ children }: { children: React.ReactNode }): React
     const shared = page.props as unknown as SharedProps;
     const signedOut = page.component === "Login" || !shared.auth;
     const volume = usePlayerVolume(shared.prefs?.volume_pct);
+    const repeat = usePlayerRepeat(signedOut ? undefined : shared.prefs?.repeat);
     const { element } = usePlayerSession();
     useReportPrompt(!signedOut, normalizeLang(shared.prefs?.lang));
 
@@ -25,6 +27,10 @@ export function PlayerLayout({ children }: { children: React.ReactNode }): React
     useEffect(() => {
         if (element) applyVolume(element, volume);
     }, [element, volume]);
+
+    useEffect(() => {
+        if (element) applyRepeat(element, repeat);
+    }, [element, repeat]);
 
     return (
         <>

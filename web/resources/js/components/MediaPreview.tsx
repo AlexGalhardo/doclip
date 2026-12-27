@@ -24,10 +24,17 @@ import { apiJson } from "../api";
 import { normalizeLang, t } from "../i18n";
 import { isAudioFormat } from "../library";
 import { PlayerTrack, pathOf, trackFromAsset } from "../playerQueue";
+import { applyRepeat, usePlayerRepeat } from "../playerRepeat";
 import { setSpeed, useElementState, usePreviewMedia } from "../playerSession";
 import { applyVolume, usePlayerVolume } from "../playerVolume";
 import { MediaSlot } from "./MediaSlot";
-import { FullscreenButton, SeekBar, VolumeControl, useIsFullscreen } from "./PlayerControls";
+import {
+    FullscreenButton,
+    RepeatButton,
+    SeekBar,
+    VolumeControl,
+    useIsFullscreen,
+} from "./PlayerControls";
 
 export interface CropOverlay {
     x: number;
@@ -152,6 +159,20 @@ export function MediaPreview({
     useEffect(() => {
         if (element) applyVolume(element, volume);
     }, [element, volume]);
+
+    // A preview with a trim range loops that range itself, so it offers no repeat button. The
+    // element gets the choice back when the preview goes and it plays on in the mini player.
+    const repeat = usePlayerRepeat(shared.prefs?.repeat);
+    const trimmed = Boolean(trimRange);
+    useEffect(() => {
+        if (!element) return;
+        if (trimmed) element.dataset.trimLoop = "";
+        applyRepeat(element, repeat);
+        return () => {
+            delete element.dataset.trimLoop;
+            applyRepeat(element);
+        };
+    }, [element, repeat, trimmed]);
 
     useEffect(() => {
         if (!asset || isAudio || asset.subtitles !== undefined) {
@@ -636,6 +657,7 @@ export function MediaPreview({
                                 </div>
 
                                 <div className="flex items-center gap-1">
+                                    {!trimmed && <RepeatButton lang={lang} onVideo />}
                                     <button
                                         type="button"
                                         onClick={cycleSpeed}
@@ -705,6 +727,7 @@ export function MediaPreview({
                                 )}
                             </button>
                             {stepButton(1, "rounded-full border border-neutral-700 p-1.5 hover:bg-neutral-900")}
+                            {!trimmed && <RepeatButton lang={lang} onVideo />}
                         </div>
 
                         <VolumeControl lang={lang} volume={volume} />

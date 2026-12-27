@@ -1792,6 +1792,7 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Haz clic en la barra de tiempo para saltar al punto exacto",
     },
     "player.volume": { en: "Volume", pt: "Volume", es: "Volumen" },
+    "ui.player.repeat": { en: "Repeat", pt: "Repetir", es: "Repetir" },
     "player.mute": { en: "Mute", pt: "Silenciar", es: "Silenciar" },
     "player.mini": { en: "Mini player", pt: "Mini player", es: "Mini reproductor" },
     "player.previous": { en: "Previous", pt: "Anterior", es: "Anterior" },

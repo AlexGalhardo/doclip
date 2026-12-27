@@ -239,6 +239,8 @@ pub struct UpdatePrefsPayload {
     #[serde(default)]
     pub volume_pct: Option<u8>,
     #[serde(default)]
+    pub repeat: Option<bool>,
+    #[serde(default)]
     pub accent: Option<String>,
     #[serde(default)]
     pub error_reports: Option<bool>,
@@ -248,7 +250,8 @@ pub struct UpdatePrefsPayload {
     pub yt_dlp_cookies_file: Option<String>,
 }
 
-/// Persists UI preferences (theme, lang, side_min, zoom, fullscreen, auto_upgrade, volume, accent, cookies).
+/// Persists UI preferences (theme, lang, side_min, zoom, fullscreen, auto_upgrade, volume, repeat,
+/// accent, cookies).
 pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Response {
     let saved = store::update_prefs(|prefs| {
         if let Some(theme) = payload.theme {
@@ -278,6 +281,9 @@ pub async fn update_prefs(AxumJson(payload): AxumJson<UpdatePrefsPayload>) -> Re
         }
         if let Some(pct) = payload.volume_pct {
             prefs.volume_pct = normalize_volume_pct(pct);
+        }
+        if let Some(repeat) = payload.repeat {
+            prefs.repeat = repeat;
         }
         if let Some(accent) = payload.accent {
             prefs.accent = AccentColor::parse(&accent).unwrap_or_default();

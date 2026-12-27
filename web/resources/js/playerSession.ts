@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PlayerTrack, adjacentTrack, playlistOf, trackFromAsset } from "./playerQueue";
+import { applyRepeat } from "./playerRepeat";
 import { applyCurrentVolume } from "./playerVolume";
 import type { MediaAsset } from "./types";
 import { apiFetch } from "./api";
@@ -91,6 +92,7 @@ function createMediaElement(src: string): HTMLVideoElement {
     element.defaultPlaybackRate = preferredSpeed;
     element.src = src;
     applyCurrentVolume(element);
+    applyRepeat(element);
     return element;
 }
 

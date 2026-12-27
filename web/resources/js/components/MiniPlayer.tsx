@@ -14,7 +14,13 @@ import {
 import { PlayerVolume } from "../playerVolume";
 import { formatDuration } from "../types";
 import { MediaSlot } from "./MediaSlot";
-import { FullscreenButton, SeekBar, VolumeControl, useIsFullscreen } from "./PlayerControls";
+import {
+    FullscreenButton,
+    RepeatButton,
+    SeekBar,
+    VolumeControl,
+    useIsFullscreen,
+} from "./PlayerControls";
 
 interface MiniProps {
     lang: Lang;
@@ -91,6 +97,7 @@ function AudioBar({
                     >
                         <SkipForward className="h-4 w-4" />
                     </button>
+                    <RepeatButton lang={lang} />
                 </div>
                 <div className="flex w-full max-w-3xl items-center gap-2 font-mono text-xs">
                     <span>{formatDuration(state.currentTime)}</span>
@@ -183,6 +190,7 @@ function VideoWindow({ lang, track, element }: MiniProps): React.JSX.Element {
                         {t(lang, "player.open")}
                     </button>
                 )}
+                <RepeatButton lang={lang} onVideo />
                 <FullscreenButton lang={lang} targetRef={windowRef} active={isFullscreen} />
             </div>
             <div className="px-2 pb-2">

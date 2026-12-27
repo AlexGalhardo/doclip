@@ -12,7 +12,7 @@ export interface PlayerVolume {
 
 // App-level on purpose: Inertia remounts pages and the chosen volume must outlive them.
 let state: PlayerVolume | null = null;
-let saveTimer: number | undefined;
+const saveTimers = new Map<string, number>();
 const listeners = new Set<() => void>();
 
 function clampPct(pct: number): number {
@@ -31,14 +31,16 @@ function subscribe(listener: () => void): () => void {
     };
 }
 
-function scheduleSave(pct: number): void {
-    window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(async () => {
+/** Saves a player preference once it stops changing. */
+export function savePlayerPref(pref: { volume_pct: number } | { repeat: boolean }): void {
+    const key = Object.keys(pref)[0];
+    window.clearTimeout(saveTimers.get(key));
+    const timer = window.setTimeout(async () => {
         try {
             const resp = await apiFetch("/api/v1/prefs", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ volume_pct: pct }),
+                body: JSON.stringify(pref),
                 keepalive: true,
             });
             if (!resp.ok) pushToast("error", "Failed to save preferences.");
@@ -46,12 +48,13 @@ function scheduleSave(pct: number): void {
             pushToast("error", "Network error saving preferences.");
         }
     }, SAVE_DELAY_MS);
+    saveTimers.set(key, timer);
 }
 
 export function setVolumePct(pct: number): void {
     const next = clampPct(pct);
     publish({ pct: next, muted: false });
-    scheduleSave(next);
+    savePlayerPref({ volume_pct: next });
 }
 
 export function toggleMute(): void {
