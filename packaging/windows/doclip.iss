@@ -38,6 +38,12 @@ AllowNoIcons=yes
 LicenseFile=..\..\LICENSE.md
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+; Inno Setup 6.7.0-6.7.3 leaks RedirectionGuard (ProcessRedirectionTrustPolicy)
+; to postinstall child processes, breaking Scoop/WinGet junctions (OS error 448)
+; when DoClip launches yt-dlp or ffmpeg right after installation. Fixed in 6.7.4.
+#if VER >= EncodeVer(6, 7, 0) && VER < EncodeVer(6, 7, 4)
+RedirectionGuard=no
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
