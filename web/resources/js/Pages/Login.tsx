@@ -1,19 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import {
-    ArrowLeft,
-    CheckCircle2,
-    Circle,
-    Copy,
-    Eye,
-    EyeOff,
-    KeyRound,
-    Lock,
-    Moon,
-    ShieldCheck,
-    Sun,
-    User,
-} from "lucide-react";
+import { ArrowLeft, Copy, KeyRound, Moon, ShieldCheck, Sun, User } from "lucide-react";
 import {
     SharedProps,
     USERNAME_MAX_LEN,
@@ -26,8 +13,9 @@ import { Lang, normalizeLang, t } from "../i18n";
 import { useAccent } from "../accent";
 import { useDisplayProfile } from "../display";
 import { apiJson, failureText, jsonBody } from "../api";
+import { BackupCodeList, PasswordField, PasswordRules } from "../components/Credentials";
 import { copyText } from "../components/library/text";
-import { Button, IconButton } from "../components/ui/Button";
+import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
 import { StatusBar } from "../components/ui/StatusBar";
 import { Checkbox } from "../components/ui/Toggle";
@@ -77,78 +65,6 @@ function rememberUsername(username: string | null): void {
     } catch {
         // Storage blocked: the field just starts empty next time.
     }
-}
-
-function PasswordField({
-    lang,
-    label,
-    value,
-    onChange,
-    autoComplete,
-    autoFocus,
-}: {
-    lang: Lang;
-    label: string;
-    value: string;
-    onChange: (value: string) => void;
-    autoComplete: "current-password" | "new-password";
-    autoFocus?: boolean;
-}): React.JSX.Element {
-    const [shown, setShown] = useState(false);
-    return (
-        <Field
-            type={shown ? "text" : "password"}
-            name="password"
-            label={label}
-            icon={Lock}
-            autoComplete={autoComplete}
-            autoFocus={autoFocus}
-            spellCheck={false}
-            required
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            trailing={
-                <IconButton
-                    size="sm"
-                    icon={shown ? EyeOff : Eye}
-                    label={t(lang, shown ? "auth.hide_password" : "auth.show_password")}
-                    aria-pressed={shown}
-                    onClick={() => setShown(!shown)}
-                />
-            }
-        />
-    );
-}
-
-/** What a new password still needs, each item with its own mark. */
-function PasswordRules({ lang, password }: { lang: Lang; password: string }): React.JSX.Element {
-    const checks = evaluatePasswordStrength(password);
-    const rules = [
-        { ok: checks.minLen, label: "auth.rule_length" },
-        { ok: checks.hasUpper, label: "auth.rule_upper" },
-        { ok: checks.hasLower, label: "auth.rule_lower" },
-        { ok: checks.hasDigit, label: "auth.rule_digit" },
-        { ok: checks.hasSpecial, label: "auth.rule_special" },
-    ];
-    return (
-        <ul className="flex flex-col gap-1 text-label">
-            {rules.map(({ ok, label }) => {
-                const Icon = ok ? CheckCircle2 : Circle;
-                return (
-                    <li
-                        key={label}
-                        className={cx("flex items-center gap-2", ok ? "text-ok" : "text-muted")}
-                    >
-                        <Icon aria-hidden="true" className="size-4 shrink-0" />
-                        {t(lang, label)}
-                        <span className="sr-only">
-                            {t(lang, ok ? "auth.rule_met" : "auth.rule_missing")}
-                        </span>
-                    </li>
-                );
-            })}
-        </ul>
-    );
 }
 
 function LinkButton({
@@ -344,16 +260,7 @@ export default function Login({
 
                     {mode === "backup_codes" ? (
                         <div className="mt-6 flex flex-col gap-4">
-                            <ol className="flex flex-col gap-2">
-                                {generatedCodes.map((code) => (
-                                    <li
-                                        key={code}
-                                        className="rounded-control border border-line bg-surface px-4 py-2 text-center font-mono text-body font-semibold tracking-wider"
-                                    >
-                                        {code}
-                                    </li>
-                                ))}
-                            </ol>
+                            <BackupCodeList codes={generatedCodes} />
                             <Button
                                 icon={Copy}
                                 onClick={() =>

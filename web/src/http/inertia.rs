@@ -5,7 +5,7 @@ use laravel::inertia::{self, Props, RootPage, props};
 use laravel::view::Html;
 
 use crate::domain::{AccentColor, AppPrefs};
-use crate::http::guard::signed_in;
+use crate::http::guard::current_session;
 use crate::media;
 use crate::store;
 
@@ -67,7 +67,10 @@ impl inertia::Middleware for HandleInertiaRequests {
     }
 
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
-        let session_user = request.session().ok().and_then(signed_in);
+        let session_user = match request.session() {
+            Ok(session) => current_session(session).await.unwrap_or(None),
+            Err(_) => None,
+        };
         let saved_prefs = store::load_prefs().await.unwrap_or_default();
 
         // Anonymous visitors get only what styles the login page: the rest holds local paths.

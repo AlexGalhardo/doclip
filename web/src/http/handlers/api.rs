@@ -18,7 +18,8 @@ use crate::domain::{
     detect_upload_format, normalize_auto_logout_mins, normalize_volume_pct, normalize_zoom_pct,
     parse_timestamp, sanitize_filename, validate_asset_name, vault_media_subdir,
 };
-use crate::http::guard::signed_in;
+use crate::http::guard::current_session;
+use crate::http::handlers::pages::sign_in;
 use crate::http::inertia::current_tools_status;
 use crate::http::jobs::{self, Exclusive};
 use crate::media::{self, DownloadRequest, EditRequest, ProcessedMedia, Split60Request};
@@ -1566,7 +1567,7 @@ struct PendingTotp {
 
 /// Returns whether offline 2FA (TOTP) is currently enabled for the signed-in user.
 pub async fn get_totp_status(session: Session) -> Response {
-    let Some(user) = signed_in(&session) else {
+    let Ok(Some(user)) = current_session(&session).await else {
         return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
     };
     let enabled = store::is_totp_enabled(&user.username)
@@ -1577,7 +1578,7 @@ pub async fn get_totp_status(session: Session) -> Response {
 
 /// Generates a fresh offline TOTP secret + inline SVG QR code for Google Authenticator enrollment.
 pub async fn start_totp_setup(session: Session) -> Response {
-    let Some(user) = signed_in(&session) else {
+    let Ok(Some(user)) = current_session(&session).await else {
         return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
     };
     match store::is_totp_enabled(&user.username).await {
@@ -1606,6 +1607,18 @@ pub async fn start_totp_setup(session: Session) -> Response {
     }
 }
 
+/// A refusal is shown as it is. A failure gets fixed words: a query error carries the values of
+/// the query, password hashes among them, which must reach neither the page nor an error report.
+pub(crate) fn account_error(err: &laravel::Error) -> Response {
+    match err.downcast_ref::<store::Refused>() {
+        Some(refused) => json_err(StatusCode::UNPROCESSABLE_ENTITY, refused.0.as_str()),
+        None => json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The account could not be updated. Try again.",
+        ),
+    }
+}
+
 #[derive(Deserialize)]
 pub struct EnableTotpPayload {
     pub password: String,
@@ -1617,15 +1630,11 @@ pub async fn enable_totp(
     session: Session,
     AxumJson(payload): AxumJson<EnableTotpPayload>,
 ) -> Response {
-    let Some(user) = signed_in(&session) else {
+    let Ok(Some(user)) = current_session(&session).await else {
         return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
     };
-    let users = match store::list_users().await {
-        Ok(users) => users,
-        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-    };
-    if auth::authenticate_with_users(&user.username, &payload.password, &users).is_none() {
-        return json_err(StatusCode::UNPROCESSABLE_ENTITY, "Wrong current password.");
+    if let Err(err) = store::confirm_password(&user.username, &payload.password).await {
+        return account_error(&err);
     }
     let Some(pending) = session
         .get::<PendingTotp>(PENDING_TOTP)
@@ -1655,12 +1664,63 @@ pub async fn disable_totp(
     session: Session,
     AxumJson(payload): AxumJson<DisableTotpPayload>,
 ) -> Response {
-    let Some(user) = signed_in(&session) else {
+    let Ok(Some(user)) = current_session(&session).await else {
         return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
     };
     match store::disable_user_totp(&user.username, &payload.credential).await {
         Ok(()) => Json(json!({ "ok": true, "enabled": false })).into_response(),
-        Err(err) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+        Err(err) => account_error(&err),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ChangePasswordPayload {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// Changes the signed-in user's password and ends every other session. This one goes on, under a new
+/// session ID.
+pub async fn change_password(
+    session: Session,
+    AxumJson(payload): AxumJson<ChangePasswordPayload>,
+) -> Response {
+    let Ok(Some(user)) = current_session(&session).await else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
+    };
+    match store::change_password(
+        &user.username,
+        &payload.current_password,
+        &payload.new_password,
+    )
+    .await
+    {
+        Ok(renewed) => match sign_in(&session, &renewed) {
+            Ok(()) => Json(json!({ "ok": true })).into_response(),
+            Err(err) => account_error(&err),
+        },
+        Err(err) => account_error(&err),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RegenerateBackupCodesPayload {
+    pub password: String,
+}
+
+/// Replaces every backup code of the signed-in user and returns 5 new ones shown once.
+pub async fn regenerate_backup_codes(
+    session: Session,
+    AxumJson(payload): AxumJson<RegenerateBackupCodesPayload>,
+) -> Response {
+    let Ok(Some(user)) = current_session(&session).await else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
+    };
+    match store::regenerate_backup_codes(&user.username, &payload.password).await {
+        Ok(backup_codes) => {
+            Json(json!({ "ok": true, "backup_codes": backup_codes })).into_response()
+        }
+        Err(err) => account_error(&err),
     }
 }
 

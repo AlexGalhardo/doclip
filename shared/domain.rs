@@ -894,7 +894,7 @@ pub struct AuthSession {
     /// The account's session counter at sign-in. A password change raises it, which ends the
     /// sessions that carry an older one.
     #[serde(default)]
-    pub session_version: i64,
+    pub session_version: u32,
     /// Signed in with the public password of the built-in account.
     #[serde(default)]
     pub default_password: bool,

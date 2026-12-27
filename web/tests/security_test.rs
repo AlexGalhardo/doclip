@@ -143,6 +143,8 @@ async fn anonymous_requests_cannot_read_or_change_anything() {
         (Method::POST, "/api/v1/auth/2fa/setup"),
         (Method::POST, "/api/v1/auth/2fa/enable"),
         (Method::POST, "/api/v1/auth/2fa/disable"),
+        (Method::POST, "/api/v1/auth/password"),
+        (Method::POST, "/api/v1/auth/backup-codes/regenerate"),
         (Method::GET, "/api/v1/updates/check?force=1"),
         (Method::POST, "/api/v1/tools/install-ytdlp"),
         (Method::POST, "/api/v1/vaults"),
@@ -498,4 +500,257 @@ async fn the_stills_of_the_sign_in_screen_are_served_before_signing_in() {
         .get("/stills/..%2Flogo.png")
         .await
         .assert_status(404);
+}
+
+const NEW_PASSWORD: &str = "NewClips#2026";
+
+/// Posts from the app's own page, as the browser does.
+async fn post_as(application: &Application, cookie: &str, uri: &str, body: Value) -> TestResponse {
+    application
+        .post(uri)
+        .cookie(SESSION_COOKIE, cookie)
+        .header("sec-fetch-site", "same-origin")
+        .json(body)
+        .await
+}
+
+#[tokio::test]
+async fn a_password_change_ends_every_other_session_and_keeps_its_own() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let other = signed_in_cookie(&application).await;
+    let mine = signed_in_cookie(&application).await;
+    let status = async |cookie: &str, uri: &str| {
+        application
+            .get(uri)
+            .cookie(SESSION_COOKIE, cookie)
+            .await
+            .status()
+            .as_u16()
+    };
+    assert_eq!(status(&other, "/api/v1/state").await, 200);
+
+    let changed = post_as(
+        &application,
+        &mine,
+        "/api/v1/auth/password",
+        json!({ "current_password": "alex123", "new_password": NEW_PASSWORD }),
+    )
+    .await;
+    changed.assert_ok();
+    changed.assert_dont_see(NEW_PASSWORD);
+    let renewed = changed.cookie(SESSION_COOKIE).expect("a new session ID");
+    assert_ne!(renewed, mine);
+    assert_eq!(status(&renewed, "/api/v1/state").await, 200);
+
+    for uri in ["/api/v1/state", "/media/1", "/thumb/1", "/telemetry"] {
+        assert_eq!(status(&other, uri).await, 401, "{uri}");
+    }
+    let token = application
+        .put("/telemetry/token")
+        .cookie(SESSION_COOKIE, &other)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "token": "made-up" }))
+        .await;
+    assert_eq!(token.status().as_u16(), 401);
+    for page in ["/", "/biblioteca", "/historico", "/configuracoes"] {
+        application
+            .get(page)
+            .cookie(SESSION_COOKIE, &other)
+            .await
+            .assert_redirect_to("/login");
+    }
+    application
+        .get("/login")
+        .cookie(SESSION_COOKIE, &other)
+        .await
+        .assert_ok();
+    post_as(
+        &application,
+        &other,
+        "/api/v1/auth/backup-codes/regenerate",
+        json!({ "password": NEW_PASSWORD }),
+    )
+    .await
+    .assert_status(401);
+}
+
+#[tokio::test]
+async fn the_new_account_routes_refuse_other_sites_and_wrong_passwords() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let session = signed_in_cookie(&application).await;
+    for (uri, body) in [
+        (
+            "/api/v1/auth/password",
+            json!({ "current_password": "alex123", "new_password": NEW_PASSWORD }),
+        ),
+        (
+            "/api/v1/auth/backup-codes/regenerate",
+            json!({ "password": "alex123" }),
+        ),
+    ] {
+        let forged = application
+            .post(uri)
+            .cookie(SESSION_COOKIE, &session)
+            .header("sec-fetch-site", "cross-site")
+            .json(body)
+            .await;
+        assert_eq!(forged.status().as_u16(), 403, "{uri}");
+    }
+
+    let codes_url = "/api/v1/auth/backup-codes/regenerate";
+    let wrong = json!({ "password": "wrong-password" });
+    let refused = post_as(&application, &session, codes_url, wrong.clone()).await;
+    refused.assert_unprocessable();
+    assert_eq!(refused.json()["error"], "Wrong current password.");
+    for _ in 0..4 {
+        post_as(&application, &session, codes_url, wrong.clone())
+            .await
+            .assert_unprocessable();
+    }
+    let slowed = post_as(&application, &session, codes_url, wrong).await;
+    assert!(
+        slowed.json()["error"]
+            .as_str()
+            .expect("message")
+            .starts_with("Too many failed attempts.")
+    );
+}
+
+#[tokio::test]
+async fn the_page_is_told_when_the_public_password_was_used() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let default_password = async |cookie: &str| {
+        let page = application
+            .get("/biblioteca")
+            .cookie(SESSION_COOKIE, cookie)
+            .header("x-inertia", "true")
+            .header("x-inertia-version", app::BUILD_TAG)
+            .await;
+        page.assert_ok();
+        page.json()["props"]["auth"]["default_password"].clone()
+    };
+    let session = signed_in_cookie(&application).await;
+    assert_eq!(default_password(&session).await, true);
+
+    let codes = post_as(
+        &application,
+        &session,
+        "/api/v1/auth/backup-codes/regenerate",
+        json!({ "password": "alex123" }),
+    )
+    .await;
+    codes.assert_ok();
+    assert_eq!(
+        codes.json()["backup_codes"].as_array().map(Vec::len),
+        Some(5)
+    );
+
+    let changed = post_as(
+        &application,
+        &session,
+        "/api/v1/auth/password",
+        json!({ "current_password": "alex123", "new_password": NEW_PASSWORD }),
+    )
+    .await;
+    changed.assert_ok();
+    let renewed = changed.cookie(SESSION_COOKIE).expect("cookie");
+    assert_eq!(default_password(&renewed).await, false);
+}
+
+#[tokio::test]
+async fn refused_registrations_and_recoveries_are_answers_and_not_server_errors() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    for account in [
+        json!({ "username": "alex", "password": NEW_PASSWORD }),
+        json!({ "username": "ab", "password": NEW_PASSWORD }),
+        json!({ "username": "someone", "password": "weak" }),
+    ] {
+        application
+            .post("/register")
+            .json(account)
+            .await
+            .assert_unprocessable();
+    }
+    let recovery = application
+        .post("/recover-password")
+        .json(
+            json!({ "username": "alex", "backup_code": "AAAA-BBBB", "new_password": NEW_PASSWORD }),
+        )
+        .await;
+    recovery.assert_unprocessable();
+    assert_eq!(recovery.json()["error"], "Invalid username or backup code.");
+}
+
+#[tokio::test]
+async fn a_failing_database_is_not_quoted_to_the_page() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let session = signed_in_cookie(&application).await;
+    application
+        .scope(async || {
+            laravel::db::query!("ALTER TABLE user_backup_codes RENAME TO user_backup_codes_gone")
+                .statement()
+                .await
+        })
+        .await
+        .expect("hide the codes");
+
+    let failed = post_as(
+        &application,
+        &session,
+        "/api/v1/auth/backup-codes/regenerate",
+        json!({ "password": "alex123" }),
+    )
+    .await;
+    assert_eq!(failed.status().as_u16(), 500);
+    assert_eq!(
+        failed.json()["error"],
+        "The account could not be updated. Try again."
+    );
+    let registration = application
+        .post("/register")
+        .json(json!({ "username": "someone", "password": NEW_PASSWORD }))
+        .await;
+    assert_eq!(registration.status().as_u16(), 500);
+    registration.assert_dont_see("user_backup_codes");
+}
+
+#[tokio::test]
+async fn the_sign_in_form_waits_after_failures_and_the_network_cannot_clear_them() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let login = async |password: &str| {
+        application
+            .post("/login")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", app::BUILD_TAG)
+            .json(json!({ "username": "alex", "password": password }))
+            .await
+    };
+    for _ in 0..5 {
+        let refused = login("wrong-password").await;
+        refused.assert_unprocessable();
+        assert_eq!(
+            refused.json()["props"]["error"],
+            "Invalid username or password."
+        );
+    }
+    application
+        .post("/login")
+        .with_ip(LAN_PEER)
+        .json(json!({ "username": "alex", "password": "alex123" }))
+        .await
+        .assert_unprocessable();
+    let slowed = login("alex123").await;
+    slowed.assert_unprocessable();
+    assert!(
+        slowed.json()["props"]["error"]
+            .as_str()
+            .expect("message")
+            .starts_with("Too many failed attempts.")
+    );
 }
