@@ -18,11 +18,17 @@ DoClip delegates remote video downloading to **`yt-dlp`** (or `youtube-dl`) and 
 
 Both stages retry an `HTTP 403 Forbidden` failure automatically, up to 5 attempts in total with a linear 1–4 s backoff; partial files from a failed attempt are removed first. Any other error fails immediately. The Android engine (`LocalYtDlpEngine.java`) follows the same policy.
 
-## Reddit & Login-Gated Platform Authentication
+## Reddit Without Cookies & Optional Account Cookies
 
-Reddit requires authenticated cookies for standard `reddit.com/r/.../comments/...` post URLs (while direct `v.redd.it/.../HLSPlaylist.m3u8` URLs download anonymously).
+Public Reddit posts (`reddit.com/r/.../comments/...`, `old.`, `new.`, `redd.it/<id>`, `v.redd.it/<id>`, and `/r/<sub>/s/<code>` share links) download without cookies or sign-in:
 
-DoClip supports two official `yt-dlp` authentication modes configurable directly on the **Reddit Download** screen or in **Settings**:
+- DoClip reads Reddit's public `embed.reddit.com` page (HTTPS only, 4 MB ceiling, browser User-Agent) to resolve the `v.redd.it/<id>` video stream (`HLSPlaylist.m3u8`, including audio) and asks `www.reddit.com/oembed` for the post title.
+- Crossposts and posts linking to another supported platform (YouTube, X.com, Instagram, TikTok) are forwarded to that platform while preserving the user's original Reddit link in `source_url`.
+- The Android engine (`LocalYtDlpEngine.java`) mirrors the same embed and oEmbed flow on device.
+
+Cookies are **never required for public links** and are always tried **as a last resort**, only if an anonymous request fails because a private or restricted post/community requires an account.
+
+DoClip supports two optional `yt-dlp` authentication modes in **Settings** (and revealed on the Download screen only if a specific link fails for authentication):
 
 1. **Netscape `cookies.txt` file (`--cookies <file>` — recommended on Windows):**
    - Export cookies from your browser using a standard extension (e.g., *Get cookies.txt LOCALLY*).
@@ -30,6 +36,10 @@ DoClip supports two official `yt-dlp` authentication modes configurable directly
 2. **Browser cookies (`--cookies-from-browser <browser>`):**
    - Supported browsers: `firefox`, `chrome`, `edge`, `brave`.
    - Note: On Windows, Chrome/Edge lock their live SQLite cookie database with DPAPI while open; Firefox or an exported `cookies.txt` file works reliably at all times.
+
+## Automatic Managed `yt-dlp` Refresh
+
+If a download fails for a site/extractor reason (not login, length, removed/private post, geo-block, or offline network) and DoClip is using its own managed binary under `%LOCALAPPDATA%\DoClip\bin`, DoClip checks GitHub's `SHA2-256SUMS` at most once per day, updates the managed binary with SHA-256 verification if a newer build is published, and retries once. A user-installed `yt-dlp` on `PATH` or custom path is never modified.
 
 ## Video Editing, Audio Extraction & 60s Split
 
