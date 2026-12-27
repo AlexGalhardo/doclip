@@ -1,17 +1,21 @@
-import { KitTextField } from "@kit";
+import { ControlSize, KitTextField } from "@kit";
 import { AppState } from "../state.slint";
-import { Pill, ActionButton, Poster, FolderSelect } from "../components.slint";
+import { Tokens } from "../tokens.slint";
 import { AppGlyphs, Symbol } from "../icons.slint";
+import { Button, ButtonKind, IconButton, Pressable, SelectField } from "../widgets.slint";
 
 export component EditScreen inherits VerticalLayout {
-    alignment: start;
-    spacing: 10px;
+    // Width of the screen body, which gives the video its 16:9 height.
+    in property <length> body-width;
 
-    // Poster stage: tap plays, drag moves the framing preview
+    alignment: start;
+    spacing: 12px;
+
+    // The picture of the chosen start: tapping it plays the video.
     stage := Rectangle {
-        height: 220px;
-        border-radius: 6px;
-        background: AppState.dark-mode ? #070707 : #eef1f6;
+        height: root.body-width * 9 / 16;
+        border-radius: Tokens.radius-control;
+        background: #000000;
         clip: true;
 
         property <int> poster-index: AppState.strip-frames.length > 0 ?
@@ -29,78 +33,59 @@ export component EditScreen inherits VerticalLayout {
             source: AppState.strip-frames[stage.poster-index];
             image-fit: contain;
         }
-
-        TouchArea {
-            moved => {
-                if (self.pressed && self.width > 1px && self.height > 1px) {
-                    AppState.edit-crop-pos-x = clamp(self.mouse-x / self.width, 0.0, 1.0);
-                    AppState.edit-crop-pos-y = clamp(self.mouse-y / self.height, 0.0, 1.0);
+        Pressable {
+            accessible-name: AppState.text.watch;
+            clicked => { AppState.preview-source(false); }
+            Rectangle {
+                width: 56px;
+                height: 56px;
+                border-radius: 28px;
+                background: #000000aa;
+                Symbol {
+                    width: 100%;
+                    height: 100%;
+                    glyph: AppGlyphs.play();
+                    size: 22px;
+                    ink: #ffffff;
                 }
             }
-            clicked => { AppState.preview-source(false); }
         }
-
-        if AppState.edit-crop-preset != "none": Rectangle {
-            width: AppState.edit-crop-preset == "9:16" ? (parent.height - 36px) * 0.5625 :
-                   AppState.edit-crop-preset == "1:1" ? parent.height - 36px :
-                   min(parent.width - 36px, (parent.height - 36px) * 1.7778);
-            height: AppState.edit-crop-preset == "16:9" ? self.width * 0.5625 : parent.height - 36px;
-            x: 8px + max(0px, parent.width - 16px - self.width) * AppState.edit-crop-pos-x;
-            y: 8px + max(0px, parent.height - 16px - self.height) * AppState.edit-crop-pos-y;
-            border-radius: 4px;
-            border-width: 2px;
-            border-color: AppState.highlight;
-        }
-
-        Symbol {
-            glyph: AppGlyphs.play();
-            size: 40px;
-            ink: #ffffffcc;
+        IconButton {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - 4px;
+            icon: AppGlyphs.maximize();
+            ink: #ffffff;
+            accessible-name: AppState.text.fullscreen;
+            clicked => { AppState.preview-source(true); }
         }
     }
 
     HorizontalLayout {
+        spacing: 8px;
         Text {
             horizontal-stretch: 1;
-            text: AppState.edit-start + " / " + AppState.edit-duration-label;
-            font-size: 12px;
-            color: AppState.fg-text;
-            vertical-alignment: center;
+            text: AppState.text.drag-hint;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.text;
+            overflow: elide;
         }
-        Rectangle {
-            height: 30px;
-            accessible-role: button;
-            accessible-label: AppState.media-text.fullscreen;
-            accessible-action-default => { AppState.preview-source(true); }
-            TouchArea {
-                clicked => { AppState.preview-source(true); }
-            }
-            HorizontalLayout {
-                padding-left: 8px;
-                Text {
-                    text: AppState.media-text.fullscreen;
-                    font-size: 12px;
-                    font-weight: 700;
-                    color: AppState.fg-text;
-                    vertical-alignment: center;
-                }
-            }
+        Text {
+            text: AppState.edit-length-label;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.acc;
         }
     }
 
-    // Filmstrip timeline with draggable trim handles
+    // Filmstrip with the two handles of the cut.
     Rectangle {
-        height: 66px;
-        border-radius: 6px;
-        border-width: 1px;
-        border-color: AppState.border-line;
-        background: AppState.bg-surface;
+        height: 64px;
 
         Rectangle {
-            x: 8px;
-            y: 6px;
-            width: parent.width - 16px;
-            height: parent.height - 12px;
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
 
             property <int> drag-target: 0; // 1 = start, 2 = end
 
@@ -109,43 +94,13 @@ export component EditScreen inherits VerticalLayout {
                 width: parent.width / AppState.strip-frames.length - 2px;
                 height: parent.height;
                 border-radius: 3px;
-                background: AppState.bg-surface-2;
+                background: Tokens.raised;
                 clip: true;
                 Image {
                     width: 100%;
                     height: 100%;
                     source: frame;
                     image-fit: cover;
-                }
-            }
-
-            TouchArea {
-                pointer-event(ev) => {
-                    if (ev.kind == PointerEventKind.down && parent.width > 1px) {
-                        let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
-                        let ds = abs(frac - AppState.edit-trim-start-frac);
-                        let de = abs(frac - AppState.edit-trim-end-frac);
-                        parent.drag-target = ds <= de ? 1 : 2;
-                        if (parent.drag-target == 1) {
-                            AppState.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, AppState.edit-trim-end-frac - 0.05));
-                        } else {
-                            AppState.edit-trim-end-frac = clamp(frac, min(1.0, AppState.edit-trim-start-frac + 0.05), 1.0);
-                        }
-                        AppState.edit-trim-changed(AppState.edit-trim-start-frac, AppState.edit-trim-end-frac);
-                    } else if (ev.kind == PointerEventKind.up) {
-                        parent.drag-target = 0;
-                    }
-                }
-                moved => {
-                    if (self.pressed && parent.width > 1px) {
-                        let frac = clamp(self.mouse-x / parent.width, 0.0, 1.0);
-                        if (parent.drag-target == 1) {
-                            AppState.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, AppState.edit-trim-end-frac - 0.05));
-                        } else if (parent.drag-target == 2) {
-                            AppState.edit-trim-end-frac = clamp(frac, min(1.0, AppState.edit-trim-start-frac + 0.05), 1.0);
-                        }
-                        AppState.edit-trim-changed(AppState.edit-trim-start-frac, AppState.edit-trim-end-frac);
-                    }
                 }
             }
 
@@ -161,101 +116,105 @@ export component EditScreen inherits VerticalLayout {
             }
             Rectangle {
                 x: parent.width * AppState.edit-trim-start-frac;
-                width: max(20px, parent.width * (AppState.edit-trim-end-frac - AppState.edit-trim-start-frac));
-                border-width: 2px;
-                border-color: AppState.highlight;
-                border-radius: 4px;
-
+                width: max(0px, parent.width * (AppState.edit-trim-end-frac - AppState.edit-trim-start-frac));
+                border-width: 3px;
+                border-color: Tokens.acc;
+                border-radius: Tokens.radius-control;
+            }
+            for handle in [
+                { at: AppState.edit-trim-start-frac, name: AppState.text.trim-start, time: AppState.edit-start },
+                { at: AppState.edit-trim-end-frac, name: AppState.text.trim-end, time: AppState.edit-end },
+            ]: Rectangle {
+                x: parent.width * handle.at - self.width / 2;
+                width: 18px;
+                height: parent.height;
+                border-radius: 5px;
+                background: Tokens.acc;
+                accessible-role: slider;
+                accessible-label: handle.name;
+                accessible-value: handle.time;
                 Rectangle {
-                    x: 0px;
-                    width: 9px;
-                    border-radius: 3px;
-                    background: AppState.highlight;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 2px;
+                    height: 24px;
+                    border-radius: 1px;
+                    background: Tokens.on-acc;
                 }
-                Rectangle {
-                    x: parent.width - 9px;
-                    width: 9px;
-                    border-radius: 3px;
-                    background: AppState.highlight;
+            }
+
+            // Grabs the handle nearest to where the finger lands; it reaches past both ends.
+            TouchArea {
+                x: -10px;
+                width: parent.width + 20px;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down && parent.width > 1px) {
+                        let frac = clamp((self.mouse-x - 10px) / parent.width, 0.0, 1.0);
+                        let ds = abs(frac - AppState.edit-trim-start-frac);
+                        let de = abs(frac - AppState.edit-trim-end-frac);
+                        parent.drag-target = ds <= de ? 1 : 2;
+                        if (parent.drag-target == 1) {
+                            AppState.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, AppState.edit-trim-end-frac - 0.05));
+                        } else {
+                            AppState.edit-trim-end-frac = clamp(frac, min(1.0, AppState.edit-trim-start-frac + 0.05), 1.0);
+                        }
+                        AppState.edit-trim-changed(AppState.edit-trim-start-frac, AppState.edit-trim-end-frac);
+                    } else if (ev.kind == PointerEventKind.up) {
+                        parent.drag-target = 0;
+                    }
+                }
+                moved => {
+                    if (self.pressed && parent.width > 1px) {
+                        let frac = clamp((self.mouse-x - 10px) / parent.width, 0.0, 1.0);
+                        if (parent.drag-target == 1) {
+                            AppState.edit-trim-start-frac = clamp(frac, 0.0, max(0.0, AppState.edit-trim-end-frac - 0.05));
+                        } else if (parent.drag-target == 2) {
+                            AppState.edit-trim-end-frac = clamp(frac, min(1.0, AppState.edit-trim-start-frac + 0.05), 1.0);
+                        }
+                        AppState.edit-trim-changed(AppState.edit-trim-start-frac, AppState.edit-trim-end-frac);
+                    }
                 }
             }
         }
     }
 
     HorizontalLayout {
-        spacing: 8px;
+        spacing: 12px;
         KitTextField {
             theme: AppState.theme;
-            label: AppState.media-text.start;
+            control-size: ControlSize.comfortable;
+            label: AppState.text.start;
             text <=> AppState.edit-start;
             edited(_) => { AppState.edit-range-typed(); }
         }
         KitTextField {
             theme: AppState.theme;
-            label: AppState.media-text.end;
+            control-size: ControlSize.comfortable;
+            label: AppState.text.end;
             text <=> AppState.edit-end;
             edited(_) => { AppState.edit-range-typed(); }
         }
     }
 
-    HorizontalLayout {
-        alignment: start;
-        spacing: 8px;
-        Pill {
-            label: AppState.media-text.original;
-            active: AppState.edit-crop-preset == "none";
-            palette: AppState.media-palette;
-            clicked => { AppState.edit-crop-preset = "none"; }
-        }
-        Pill {
-            label: "9:16";
-            active: AppState.edit-crop-preset == "9:16";
-            palette: AppState.media-palette;
-            clicked => { AppState.edit-crop-preset = "9:16"; }
-        }
-        Pill {
-            label: "1:1";
-            active: AppState.edit-crop-preset == "1:1";
-            palette: AppState.media-palette;
-            clicked => { AppState.edit-crop-preset = "1:1"; }
-        }
-        Pill {
-            label: "16:9";
-            active: AppState.edit-crop-preset == "16:9";
-            palette: AppState.media-palette;
-            clicked => { AppState.edit-crop-preset = "16:9"; }
-        }
-    }
-
-    if AppState.edit-crop-preset != "none": Text {
-        text: AppState.media-text.crop-note;
-        font-size: 10px;
-        color: AppState.fg-muted;
-        wrap: word-wrap;
-    }
-
     KitTextField {
         theme: AppState.theme;
-        label: AppState.media-text.new-name;
+        control-size: ControlSize.comfortable;
+        label: AppState.text.new-name;
         text <=> AppState.edit-output-name;
     }
 
-    FolderSelect {
-        label: AppState.media-text.save-to;
-        current: AppState.target-folder-label;
-        open: AppState.target-open;
-        folders: AppState.target-folders;
-        palette: AppState.media-palette;
-        toggle => { AppState.target-open = !AppState.target-open; }
-        picked(id) => { AppState.select-target-vault(id); }
+    SelectField {
+        label: AppState.text.playlist;
+        value: AppState.target-folder-label;
+        clicked => { AppState.modal-kind = "target-playlist"; }
     }
 
-    ActionButton {
-        height: 50px;
-        primary: true;
+    Button {
+        height: 56px;
+        kind: ButtonKind.primary;
+        icon: AppGlyphs.check();
         enabled: !AppState.edit-busy;
-        label: AppState.edit-busy ? AppState.media-text.processing : AppState.edit-clip-label;
-        palette: AppState.media-palette;
+        text: AppState.edit-busy ? AppState.text.saving : AppState.edit-clip-label;
         clicked => { AppState.start-edit(); }
     }
 }

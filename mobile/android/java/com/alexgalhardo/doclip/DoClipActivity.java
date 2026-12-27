@@ -76,7 +76,7 @@ public final class DoClipActivity extends NativeActivity {
     private native void onGithubReleaseChecked(String jsonBody);
     private volatile boolean updateMonitorStarted = false;
     private native void onMediaJobFinished(String kind, String jsonPayload);
-    private native void onDownloadProgress(int stage, int percent, String label);
+    private native void onDownloadProgress(int stage, int percent);
     private native void onStatusMessage(String message, boolean isError);
     private native void onFailure(String area, String message);
     private native void onSharedLink(String url);
@@ -254,12 +254,13 @@ public final class DoClipActivity extends NativeActivity {
             try {
                 session().play(pathOrUrl, title, new JSONObject(optionsJson));
             } catch (JSONException | RuntimeException ex) {
-                fail("playback", "Error opening video player: " + ex.getMessage(), ex);
+                fail("playback", "Error opening video player: " + ex.getMessage(),
+                        "@mobile.err_playback", ex);
             }
         });
     }
 
-    /** Commands from the Slint audio bar and shell: toggle, seek, expand, stop, suppress, restore. */
+    /** Commands from the Slint audio bar and shell: toggle, seek, expand, stop, suppress, hide, restore. */
     public void playerCommand(String command, String value) {
         runOnUiThread(() -> {
             if (playerSession == null) return;
@@ -278,16 +279,19 @@ public final class DoClipActivity extends NativeActivity {
                         playerSession.stop();
                         break;
                     case "suppress":
-                        playerSession.setSuppressed(true);
+                        playerSession.setSuppressed(true, false);
+                        break;
+                    case "hide":
+                        playerSession.setSuppressed(true, true);
                         break;
                     case "restore":
-                        playerSession.setSuppressed(false);
+                        playerSession.setSuppressed(false, false);
                         break;
                     default:
                         break;
                 }
             } catch (RuntimeException ex) {
-                fail("playback", "Player error: " + ex.getMessage(), ex);
+                fail("playback", "Player error: " + ex.getMessage(), "@mobile.err_playback", ex);
             }
         });
     }
@@ -319,15 +323,23 @@ public final class DoClipActivity extends NativeActivity {
         onPlayerVolumeChanged(volumePct);
     }
 
-    void reportPlayerError(String message, String detail) {
+    void reportPlayerError(String message, String text, String detail) {
         onFailure("playback", message + " " + detail);
-        onStatusMessage(message, true);
+        onStatusMessage(text, true);
     }
 
-    /** Shows the failure and files an error report with its stack trace. */
-    private void fail(String area, String message, Throwable error) {
+    /** The detail of an "@key|detail" status message, for the error reports. */
+    private static String detailOf(String message) {
+        return message.substring(message.indexOf('|') + 1);
+    }
+
+    /**
+     * Files an error report with the stack trace and shows the failure. {@code text} names a text of
+     * the app, as "@key".
+     */
+    private void fail(String area, String message, String text, Throwable error) {
         onFailure(area, message + "\n" + Log.getStackTraceString(error));
-        onStatusMessage(message, true);
+        onStatusMessage(text, true);
     }
 
     /**
@@ -386,7 +398,7 @@ public final class DoClipActivity extends NativeActivity {
                 intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 startActivityForResult(intent, PICK_VIDEO_REQ);
             } catch (RuntimeException ex) {
-                onStatusMessage("Não foi possível abrir o seletor de vídeos.", true);
+                onStatusMessage("@mobile.err_picker", true);
             }
         });
     }
@@ -412,7 +424,7 @@ public final class DoClipActivity extends NativeActivity {
                 intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 startActivityForResult(intent, PICK_IMAGE_REQ);
             } catch (RuntimeException ex) {
-                onStatusMessage("Unable to open image picker.", true);
+                onStatusMessage("@mobile.err_image_picker", true);
             }
         });
     }
@@ -448,7 +460,7 @@ public final class DoClipActivity extends NativeActivity {
                     if (total > maxAllowed) {
                         out.close();
                         dest.delete();
-                        onStatusMessage("Cover image exceeds maximum 5 MB limit.", true);
+                        onStatusMessage("@mobile.err_cover_too_large", true);
                         return;
                     }
                     out.write(buf, 0, r);
@@ -456,7 +468,8 @@ public final class DoClipActivity extends NativeActivity {
             }
             onImagePicked(vaultId, dest.getAbsolutePath());
         } catch (Exception ex) {
-            fail("upload", "Error importing cover image: " + ex.getMessage(), ex);
+            fail("upload", "Error importing cover image: " + ex.getMessage(),
+                    "@mobile.err_cover_import", ex);
         }
     }
 
@@ -499,7 +512,7 @@ public final class DoClipActivity extends NativeActivity {
 
             if (durationSecs > LocalYtDlpEngine.MAX_DURATION_SECS) {
                 dest.delete();
-                onStatusMessage("Vídeo excede o limite máximo de 2 horas (02:00:00).", true);
+                onStatusMessage("@mobile.err_too_long", true);
                 return;
             }
 
@@ -507,8 +520,8 @@ public final class DoClipActivity extends NativeActivity {
             if (!hasVideo && !(toLibrary && "audio/mpeg".equals(mime))) {
                 dest.delete();
                 onStatusMessage(toLibrary
-                        ? "Só é possível importar vídeos ou áudio em MP3. Converta este arquivo para .mp3 e tente de novo."
-                        : "Este arquivo não tem vídeo.", true);
+                        ? "@mobile.err_not_video"
+                        : "@mobile.err_needs_video", true);
                 return;
             }
             // Rust tells audio from video by the extension, which the picked name may lack.
@@ -518,7 +531,7 @@ public final class DoClipActivity extends NativeActivity {
             onVideoPicked(purpose, dest.getAbsolutePath(), displayName, durationSecs, width, height, dest.length());
         } catch (Exception ex) {
             dest.delete();
-            fail("upload", "Erro ao importar vídeo do celular: " + ex.getMessage(), ex);
+            fail("upload", "Error importing video: " + ex.getMessage(), "@mobile.err_import", ex);
         }
     }
 
@@ -555,7 +568,7 @@ public final class DoClipActivity extends NativeActivity {
             } catch (Exception ex) {
                 new File(outputPath).delete();
                 onMediaJobFinished("edit_failed", "{}");
-                fail("edit", "Erro ao cortar vídeo no Android: " + ex.getMessage(), ex);
+                fail("edit", "Error trimming video: " + ex.getMessage(), "@mobile.err_cut", ex);
             }
         }, "DoClip-Trim").start();
     }
@@ -576,7 +589,7 @@ public final class DoClipActivity extends NativeActivity {
                 }
                 if (totalDur <= 60.0 || totalDur > LocalYtDlpEngine.MAX_DURATION_SECS) {
                     onMediaJobFinished("split60_failed", "{}");
-                    onStatusMessage("O vídeo deve ter mais de 1 minuto e no máximo 2 horas para corte de 60 segundos.", true);
+                    onStatusMessage("@mobile.err_split_length", true);
                     return;
                 }
                 File dir = new File(outputDir);
@@ -619,7 +632,7 @@ public final class DoClipActivity extends NativeActivity {
                 // The library records nothing on failure, and leftovers would block a new attempt.
                 for (File part : written) part.delete();
                 onMediaJobFinished("split60_failed", "{}");
-                fail("split", "Erro no corte automático 60s: " + ex.getMessage(), ex);
+                fail("split", "Error splitting video: " + ex.getMessage(), "@mobile.err_split", ex);
             }
         }, "DoClip-Split60").start();
     }
@@ -635,12 +648,12 @@ public final class DoClipActivity extends NativeActivity {
                 new LocalYtDlpEngine.ProgressSink() {
                     @Override
                     public void onProgress(int stage, int percent, String label) {
-                        onDownloadProgress(stage, percent, label);
+                        onDownloadProgress(stage, percent);
                     }
 
                     @Override
                     public void onStatus(String message, boolean isError) {
-                        if (isError) onFailure("download", message);
+                        if (isError) onFailure("download", "On-device yt-dlp error: " + detailOf(message));
                         onStatusMessage(message, isError);
                     }
 
@@ -661,12 +674,12 @@ public final class DoClipActivity extends NativeActivity {
                 new LocalYtDlpEngine.ProgressSink() {
                     @Override
                     public void onProgress(int stage, int percent, String label) {
-                        onDownloadProgress(stage, percent, label);
+                        onDownloadProgress(stage, percent);
                     }
 
                     @Override
                     public void onStatus(String message, boolean isError) {
-                        if (isError) onFailure("update", message);
+                        if (isError) onFailure("update", "Failed to update built-in yt-dlp: " + detailOf(message));
                         onStatusMessage(message, isError);
                     }
 
@@ -829,7 +842,7 @@ public final class DoClipActivity extends NativeActivity {
                 Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
                 startActivity(intent);
             } catch (RuntimeException ex) {
-                onStatusMessage("Unable to open release link: " + ex.getMessage(), true);
+                onStatusMessage("@mobile.err_open_link", true);
             }
         });
     }

@@ -8,6 +8,7 @@ use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel, Weak};
 
+pub mod display;
 mod reports;
 pub mod screens;
 pub mod text;
@@ -17,9 +18,9 @@ use crate::auth;
 use crate::domain::validate_duration;
 use crate::domain::{
     AccentColor, AppPrefs, CreatedAccount, DEFAULT_VOLUME_PCT, DownloadFormat, HistoryEntry,
-    MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultSnapshot, format_bytes, format_duration,
-    hex_color, normalize_auto_logout_mins, normalize_zoom_pct, plan_60s_splits, sanitize_filename,
-    split_part_stem, validate_asset_name, vault_media_subdir,
+    MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultSnapshot, format_duration, hex_color,
+    normalize_auto_logout_mins, plan_60s_splits, sanitize_filename, split_part_stem,
+    validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 #[cfg(target_os = "android")]
@@ -31,8 +32,13 @@ use crate::{
     AccentOption, AssetItemData, CategoryItemData, DoClipWindow, HistoryItemData, SplitPartData,
     VaultItemData,
 };
+use display::{category_title, size_label, total_size_label};
 
+const DOWNLOAD_TAB: i32 = 1;
 const SETTINGS_TAB: i32 = 8;
+const HISTORY_TAB: i32 = 9;
+/// Shown where there is nothing to choose from.
+const NONE: &str = "—";
 
 /// Platform bridge implemented by Android JNI (`android.rs`) and desktop preview stubs.
 pub trait PlatformBridge {
@@ -677,7 +683,6 @@ struct PickedVideo {
     path: String,
     title: String,
     duration_secs: f64,
-    size_bytes: u64,
     /// Folder of a library asset; `None` for a file just picked from the phone.
     vault_id: Option<i64>,
 }
@@ -693,8 +698,11 @@ pub(crate) struct UiController {
     manage_src_cat_id: i64,
     manage_dst_cat_id: i64,
     library_active_asset_id: Option<i64>,
-    /// Category chosen for the running download, which may not be the selected one when it ends.
+    /// Category of the running download, which may not be the selected one when it ends.
     download_category_id: Option<i64>,
+    /// Playlist and category picked on the Download screen; 0 follows the Library.
+    download_vault_pick: i64,
+    download_category_pick: i64,
     format_filter: String,
     history_filter: String,
     search: String,
@@ -739,6 +747,25 @@ impl UiController {
         }
     }
 
+    /// Where the next download goes: the playlist picked for it, else the one of the Library.
+    fn download_vault(&self) -> Option<(i64, String)> {
+        self.snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id == self.download_vault_pick)
+            .map(|v| (v.id, v.folder_path.clone()))
+            .or_else(|| self.active_target_vault())
+    }
+
+    fn download_category(&self) -> Option<i64> {
+        self.snapshot
+            .categories
+            .iter()
+            .find(|c| c.id == self.download_category_pick)
+            .map(|c| c.id)
+            .or_else(|| self.active_target_category())
+    }
+
     /// Folder and category of a finished job, from where its file was written.
     fn job_destination(
         &self,
@@ -768,7 +795,7 @@ impl UiController {
         } else {
             (false, slint::Image::default())
         };
-        let size = format_bytes(a.size_bytes);
+        let size = size_label(a.size_bytes, lang);
         let mut details = Vec::new();
         let short_side = a.width.min(a.height);
         if short_side > 0 {
@@ -781,18 +808,11 @@ impl UiController {
         AssetItemData {
             id: i32::try_from(a.id).unwrap_or(0),
             title: a.title.clone().into(),
-            subtitle: a.file_name.clone().into(),
-            vault_name: a.vault_name.clone().into(),
-            category_name: a.category_name.clone().into(),
-            size_label: size.clone().into(),
+            category_name: category_title(&a.category_name).into(),
             duration_label: format_duration(a.duration_secs).into(),
-            created_at: a.created_at.clone().into(),
-            format: a.format.clone().into(),
-            compressed: a.compressed,
             is_video,
             has_thumb,
             thumb,
-            vault_id: i32::try_from(a.vault_id).unwrap_or(0),
             category_id: a
                 .category_id
                 .and_then(|id| i32::try_from(id).ok())
@@ -805,29 +825,6 @@ impl UiController {
         }
     }
 
-    fn update_download_dest_path(&self, ui: &DoClipWindow) {
-        let raw_name = ui.app().get_download_name().to_string();
-        let stem = if raw_name.trim().is_empty() {
-            "<nome_do_arquivo>".to_string()
-        } else {
-            sanitize_filename(&raw_name, "meme")
-        };
-        let ext = if ui.app().get_download_is_mp3() {
-            "mp3"
-        } else {
-            "mp4"
-        };
-        let full = if let Some((_, dir)) = self.active_target_vault() {
-            vault_media_subdir(Path::new(&dir), ext)
-                .join(format!("{stem}.{ext}"))
-                .display()
-                .to_string()
-        } else {
-            "Create a Vault folder first.".into()
-        };
-        ui.app().set_download_dest_path(full.into());
-    }
-
     fn reset_media_preview_context(&mut self, ui: &DoClipWindow) {
         if !ui.app().get_edit_busy() {
             self.clear_edit_source(ui);
@@ -836,21 +833,16 @@ impl UiController {
             self.clear_split_source(ui);
         }
         self.reset_picker(ui);
-        if ui.app().get_download_stage() == 0 {
+        // A failed download keeps its link, so it can be tried again.
+        if ui.app().get_download_stage() == 0 && ui.app().get_download_error_title().is_empty() {
             ui.app().set_download_url("".into());
             ui.app().set_download_name("".into());
-            ui.app().set_download_open_dropdown("".into());
+            ui.app().set_download_site("".into());
             ui.app().set_download_progress(0);
-            ui.app().set_download_progress_label("".into());
-            self.update_download_dest_path(ui);
         }
     }
 
     fn sync_window(&self, ui: &DoClipWindow) {
-        ui.app()
-            .set_total_size_label(format_bytes(self.snapshot.total_size_bytes).into());
-        self.update_download_dest_path(ui);
-
         let lang = Lang::from_code(ui.app().get_lang().as_str());
         let load_cover = |cover_path: &str| -> (bool, slint::Image) {
             if !cover_path.is_empty() {
@@ -863,12 +855,18 @@ impl UiController {
             }
             (false, slint::Image::default())
         };
+        let clips = |count: usize| {
+            if count == 1 {
+                tr(lang, "mobile.clip_count_one").to_string()
+            } else {
+                tr(lang, "mobile.clip_count").replace("{}", &count.to_string())
+            }
+        };
         let mut vault_items = vec![VaultItemData {
             id: 0,
             name: tr(lang, "vault.all_folders").into(),
-            path: String::new().into(),
-            count_label: self.snapshot.assets.len().to_string().into(),
-            size_label: format_bytes(self.snapshot.total_size_bytes).into(),
+            count_label: clips(self.snapshot.assets.len()).into(),
+            size_label: total_size_label(self.snapshot.total_size_bytes, lang).into(),
             selected: self.selected_vault_id == 0,
             has_cover: false,
             cover_image: slint::Image::default(),
@@ -878,9 +876,8 @@ impl UiController {
             vault_items.push(VaultItemData {
                 id: i32::try_from(v.id).unwrap_or(0),
                 name: v.name.clone().into(),
-                path: v.folder_path.clone().into(),
-                count_label: v.asset_count.to_string().into(),
-                size_label: format_bytes(v.size_bytes).into(),
+                count_label: clips(v.asset_count).into(),
+                size_label: total_size_label(v.size_bytes, lang).into(),
                 selected: self.selected_vault_id == v.id,
                 has_cover,
                 cover_image,
@@ -891,13 +888,13 @@ impl UiController {
 
         let mut cat_items = vec![CategoryItemData {
             id: 0,
-            name: tr(lang, "vault.all_categories").into(),
+            name: tr(lang, "mobile.all_categories").into(),
             selected: self.selected_category_id == 0,
         }];
         for c in &self.snapshot.categories {
             cat_items.push(CategoryItemData {
                 id: i32::try_from(c.id).unwrap_or(0),
-                name: c.name.clone().into(),
+                name: category_title(&c.name).into(),
                 selected: self.selected_category_id == c.id,
             });
         }
@@ -953,13 +950,9 @@ impl UiController {
             (self.snapshot.assets.len(), self.snapshot.total_size_bytes),
             |v| (v.asset_count, v.size_bytes),
         );
-        let count_label = if count == 1 {
-            tr(lang, "mobile.clip_count_one").to_string()
-        } else {
-            tr(lang, "mobile.clip_count").replace("{}", &count.to_string())
-        };
-        ui.app()
-            .set_library_summary(format!("{count_label} · {}", format_bytes(bytes)).into());
+        ui.app().set_library_summary(
+            format!("{} · {}", clips(count), total_size_label(bytes, lang)).into(),
+        );
         ui.app().set_selected_has_cover(
             selected_vault.is_some_and(|v| load_cover(&v.cover_image_path).0),
         );
@@ -992,28 +985,28 @@ impl UiController {
             .iter()
             .find(|v| v.id == self.manage_src_vault_id)
             .map(|v| format!("{} ({})", v.name, v.asset_count))
-            .unwrap_or_else(|| "Select".into());
+            .unwrap_or_else(|| NONE.into());
         let dst_v_label = self
             .snapshot
             .vaults
             .iter()
             .find(|v| v.id == self.manage_dst_vault_id)
             .map(|v| format!("{} ({})", v.name, v.asset_count))
-            .unwrap_or_else(|| "Select".into());
+            .unwrap_or_else(|| NONE.into());
         let src_c_label = self
             .snapshot
             .categories
             .iter()
             .find(|c| c.id == self.manage_src_cat_id)
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Select".into());
+            .map(|c| category_title(&c.name))
+            .unwrap_or_else(|| NONE.into());
         let dst_c_label = self
             .snapshot
             .categories
             .iter()
             .find(|c| c.id == self.manage_dst_cat_id)
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Select".into());
+            .map(|c| category_title(&c.name))
+            .unwrap_or_else(|| NONE.into());
         ui.app().set_manage_src_vault_label(src_v_label.into());
         let (manage_has_cover, manage_cover_img) = self
             .snapshot
@@ -1028,55 +1021,72 @@ impl UiController {
         ui.app().set_manage_dst_vault_label(dst_v_label.into());
         ui.app().set_manage_src_cat_label(src_c_label.into());
         ui.app().set_manage_dst_cat_label(dst_c_label.into());
-        let cat_filter_label = self
-            .snapshot
-            .categories
-            .iter()
-            .find(|c| self.selected_category_id > 0 && c.id == self.selected_category_id)
-            .map_or_else(|| tr(lang, "vault.all_categories"), |c| c.name.as_str());
+        let category_name = |id: i64| {
+            self.snapshot
+                .categories
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| category_title(&c.name))
+        };
+        let cat_filter_label = category_name(self.selected_category_id)
+            .unwrap_or_else(|| tr(lang, "mobile.all_categories").into());
         ui.app()
             .set_vault_category_filter_label(cat_filter_label.into());
 
-        let active_vault_label = self
-            .active_target_vault()
-            .and_then(|(vid, _)| self.snapshot.vaults.iter().find(|v| v.id == vid))
-            .map(|v| format!("exports/{}/", v.name))
-            .unwrap_or_else(|| "Select folder".into());
-        ui.app().set_download_vault_label(active_vault_label.into());
-
-        let active_cat_label = self
-            .active_target_category()
-            .and_then(|cid| self.snapshot.categories.iter().find(|c| c.id == cid))
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Select category".into());
+        let vault_id = self.download_vault().map_or(0, |(id, _)| id);
+        let vault_label = self
+            .snapshot
+            .vaults
+            .iter()
+            .find(|v| v.id == vault_id)
+            .map_or_else(|| NONE.to_string(), |v| v.name.clone());
         ui.app()
-            .set_download_category_label(active_cat_label.into());
+            .set_download_vault_id(i32::try_from(vault_id).unwrap_or(0));
+        ui.app().set_download_vault_label(vault_label.into());
+        let category_id = self.download_category().unwrap_or(0);
+        ui.app()
+            .set_download_category_id(i32::try_from(category_id).unwrap_or(0));
+        ui.app().set_download_category_label(
+            category_name(category_id)
+                .unwrap_or_else(|| NONE.into())
+                .into(),
+        );
+        set_download_site(ui);
 
-        let active_platform_slug = if (1..=5).contains(&active_tab) {
-            Some(tab_to_platform(active_tab).as_str())
+        let recent: Vec<AssetItemData> = if active_tab == DOWNLOAD_TAB {
+            self.snapshot
+                .assets
+                .iter()
+                .filter(|a| {
+                    MediaPlatform::download_platforms()
+                        .iter()
+                        .any(|p| a.platform.eq_ignore_ascii_case(p.as_str()))
+                })
+                .take(8)
+                .map(|a| self.asset_item(a, lang, !a.format.eq_ignore_ascii_case("mp3")))
+                .collect()
         } else {
-            None
+            Vec::new()
         };
-        let recent_dl_items: Vec<AssetItemData> = active_platform_slug
-            .map(|slug| {
-                self.snapshot
-                    .assets
-                    .iter()
-                    .filter(|a| a.platform.eq_ignore_ascii_case(slug))
-                    .take(8)
-                    .map(|a| self.asset_item(a, lang, false))
-                    .collect()
-            })
-            .unwrap_or_default();
         ui.app()
-            .set_download_recent_assets(ModelRc::new(VecModel::from(recent_dl_items)));
+            .set_download_recent_assets(ModelRc::new(VecModel::from(recent)));
 
-        let history_visible = ui.app().get_active_tab() == 9;
+        let history_visible = active_tab == HISTORY_TAB;
+        let today = chrono::Local::now().date_naive();
+        let mut previous_day = String::new();
         let hist_items: Vec<HistoryItemData> = self
             .history
             .iter()
             .filter(|h| matches_history_filter(&h.action, &self.history_filter))
-            .map(|h| self.history_card(h, history_visible))
+            .map(|h| {
+                let mut row = self.history_card(h, lang, history_visible);
+                let day = display::day_heading(&h.created_at, today, lang);
+                if day != previous_day {
+                    previous_day.clone_from(&day);
+                    row.day = day.into();
+                }
+                row
+            })
             .collect();
         ui.app()
             .set_history_entries(ModelRc::new(VecModel::from(hist_items)));
@@ -1097,6 +1107,61 @@ fn notify(ui: &DoClipWindow, key: &str, value: &str) {
     ui.app().set_status_is_error(false);
     ui.app()
         .set_status_message(tr(current_lang(ui), key).replace("{}", value).into());
+}
+
+fn show_error(ui: &DoClipWindow, message: impl Into<SharedString>) {
+    ui.app().set_status_is_error(true);
+    ui.app().set_status_message(message.into());
+}
+
+/// An error whose text is in the language of the app.
+fn refuse(ui: &DoClipWindow, key: &str) {
+    show_error(ui, tr(current_lang(ui), key));
+}
+
+/// A success about one clip: the message gets a button that plays it.
+fn notify_clip(ui: &DoClipWindow, message: String, clip_id: i64) {
+    ui.app().set_status_is_error(false);
+    ui.app()
+        .set_status_clip(i32::try_from(clip_id).unwrap_or(0));
+    ui.app().set_status_clip_message(message.as_str().into());
+    ui.app().set_status_message(message.into());
+}
+
+/// Says on the Download screen what went wrong, and in the message bar when another tab is open.
+fn show_download_error(ui: &DoClipWindow, title: &str, detail: &str, retry: bool) {
+    ui.app().set_download_error_title(title.into());
+    ui.app().set_download_error_text(detail.into());
+    ui.app().set_download_retry(retry);
+    if ui.app().get_active_tab() != DOWNLOAD_TAB {
+        show_error(ui, title);
+    }
+}
+
+fn clear_download_error(ui: &DoClipWindow) {
+    ui.app().set_download_error_title("".into());
+    ui.app().set_download_error_text("".into());
+    ui.app().set_download_retry(false);
+}
+
+/// The site the typed link belongs to, empty when it is none of the five.
+fn set_download_site(ui: &DoClipWindow) {
+    let site = MediaPlatform::detect_from_url(&ui.app().get_download_url())
+        .map_or("", MediaPlatform::display_name);
+    ui.app().set_download_site(site.into());
+}
+
+/// A message from the Java side, translated. A failed download is shown where it was started.
+pub(crate) fn handle_status_message(ui: &DoClipWindow, raw: &str, is_error: bool) {
+    let lang = current_lang(ui);
+    let (key, message) = display::java_message(raw, lang);
+    if key == "mobile.download_failed" {
+        let detail = raw.split_once('|').map_or("", |(_, detail)| detail);
+        show_download_error(ui, &message, detail, true);
+        return;
+    }
+    ui.app().set_status_is_error(is_error);
+    ui.app().set_status_message(message.into());
 }
 
 /// Saves a change of the preferences, or shows on screen why it was not saved.
@@ -1141,7 +1206,7 @@ pub fn compression_message(summary: &CompressionBatchSummary, lang: Lang) -> Str
     }
     let done = tr(lang, "mobile.compress_summary")
         .replace("{done}", &summary.compressed_count.to_string())
-        .replace("{saved}", &format_bytes(summary.saved_bytes))
+        .replace("{saved}", &size_label(summary.saved_bytes, lang))
         .replace("{skipped}", &summary.skipped_already_compressed.to_string());
     if summary.failed_count == 0 {
         done
@@ -1176,29 +1241,6 @@ pub fn build_split_part_rows(base_name: &str, duration_secs: f64) -> Vec<SplitPa
             .into(),
         })
         .collect()
-}
-
-fn tab_to_platform(tab: i32) -> MediaPlatform {
-    match tab {
-        1 => MediaPlatform::YouTube,
-        2 => MediaPlatform::X,
-        3 => MediaPlatform::Reddit,
-        4 => MediaPlatform::Instagram,
-        5 => MediaPlatform::TikTok,
-        _ => MediaPlatform::YouTube,
-    }
-}
-
-#[cfg(target_os = "android")]
-fn platform_to_tab(p: MediaPlatform) -> i32 {
-    match p {
-        MediaPlatform::YouTube => 1,
-        MediaPlatform::X => 2,
-        MediaPlatform::Reddit => 3,
-        MediaPlatform::Instagram => 4,
-        MediaPlatform::TikTok => 5,
-        _ => 1,
-    }
 }
 
 /// `#rrggbb` of a category; transparent when it is not one.
@@ -1240,54 +1282,25 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
         .collect();
     ui.app()
         .set_accent_options(ModelRc::new(VecModel::from(accents)));
-    ui.app()
-        .set_lbl_accent_title(tr(lang, "cfg.accent_title").into());
-    ui.app()
-        .set_lbl_accent_desc(tr(lang, "cfg.accent_desc").into());
-    ui.app().set_media_text(screens::media_text(lang));
     ui.app().set_text(text::ui_text(lang));
     ui.app().set_report_text(reports::text(lang));
-    ui.app().set_lbl_library(tr(lang, "nav.library").into());
-    ui.app()
-        .set_lbl_edit_video(tr(lang, "nav.edit_video").into());
-    ui.app().set_lbl_split60(tr(lang, "nav.split60").into());
-    ui.app().set_lbl_history(tr(lang, "nav.history").into());
-    ui.app().set_lbl_settings(tr(lang, "nav.settings").into());
-    ui.app().set_lbl_login_btn(tr(lang, "login.submit").into());
-    ui.app().set_lbl_user(tr(lang, "login.username").into());
-    ui.app().set_lbl_pass(tr(lang, "login.password").into());
-    ui.app().set_lbl_logout(tr(lang, "auth.logout").into());
-    ui.app()
-        .set_lbl_update_title(tr(lang, "upd.available_title").into());
-    ui.app()
-        .set_lbl_update_body(tr(lang, "upd.available_body").into());
-    ui.app().set_lbl_update_cta(tr(lang, "upd.cta_to").into());
-    ui.app()
-        .set_lbl_create_account(tr(lang, "auth.create_account").into());
-    ui.app()
-        .set_lbl_setup_title(tr(lang, "auth.setup_title").into());
-    ui.app()
-        .set_lbl_back_to_login(tr(lang, "auth.back_to_login").into());
-    ui.app()
-        .set_lbl_forgot_backup(tr(lang, "auth.forgot_backup").into());
-    ui.app()
-        .set_lbl_backup_title(tr(lang, "auth.backup_codes_title").into());
-    ui.app()
-        .set_lbl_backup_hint(tr(lang, "auth.backup_codes_hint").into());
-    ui.app()
-        .set_lbl_auto_logout_title(tr(lang, "cfg.auto_logout_title").into());
-    ui.app()
-        .set_lbl_auto_logout_desc(tr(lang, "cfg.auto_logout_desc").into());
-    ui.app()
-        .set_lbl_auto_logout_never(tr(lang, "cfg.auto_logout_never").into());
-    ui.app()
-        .set_lbl_auto_logout_5m(tr(lang, "cfg.auto_logout_5m").into());
-    ui.app()
-        .set_lbl_auto_logout_15m(tr(lang, "cfg.auto_logout_15m").into());
-    ui.app()
-        .set_lbl_auto_logout_30m(tr(lang, "cfg.auto_logout_30m").into());
-    ui.app()
-        .set_lbl_auto_logout_60m(tr(lang, "cfg.auto_logout_60m").into());
+}
+
+/// Text of the first rule a new username or password breaks.
+fn broken_account_rule(username: &str, password: &str) -> Option<&'static str> {
+    if auth::validate_username(username).is_err() {
+        return Some("mobile.username_hint");
+    }
+    let checks = auth::evaluate_password_strength(password);
+    [
+        (checks.min_len, "mobile.rule_length"),
+        (checks.has_upper, "mobile.rule_upper"),
+        (checks.has_lower, "mobile.rule_lower"),
+        (checks.has_digit, "mobile.rule_digit"),
+        (checks.has_special, "mobile.rule_special"),
+    ]
+    .into_iter()
+    .find_map(|(met, key)| (!met).then_some(key))
 }
 
 /// Runs the DoClip Slint mobile UI backed by SQLite and the platform bridge.
@@ -1341,6 +1354,11 @@ impl WiredWindow {
     pub fn finish_media_job(&self, ui: &DoClipWindow, kind: &str, json_payload: &str) {
         handle_media_job_finished(&self.state, ui, kind, json_payload);
     }
+
+    /// The same handling that the status messages of Java get through JNI.
+    pub fn status_from_java(&self, ui: &DoClipWindow, message: &str, is_error: bool) {
+        handle_status_message(ui, message, is_error);
+    }
 }
 
 /// Fills the window from the library and connects its callbacks, without showing it.
@@ -1363,9 +1381,6 @@ pub fn wire(
     window
         .app()
         .set_accent(accent_option(prefs.accent, Lang::from_code(&prefs.lang)));
-    window
-        .app()
-        .set_zoom_pct(i32::from(normalize_zoom_pct(prefs.zoom_pct)));
     window.app().set_auto_upgrade(prefs.auto_upgrade);
     let initial_auto_logout = normalize_auto_logout_mins(prefs.auto_logout_mins);
     window
@@ -1425,6 +1440,8 @@ pub fn wire(
         manage_dst_cat_id: 0,
         library_active_asset_id: None,
         download_category_id: None,
+        download_vault_pick: 0,
+        download_category_pick: 0,
         format_filter: "all".into(),
         history_filter: "all".into(),
         search: String::new(),
@@ -1552,7 +1569,7 @@ pub fn wire(
                 }
             } else {
                 ui.app()
-                    .set_login_error("Invalid username or password.".into());
+                    .set_login_error(tr(current_lang(&ui), "mobile.wrong_login").into());
                 ui.app().set_login_password("".into());
             }
         });
@@ -1588,7 +1605,7 @@ pub fn wire(
                 st.borrow().sync_window(&ui);
             } else {
                 ui.app()
-                    .set_login_error("Invalid 2FA code. Check your authenticator app.".into());
+                    .set_login_error(tr(current_lang(&ui), "auth.2fa_invalid").into());
                 ui.app().set_login_totp_code("".into());
             }
         });
@@ -1602,10 +1619,7 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let uname = ui.app().get_current_user().to_string();
             if !ui.app().get_logged_in() || uname.trim().is_empty() {
-                ui.app().set_status_is_error(true);
-                ui.app().set_status_message(
-                    "Sign in with an existing account before configuring 2FA.".into(),
-                );
+                refuse(&ui, "mobile.sign_in_first");
                 return;
             }
             match auth::build_totp_setup(&uname) {
@@ -1644,8 +1658,7 @@ pub fn wire(
             let key = secret_rc.borrow().clone();
             if !key.is_empty() {
                 let _ = br.copy_to_clipboard(&key);
-                ui.app().set_status_is_error(false);
-                ui.app().set_status_message("2FA setup key copied.".into());
+                notify(&ui, "mobile.key_copied", "");
             }
         });
     }
@@ -1665,9 +1678,7 @@ pub fn wire(
                     ui.app().set_totp_enabled(true);
                     ui.app().set_totp_setup_open(false);
                     ui.app().set_totp_verify_code("".into());
-                    ui.app().set_status_is_error(false);
-                    ui.app()
-                        .set_status_message("2FA (Google Authenticator) enabled.".into());
+                    notify(&ui, "mobile.two_step_enabled", "");
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -1688,8 +1699,7 @@ pub fn wire(
                 Ok(()) => {
                     ui.app().set_totp_enabled(false);
                     ui.app().set_totp_disable_input("".into());
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message("2FA disabled.".into());
+                    notify(&ui, "mobile.two_step_disabled", "");
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -1744,10 +1754,8 @@ pub fn wire(
                 return;
             }
             st.borrow().sync_window(&ui);
-            ui.app().set_status_is_error(false);
             ui.app().set_status_is_warning(false);
-            ui.app()
-                .set_status_message(format!("Language: {}", lang.label()).into());
+            notify(&ui, "mobile.language_set", lang.label());
         });
     }
     // Theme toggle, accent color, Session Delete guard, Auto-upgrade & Zoom
@@ -1783,15 +1791,12 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let next = !ui.app().get_session_delete_enabled();
             ui.app().set_session_delete_enabled(next);
-            ui.app().set_status_is_error(false);
-            ui.app().set_status_message(
-                if next {
-                    "Exclusão ATIVADA apenas para esta sessão."
-                } else {
-                    "Exclusão DESATIVADA nesta sessão (protegido)."
-                }
-                .into(),
-            );
+            let key = if next {
+                "mobile.delete_now_on"
+            } else {
+                "mobile.delete_now_off"
+            };
+            notify(&ui, key, "");
         });
     }
     {
@@ -1813,36 +1818,14 @@ pub fn wire(
             } else {
                 ui.app().set_remote_update_available(false);
             }
-            ui.app().set_status_is_error(false);
-            ui.app().set_status_message(
-                if next {
-                    "Auto-upgrade ativado (verifica GitHub Releases ao iniciar e a cada 1 hora)."
-                } else {
-                    "Auto-upgrade desativado."
-                }
-                .into(),
-            );
+            let key = if next {
+                "mobile.upgrade_on"
+            } else {
+                "mobile.upgrade_off"
+            };
+            notify(&ui, key, "");
         });
     }
-    {
-        let st = Rc::clone(&state);
-        let weak = user.clone();
-        window.app().on_set_zoom_pct(move |pct| {
-            let Some(ui) = weak.upgrade() else { return };
-            let normalized = normalize_zoom_pct(u16::try_from(pct.max(80)).unwrap_or(100));
-            ui.app().set_zoom_pct(i32::from(normalized));
-            let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
-                prefs.zoom_pct = normalized;
-            });
-            if saved.is_none() {
-                return;
-            }
-            ui.app().set_status_is_error(false);
-            ui.app()
-                .set_status_message(format!("Zoom salvo: {normalized}%.").into());
-        });
-    }
-
     // Register new account (strong password + 5 backup recovery codes)
     {
         let st = Rc::clone(&state);
@@ -1854,6 +1837,10 @@ pub fn wire(
             let user = auth::sanitize_username_input(&ui.app().get_login_username());
             ui.app().set_login_username(user.clone().into());
             let pass = ui.app().get_login_password().to_string();
+            if let Some(key) = broken_account_rule(&user, &pass) {
+                ui.app().set_login_error(tr(current_lang(&ui), key).into());
+                return;
+            }
             let result = st.borrow().backend.register_user_account(&user, &pass);
             match result {
                 Ok(created) => {
@@ -1883,10 +1870,9 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let codes = codes_rc.borrow();
             let uname = user_rc.borrow();
-            let text = format!("DoClip Backup Codes (@{}):\n{}", *uname, codes.join("\n"));
-            let _ = br.copy_to_clipboard(&text);
-            ui.app().set_status_is_error(false);
-            ui.app().set_status_message("5 backup codes copied.".into());
+            let header = tr(current_lang(&ui), "mobile.codes_header").replace("{}", &uname);
+            let _ = br.copy_to_clipboard(&format!("{header}\n{}", codes.join("\n")));
+            notify(&ui, "mobile.codes_copied", "");
         });
     }
     {
@@ -1917,6 +1903,10 @@ pub fn wire(
             let user = auth::sanitize_username_input(&ui.app().get_login_username());
             let code = ui.app().get_recover_backup_code().to_string();
             let new_pw = ui.app().get_login_password().to_string();
+            if let Some(key) = broken_account_rule(&user, &new_pw) {
+                ui.app().set_login_error(tr(current_lang(&ui), key).into());
+                return;
+            }
             let result = st
                 .borrow()
                 .backend
@@ -1948,7 +1938,6 @@ pub fn wire(
             let normalized = normalize_auto_logout_mins(u32::try_from(mins).unwrap_or(30));
             ui.app()
                 .set_auto_logout_mins(i32::try_from(normalized).unwrap_or(30));
-            ui.app().set_auto_logout_dropdown_open(false);
             let saved = save_prefs_or_show(&ui, &st.borrow().backend, |prefs| {
                 prefs.auto_logout_mins = normalized;
             });
@@ -1961,10 +1950,7 @@ pub fn wire(
                 30 => tr(lang, "cfg.auto_logout_30m"),
                 _ => tr(lang, "cfg.auto_logout_60m"),
             };
-            ui.app().set_status_is_error(false);
-            ui.app().set_status_message(
-                format!("{}: {label}", tr(lang, "cfg.auto_logout_title")).into(),
-            );
+            notify(&ui, "mobile.auto_logout_set", label);
         });
     }
 
@@ -1983,7 +1969,7 @@ pub fn wire(
                 }
                 ui.app().set_active_tab(tab);
                 ui.app().set_status_message("".into());
-                if tab == 9 {
+                if tab == HISTORY_TAB {
                     st.borrow_mut().reload();
                 }
                 st.borrow().sync_window(&ui);
@@ -2037,7 +2023,7 @@ pub fn wire(
                     .iter()
                     .find(|v| v.id == i64::from(vid))
                     .map(|v| v.name.clone())
-                    .unwrap_or_else(|| "Vault".into());
+                    .unwrap_or_default();
                 notify(&ui, "mobile.showing_playlist", &folder_name);
             });
     }
@@ -2149,7 +2135,7 @@ pub fn wire(
                 Ok(upper) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    notify(&ui, "mobile.category_created", &upper);
+                    notify(&ui, "mobile.category_created", &category_title(&upper));
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2176,7 +2162,7 @@ pub fn wire(
                 .iter()
                 .find(|v| v.id == i64::from(vid))
                 .map(|v| v.name.clone())
-                .unwrap_or_else(|| "Pasta".into());
+                .unwrap_or_default();
             ui.app().set_modal_target_id(vid);
             ui.app().set_modal_target_label(name.into());
             ui.app().set_modal_kind("confirm-delete-vault".into());
@@ -2275,7 +2261,7 @@ pub fn wire(
                 Ok(()) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    notify(&ui, "mobile.category_set", &category.name);
+                    notify(&ui, "mobile.category_set", &category_title(&category.name));
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -2382,7 +2368,7 @@ pub fn wire(
                 .iter()
                 .find(|a| a.id == i64::from(aid))
                 .map(|a| a.title.clone())
-                .unwrap_or_else(|| "Asset".into());
+                .unwrap_or_default();
             ui.app().set_modal_target_id(aid);
             ui.app().set_modal_target_label(title.into());
             ui.app().set_modal_kind("confirm-delete-asset".into());
@@ -2408,14 +2394,32 @@ pub fn wire(
         });
     }
 
-    // Live update download destination path
+    // The download form: the site follows the link, and an old error leaves once it is edited.
     {
-        let st = Rc::clone(&state);
         let weak = user.clone();
         window.app().on_download_inputs_changed(move || {
             if let Some(ui) = weak.upgrade() {
-                st.borrow().update_download_dest_path(&ui);
+                clear_download_error(&ui);
+                set_download_site(&ui);
             }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_select_download_vault(move |vid| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().download_vault_pick = i64::from(vid);
+            st.borrow().sync_window(&ui);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_select_download_category(move |cid| {
+            let Some(ui) = weak.upgrade() else { return };
+            st.borrow_mut().download_category_pick = i64::from(cid);
+            st.borrow().sync_window(&ui);
         });
     }
 
@@ -2426,40 +2430,34 @@ pub fn wire(
         let weak = user.clone();
         window.app().on_start_download(move || {
             let Some(ui) = weak.upgrade() else { return };
+            let lang = current_lang(&ui);
             if ui.app().get_download_stage() != 0 {
-                ui.app().set_status_is_error(true);
-                ui.app().set_status_message(
-                    "A download is already running. Wait for it to finish.".into(),
-                );
+                refuse(&ui, "mobile.download_running");
                 return;
             }
-            let platform = tab_to_platform(ui.app().get_active_tab());
-            let url = ui.app().get_download_url().to_string();
-            if let Err(err) = platform.validate_url(&url) {
-                ui.app().set_status_is_error(true);
-                ui.app().set_status_message(err.into());
+            clear_download_error(&ui);
+            let url = ui.app().get_download_url().trim().to_string();
+            set_download_site(&ui);
+            let Some(platform) = MediaPlatform::detect_from_url(&url) else {
+                let key = if url.is_empty() {
+                    "mobile.link_empty"
+                } else {
+                    "mobile.link_unknown"
+                };
+                show_download_error(&ui, tr(lang, key), "", false);
                 return;
-            }
-            let custom_name = match validate_asset_name(&ui.app().get_download_name()) {
-                Ok(name) => name,
-                Err(err) => {
-                    ui.app().set_status_is_error(true);
-                    ui.app().set_status_message(err.into());
-                    return;
-                }
+            };
+            let Ok(custom_name) = validate_asset_name(&ui.app().get_download_name()) else {
+                show_download_error(&ui, tr(lang, "mobile.name_rule"), "", false);
+                return;
             };
             if screens::name_taken(&st.borrow().snapshot.assets, &custom_name) {
                 // The download would overwrite that file, or fail to be saved in the library.
-                let lang = Lang::from_code(ui.app().get_lang().as_str());
-                ui.app().set_status_is_error(true);
-                ui.app()
-                    .set_status_message(tr(lang, "mobile.name_taken").into());
+                show_download_error(&ui, tr(lang, "mobile.name_taken"), "", false);
                 return;
             }
-            let Some((vault_id, folder_path)) = st.borrow().active_target_vault() else {
-                ui.app().set_status_is_error(true);
-                ui.app()
-                    .set_status_message("Crie uma pasta (Vault) antes de baixar.".into());
+            let Some((vault_id, folder_path)) = st.borrow().download_vault() else {
+                show_download_error(&ui, tr(lang, "mobile.need_playlist"), "", false);
                 return;
             };
             let format = if ui.app().get_download_is_mp3() {
@@ -2467,7 +2465,7 @@ pub fn wire(
             } else {
                 DownloadFormat::Mp4
             };
-            let category_id = st.borrow().active_target_category();
+            let category_id = st.borrow().download_category();
             st.borrow_mut().download_category_id = category_id;
             let payload = serde_json::json!({
                 "platform": platform.as_str(),
@@ -2481,20 +2479,13 @@ pub fn wire(
 
             ui.app().set_download_stage(1);
             ui.app().set_download_progress(15);
-            ui.app().set_download_progress_label(
-                "Stage 1/2: Inspecting URL on device (built-in yt-dlp)...".into(),
-            );
-            ui.app().set_status_is_error(false);
-            ui.app().set_status_message(
-                "Starting standalone on-device download (yt-dlp + Python + FFmpeg)...".into(),
-            );
+            ui.app().set_status_message("".into());
             let target_dir = vault_media_subdir(Path::new(&folder_path), format.extension());
             let _ = std::fs::create_dir_all(&target_dir);
             let target_dir_str = target_dir.to_string_lossy().to_string();
             if let Err(err) = br.local_download(&payload, &target_dir_str) {
                 ui.app().set_download_stage(0);
-                ui.app().set_status_is_error(true);
-                ui.app().set_status_message(err.into());
+                show_download_error(&ui, tr(lang, "mobile.download_failed"), &err, true);
             }
         });
     }
@@ -2505,9 +2496,7 @@ pub fn wire(
         let weak = user.clone();
         window.app().on_update_ytdlp(move || {
             let Some(ui) = weak.upgrade() else { return };
-            ui.app().set_status_is_error(false);
-            ui.app()
-                .set_status_message("Updating built-in yt-dlp from GitHub Releases...".into());
+            notify(&ui, "mobile.downloader_updating", "");
             if let Err(err) = br.update_ytdlp() {
                 ui.app().set_status_is_error(true);
                 ui.app().set_status_message(err.into());
@@ -2525,8 +2514,6 @@ pub fn wire(
             if let Some(ui) = weak.upgrade() {
                 if !ui.app().get_modal_kind().is_empty() {
                     ui.app().set_modal_kind("".into());
-                } else if ui.app().get_target_open() {
-                    ui.app().set_target_open(false);
                 } else if ui.app().get_active_tab() == SETTINGS_TAB {
                     ui.app().invoke_select_tab(ui.app().get_return_tab());
                 } else if !st.borrow_mut().leave_source(&ui) {
@@ -2881,7 +2868,7 @@ pub fn wire(
                 Ok(saved) => {
                     st.borrow_mut().reload();
                     st.borrow().sync_window(&ui);
-                    notify(&ui, "mobile.category_renamed", &saved);
+                    notify(&ui, "mobile.category_renamed", &category_title(&saved));
                 }
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -3044,12 +3031,9 @@ pub(crate) fn handle_video_picked(
         height,
         size_bytes,
     } = file;
-    if duration_secs > 0.0
-        && let Err(err) = validate_duration(duration_secs)
-    {
+    if duration_secs > 0.0 && validate_duration(duration_secs).is_err() {
         let _ = std::fs::remove_file(&path);
-        ui.app().set_status_is_error(true);
-        ui.app().set_status_message(err.into());
+        refuse(ui, "mobile.err_too_long");
         return;
     }
 
@@ -3065,7 +3049,6 @@ pub(crate) fn handle_video_picked(
                 path,
                 title,
                 duration_secs,
-                size_bytes,
                 vault_id: None,
             };
             let tab = if purpose == "edit" { 6 } else { 7 };
@@ -3075,7 +3058,7 @@ pub(crate) fn handle_video_picked(
             } else {
                 replaced_copy(ctrl.split_source.as_ref(), ui.app().get_split_busy())
             };
-            let unused = match ctrl.load_source(ui, tab, source) {
+            let unused = match screens::load_checked(&mut ctrl, ui, tab, source) {
                 Ok(()) => replaced,
                 Err(err) => {
                     ui.app().set_status_is_error(true);
@@ -3094,6 +3077,7 @@ pub(crate) fn handle_video_picked(
                 let ctrl = ctrl_rc.borrow();
                 let Some((vid, dir)) = ctrl.active_target_vault() else {
                     let _ = std::fs::remove_file(&path);
+                    refuse(ui, "mobile.need_folder");
                     return;
                 };
                 (vid, dir, ctrl.active_target_category())
@@ -3133,17 +3117,18 @@ pub(crate) fn handle_video_picked(
                 thumbnail_path: String::new(),
             };
             let created = ctrl_rc.borrow().backend.create_asset(&rec);
-            if let Err(err) = created {
-                let _ = std::fs::remove_file(&final_path);
-                ui.app().set_status_is_error(true);
-                ui.app().set_status_message(err.into());
-                return;
-            }
+            let id = match created {
+                Ok(id) => id,
+                Err(err) => {
+                    let _ = std::fs::remove_file(&final_path);
+                    show_error(ui, err);
+                    return;
+                }
+            };
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.app().set_status_is_error(false);
-            ui.app()
-                .set_status_message(format!("Vídeo '{name}' importado para o Vault!").into());
+            let message = tr(current_lang(ui), "mobile.imported").replace("{}", &stem);
+            notify_clip(ui, message, id);
         }
     }
 }
@@ -3178,10 +3163,11 @@ pub(crate) fn handle_media_job_finished(
             let duration_secs = val["duration_secs"].as_f64().unwrap_or(0.0);
             let size_bytes = val["size_bytes"].as_u64().unwrap_or(0);
             let output = file_path.clone();
+            let title = display::clip_title(&file_name).to_string();
             let rec = NewAssetRecord {
                 vault_id,
                 category_id,
-                title: file_name.trim_end_matches(".mp4").to_string(),
+                title: title.clone(),
                 file_name,
                 file_path,
                 format: "mp4".into(),
@@ -3194,12 +3180,14 @@ pub(crate) fn handle_media_job_finished(
                 thumbnail_path: String::new(),
             };
             let created = ctrl_rc.borrow().backend.create_asset(&rec);
-            if let Err(err) = created {
-                let _ = std::fs::remove_file(&output);
-                ui.app().set_status_is_error(true);
-                ui.app().set_status_message(err.into());
-                return;
-            }
+            let id = match created {
+                Ok(id) => id,
+                Err(err) => {
+                    let _ = std::fs::remove_file(&output);
+                    show_error(ui, err);
+                    return;
+                }
+            };
             ctrl_rc.borrow_mut().reload();
             let ctrl = ctrl_rc.borrow();
             if let Some(source) = &ctrl.edit_source {
@@ -3208,9 +3196,8 @@ pub(crate) fn handle_media_job_finished(
                 );
             }
             ctrl.sync_window(ui);
-            ui.app().set_status_is_error(false);
-            ui.app()
-                .set_status_message("Corte salvo no Vault! Toque em Assistir na aba Vault.".into());
+            let message = tr(current_lang(ui), "mobile.saved_clip").replace("{}", &title);
+            notify_clip(ui, message, id);
         }
         "split60" => {
             let clips = val["clips"].as_array().cloned().unwrap_or_default();
@@ -3243,12 +3230,10 @@ pub(crate) fn handle_media_job_finished(
             }
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.app().set_status_is_error(failure.is_some());
-            ui.app().set_status_message(
-                failure
-                    .unwrap_or_else(|| format!("{count} partes de 60s salvas no Vault!"))
-                    .into(),
-            );
+            match failure {
+                Some(err) => show_error(ui, err),
+                None => notify(ui, "mobile.split_saved", &count.to_string()),
+            }
         }
         "download" => {
             let rec = NewAssetRecord {
@@ -3273,7 +3258,7 @@ pub(crate) fn handle_media_job_finished(
                 thumbnail_path: String::new(),
             };
             let created = ctrl_rc.borrow().backend.create_asset(&rec);
-            if let Err(err) = created {
+            if let Err(err) = &created {
                 // The name may have been taken meanwhile by an item that lives at this very path.
                 let in_library = ctrl_rc
                     .borrow()
@@ -3284,17 +3269,24 @@ pub(crate) fn handle_media_job_finished(
                 if !in_library {
                     let _ = std::fs::remove_file(&rec.file_path);
                 }
-                ui.app().set_status_is_error(true);
-                ui.app().set_status_message(err.into());
+                show_download_error(
+                    ui,
+                    tr(current_lang(ui), "mobile.download_failed"),
+                    err,
+                    true,
+                );
                 return;
             }
-            ctrl_rc.borrow_mut().reload();
-            ctrl_rc.borrow().sync_window(ui);
             ui.app().set_download_url("".into());
             ui.app().set_download_name("".into());
-            ui.app().set_status_is_error(false);
-            ui.app()
-                .set_status_message("Download salvo no Vault do celular!".into());
+            clear_download_error(ui);
+            ctrl_rc.borrow_mut().reload();
+            ctrl_rc.borrow().sync_window(ui);
+            let lang = current_lang(ui);
+            let message = tr(lang, "mobile.downloaded")
+                .replace("{name}", &rec.title)
+                .replace("{size}", &size_label(rec.size_bytes, lang));
+            notify_clip(ui, message, created.unwrap_or_default());
         }
         _ => {}
     }
@@ -3315,20 +3307,10 @@ pub(crate) fn handle_image_picked(
         .set_vault_cover_from_file(vault_id, src);
     let _ = std::fs::remove_file(src);
     match res {
-        Ok((vault, info)) => {
+        Ok((vault, _)) => {
             ctrl_rc.borrow_mut().reload();
             ctrl_rc.borrow().sync_window(ui);
-            ui.app().set_status_is_error(false);
-            ui.app().set_status_message(
-                format!(
-                    "Cover updated for '{}' ({}×{} .{}).",
-                    vault.name,
-                    info.width,
-                    info.height,
-                    info.format.extension()
-                )
-                .into(),
-            );
+            notify(ui, "mobile.cover_updated", &vault.name);
         }
         Err(err) => {
             ui.app().set_status_is_error(true);
@@ -3376,18 +3358,18 @@ pub(crate) fn handle_volume_changed(
 /// Called by Android JNI when a URL is shared into DoClip via Android Share sheet.
 #[cfg(target_os = "android")]
 pub(crate) fn handle_shared_link(ui: &DoClipWindow, url: &str) {
-    if let Some(platform) = MediaPlatform::detect_from_url(url) {
-        ui.app().set_active_tab(platform_to_tab(platform));
-        ui.app().set_download_url(url.into());
-        ui.app().set_status_is_error(false);
-        ui.app().set_status_message(
-            format!(
-                "Link do {} recebido! Toque em Baixar.",
-                platform.display_name()
-            )
-            .into(),
-        );
+    if MediaPlatform::detect_from_url(url).is_none() {
+        return;
     }
+    if ui.app().get_logged_in() {
+        ui.app().invoke_select_tab(DOWNLOAD_TAB);
+    } else {
+        ui.app().set_active_tab(DOWNLOAD_TAB);
+    }
+    clear_download_error(ui);
+    ui.app().set_download_url(url.into());
+    set_download_site(ui);
+    notify(ui, "mobile.shared_link", "");
 }
 
 /// Renders an offline QR code boolean matrix into a crisp black-on-white `slint::Image`.
@@ -3429,7 +3411,6 @@ mod tests {
             path: "uploads/pick_1.mp4".into(),
             title: "clip".into(),
             duration_secs: 90.0,
-            size_bytes: 1,
             vault_id,
         };
         let copy = Some(PathBuf::from("uploads/pick_1.mp4"));

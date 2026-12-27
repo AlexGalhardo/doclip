@@ -47,11 +47,13 @@ export global Tokens {
     out property <length> radius-control: 6px;
     out property <length> radius-panel: 8px;
     out property <length> radius-sheet: 16px;
-    out property <length> text-caption: 12px;
-    out property <length> text-support: 14px;
-    out property <length> text-body: 16px;
-    out property <length> text-section: 18px;
-    out property <length> text-title: 24px;
+    // The phone's font size, filled by Rust. Never below 1, so no text gets under 12px.
+    in-out property <float> font-scale: 1.0;
+    out property <length> text-caption: 12px * root.font-scale;
+    out property <length> text-support: 14px * root.font-scale;
+    out property <length> text-body: 16px * root.font-scale;
+    out property <length> text-section: 18px * root.font-scale;
+    out property <length> text-title: 24px * root.font-scale;
 
     // The same colors for the Slint Kit controls (text fields).
     property <KitTheme> base: root.dark ? KitThemes.dark : KitThemes.light;

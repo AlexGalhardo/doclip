@@ -31,10 +31,14 @@ fn sizes_match_the_shared_tokens() {
         ("touch", height::TOUCH),
         ("radius-control", radius::CONTROL),
         ("radius-panel", radius::PANEL),
-        ("text-caption", text::FLOOR),
     ] {
         assert_declares(&format!("out property <length> {name}: {value}px;"));
     }
+    // Text grows with the font size of the phone and never shrinks below the floor.
+    assert_declares(&format!(
+        "out property <length> text-caption: {}px * root.font-scale;",
+        text::FLOOR
+    ));
 }
 
 #[test]

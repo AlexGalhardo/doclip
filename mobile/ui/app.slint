@@ -1,15 +1,14 @@
-import { KitTextField } from "@kit";
 import { ScrollView } from "std-widgets.slint";
 import { AppState } from "state.slint";
-import { Pill, ActionButton, LibraryGrid, MiniAudioBar } from "components.slint";
-import { Button, IconButton, TabBarItem } from "widgets.slint";
+import { MiniAudioBar } from "components.slint";
+import { Button, ButtonKind, IconButton, TabBarItem } from "widgets.slint";
 import { Tokens } from "tokens.slint";
 import { AppGlyphs } from "icons.slint";
-import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, MediaText, AccentOption, UiText } from "types.slint";
 import { LoginScreen } from "screens/login.slint";
 import { DownloadScreen } from "screens/download.slint";
+import { PickerScreen } from "screens/picker.slint";
 import { EditScreen } from "screens/edit.slint";
-import { SplitScreen } from "screens/split.slint";
+import { SplitScreen, SplitFooter } from "screens/split.slint";
 import { HistoryScreen } from "screens/history.slint";
 import { SettingsScreen } from "screens/settings.slint";
 import { LibraryScreen } from "screens/library.slint";
@@ -17,59 +16,50 @@ import { Toast } from "shell/toast.slint";
 import { Modals } from "shell/modals.slint";
 
 export { AppState } from "state.slint";
-export { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, MediaText, AccentOption, UiText } from "types.slint";
+export { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, AccentOption, UiText } from "types.slint";
 
 export component DoClipWindow inherits Window {
     title: "DoClip";
     min-width: 360px;
-    min-height: 640px;
+    // Short enough for a phone held sideways or with the keyboard open.
+    min-height: 320px;
 
-    property <bool> overlay-open: AppState.overlay-open;
-    changed overlay-open => {
-        AppState.player-command(AppState.overlay-open ? "suppress" : "restore", "");
-    }
+    property <bool> keyboard-open: root.virtual-keyboard-size.height > 0px;
+    // The floating video is a window of its own, which would cover sheets and buttons.
+    property <string> floating-video: AppState.floating-video;
+    changed floating-video => { AppState.player-command(AppState.floating-video, ""); }
+    // The system bars take the colors of the screen under them.
+    property <string> system-bars: (AppState.dark-mode ? "dark" : "light") + (AppState.logged-in ? " in" : " out");
+    changed system-bars => { AppState.system-bars-changed(); }
 
-    background: #000000;
+    background: Tokens.bg;
 
-    // =========================================================================
-    // 3-BAND NON-FULLSCREEN SAFE-AREA SHELL (Samsung Galaxy S20 FE / Android)
-    // Band 1: Top OS Status Bar & Punch-Hole Camera Spacer (safe-inset-top)
-    // Band 2: Safe App Viewport (Login OR Authenticated App + Overlays)
-    // Band 3: Bottom Android Native 3-Button Nav Bar Spacer (safe-inset-bottom)
-    // =========================================================================
+    // Three bands: status bar, the app, and navigation bar or keyboard.
     VerticalLayout {
         width: 100%;
         height: 100%;
         spacing: 0px;
 
-        // BAND 1: Top Safe-Area Inset (Status Bar + Punch-Hole Camera Cutout)
         Rectangle {
             height: AppState.safe-inset-top * 1px;
-            background: #000000;
+            background: Tokens.bg;
         }
 
-        // BAND 2: Safe App Viewport (100% of DoClip UI lives strictly inside here!)
         Rectangle {
             vertical-stretch: 1;
-            background: AppState.bg-canvas;
             clip: true;
 
             if !AppState.logged-in: LoginScreen {}
 
-            // =================================================================
-            // MAIN AUTHENTICATED APP SHELL
-            // =================================================================
             if AppState.logged-in: Rectangle {
                 width: 100%;
                 height: 100%;
-                background: AppState.bg-canvas;
 
                 // The trim and 60-second screens swap the gear for the button that changes the video.
                 property <bool> can-change-source: (AppState.active-tab == 6 && AppState.edit-ready && !AppState.edit-busy)
                     || (AppState.active-tab == 7 && AppState.split-ready && !AppState.split-busy);
                 property <bool> picking: (AppState.active-tab == 6 && !AppState.edit-ready)
                     || (AppState.active-tab == 7 && !AppState.split-ready);
-                property <bool> downloading: AppState.active-tab >= 1 && AppState.active-tab <= 5;
 
                 VerticalLayout {
                     width: 100%;
@@ -78,7 +68,7 @@ export component DoClipWindow inherits Window {
 
                     // Screen title and its actions
                     HorizontalLayout {
-                        height: 72px;
+                        height: max(72px, Tokens.text-title + Tokens.text-support + 26px);
                         padding-left: AppState.active-tab == 8 ? 4px : 16px;
                         padding-right: 8px;
                         spacing: 4px;
@@ -97,11 +87,11 @@ export component DoClipWindow inherits Window {
                             alignment: center;
                             spacing: 2px;
                             Text {
-                                text: AppState.active-tab == 0 ? AppState.lbl-library :
-                                      downloading ? AppState.text.tab-download :
+                                text: AppState.active-tab == 0 ? AppState.text.library :
+                                      AppState.active-tab == 1 ? AppState.text.tab-download :
                                       AppState.active-tab == 6 ? AppState.text.tab-edit :
-                                      AppState.active-tab == 7 ? AppState.lbl-split60 :
-                                      AppState.active-tab == 9 ? AppState.lbl-history : AppState.lbl-settings;
+                                      AppState.active-tab == 7 ? AppState.text.split-title :
+                                      AppState.active-tab == 9 ? AppState.text.history : AppState.text.settings;
                                 font-size: Tokens.text-title;
                                 font-weight: 700;
                                 color: Tokens.text;
@@ -109,9 +99,9 @@ export component DoClipWindow inherits Window {
                             }
                             if AppState.active-tab != 8 && AppState.active-tab != 9: Text {
                                 text: AppState.active-tab == 0 ? AppState.library-summary :
-                                      downloading ? AppState.text.download-sources :
-                                      AppState.active-tab == 6 ? (AppState.edit-ready ? AppState.edit-source-label : AppState.media-text.edit-subtitle) :
-                                      (AppState.split-ready ? AppState.split-source-label : AppState.media-text.split-subtitle);
+                                      AppState.active-tab == 1 ? AppState.text.download-sources :
+                                      AppState.active-tab == 6 ? (AppState.edit-ready ? AppState.edit-source-label : AppState.text.edit-subtitle) :
+                                      (AppState.split-ready ? AppState.split-source-label : AppState.text.split-subtitle);
                                 font-size: Tokens.text-support;
                                 color: Tokens.muted;
                                 overflow: elide;
@@ -129,7 +119,7 @@ export component DoClipWindow inherits Window {
                             alignment: center;
                             IconButton {
                                 icon: AppGlyphs.refresh-cw();
-                                accessible-name: AppState.media-text.refresh;
+                                accessible-name: AppState.text.refresh;
                                 clicked => { AppState.refresh-history(); }
                             }
                         }
@@ -137,7 +127,7 @@ export component DoClipWindow inherits Window {
                             alignment: center;
                             Button {
                                 horizontal-stretch: 0;
-                                text: AppState.media-text.change;
+                                text: AppState.text.change;
                                 clicked => { AppState.change-source(); }
                             }
                         }
@@ -146,7 +136,7 @@ export component DoClipWindow inherits Window {
                             IconButton {
                                 icon: AppGlyphs.settings();
                                 accessible-name: AppState.remote-update-available
-                                    ? AppState.lbl-settings + ". " + AppState.lbl-update-title : AppState.lbl-settings;
+                                    ? AppState.text.settings + ". " + AppState.text.update-title : AppState.text.settings;
                                 clicked => { AppState.select-tab(8); }
                                 // A new release is waiting in Settings.
                                 if AppState.remote-update-available: Rectangle {
@@ -161,8 +151,7 @@ export component DoClipWindow inherits Window {
                         }
                     }
 
-                    // SCROLLABLE SCREEN BODY
-                    ScrollView {
+                    scroll := ScrollView {
                         vertical-stretch: 1;
                         horizontal-scrollbar-policy: always-off;
                         content-width: self.visible-width;
@@ -181,159 +170,103 @@ export component DoClipWindow inherits Window {
                             spacing: 12px;
 
                             if AppState.active-tab == 0: LibraryScreen {}
-
-                            if downloading: DownloadScreen {}
-
-                            // =================================================
-                            // LIBRARY PICKER (trim and 60-second screens)
-                            // =================================================
-                            if picking: VerticalLayout {
-                                alignment: start;
-                                spacing: 10px;
-
-                                KitTextField {
-                                    theme: AppState.theme;
-                                    placeholder: AppState.media-text.search;
-                                    text <=> AppState.picker-search;
-                                    edited(val) => { AppState.media-search-changed(val); }
-                                }
-
-                                ScrollView {
-                                    height: 38px;
-                                    horizontal-scrollbar-policy: always-off;
-                                    vertical-scrollbar-policy: always-off;
-                                    HorizontalLayout {
-                                        alignment: start;
-                                        spacing: 8px;
-                                        for chip in AppState.picker-filters: Pill {
-                                            label: chip.name;
-                                            active: chip.active;
-                                            palette: AppState.media-palette;
-                                            clicked => { AppState.select-media-filter(chip.id); }
-                                        }
-                                    }
-                                }
-
-                                if AppState.active-tab == 7: Text {
-                                    text: AppState.media-text.only-long;
-                                    font-size: Tokens.text-caption;
-                                    color: AppState.fg-muted;
-                                }
-
-                                if AppState.picker-cards.length == 0: Text {
-                                    text: AppState.media-text.empty;
-                                    font-size: 13px;
-                                    color: AppState.fg-muted;
-                                    horizontal-alignment: center;
-                                }
-
-                                LibraryGrid {
-                                    cards: AppState.picker-cards;
-                                    grid-width: root.width - 32px;
-                                    palette: AppState.media-palette;
-                                    picked(id) => { AppState.pick-library-video(id); }
-                                }
-                            }
-
-                            if AppState.active-tab == 6 && AppState.edit-ready: EditScreen {}
-
+                            if AppState.active-tab == 1: DownloadScreen {}
+                            if picking: PickerScreen { body-width: scroll.visible-width - 32px; }
+                            if AppState.active-tab == 6 && AppState.edit-ready: EditScreen { body-width: scroll.visible-width - 32px; }
                             if AppState.active-tab == 7 && AppState.split-ready: SplitScreen {}
-
                             if AppState.active-tab == 9: HistoryScreen {}
-
                             if AppState.active-tab == 8: SettingsScreen {}
                         }
                     }
 
-                    // Upload button of the library pickers
-                    if picking: Rectangle {
-                        height: 60px;
-                        ActionButton {
-                            x: 16px;
-                            y: 8px;
-                            width: parent.width - 32px;
-                            height: 48px;
-                            label: AppState.media-text.upload;
-                            palette: AppState.media-palette;
-                            clicked => { AppState.import-local-video(AppState.active-tab == 6 ? "edit" : "split60"); }
-                        }
-                    }
-
-                    if AppState.player-mode == 1: MiniAudioBar {
-                        title: AppState.player-title;
-                        clock: AppState.player-clock;
-                        playing: AppState.player-playing;
-                        progress: AppState.player-progress;
-                        text: AppState.media-text;
-                        toggle => { AppState.player-command("toggle", ""); }
-                        seek(fraction) => { AppState.player-command("seek", "" + fraction); }
-                        expand => { AppState.player-command("expand", ""); }
-                        stop => { AppState.player-command("stop", ""); }
-                    }
-
-                    // APP BOTTOM NAVIGATION BAR
-                    Rectangle {
-                        height: 72px;
-                        background: Tokens.side;
-
-                        Rectangle {
-                            y: 0px;
-                            height: 1px;
-                            background: Tokens.line;
-                        }
-                        HorizontalLayout {
-                            TabBarItem {
-                                icon: AppGlyphs.library();
-                                text: AppState.lbl-library;
-                                active: AppState.active-tab == 0;
-                                clicked => { AppState.select-tab(0); }
+                    chrome := VerticalLayout {
+                        // Upload button of the library pickers
+                        if picking: VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            Button {
+                                kind: ButtonKind.primary;
+                                icon: AppGlyphs.upload();
+                                text: AppState.text.add-file;
+                                clicked => { AppState.import-local-video(AppState.active-tab == 6 ? "edit" : "split60"); }
                             }
-                            TabBarItem {
-                                icon: AppGlyphs.download();
-                                text: AppState.text.tab-download;
-                                active: downloading;
-                                clicked => {
-                                    if (!downloading) {
-                                        AppState.select-tab(1);
-                                    }
+                        }
+
+                        if AppState.active-tab == 7 && AppState.split-ready: SplitFooter {}
+
+                        if AppState.player-mode == 1 && !root.keyboard-open: MiniAudioBar {
+                            title: AppState.player-title;
+                            clock: AppState.player-clock;
+                            playing: AppState.player-playing;
+                            progress: AppState.player-progress;
+                            toggle => { AppState.player-command("toggle", ""); }
+                            seek(fraction) => { AppState.player-command("seek", "" + fraction); }
+                            expand => { AppState.player-command("expand", ""); }
+                            stop => { AppState.player-command("stop", ""); }
+                        }
+
+                        // APP BOTTOM NAVIGATION BAR
+                        if !root.keyboard-open: Rectangle {
+                            height: 72px;
+                            background: Tokens.side;
+
+                            Rectangle {
+                                y: 0px;
+                                height: 1px;
+                                background: Tokens.line;
+                            }
+                            HorizontalLayout {
+                                TabBarItem {
+                                    icon: AppGlyphs.library();
+                                    text: AppState.text.library;
+                                    active: AppState.active-tab == 0;
+                                    clicked => { AppState.select-tab(0); }
+                                }
+                                TabBarItem {
+                                    icon: AppGlyphs.download();
+                                    text: AppState.text.tab-download;
+                                    active: AppState.active-tab == 1;
+                                    clicked => { AppState.select-tab(1); }
+                                }
+                                TabBarItem {
+                                    icon: AppGlyphs.scissors();
+                                    text: AppState.text.tab-edit;
+                                    active: AppState.active-tab == 6;
+                                    clicked => { AppState.select-tab(6); }
+                                }
+                                TabBarItem {
+                                    icon: AppGlyphs.timer();
+                                    text: AppState.text.tab-split;
+                                    active: AppState.active-tab == 7;
+                                    clicked => { AppState.select-tab(7); }
+                                }
+                                TabBarItem {
+                                    icon: AppGlyphs.history();
+                                    text: AppState.text.history;
+                                    active: AppState.active-tab == 9;
+                                    clicked => { AppState.select-tab(9); }
                                 }
                             }
-                            TabBarItem {
-                                icon: AppGlyphs.scissors();
-                                text: AppState.text.tab-edit;
-                                active: AppState.active-tab == 6;
-                                clicked => { AppState.select-tab(6); }
-                            }
-                            TabBarItem {
-                                icon: AppGlyphs.timer();
-                                text: AppState.text.tab-split;
-                                active: AppState.active-tab == 7;
-                                clicked => { AppState.select-tab(7); }
-                            }
-                            TabBarItem {
-                                icon: AppGlyphs.history();
-                                text: AppState.lbl-history;
-                                active: AppState.active-tab == 9;
-                                clicked => { AppState.select-tab(9); }
-                            }
                         }
                     }
                 }
-
-                if AppState.status-message != "": Toast {
-                    x: 8px;
-                    y: parent.height - self.height - (AppState.player-mode == 1 ? 72px + 66px : 72px) - 8px;
-                    width: parent.width - 16px;
-                }
-
-                if AppState.modal-kind != "": Modals {}
             }
+
+            if AppState.status-message != "": Toast {
+                x: 8px;
+                y: parent.height - self.height - (AppState.logged-in && !root.keyboard-open ? 72px : 0px)
+                    - (AppState.logged-in && AppState.player-mode == 1 && !root.keyboard-open ? 66px : 0px) - 8px;
+                width: parent.width - 16px;
+            }
+
+            if AppState.modal-kind != "": Modals {}
         }
 
-        // BAND 3: Bottom Safe-Area Inset (Android Native 3-Button / Gesture Nav Bar)
         Rectangle {
-            height: AppState.safe-inset-bottom * 1px;
-            background: #000000;
+            height: max(AppState.safe-inset-bottom * 1px, root.virtual-keyboard-size.height);
+            background: AppState.logged-in && !root.keyboard-open ? Tokens.side : Tokens.bg;
         }
     }
 }

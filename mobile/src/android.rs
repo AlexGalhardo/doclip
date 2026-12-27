@@ -300,17 +300,14 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onMediaJobFin
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onDownloadProgress(
-    mut env: JNIEnv<'_>,
+    _env: JNIEnv<'_>,
     _activity: JObject<'_>,
     stage: i32,
     percent: i32,
-    label: JString<'_>,
 ) {
-    let label_str = env.get_string(&label).map(String::from).unwrap_or_default();
     on_window(move |ui| {
         ui.app().set_download_stage(stage);
         ui.app().set_download_progress(percent);
-        ui.app().set_download_progress_label(label_str.into());
     });
 }
 
@@ -341,8 +338,7 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onStatusMessa
     if let Ok(msg) = env.get_string(&message).map(String::from) {
         let err_flag = is_error != 0;
         on_window(move |ui| {
-            ui.app().set_status_is_error(err_flag);
-            ui.app().set_status_message(msg.into());
+            mobile::handle_status_message(&ui, &msg, err_flag);
         });
     }
 }

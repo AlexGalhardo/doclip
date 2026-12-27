@@ -377,8 +377,11 @@ fn split_selection_and_player_labels_are_formatted_for_the_native_side() {
     assert_eq!(player_clock(0, 848_900), "00:00 / 14:08");
     assert_eq!(player_clock(3_725_999, 7_200_000), "01:02:05 / 02:00:00");
 
-    assert_eq!(media_meta(1080, 1920, 0), "1080p · 0 B");
-    assert_eq!(media_meta(0, 0, 0), "0 B");
+    assert_eq!(
+        media_meta(1080, 1920, 0, app::i18n::Lang::En),
+        "1080p · 0 B"
+    );
+    assert_eq!(media_meta(0, 0, 0, app::i18n::Lang::En), "0 B");
 }
 
 #[test]
@@ -431,6 +434,7 @@ fn leftover_picked_copies_are_swept_but_library_and_recent_files_stay() {
 #[derive(Default)]
 struct FakeDownloads {
     folders: std::cell::RefCell<Vec<String>>,
+    player: std::cell::RefCell<Vec<String>>,
 }
 
 #[cfg(windows)]
@@ -453,6 +457,10 @@ impl app::mobile::PlatformBridge for FakeDownloads {
         Ok(())
     }
     fn update_ytdlp(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn player_command(&self, command: &str, _: &str) -> Result<(), String> {
+        self.player.borrow_mut().push(command.into());
         Ok(())
     }
 }
@@ -612,13 +620,41 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     let chosen = category("CHOSEN CATEGORY").expect("chosen category");
     window.app().invoke_select_vault(ui_id(target.id));
     window.app().invoke_select_category(ui_id(chosen.id));
+    window.app().set_modal_kind("".into());
+    window.app().set_logged_in(true);
     window.app().invoke_select_tab(1);
+    // The floating video would cover the buttons of this screen.
+    slint::platform::update_timers_and_animations();
+    assert_eq!(window.app().get_floating_video(), "hide");
+    assert_eq!(
+        downloads.player.borrow().last().map(String::as_str),
+        Some("hide")
+    );
+    // What is wrong with the form is said on the screen itself.
+    window.app().invoke_start_download();
+    assert_eq!(
+        window.app().get_download_error_title(),
+        "Paste the link first."
+    );
+    window
+        .app()
+        .set_download_url("https://example.com/video".into());
+    window.app().invoke_download_inputs_changed();
+    assert_eq!(window.app().get_download_error_title(), "");
+    window.app().invoke_start_download();
+    assert_eq!(
+        window.app().get_download_error_title(),
+        "Link not recognised"
+    );
     window
         .app()
         .set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
+    window.app().invoke_download_inputs_changed();
+    assert_eq!(window.app().get_download_site(), "YouTube");
     window.app().set_download_name("late_download".into());
     window.app().invoke_start_download();
-    expect_success("start download");
+    assert_eq!(window.app().get_download_error_title(), "");
+    assert!(!window.app().get_status_is_error());
     assert_eq!(window.app().get_download_stage(), 1);
     window.app().invoke_start_download();
     assert!(
@@ -640,26 +676,52 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
             "file_name": format!("{name}.mp4"),
             "local_file_path": file.to_string_lossy(),
             "format": "mp4",
+            "local_size_bytes": 32,
         });
         wired.finish_media_job(&window, "download", &payload.to_string());
         file
     };
     let saved = finish("late_download");
+    let done = window.app().get_status_message();
+    assert_eq!(done, "late_download saved (32 B).");
+    assert_eq!(window.app().get_status_clip_message(), done);
     expect_success("finish download");
     let snap = backend.load_snapshot().expect("snapshot");
     let late = snap.assets.iter().find(|a| a.title == "late_download");
     let late = late.expect("saved download");
     assert_eq!(late.vault_id, target.id);
     assert_eq!(late.category_id, Some(chosen.id));
+    assert_eq!(window.app().get_status_clip(), ui_id(late.id));
 
     // Refused because of its name: the leftover goes away, a library file never does.
+    let failed = "The download did not finish";
     let leftover = finish("bad");
-    assert!(window.app().get_status_is_error());
+    assert_eq!(window.app().get_download_error_title(), failed);
+    assert!(window.app().get_download_retry());
     assert!(!leftover.exists());
     finish("late_download");
-    assert!(window.app().get_status_is_error());
+    assert_eq!(window.app().get_download_error_title(), failed);
     assert!(saved.exists());
 
+    // A failure reported by Java stays on the screen, with the link to try again.
+    window.app().invoke_download_inputs_changed();
+    window
+        .app()
+        .set_download_url("https://youtu.be/aqz-KE-bpKQ".into());
+    wired.status_from_java(&window, "@mobile.download_failed|Video unavailable", true);
+    assert_eq!(window.app().get_download_error_title(), failed);
+    assert_eq!(window.app().get_download_error_text(), "Video unavailable");
+    window.app().invoke_select_tab(9);
+    window.app().invoke_select_tab(1);
+    assert_eq!(
+        window.app().get_download_url(),
+        "https://youtu.be/aqz-KE-bpKQ"
+    );
+    wired.status_from_java(&window, "@mobile.err_cut", true);
+    assert_eq!(
+        window.app().get_status_message(),
+        "The clip could not be saved."
+    );
     window.app().set_status_is_error(false);
     window.app().invoke_confirm_delete_asset(ui_id(late.id));
     expect_success("delete asset");
@@ -670,6 +732,48 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
         "a failed deletion is shown"
     );
     assert!(!window.app().get_status_message().is_empty());
+    window.app().set_status_is_error(false);
+
+    // The parts of a long video, every one of them at once or none.
+    let long = std::path::Path::new(&folder).join("long_clip.mp4");
+    std::fs::write(&long, [0_u8; 64]).expect("video file");
+    let long_id = backend
+        .create_asset(&app::store::NewAssetRecord {
+            vault_id: target.id,
+            category_id: None,
+            title: "long_clip".into(),
+            file_name: "long_clip.mp4".into(),
+            file_path: long.to_string_lossy().to_string(),
+            format: "mp4".into(),
+            platform: "local".into(),
+            source_url: String::new(),
+            duration_secs: 200.0,
+            width: 0,
+            height: 0,
+            size_bytes: 64,
+            thumbnail_path: String::new(),
+        })
+        .expect("create asset");
+    window.app().invoke_open_history_asset(ui_id(long_id), 7);
+    assert_eq!(window.app().get_split_source_label(), "long_clip · 03:20");
+    assert_eq!(window.app().get_split_selected_label(), "4 of 4 selected");
+    window.app().invoke_set_all_split_parts(false);
+    assert_eq!(window.app().get_split_selected_count(), 0);
+    assert_eq!(window.app().get_split_selected_label(), "0 of 4 selected");
+
+    // The History names the day and says what happened, without paths.
+    window.app().invoke_select_tab(9);
+    {
+        use slint::Model as _;
+        let entries = window.app().get_history_entries();
+        let first = entries.row_data(0).expect("an entry");
+        assert_eq!(first.day, "Today");
+        assert!(
+            entries
+                .iter()
+                .all(|e| !e.note.contains('/') && !e.title.contains('/'))
+        );
+    }
 
     // Back closes the open sheet first, then leaves Settings for the tab it was opened from.
     window.app().invoke_select_tab(9);

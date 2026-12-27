@@ -12,7 +12,7 @@ component PlaylistTile inherits Pressable {
     in property <string> name;
 
     width: 88px;
-    height: 112px;
+    height: 92px + Tokens.text-support * 1.5;
     horizontal-stretch: 0;
     accessible-name: root.name + ", " + root.playlist.count-label + ", " + root.playlist.size-label;
     accessible-checkable: true;
@@ -96,8 +96,8 @@ export component LibraryScreen inherits VerticalLayout {
             theme: AppState.theme;
             purpose: TextPurpose.search;
             control-size: ControlSize.comfortable;
-            placeholder: AppState.media-text.search;
-            accessible-name: AppState.media-text.search;
+            placeholder: AppState.text.search;
+            accessible-name: AppState.text.search;
             text <=> AppState.search-query;
             edited(value) => { AppState.search-changed(value); }
         }
@@ -114,7 +114,7 @@ export component LibraryScreen inherits VerticalLayout {
 
     // Playlist covers, scrolled sideways.
     ScrollView {
-        height: 112px;
+        height: 92px + Tokens.text-support * 1.5;
         horizontal-scrollbar-policy: always-off;
         vertical-scrollbar-policy: always-off;
         HorizontalLayout {

@@ -7,17 +7,19 @@ use std::rc::Rc;
 
 use slint::{Image, Model as _, ModelRc, SharedString, VecModel};
 
-use super::{ActiveWindow, PickedVideo, PlatformBridge, UiController, build_split_part_rows};
+use super::display::{self, size_label};
+use super::{
+    ActiveWindow, PickedVideo, PlatformBridge, UiController, build_split_part_rows, current_lang,
+    refuse, show_error,
+};
 use crate::domain::{
     HistoryEntry, MAX_ASSET_NAME_LEN, MediaAsset, SPLIT_CHUNK_SECS, TrimRange, VaultSnapshot,
-    format_bytes, format_duration, parse_timestamp, plan_60s_splits, sanitize_filename,
-    validate_asset_name, validate_duration, vault_folder_to_category_name, vault_media_subdir,
+    format_duration, parse_timestamp, plan_60s_splits, sanitize_filename, validate_asset_name,
+    validate_duration, vault_folder_to_category_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::unique_output_path;
-use crate::{
-    DoClipWindow, FilterChipData, HistoryItemData, MediaCardData, MediaText, SplitPartData,
-};
+use crate::{DoClipWindow, FilterChipData, HistoryItemData, MediaCardData, SplitPartData};
 
 const TAB_EDIT: i32 = 6;
 const TAB_SPLIT: i32 = 7;
@@ -102,12 +104,12 @@ fn is_video(asset: &MediaAsset) -> bool {
 
 /// `1080p · 212 MB`, omitting the resolution when it was never probed.
 #[must_use]
-pub fn media_meta(width: u32, height: u32, size_bytes: u64) -> String {
+pub fn media_meta(width: u32, height: u32, size_bytes: u64, lang: Lang) -> String {
     let short_side = width.min(height);
     if short_side == 0 {
-        format_bytes(size_bytes)
+        size_label(size_bytes, lang)
     } else {
-        format!("{short_side}p · {}", format_bytes(size_bytes))
+        format!("{short_side}p · {}", size_label(size_bytes, lang))
     }
 }
 
@@ -203,59 +205,6 @@ pub fn selected_parts_csv(parts: &[SplitPartData]) -> String {
         .join(",")
 }
 
-/// Localized strings of the redesigned screens and the mini player.
-#[must_use]
-pub(super) fn media_text(lang: Lang) -> MediaText {
-    let t = |key: &str| SharedString::from(tr(lang, key));
-    MediaText {
-        edit_subtitle: t("mobile.edit_subtitle"),
-        split_subtitle: t("mobile.split_subtitle"),
-        search: t("mobile.search"),
-        upload: t("mobile.upload"),
-        only_long: t("mobile.only_long"),
-        empty: t("mobile.empty"),
-        trim_title: t("mobile.trim_title"),
-        change: t("mobile.change"),
-        fullscreen: t("player.fullscreen"),
-        start: t("mobile.start"),
-        end: t("mobile.end"),
-        original: t("mobile.original"),
-        crop_note: t("mobile.crop_note"),
-        new_name: t("mobile.new_name"),
-        save_to: t("mobile.save_to"),
-        processing: t("mobile.processing"),
-        base_name: t("mobile.base_name"),
-        parts_title: t("mobile.parts_title"),
-        parts_hint: t("mobile.parts_hint"),
-        history_all: t("mobile.history_all"),
-        history_downloads: t("mobile.history_downloads"),
-        history_edits: t("mobile.history_edits"),
-        history_splits: t("mobile.history_splits"),
-        history_folders: t("mobile.history_folders"),
-        history_deletions: t("mobile.history_deletions"),
-        history_empty: t("mobile.history_empty"),
-        edit: t("mobile.edit"),
-        cut60: t("mobile.cut60"),
-        view: t("mobile.view"),
-        copy_link: t("mobile.copy_link"),
-        show_folder: t("mobile.show_folder"),
-        refresh: t("mobile.refresh"),
-        play: t("btn.play"),
-        pause: t("btn.pause"),
-        stop: t("mobile.stop_playback"),
-        expand: t("mobile.expand_player"),
-    }
-}
-
-fn show_error(ui: &DoClipWindow, message: impl Into<SharedString>) {
-    ui.app().set_status_is_error(true);
-    ui.app().set_status_message(message.into());
-}
-
-fn current_lang(ui: &DoClipWindow) -> Lang {
-    Lang::from_code(ui.app().get_lang().as_str())
-}
-
 fn update_clip_label(ui: &DoClipWindow) {
     let start = parse_timestamp(&ui.app().get_edit_start());
     let end = parse_timestamp(&ui.app().get_edit_end());
@@ -263,6 +212,7 @@ fn update_clip_label(ui: &DoClipWindow) {
         (Ok(start), Ok(end)) if end > start => format_duration(end - start),
         _ => "--:--".into(),
     };
+    ui.app().set_edit_length_label(length.as_str().into());
     let label = tr(current_lang(ui), "mobile.export_clip").replace("{}", &length);
     ui.app().set_edit_clip_label(label.into());
 }
@@ -271,18 +221,20 @@ fn update_split_labels(ui: &DoClipWindow) {
     let lang = current_lang(ui);
     let parts = ui.app().get_split_parts();
     let selected = parts.iter().filter(|p| p.selected).count();
-    ui.app().set_split_plan_summary(
-        tr(lang, "mobile.parts_summary")
-            .replace("{}", &parts.row_count().to_string())
+    ui.app().set_split_selected_label(
+        tr(lang, "mobile.selected_count")
+            .replace("{n}", &selected.to_string())
+            .replace("{total}", &parts.row_count().to_string())
             .into(),
     );
     ui.app()
         .set_split_selected_count(i32::try_from(selected).unwrap_or(0));
-    ui.app().set_split_generate_label(
-        tr(lang, "mobile.generate")
-            .replace("{}", &selected.to_string())
-            .into(),
-    );
+    let generate = if selected == 1 {
+        tr(lang, "mobile.create_one").to_string()
+    } else {
+        tr(lang, "mobile.generate").replace("{}", &selected.to_string())
+    };
+    ui.app().set_split_generate_label(generate.into());
 }
 
 /// Rebuilds the part rows for the typed base name, keeping what the user unchecked.
@@ -307,7 +259,6 @@ impl PickedVideo {
             path: asset.file_path.clone(),
             title: asset.title.clone(),
             duration_secs: asset.duration_secs,
-            size_bytes: asset.size_bytes,
             vault_id: Some(asset.vault_id),
         }
     }
@@ -350,17 +301,14 @@ impl UiController {
         if tab == TAB_SPLIT {
             plan_60s_splits(source.duration_secs)?;
             self.media.split_vault_id = vault_id;
-            ui.app().set_split_source_label(source.title.clone().into());
-            ui.app().set_split_source_meta(
+            ui.app().set_split_source_label(
                 format!(
                     "{} · {}",
-                    format_duration(source.duration_secs),
-                    format_bytes(source.size_bytes)
+                    source.title,
+                    format_duration(source.duration_secs)
                 )
                 .into(),
             );
-            ui.app().set_split_has_thumb(has_thumb);
-            ui.app().set_split_thumb(thumb);
             ui.app()
                 .set_split_base_name(free_split_base(&self.snapshot.assets, &source.title).into());
             ui.app()
@@ -373,15 +321,11 @@ impl UiController {
             ui.app().set_edit_source_label(source.title.clone().into());
             ui.app().set_edit_has_thumb(has_thumb);
             ui.app().set_edit_thumb(thumb);
-            ui.app()
-                .set_edit_duration_label(format_duration(source.duration_secs).into());
             ui.app().set_edit_start("00:00".into());
             ui.app()
                 .set_edit_end(format_duration(source.duration_secs).into());
             ui.app().set_edit_trim_start_frac(0.0);
             ui.app().set_edit_trim_end_frac(1.0);
-            ui.app().set_edit_crop_pos_x(0.5);
-            ui.app().set_edit_crop_pos_y(0.5);
             ui.app()
                 .set_edit_output_name(free_asset_name(&self.snapshot.assets, &source.title).into());
             ui.app().set_strip_frames(ModelRc::new(VecModel::from(vec![
@@ -404,8 +348,6 @@ impl UiController {
         ui.app().set_edit_end("00:30".into());
         ui.app().set_edit_trim_start_frac(0.0);
         ui.app().set_edit_trim_end_frac(1.0);
-        ui.app().set_edit_crop_pos_x(0.5);
-        ui.app().set_edit_crop_pos_y(0.5);
         ui.app().set_edit_output_name("".into());
         ui.app()
             .set_strip_frames(ModelRc::new(VecModel::from(Vec::<Image>::new())));
@@ -415,7 +357,6 @@ impl UiController {
         self.split_source = None;
         ui.app().set_split_ready(false);
         ui.app().set_split_source_label("".into());
-        ui.app().set_split_plan_summary("".into());
         ui.app().set_split_base_name("".into());
         ui.app()
             .set_split_parts(ModelRc::new(VecModel::from(Vec::<SplitPartData>::new())));
@@ -425,7 +366,6 @@ impl UiController {
         self.media.filter = PickerFilter::Recent;
         self.media.search.clear();
         ui.app().set_picker_search("".into());
-        ui.app().set_target_open(false);
     }
 
     /// Returns from the trim or split screen to its picker. `false` when there was nothing to leave.
@@ -439,7 +379,6 @@ impl UiController {
             }
             _ => return false,
         }
-        ui.app().set_target_open(false);
         self.sync_window(ui);
         true
     }
@@ -497,14 +436,13 @@ impl UiController {
             TAB_SPLIT => self.media.split_vault_id,
             _ => self.media.edit_vault_id,
         };
-        let folder_label = |name: &str| format!("{name} / video");
         let folders: Vec<FilterChipData> = self
             .snapshot
             .vaults
             .iter()
             .map(|v| FilterChipData {
                 id: i32::try_from(v.id).unwrap_or(0),
-                name: folder_label(&v.name).into(),
+                name: v.name.clone().into(),
                 active: v.id == target,
             })
             .collect();
@@ -515,7 +453,7 @@ impl UiController {
                 .vaults
                 .iter()
                 .find(|v| v.id == target)
-                .map(|v| folder_label(&v.name))
+                .map(|v| v.name.clone())
                 .unwrap_or_default()
                 .into(),
         );
@@ -528,7 +466,14 @@ impl UiController {
         }
     }
 
-    pub(super) fn history_card(&self, entry: &HistoryEntry, visible: bool) -> HistoryItemData {
+    /// One row of the History; the caller heads the first one of each day.
+    pub(super) fn history_card(
+        &self,
+        entry: &HistoryEntry,
+        lang: Lang,
+        visible: bool,
+    ) -> HistoryItemData {
+        let lines = display::history_lines(entry, lang);
         let asset = entry
             .asset_id
             .filter(|_| entry.asset_exists)
@@ -540,9 +485,16 @@ impl UiController {
         };
         HistoryItemData {
             id: i32::try_from(entry.id).unwrap_or(0),
-            action: entry.action.clone().into(),
-            title: entry.title.clone().into(),
-            details: entry.details.clone().into(),
+            title: lines.title.into(),
+            note: lines.note.into(),
+            day: SharedString::new(),
+            details: asset
+                .map(|a| {
+                    let meta = media_meta(a.width, a.height, a.size_bytes, lang);
+                    format!("{} · {meta}", a.vault_name)
+                })
+                .unwrap_or_default()
+                .into(),
             source_url: entry.source_url.clone().into(),
             asset_id: entry
                 .asset_id
@@ -552,16 +504,8 @@ impl UiController {
                 .vault_id
                 .and_then(|v| i32::try_from(v).ok())
                 .unwrap_or(0),
+            is_event: lines.is_event,
             asset_exists: entry.asset_exists,
-            created_at: entry.created_at.clone().into(),
-            folder: asset
-                .map(|a| a.vault_name.clone())
-                .unwrap_or_default()
-                .into(),
-            meta: asset
-                .map(|a| media_meta(a.width, a.height, a.size_bytes))
-                .unwrap_or_default()
-                .into(),
             duration: asset
                 .map(|a| format_duration(a.duration_secs))
                 .unwrap_or_default()
@@ -572,6 +516,23 @@ impl UiController {
             thumb,
         }
     }
+}
+
+/// `load_source`, with the reason of a refusal in the language of the app.
+pub(super) fn load_checked(
+    ctrl: &mut UiController,
+    ui: &DoClipWindow,
+    tab: i32,
+    source: PickedVideo,
+) -> Result<(), String> {
+    let lang = current_lang(ui);
+    if validate_duration(source.duration_secs).is_err() {
+        return Err(tr(lang, "mobile.err_too_long").into());
+    }
+    if tab == TAB_SPLIT && plan_60s_splits(source.duration_secs).is_err() {
+        return Err(tr(lang, "mobile.err_split_length").into());
+    }
+    ctrl.load_source(ui, tab, source)
 }
 
 /// Picks a library asset for the trim or split screen.
@@ -586,11 +547,11 @@ fn pick_asset(ctrl: &mut UiController, ui: &DoClipWindow, tab: i32, asset_id: i6
         return;
     };
     if !Path::new(&source.path).is_file() {
-        show_error(ui, tr(current_lang(ui), "mobile.missing_file"));
+        refuse(ui, "mobile.missing_file");
         return;
     }
     ui.app().set_status_message("".into());
-    if let Err(err) = ctrl.load_source(ui, tab, source) {
+    if let Err(err) = load_checked(ctrl, ui, tab, source) {
         show_error(ui, err);
     }
     ctrl.sync_window(ui);
@@ -616,7 +577,8 @@ fn trim_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<TrimRequest, S
         parse_timestamp(&ui.app().get_edit_end())?,
         source.duration_secs,
     )?;
-    let name = validate_asset_name(&ui.app().get_edit_output_name())?;
+    let name = validate_asset_name(&ui.app().get_edit_output_name())
+        .map_err(|_| tr(lang, "mobile.name_rule"))?;
     if name_taken(&ctrl.snapshot.assets, &name) {
         return Err(tr(lang, "mobile.name_taken").into());
     }
@@ -681,7 +643,7 @@ fn split_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<SplitRequest,
     std::fs::create_dir_all(&video_dir).map_err(|err| err.to_string())?;
     for part in parts.iter().filter(|p| p.selected) {
         let stem = part.file_name.trim_end_matches(".mp4");
-        validate_asset_name(stem)?;
+        validate_asset_name(stem).map_err(|_| tr(lang, "mobile.name_rule"))?;
         // The native splitter writes straight to these names, overwriting what is there.
         if name_taken(&ctrl.snapshot.assets, stem)
             || video_dir.join(part.file_name.as_str()).exists()
@@ -797,7 +759,6 @@ pub(super) fn wire(
             } else {
                 ctrl.media.edit_vault_id = i64::from(vault_id);
             }
-            ui.app().set_target_open(false);
             ctrl.sync_media(&ui);
         });
     }
@@ -900,6 +861,18 @@ pub(super) fn wire(
         });
     }
     {
+        let weak = user.clone();
+        window.app().on_set_all_split_parts(move |selected| {
+            let Some(ui) = weak.upgrade() else { return };
+            let parts = ui.app().get_split_parts();
+            for (row, mut part) in parts.iter().enumerate() {
+                part.selected = selected;
+                parts.set_row_data(row, part);
+            }
+            update_split_labels(&ui);
+        });
+    }
+    {
         let st = Rc::clone(state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
@@ -976,10 +949,6 @@ pub(crate) fn handle_thumbnail(
         ui.app().set_edit_has_thumb(true);
         ui.app().set_edit_thumb(image.clone());
     }
-    if is_source(&ctrl.split_source) {
-        ui.app().set_split_has_thumb(true);
-        ui.app().set_split_thumb(image.clone());
-    }
 
     let ids: Vec<i32> = ctrl
         .snapshot
@@ -988,12 +957,13 @@ pub(crate) fn handle_thumbnail(
         .filter(|a| a.file_path == video_path)
         .filter_map(|a| i32::try_from(a.id).ok())
         .collect();
-    let rows = ui.app().get_assets();
-    for (row, mut item) in rows.iter().enumerate() {
-        if ids.contains(&item.id) {
-            item.has_thumb = true;
-            item.thumb = image.clone();
-            rows.set_row_data(row, item);
+    for rows in [ui.app().get_assets(), ui.app().get_download_recent_assets()] {
+        for (row, mut item) in rows.iter().enumerate() {
+            if ids.contains(&item.id) {
+                item.has_thumb = true;
+                item.thumb = image.clone();
+                rows.set_row_data(row, item);
+            }
         }
     }
     let mut sheet = ui.app().get_sheet_clip();

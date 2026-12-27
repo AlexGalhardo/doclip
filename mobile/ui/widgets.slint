@@ -263,6 +263,7 @@ export component ClipRow inherits Rectangle {
     in property <bool> selected;
     in property <string> subtitle;
     in property <string> more-name;
+    in property <IconGlyph> action-icon: AppGlyphs.ellipsis();
     callback open();
     callback more();
 
@@ -313,7 +314,7 @@ export component ClipRow inherits Rectangle {
     IconButton {
         x: parent.width - self.width;
         y: (parent.height - self.height) / 2;
-        icon: AppGlyphs.ellipsis();
+        icon: root.action-icon;
         accessible-name: root.more-name;
         clicked => { root.more(); }
     }
@@ -483,5 +484,263 @@ export component TabBarItem inherits Pressable {
         color: root.active ? Tokens.text : Tokens.muted;
         horizontal-alignment: center;
         overflow: elide;
+    }
+}
+
+// A panel that groups related controls.
+export component Card inherits Rectangle {
+    in property <length> inner-spacing: 12px;
+    in property <length> inner-padding: 16px;
+    in property <color> edge: Tokens.line;
+
+    border-radius: Tokens.radius-panel;
+    border-width: 1px;
+    border-color: root.edge;
+    background: Tokens.card;
+
+    VerticalLayout {
+        padding: root.inner-padding;
+        spacing: root.inner-spacing;
+        @children
+    }
+}
+
+// A value chosen in a sheet, drawn like a field with its label above.
+export component SelectField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    callback clicked();
+
+    spacing: 6px;
+
+    Text {
+        text: root.label;
+        font-size: Tokens.text-support;
+        font-weight: 600;
+        color: Tokens.muted;
+        overflow: elide;
+    }
+    Pressable {
+        height: Tokens.touch;
+        accessible-name: root.label + ": " + root.value;
+        border-radius: Tokens.radius-control;
+        border-width: 1px;
+        border-color: Tokens.field;
+        background: Tokens.bg;
+        clicked => { root.clicked(); }
+
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            padding-left: 14px;
+            padding-right: 12px;
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.value;
+                font-size: Tokens.text-body;
+                color: Tokens.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Symbol {
+                glyph: AppGlyphs.chevron-down();
+                size: 18px;
+                ink: Tokens.muted;
+            }
+        }
+    }
+}
+
+// A square mark: filled with a tick when on.
+export component CheckMark inherits Rectangle {
+    in property <bool> checked;
+
+    width: 26px;
+    height: 26px;
+    horizontal-stretch: 0;
+    border-radius: 5px;
+    border-width: root.checked ? 0px : 2px;
+    border-color: Tokens.field;
+    background: root.checked ? Tokens.acc : Tokens.bg;
+
+    if root.checked: Symbol {
+        width: 100%;
+        height: 100%;
+        glyph: AppGlyphs.check();
+        size: 18px;
+        ink: Tokens.on-acc;
+    }
+}
+
+// A whole row that toggles, with the mark on the left.
+export component CheckRow inherits Pressable {
+    in property <string> text;
+    in property <bool> checked;
+
+    accessible-name: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    height: Tokens.touch;
+
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            CheckMark { checked: root.checked; }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: Tokens.text-body;
+            color: Tokens.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Heading of a group of rows.
+export component SectionTitle inherits Text {
+    font-size: Tokens.text-support;
+    font-weight: 600;
+    color: Tokens.acc;
+}
+
+// One setting: what it is, what it does, and its control or current value on the right.
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+
+    // The wrapped description needs the height that its width gives it.
+    height: max(64px, content.preferred-height);
+
+    content := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Tokens.text-body;
+                font-weight: 600;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+            if root.description != "": Text {
+                text: root.description;
+                font-size: Tokens.text-support;
+                color: Tokens.muted;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+// A setting that opens a choice: the whole row is pressed.
+export component SettingLink inherits Pressable {
+    in property <string> title;
+    in property <string> description;
+    in property <string> value;
+
+    accessible-name: root.value == "" ? root.title : root.title + ", " + root.value;
+    accessible-description: root.description;
+    height: max(64px, content.preferred-height);
+
+    content := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 8px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Tokens.text-body;
+                font-weight: 600;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+            if root.description != "": Text {
+                text: root.description;
+                font-size: Tokens.text-support;
+                color: Tokens.muted;
+                wrap: word-wrap;
+            }
+        }
+        if root.value != "": Text {
+            text: root.value;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+            vertical-alignment: center;
+        }
+        Symbol {
+            glyph: AppGlyphs.chevron-right();
+            size: 20px;
+            ink: Tokens.muted;
+        }
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Tokens.line;
+}
+
+// An icon or a title with a short explanation, for errors shown where they happened.
+export component Notice inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <IconGlyph> icon: AppGlyphs.triangle-alert();
+    in property <color> tone: Tokens.warn;
+
+    border-radius: Tokens.radius-panel;
+    border-width: 1px;
+    border-color: root.tone;
+    background: Tokens.card;
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            Symbol {
+                glyph: root.icon;
+                size: 22px;
+                ink: root.tone;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text {
+                text: root.title;
+                font-size: Tokens.text-body;
+                font-weight: 600;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                font-size: Tokens.text-support;
+                color: Tokens.muted;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            @children
+        }
     }
 }

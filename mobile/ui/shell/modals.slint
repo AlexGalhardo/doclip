@@ -425,7 +425,7 @@ export component Modals inherits Rectangle {
         if AppState.manage-tab != "categories": VerticalLayout {
             spacing: 8px;
             SheetAction {
-                icon: AppGlyphs.refresh();
+                icon: AppGlyphs.refresh-cw();
                 text: AppState.manage-src-vault-label;
                 value: AppState.text.playlist;
                 accessible-description: AppState.text.next-playlist;
@@ -516,7 +516,7 @@ export component Modals inherits Rectangle {
         if AppState.manage-tab == "categories": VerticalLayout {
             spacing: 8px;
             SheetAction {
-                icon: AppGlyphs.refresh();
+                icon: AppGlyphs.refresh-cw();
                 text: AppState.manage-src-cat-label;
                 value: AppState.text.category;
                 accessible-description: AppState.text.next-category;
@@ -567,6 +567,168 @@ export component Modals inherits Rectangle {
             text: AppState.text.close;
             kind: ButtonKind.quiet;
             clicked => { AppState.modal-kind = ""; }
+        }
+    }
+
+    // Language, also offered on the sign-in screen.
+    if AppState.modal-kind == "language": BottomSheet {
+        title: AppState.text.language;
+        dismissed => { AppState.modal-kind = ""; }
+
+        for language in [
+            { code: "en", name: "English" },
+            { code: "pt", name: "Português" },
+            { code: "es", name: "Español" },
+        ]: SheetAction {
+            icon: AppGlyphs.languages();
+            text: language.name;
+            checked: AppState.lang == language.code;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.set-language(language.code);
+            }
+        }
+    }
+
+    if AppState.modal-kind == "auto-logout": BottomSheet {
+        title: AppState.text.auto-logout;
+        dismissed => { AppState.modal-kind = ""; }
+
+        for choice in [
+            { mins: 0, name: AppState.text.never },
+            { mins: 5, name: AppState.text.after-5m },
+            { mins: 15, name: AppState.text.after-15m },
+            { mins: 30, name: AppState.text.after-30m },
+            { mins: 60, name: AppState.text.after-60m },
+        ]: SheetAction {
+            icon: AppGlyphs.timer();
+            text: choice.name;
+            checked: AppState.auto-logout-mins == choice.mins;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.set-auto-logout-mins(choice.mins);
+            }
+        }
+    }
+
+    if AppState.modal-kind == "download-playlist": BottomSheet {
+        title: AppState.text.playlist;
+        dismissed => { AppState.modal-kind = ""; }
+
+        for playlist in AppState.vaults: VerticalLayout {
+            if playlist.id > 0: SheetAction {
+                icon: AppGlyphs.folder();
+                text: playlist.name;
+                checked: playlist.id == AppState.download-vault-id;
+                clicked => {
+                    AppState.modal-kind = "";
+                    AppState.select-download-vault(playlist.id);
+                }
+            }
+        }
+    }
+
+    if AppState.modal-kind == "download-category": BottomSheet {
+        title: AppState.text.category;
+        dismissed => { AppState.modal-kind = ""; }
+
+        for category in AppState.categories: VerticalLayout {
+            if category.id > 0: SheetAction {
+                icon: AppGlyphs.tag();
+                text: category.name;
+                checked: category.id == AppState.download-category-id;
+                clicked => {
+                    AppState.modal-kind = "";
+                    AppState.select-download-category(category.id);
+                }
+            }
+        }
+    }
+
+    // Where the cut or the parts are saved.
+    if AppState.modal-kind == "target-playlist": BottomSheet {
+        title: AppState.text.playlist;
+        dismissed => { AppState.modal-kind = ""; }
+
+        for folder in AppState.target-folders: SheetAction {
+            icon: AppGlyphs.folder();
+            text: folder.name;
+            checked: folder.active;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.select-target-vault(folder.id);
+            }
+        }
+    }
+
+    // One entry of the History.
+    if AppState.modal-kind == "history-actions": BottomSheet {
+        dismissed => { AppState.modal-kind = ""; }
+
+        Text {
+            text: AppState.sheet-history.title;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppState.sheet-history.note;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+        if AppState.sheet-history.details != "": Text {
+            text: AppState.sheet-history.details;
+            font-size: Tokens.text-caption;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+        if AppState.sheet-history.source-url != "": Text {
+            text: AppState.sheet-history.source-url;
+            font-size: Tokens.text-caption;
+            color: Tokens.muted;
+            overflow: elide;
+        }
+        if AppState.sheet-history.asset-exists: SheetAction {
+            icon: AppGlyphs.play();
+            text: AppState.sheet-history.is-video ? AppState.text.watch : AppState.text.listen;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.play-asset(AppState.sheet-history.asset-id);
+            }
+        }
+        if AppState.sheet-history.asset-exists && AppState.sheet-history.is-video: SheetAction {
+            icon: AppGlyphs.scissors();
+            text: AppState.text.edit;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.open-history-asset(AppState.sheet-history.asset-id, 6);
+            }
+        }
+        if AppState.sheet-history.can-split: SheetAction {
+            icon: AppGlyphs.timer();
+            text: AppState.text.split-action;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.open-history-asset(AppState.sheet-history.asset-id, 7);
+            }
+        }
+        if AppState.sheet-history.vault-id > 0: SheetAction {
+            icon: AppGlyphs.folder();
+            text: AppState.text.show-playlist;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.view-history-asset-in-folder(AppState.sheet-history.asset-id, AppState.sheet-history.vault-id);
+            }
+        }
+        if AppState.sheet-history.source-url != "": SheetAction {
+            icon: AppGlyphs.copy();
+            text: AppState.text.copy-source;
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.copy-history-link(AppState.sheet-history.source-url);
+            }
         }
     }
 }
