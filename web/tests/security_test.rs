@@ -9,8 +9,11 @@ use serde_json::{Value, json};
 
 const SESSION_COOKIE: &str = "doclip_session";
 const LAN_PEER: [u8; 4] = [192, 168, 0, 5];
+const USER: &str = "test_owner";
+const PASSWORD: &str = "Owner#Clips2026";
 
-async fn seeded_app(tmp: &tempfile::TempDir) -> Application {
+/// A new installation: the categories and playlists, and no account yet.
+async fn empty_app(tmp: &tempfile::TempDir) -> Application {
     let db_path = tmp.path().join("doclip-test.sqlite");
     let vault_root = tmp.path().join("vaults");
     let db_url = store::sqlite_url_for_path(&db_path);
@@ -25,14 +28,48 @@ async fn seeded_app(tmp: &tempfile::TempDir) -> Application {
     application
 }
 
-/// Signs `alex` in through the real form and returns the session cookie.
-async fn signed_in_cookie(application: &Application) -> String {
+/// An installation with one account, as after its first screen.
+async fn seeded_app(tmp: &tempfile::TempDir) -> Application {
+    let application = empty_app(tmp).await;
+    application
+        .scope(async || store::register_user_account(USER, PASSWORD).await)
+        .await
+        .expect("account");
+    application
+}
+
+/// An installation from before 0.17, with the account that was created in every new database.
+async fn old_app(tmp: &tempfile::TempDir) -> Application {
+    let application = empty_app(tmp).await;
+    let (iterations, salt, digest) = auth::hash_password(auth::OLD_PUBLIC_PASSWORD).expect("hash");
+    let (salt, digest) = (auth::encode_hex(&salt), auth::encode_hex(&digest));
+    let iterations = i64::from(iterations);
+    application
+        .scope(async || {
+            laravel::db::query!(
+                "INSERT INTO users (username, iterations, salt, digest, is_admin)
+                 VALUES ('alex', {iterations}, {salt}, {digest}, 1)"
+            )
+            .insert()
+            .await
+        })
+        .await
+        .expect("old account");
+    application
+}
+
+/// Signs in through the real form and returns the session cookie.
+async fn cookie_of(application: &Application, username: &str, password: &str) -> String {
     let response = application
         .post("/login")
-        .json(json!({ "username": "alex", "password": "alex123" }))
+        .json(json!({ "username": username, "password": password }))
         .await;
     response.assert_redirect();
     response.cookie(SESSION_COOKIE).expect("session cookie")
+}
+
+async fn signed_in_cookie(application: &Application) -> String {
+    cookie_of(application, USER, PASSWORD).await
 }
 
 /// The props of an Inertia page, as the browser receives them.
@@ -115,7 +152,7 @@ async fn the_login_page_and_form_never_touch_stored_credentials() {
     for remember in [false, true] {
         application
             .post("/login")
-            .json(json!({ "username": "alex", "password": "alex123", "remember": remember }))
+            .json(json!({ "username": USER, "password": PASSWORD, "remember": remember }))
             .await
             .assert_redirect();
     }
@@ -262,17 +299,15 @@ async fn two_factor_needs_the_password_and_an_enabled_secret_is_never_replaced()
     };
     let enabled = async || {
         application
-            .scope(async || store::is_totp_enabled("alex").await)
+            .scope(async || store::is_totp_enabled(USER).await)
             .await
             .expect("totp status")
     };
 
-    let attacker = auth::build_totp_setup("alex")
-        .expect("secret")
-        .secret_base32;
+    let attacker = auth::build_totp_setup(USER).expect("secret").secret_base32;
     let without_setup = post(
         "/api/v1/auth/2fa/enable",
-        json!({ "password": "alex123", "secret_base32": attacker, "code": live_code(&attacker) }),
+        json!({ "password": PASSWORD, "secret_base32": attacker, "code": live_code(&attacker) }),
     )
     .await;
     without_setup.assert_unprocessable();
@@ -301,7 +336,7 @@ async fn two_factor_needs_the_password_and_an_enabled_secret_is_never_replaced()
 
     post(
         "/api/v1/auth/2fa/enable",
-        json!({ "password": "alex123", "code": live_code(&secret) }),
+        json!({ "password": PASSWORD, "code": live_code(&secret) }),
     )
     .await
     .assert_ok();
@@ -312,16 +347,16 @@ async fn two_factor_needs_the_password_and_an_enabled_secret_is_never_replaced()
         .assert_unprocessable();
     post(
         "/api/v1/auth/2fa/enable",
-        json!({ "password": "alex123", "code": live_code(&secret) }),
+        json!({ "password": PASSWORD, "code": live_code(&secret) }),
     )
     .await
     .assert_unprocessable();
     let overwrite = application
-        .scope(async || store::enable_user_totp("alex", &attacker, &live_code(&attacker)).await)
+        .scope(async || store::enable_user_totp(USER, &attacker, &live_code(&attacker)).await)
         .await;
     assert!(overwrite.is_err(), "desktop and Android share this guard");
     let original_still_works = application
-        .scope(async || store::verify_user_totp_or_backup("alex", &code_in(&secret, 30)).await)
+        .scope(async || store::verify_user_totp_or_backup(USER, &code_in(&secret, 30)).await)
         .await
         .expect("verify");
     assert!(original_still_works);
@@ -335,7 +370,7 @@ async fn two_factor_needs_the_password_and_an_enabled_secret_is_never_replaced()
     assert!(enabled().await);
     post(
         "/api/v1/auth/2fa/disable",
-        json!({ "credential": "alex123" }),
+        json!({ "credential": PASSWORD }),
     )
     .await
     .assert_ok();
@@ -343,9 +378,9 @@ async fn two_factor_needs_the_password_and_an_enabled_secret_is_never_replaced()
 }
 
 #[tokio::test]
-async fn network_peers_cannot_create_accounts_or_use_the_default_password() {
+async fn network_peers_cannot_create_accounts_or_use_the_old_public_password() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    let application = seeded_app(&tmp).await;
+    let application = old_app(&tmp).await;
     let account = json!({ "username": "intruder", "password": "ClipVault#99" });
 
     application
@@ -363,7 +398,7 @@ async fn network_peers_cannot_create_accounts_or_use_the_default_password() {
     let default_login = application
         .post("/login")
         .with_ip(LAN_PEER)
-        .json(json!({ "username": "alex", "password": "alex123" }))
+        .json(json!({ "username": "alex", "password": auth::OLD_PUBLIC_PASSWORD }))
         .await;
     default_login.assert_unprocessable();
     let cookie = default_login.cookie(SESSION_COOKIE).expect("cookie");
@@ -440,7 +475,7 @@ async fn accounts_that_cannot_be_read_are_an_error_and_not_a_first_run() {
     let login = async || {
         application
             .post("/login")
-            .json(json!({ "username": "alex", "password": "alex123" }))
+            .json(json!({ "username": USER, "password": PASSWORD }))
             .await
     };
 
@@ -521,7 +556,7 @@ async fn a_password_change_ends_every_other_session_and_keeps_its_own() {
         &application,
         &mine,
         "/api/v1/auth/password",
-        json!({ "current_password": "alex123", "new_password": NEW_PASSWORD }),
+        json!({ "current_password": PASSWORD, "new_password": NEW_PASSWORD }),
     )
     .await;
     changed.assert_ok();
@@ -570,11 +605,11 @@ async fn the_new_account_routes_refuse_other_sites_and_wrong_passwords() {
     for (uri, body) in [
         (
             "/api/v1/auth/password",
-            json!({ "current_password": "alex123", "new_password": NEW_PASSWORD }),
+            json!({ "current_password": PASSWORD, "new_password": NEW_PASSWORD }),
         ),
         (
             "/api/v1/auth/backup-codes/regenerate",
-            json!({ "password": "alex123" }),
+            json!({ "password": PASSWORD }),
         ),
     ] {
         let forged = application
@@ -606,9 +641,9 @@ async fn the_new_account_routes_refuse_other_sites_and_wrong_passwords() {
 }
 
 #[tokio::test]
-async fn the_page_is_told_when_the_public_password_was_used() {
+async fn the_account_from_before_signs_in_here_and_is_told_to_change_its_password() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    let application = seeded_app(&tmp).await;
+    let application = old_app(&tmp).await;
     let default_password = async |cookie: &str| {
         let page = application
             .get("/biblioteca")
@@ -619,14 +654,14 @@ async fn the_page_is_told_when_the_public_password_was_used() {
         page.assert_ok();
         page.json()["props"]["auth"]["default_password"].clone()
     };
-    let session = signed_in_cookie(&application).await;
+    let session = cookie_of(&application, "alex", auth::OLD_PUBLIC_PASSWORD).await;
     assert_eq!(default_password(&session).await, true);
 
     let codes = post_as(
         &application,
         &session,
         "/api/v1/auth/backup-codes/regenerate",
-        json!({ "password": "alex123" }),
+        json!({ "password": auth::OLD_PUBLIC_PASSWORD }),
     )
     .await;
     codes.assert_ok();
@@ -639,7 +674,7 @@ async fn the_page_is_told_when_the_public_password_was_used() {
         &application,
         &session,
         "/api/v1/auth/password",
-        json!({ "current_password": "alex123", "new_password": NEW_PASSWORD }),
+        json!({ "current_password": auth::OLD_PUBLIC_PASSWORD, "new_password": NEW_PASSWORD }),
     )
     .await;
     changed.assert_ok();
@@ -652,7 +687,7 @@ async fn refused_registrations_and_recoveries_are_answers_and_not_server_errors(
     let tmp = tempfile::tempdir().expect("temp dir");
     let application = seeded_app(&tmp).await;
     for account in [
-        json!({ "username": "alex", "password": NEW_PASSWORD }),
+        json!({ "username": USER, "password": NEW_PASSWORD }),
         json!({ "username": "ab", "password": NEW_PASSWORD }),
         json!({ "username": "someone", "password": "weak" }),
     ] {
@@ -664,9 +699,7 @@ async fn refused_registrations_and_recoveries_are_answers_and_not_server_errors(
     }
     let recovery = application
         .post("/recover-password")
-        .json(
-            json!({ "username": "alex", "backup_code": "AAAA-BBBB", "new_password": NEW_PASSWORD }),
-        )
+        .json(json!({ "username": USER, "backup_code": "AAAA-BBBB", "new_password": NEW_PASSWORD }))
         .await;
     recovery.assert_unprocessable();
     assert_eq!(recovery.json()["error"], "Invalid username or backup code.");
@@ -690,7 +723,7 @@ async fn a_failing_database_is_not_quoted_to_the_page() {
         &application,
         &session,
         "/api/v1/auth/backup-codes/regenerate",
-        json!({ "password": "alex123" }),
+        json!({ "password": PASSWORD }),
     )
     .await;
     assert_eq!(failed.status().as_u16(), 500);
@@ -709,7 +742,7 @@ async fn a_failing_database_is_not_quoted_to_the_page() {
 #[tokio::test]
 async fn the_sign_in_form_waits_after_failures_and_the_network_cannot_clear_them() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    let application = seeded_app(&tmp).await;
+    let application = old_app(&tmp).await;
     let login = async |password: &str| {
         application
             .post("/login")
@@ -729,10 +762,10 @@ async fn the_sign_in_form_waits_after_failures_and_the_network_cannot_clear_them
     application
         .post("/login")
         .with_ip(LAN_PEER)
-        .json(json!({ "username": "alex", "password": "alex123" }))
+        .json(json!({ "username": "alex", "password": auth::OLD_PUBLIC_PASSWORD }))
         .await
         .assert_unprocessable();
-    let slowed = login("alex123").await;
+    let slowed = login(auth::OLD_PUBLIC_PASSWORD).await;
     slowed.assert_unprocessable();
     assert!(
         slowed.json()["props"]["error"]
@@ -740,4 +773,63 @@ async fn the_sign_in_form_waits_after_failures_and_the_network_cannot_clear_them
             .expect("message")
             .starts_with("Too many failed attempts.")
     );
+}
+
+#[tokio::test]
+async fn a_new_installation_asks_to_create_the_first_account_and_then_to_sign_in() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = empty_app(&tmp).await;
+    assert_eq!(login_props(&application).await["first_setup"], true);
+    let refused = application
+        .post("/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", app::BUILD_TAG)
+        .json(json!({ "username": "alex", "password": auth::OLD_PUBLIC_PASSWORD }))
+        .await;
+    refused.assert_unprocessable();
+    assert_eq!(
+        refused.json()["props"]["error"],
+        "Invalid username or password."
+    );
+
+    let created = application
+        .post("/register")
+        .json(json!({ "username": USER, "password": PASSWORD }))
+        .await;
+    created.assert_created();
+    assert_eq!(created.json()["session"]["is_admin"], true);
+    let session = created.cookie(SESSION_COOKIE).expect("signed in at once");
+    application
+        .get("/biblioteca")
+        .cookie(SESSION_COOKIE, session)
+        .await
+        .assert_ok();
+    assert_eq!(login_props(&application).await["first_setup"], false);
+}
+
+/// Before, an account nobody had used yet opened on account creation.
+#[tokio::test]
+async fn an_installation_with_an_account_opens_on_sign_in_even_if_it_was_never_used() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = old_app(&tmp).await;
+    assert_eq!(login_props(&application).await["first_setup"], false);
+}
+
+#[tokio::test]
+async fn a_session_of_an_account_that_does_not_exist_is_refused() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = empty_app(&tmp).await;
+    for name in ["alex", "local"] {
+        let forged = json!({ "auth_user": { "username": name, "is_admin": true } });
+        application
+            .get("/api/v1/state")
+            .with_session(&forged)
+            .await
+            .assert_status(401);
+        application
+            .get("/biblioteca")
+            .with_session(&forged)
+            .await
+            .assert_redirect_to("/login");
+    }
 }

@@ -148,7 +148,11 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                     }),
                 )),
         )
-        .child(crate::ui::two_factor::render_two_factor_card(app, cx))
+        // With accounts turned off there is no account to protect.
+        .children(
+            app.auth_enabled
+                .then(|| crate::ui::two_factor::render_two_factor_card(app, cx)),
+        )
         .child(crate::ui::error_reports::render_error_reports_card(
             app, cx,
         ))

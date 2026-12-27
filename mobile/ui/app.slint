@@ -862,6 +862,7 @@ export component DoClipWindow inherits Window {
     in-out property <string> recover-backup-code: "";
     in-out property <string> login-error: "";
     in-out property <bool> totp-enabled: false;
+    in-out property <bool> accounts-enabled: true;
     in-out property <bool> totp-setup-open: false;
     in-out property <string> totp-manual-key: "";
     in-out property <image> totp-qr-image;
@@ -1457,7 +1458,7 @@ export component DoClipWindow inherits Window {
                                     clicked => { root.register-submit(); }
                                 }
 
-                                HorizontalLayout {
+                                if !root.first-setup: HorizontalLayout {
                                     alignment: center;
                                     spacing: 14px;
                                     padding-top: 4px;
@@ -3745,7 +3746,7 @@ export component DoClipWindow inherits Window {
                                 }
 
                                 // Two-Factor Authentication (100% Offline TOTP)
-                                Rectangle {
+                                if root.accounts-enabled: Rectangle {
                                     border-radius: 6px;
                                     border-width: 1px;
                                     border-color: root.totp-enabled || root.totp-setup-open ? root.highlight : root.border-line;

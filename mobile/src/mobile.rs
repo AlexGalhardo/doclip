@@ -1332,8 +1332,8 @@ pub fn wire(
     window.set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
     window.set_session_delete_enabled(false);
 
-    let initial_users = backend.list_users().unwrap_or_default();
-    let is_first_setup = !prefs.setup_completed && initial_users.len() <= 1;
+    // A read that fails is not a first run: it opens sign-in.
+    let is_first_setup = backend.list_users().is_ok_and(|users| users.is_empty());
     window.set_first_setup(is_first_setup);
     if is_first_setup {
         window.set_auth_mode("register".into());
@@ -1355,8 +1355,8 @@ pub fn wire(
 
     if !auth::enabled() {
         window.set_logged_in(true);
-        window.set_current_user("alex".into());
-        window.set_totp_enabled(backend.is_totp_enabled("alex").unwrap_or(false));
+        window.set_current_user(crate::domain::AuthSession::direct_access().username.into());
+        window.set_accounts_enabled(false);
     }
 
     let last_activity = Rc::new(Cell::new(Instant::now()));

@@ -15,10 +15,8 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
 
     let backend = DesktopBackend::boot(db_path).expect("desktop backend boot");
     let users = backend.list_users().expect("list users");
-    assert!(
-        auth::authenticate_with_users("alex", "alex123", &users).is_some(),
-        "default user alex / alex123 must exist in SQLite"
-    );
+    assert!(users.is_empty(), "no ready-made account");
+    assert!(auth::authenticate_with_users("alex", auth::OLD_PUBLIC_PASSWORD, &users).is_none());
 
     let snap = backend.load_snapshot().expect("snapshot");
     assert_eq!(snap.categories.len(), DEFAULT_CATEGORIES.len());

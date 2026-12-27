@@ -895,16 +895,18 @@ pub struct AuthSession {
     /// sessions that carry an older one.
     #[serde(default)]
     pub session_version: u32,
-    /// Signed in with the public password of the built-in account.
+    /// Signed in with [`crate::auth::OLD_PUBLIC_PASSWORD`].
     #[serde(default)]
     pub default_password: bool,
 }
 
 impl AuthSession {
+    /// The session of a build with accounts turned off. No account has to exist: the name only
+    /// labels what is shown.
     #[must_use]
     pub fn direct_access() -> Self {
         Self {
-            username: "alex".into(),
+            username: "local".into(),
             is_admin: true,
             session_version: 0,
             default_password: false,

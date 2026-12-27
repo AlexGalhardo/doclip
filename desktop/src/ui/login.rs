@@ -69,6 +69,8 @@ pub struct LoginForm {
     lang: Lang,
     accent: AccentColor,
     error_msg: Option<String>,
+    /// No account exists yet, so there is nothing to sign in to or recover.
+    first_run: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -77,9 +79,9 @@ impl DesktopRoot {
         let state = if !auth::enabled() {
             Self::open_app(backend, AuthSession::direct_access(), false, window, cx)
         } else {
-            let prefs = backend.load_prefs().unwrap_or_default();
-            let users = backend.list_users().unwrap_or_default();
-            let initial_mode = if !prefs.setup_completed && users.len() <= 1 {
+            // A read that fails is not a first run: it opens sign-in.
+            let first_run = backend.list_users().is_ok_and(|users| users.is_empty());
+            let initial_mode = if first_run {
                 AuthMode::Register
             } else {
                 AuthMode::Login
@@ -232,8 +234,11 @@ impl DesktopRoot {
             username.update(cx, |input, cx| input.focus(window, cx));
         }
 
+        // Account creation is only opened this way when there is no account.
+        let first_run = matches!(mode, AuthMode::Register);
         RootState::Auth(LoginForm {
             backend,
+            first_run,
             mode,
             username,
             password,
@@ -902,6 +907,7 @@ impl Render for DesktopRoot {
                                     .justify_center()
                                     .items_center()
                                     .gap_3()
+                                    .when(form.first_run, |row| row.hidden())
                                     .child(
                                         div()
                                             .id("reg-goto-login")

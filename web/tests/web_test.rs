@@ -27,12 +27,13 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             store::configure_sqlite_pragmas().await?;
             store::ensure_seeded(&vault_root).await?;
 
-            // 1. Default user alex / alex123
+            // 1. No account comes with the app
             let users = store::list_users().await?;
+            assert!(users.is_empty(), "no ready-made account");
             assert!(
-                auth::authenticate_with_users("alex", "alex123", &users).is_some(),
-                "seeded user alex/alex123 must authenticate"
+                auth::authenticate_with_users("alex", auth::OLD_PUBLIC_PASSWORD, &users).is_none()
             );
+            store::register_user_account("web_owner", "Web#Owner2026").await?;
 
             // 2. Exact 6 initial categories + 7 snake_case default vaults with video/ and audio/
             let snap = store::load_snapshot().await?;
@@ -134,7 +135,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         .expect("store checks");
 
     // 4. HTTP checks: embedded assets, login page, and API state
-    let session = json!({ "auth_user": { "username": "alex", "is_admin": true } });
+    let session = json!({ "auth_user": { "username": "web_owner", "is_admin": true } });
     let js_resp = application.get("/assets/app.js").await;
     js_resp.assert_ok();
 

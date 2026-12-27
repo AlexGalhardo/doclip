@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{AuthSession, UserAccount};
 
-pub const DEFAULT_USERNAME: &str = "alex";
-pub const DEFAULT_PASSWORD: &str = "alex123";
+/// Versions before 0.17 created an account with this password in every new database. It is public,
+/// so it is refused from other computers and whoever still uses it is asked to change it.
+pub const OLD_PUBLIC_PASSWORD: &str = "alex123";
 /// Work factor of new password hashes. An account hashed with fewer is hashed again the next time
 /// it signs in.
 pub const USER_PASSWORD_ITERATIONS: u32 = 600_000;
@@ -412,7 +413,7 @@ pub fn authenticate_with_users(
                 username: user.username.clone(),
                 is_admin: user.is_admin,
                 session_version: 0,
-                default_password: password == DEFAULT_PASSWORD,
+                default_password: password == OLD_PUBLIC_PASSWORD,
             });
         }
     }
@@ -794,28 +795,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hashes_and_authenticates_default_alex_account() {
-        let (iterations, salt, digest) =
-            hash_password(DEFAULT_PASSWORD).expect("default password must hash");
-        let alex = UserAccount {
-            id: 1,
-            username: DEFAULT_USERNAME.into(),
-            iterations,
-            salt,
-            digest,
-            is_admin: true,
-            created_at: "15/12/2026 08:30".into(),
-            updated_at: "15/12/2026 08:30".into(),
+    fn hashes_and_authenticates_an_account_and_tells_the_old_public_password_apart() {
+        let account = |username: &str, password: &str| {
+            let (iterations, salt, digest) = hash_password(password).expect("password must hash");
+            UserAccount {
+                id: 1,
+                username: username.into(),
+                iterations,
+                salt,
+                digest,
+                is_admin: true,
+                created_at: "15/12/2026 08:30".into(),
+                updated_at: "15/12/2026 08:30".into(),
+            }
         };
+        let maria = account("maria", "Clips#Test2026");
+        let users = std::slice::from_ref(&maria);
 
-        let session = authenticate_with_users("alex", "alex123", std::slice::from_ref(&alex))
-            .expect("alex / alex123 must authenticate");
-        assert_eq!(session.username, "alex");
+        let session = authenticate_with_users("MARIA", "Clips#Test2026", users).expect("signs in");
+        assert_eq!(session.username, "maria");
         assert!(session.is_admin);
+        assert!(!session.default_password);
+        assert!(authenticate_with_users("maria", "errada", users).is_none());
+        assert!(authenticate_with_users("outro", "Clips#Test2026", users).is_none());
 
-        assert!(authenticate_with_users("ALEX", "alex123", std::slice::from_ref(&alex)).is_some());
-        assert!(authenticate_with_users("alex", "errada", std::slice::from_ref(&alex)).is_none());
-        assert!(authenticate_with_users("outro", "alex123", &[alex]).is_none());
+        let from_before = account("maria", OLD_PUBLIC_PASSWORD);
+        let session = authenticate_with_users("maria", OLD_PUBLIC_PASSWORD, &[from_before])
+            .expect("signs in");
+        assert!(session.default_password);
     }
 
     #[test]
