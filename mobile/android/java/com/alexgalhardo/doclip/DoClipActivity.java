@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.media.MediaCodec;
@@ -22,6 +23,7 @@ import android.view.DisplayCutout;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.graphics.Insets;
 
@@ -54,6 +56,10 @@ public final class DoClipActivity extends NativeActivity {
     private volatile String initialSharedText = null;
     private volatile int safeTopDp = 0;
     private volatile int safeBottomDp = 0;
+    // Colors of the screen under the system bars, sent by the app. Dark until it says otherwise.
+    private int statusBarColor = 0xFF0B0D10;
+    private int navigationBarColor = 0xFF0B0D10;
+    private boolean lightSystemBars = false;
     private PlayerSession playerSession;
     private Thumbnails thumbnails;
 
@@ -82,6 +88,7 @@ public final class DoClipActivity extends NativeActivity {
     private native void onSharedLink(String url);
     private native void onBackKey();
     private native void onSafeInsetsChanged(int topDp, int bottomDp);
+    private native void onFontScaleChanged(int percent);
     private native void onPlayerVolumeChanged(int volumePct);
     private native void onPlayerState(
             int mode, String title, boolean playing, int positionMs, int durationMs);
@@ -93,7 +100,7 @@ public final class DoClipActivity extends NativeActivity {
         captureShareIntent(getIntent());
         CrashReport.install(getApplicationContext());
         super.onCreate(savedInstanceState);
-        configureNonFullscreenSystemBars(getWindow());
+        applyAppSystemBars();
         installSafeAreaInsetListener();
     }
 
@@ -115,19 +122,43 @@ public final class DoClipActivity extends NativeActivity {
     }
 
     /**
-     * Enforces non-fullscreen system bars (pure black status bar + navigation bar) so the
-     * top header and bottom navigation never overlap the punch-hole camera cutout or native
-     * 3-button Android navigation bar (e.g. Samsung Galaxy S20 FE).
+     * Enforces non-fullscreen system bars in the given colors, so the top header and bottom
+     * navigation never overlap the punch-hole camera cutout or native 3-button Android navigation
+     * bar (e.g. Samsung Galaxy S20 FE). {@code light} asks for dark icons on the bars.
      */
-    void configureNonFullscreenSystemBars(Window window) {
+    void configureNonFullscreenSystemBars(Window window, int status, int navigation, boolean light) {
         if (window == null) return;
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        window.setStatusBarColor(Color.BLACK);
-        window.setNavigationBarColor(Color.BLACK);
+        window.setStatusBarColor(status);
+        window.setNavigationBarColor(navigation);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(true);
+            WindowInsetsController bars = window.getInsetsController();
+            if (bars == null) return;
+            int icons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            bars.setSystemBarsAppearance(light ? icons : 0, icons);
+        } else {
+            window.getDecorView().setSystemUiVisibility(light
+                    ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    : View.SYSTEM_UI_FLAG_VISIBLE);
         }
+    }
+
+    /** The system bars follow the theme of the app. Colors are "#rrggbb". */
+    public void setSystemBars(String status, String navigation, String light) {
+        runOnUiThread(() -> {
+            statusBarColor = Color.parseColor(status);
+            navigationBarColor = Color.parseColor(navigation);
+            lightSystemBars = Boolean.parseBoolean(light);
+            applyAppSystemBars();
+        });
+    }
+
+    private void applyAppSystemBars() {
+        configureNonFullscreenSystemBars(
+                getWindow(), statusBarColor, navigationBarColor, lightSystemBars);
     }
 
     private int readSystemDimenPx(String name) {
@@ -200,8 +231,16 @@ public final class DoClipActivity extends NativeActivity {
         }
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        // The font size and the insets may both have changed; the activity is not recreated.
+        querySafeInsets();
+    }
+
     public void querySafeInsets() {
         runOnUiThread(() -> {
+            onFontScaleChanged(Math.round(getResources().getConfiguration().fontScale * 100));
             View decor = getWindow() != null ? getWindow().getDecorView() : null;
             WindowInsets rootInsets = decor != null ? decor.getRootWindowInsets() : null;
             dispatchSafeInsets(rootInsets);

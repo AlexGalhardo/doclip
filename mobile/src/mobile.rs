@@ -14,6 +14,7 @@ pub mod screens;
 pub mod text;
 
 use crate::auth;
+use crate::design;
 #[cfg(target_os = "android")]
 use crate::domain::validate_duration;
 use crate::domain::{
@@ -78,6 +79,8 @@ pub trait PlatformBridge {
         Ok(())
     }
     fn check_github_release(&self) {}
+    /// Colors of the screen under the status and navigation bars; `light` asks for dark icons.
+    fn set_system_bars(&self, _status: &str, _navigation: &str, _light: bool) {}
     fn open_url(&self, _url: &str) -> Result<(), String> {
         Ok(())
     }
@@ -346,7 +349,7 @@ impl MobileBackend {
             "pause": tr(lang, "btn.pause"),
             "replay": tr(lang, "player.replay"),
             "close": tr(lang, "btn.close"),
-            "seek": tr(lang, "player.timeline_hint"),
+            "seek": tr(lang, "mobile.seek"),
             "volumeLabel": tr(lang, "player.volume"),
             "mute": tr(lang, "player.mute"),
             "unmute": tr(lang, "player.unmute"),
@@ -355,6 +358,9 @@ impl MobileBackend {
             "minimize": tr(lang, "mobile.minimize"),
             "stop": tr(lang, "mobile.stop_playback"),
             "expand": tr(lang, "mobile.expand_player"),
+            "nowPlaying": tr(lang, "mobile.now_playing"),
+            "speed": tr(lang, "mobile.speed"),
+            "decimal": if matches!(lang, Lang::Pt | Lang::Es) { "," } else { "." },
         })
         .to_string()
     }
@@ -1286,6 +1292,25 @@ fn apply_lang_to_window(ui: &DoClipWindow, lang: Lang) {
     ui.app().set_report_text(reports::text(lang));
 }
 
+/// Sends the system the colors of the screen under its bars.
+fn apply_system_bars(ui: &DoClipWindow, bridge: &dyn PlatformBridge) {
+    let dark = ui.app().get_dark_mode();
+    let palette = if dark { design::DARK } else { design::LIGHT };
+    // Under the navigation bar there is the tab bar once signed in.
+    let bottom = if ui.app().get_logged_in() {
+        palette.side
+    } else {
+        palette.bg
+    };
+    bridge.set_system_bars(&hex_color(palette.bg), &hex_color(bottom), !dark);
+}
+
+/// Text follows the font size of the phone, from its normal size up to 130%.
+pub(crate) fn apply_font_scale(ui: &DoClipWindow, percent: i32) {
+    let percent = u16::try_from(percent.clamp(100, 130)).unwrap_or(100);
+    ui.app().set_font_scale(f32::from(percent) / 100.0);
+}
+
 /// Text of the first rule a new username or password breaks.
 fn broken_account_rule(username: &str, password: &str) -> Option<&'static str> {
     if auth::validate_username(username).is_err() {
@@ -1355,6 +1380,11 @@ impl WiredWindow {
         handle_media_job_finished(&self.state, ui, kind, json_payload);
     }
 
+    /// The same handling that the font size of the phone gets through JNI.
+    pub fn font_scale_from_java(&self, ui: &DoClipWindow, percent: i32) {
+        apply_font_scale(ui, percent);
+    }
+
     /// The same handling that the status messages of Java get through JNI.
     pub fn status_from_java(&self, ui: &DoClipWindow, message: &str, is_error: bool) {
         handle_status_message(ui, message, is_error);
@@ -1416,6 +1446,17 @@ pub fn wire(
             .app()
             .set_totp_enabled(backend.is_totp_enabled("alex").unwrap_or(false));
     }
+
+    {
+        let br = Rc::clone(bridge);
+        let weak = window.as_weak();
+        window.app().on_system_bars_changed(move || {
+            if let Some(ui) = weak.upgrade() {
+                apply_system_bars(&ui, br.as_ref());
+            }
+        });
+    }
+    apply_system_bars(window, bridge.as_ref());
 
     let last_activity = Rc::new(Cell::new(Instant::now()));
     let user = ActiveWindow {

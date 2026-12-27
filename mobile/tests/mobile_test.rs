@@ -435,6 +435,7 @@ fn leftover_picked_copies_are_swept_but_library_and_recent_files_stay() {
 struct FakeDownloads {
     folders: std::cell::RefCell<Vec<String>>,
     player: std::cell::RefCell<Vec<String>>,
+    bars: std::cell::RefCell<Vec<(String, String, bool)>>,
 }
 
 #[cfg(windows)]
@@ -458,6 +459,11 @@ impl app::mobile::PlatformBridge for FakeDownloads {
     }
     fn update_ytdlp(&self) -> Result<(), String> {
         Ok(())
+    }
+    fn set_system_bars(&self, status: &str, navigation: &str, light: bool) {
+        self.bars
+            .borrow_mut()
+            .push((status.into(), navigation.into(), light));
     }
     fn player_command(&self, command: &str, _: &str) -> Result<(), String> {
         self.player.borrow_mut().push(command.into());
@@ -786,6 +792,19 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     assert_eq!(window.app().get_active_tab(), 9);
     window.app().invoke_back();
     assert_eq!(window.app().get_active_tab(), 0);
+
+    // The system bars take the colors of the screen, and dark icons in the light theme.
+    window.app().invoke_toggle_theme();
+    slint::platform::update_timers_and_animations();
+    let bars = downloads.bars.borrow().last().cloned();
+    assert_eq!(bars, Some(("#f4f6f8".into(), "#ffffff".into(), true)));
+    window.app().invoke_toggle_theme();
+    slint::platform::update_timers_and_animations();
+    // Text follows the font size of the phone, within what the screens hold.
+    for (percent, scale) in [(85, 1.0), (115, 1.15), (200, 1.3)] {
+        wired.font_scale_from_java(&window, percent);
+        assert!((window.app().get_font_scale() - scale).abs() < 0.001);
+    }
 
     // Deletion was turned on above; the next session starts protected again.
     assert!(window.app().get_session_delete_enabled());

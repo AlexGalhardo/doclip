@@ -192,6 +192,14 @@ impl PlatformBridge for AndroidBridge {
         let _ = self.call("startAutoUpgradeMonitor", &[]);
     }
 
+    fn set_system_bars(&self, status: &str, navigation: &str, light: bool) {
+        // Bars in the wrong color are still usable, so there is nothing to report.
+        let _ = self.call(
+            "setSystemBars",
+            &[status, navigation, if light { "true" } else { "false" }],
+        );
+    }
+
     fn open_url(&self, url: &str) -> Result<(), String> {
         self.call("openExternalUrl", &[url])
     }
@@ -377,6 +385,15 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onSafeInsetsC
         ui.app().set_safe_inset_top(top);
         ui.app().set_safe_inset_bottom(bottom);
     });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onFontScaleChanged(
+    _env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    percent: i32,
+) {
+    on_window(move |ui| mobile::apply_font_scale(&ui, percent));
 }
 
 #[unsafe(no_mangle)]

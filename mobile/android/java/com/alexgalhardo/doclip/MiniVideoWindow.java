@@ -2,12 +2,13 @@ package com.alexgalhardo.doclip;
 
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.PopupWindow;
-import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -28,7 +29,7 @@ final class MiniVideoWindow {
     private final PlayerSession session;
     private final FrameLayout root;
     private final AspectSurfaceView video;
-    private final TextView playPause;
+    private final ImageView playPause;
     private final JSONObject labels;
     private final View.OnLayoutChangeListener relayout =
             (v, l, t, r, b, oldL, oldT, oldR, oldB) -> v.post(this::reposition);
@@ -57,27 +58,33 @@ final class MiniVideoWindow {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
 
-        addButton("\u2922", "expand", "Expand player", Gravity.TOP | Gravity.START, 32)
+        addButton("ic_fullscreen", "expand", "Expand player", Gravity.TOP | Gravity.START)
                 .setOnClickListener(v -> session.openFull(false));
-        addButton("\u2715", "stop", "Stop playback", Gravity.TOP | Gravity.END, 32)
+        addButton("ic_close", "stop", "Stop playback", Gravity.TOP | Gravity.END)
                 .setOnClickListener(v -> session.stop());
-        playPause = addButton("\u25B6", "play", "Play", Gravity.CENTER, 44);
+        playPause = addButton("ic_play", "play", "Play", Gravity.CENTER);
         playPause.setOnClickListener(v -> session.toggle());
     }
 
-    private TextView addButton(String glyph, String key, String fallback, int gravity, int sizeDp) {
-        TextView button = new TextView(activity);
-        button.setText(glyph);
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(16f);
-        button.setGravity(Gravity.CENTER);
+    /** A 48dp touch target around a smaller dark circle. */
+    private ImageView addButton(String icon, String key, String fallback, int gravity) {
+        ImageView button = new ImageView(activity);
+        button.setImageResource(drawable(icon));
+        button.setScaleType(ImageView.ScaleType.CENTER);
+        button.setFocusable(true);
         button.setContentDescription(labels.optString(key, fallback));
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(Color.argb(150, 0, 0, 0));
-        button.setBackground(circle);
-        root.addView(button, new FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), gravity));
+        button.setBackground(new InsetDrawable(circle, dp(6)));
+        button.setPadding(0, 0, 0, 0);
+        root.addView(button, new FrameLayout.LayoutParams(dp(48), dp(48), gravity));
         return button;
+    }
+
+    private int drawable(String name) {
+        return activity.getResources()
+                .getIdentifier(name, "drawable", activity.getPackageName());
     }
 
     void show(int videoWidth, int videoHeight) {
@@ -128,7 +135,7 @@ final class MiniVideoWindow {
     }
 
     void onPlaying(boolean playing) {
-        playPause.setText(playing ? "\u275A\u275A" : "\u25B6");
+        playPause.setImageResource(drawable(playing ? "ic_pause" : "ic_play"));
         playPause.setContentDescription(
                 playing ? labels.optString("pause", "Pause") : labels.optString("play", "Play"));
     }
