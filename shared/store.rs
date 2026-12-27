@@ -480,11 +480,14 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         }
     }
 
-    // 3. Guarantee every existing Vault folder has its linked UPPERCASE category
+    // 3. Guarantee every root Vault folder has its linked UPPERCASE category. A subfolder got its own
+    //    when it was created, unless it came in a batch that must not fill the categories.
     let all_vault_rows = db::query!("SELECT name FROM vaults").select().await?;
     for vrow in all_vault_rows {
         let vname: String = vrow.try_get("name")?;
-        let _ = ensure_category_for_vault(&vname).await;
+        if !vname.contains('/') {
+            let _ = ensure_category_for_vault(&vname).await;
+        }
     }
 
     Ok(())
@@ -894,6 +897,20 @@ pub async fn assert_unique_asset_name(
 /// # Errors
 /// Returns an error when `stem` is not a valid asset name or the library cannot be read.
 pub async fn first_free_asset_name(stem: &str, dir: &Path, ext: &str) -> laravel::Result<String> {
+    first_free_asset_name_excluding(stem, dir, ext, &HashSet::new()).await
+}
+
+/// [`first_free_asset_name`] that also passes over `reserved`: the names, in lower case, of files
+/// still being written by the caller.
+///
+/// # Errors
+/// Returns an error when `stem` is not a valid asset name or the library cannot be read.
+pub async fn first_free_asset_name_excluding(
+    stem: &str,
+    dir: &Path,
+    ext: &str,
+    reserved: &HashSet<String>,
+) -> laravel::Result<String> {
     let stem = validate_asset_name(stem).map_err(laravel::Error::msg)?;
     let rows = db::query!("SELECT title, file_name FROM assets")
         .select()
@@ -908,7 +925,10 @@ pub async fn first_free_asset_name(stem: &str, dir: &Path, ext: &str) -> laravel
         }
     }
     let is_free = |name: &str| {
-        !taken.contains(&name.to_ascii_lowercase()) && !dir.join(format!("{name}.{ext}")).exists()
+        let lower = name.to_ascii_lowercase();
+        !taken.contains(&lower)
+            && !reserved.contains(&lower)
+            && !dir.join(format!("{name}.{ext}")).exists()
     };
 
     let mut candidate = stem.clone();
@@ -1350,6 +1370,24 @@ pub async fn create_vault_in_parent(
     description: &str,
     default_root: &Path,
 ) -> laravel::Result<VaultFolder> {
+    let vault =
+        create_vault_without_category(name, parent_vault_id, description, default_root).await?;
+    // Automatically link/create matching UPPERCASE category for the new Vault folder
+    let _ = ensure_category_for_vault(&vault.name).await;
+    Ok(vault)
+}
+
+/// [`create_vault_in_parent`] for a batch of folders, which would fill the few categories of the
+/// library.
+///
+/// # Errors
+/// Returns an error in the same cases.
+pub async fn create_vault_without_category(
+    name: &str,
+    parent_vault_id: Option<i64>,
+    description: &str,
+    default_root: &Path,
+) -> laravel::Result<VaultFolder> {
     let clean_segment = sanitize_vault_folder_name(name).map_err(laravel::Error::msg)?;
     let (clean_name, target_path) = if let Some(pid) = parent_vault_id {
         let parent_rows = db::query!("SELECT name, folder_path FROM vaults WHERE id = {pid}")
@@ -1391,8 +1429,6 @@ pub async fn create_vault_in_parent(
 
     let size_bytes = compute_directory_size(&target_path);
 
-    // Automatically link/create matching UPPERCASE category for the new Vault folder
-    let _ = ensure_category_for_vault(&clean_name).await;
     let _ = record_history("vault_created", "vault", &clean_name, &folder_str).await;
 
     Ok(VaultFolder {

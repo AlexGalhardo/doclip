@@ -2785,6 +2785,10 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.mcp.ask_rename") => "Renomeie os clipes sem categoria",
         (Lang::Es, "ui.mcp.ask_rename") => "Renombra los clips sin categoría",
 
+        (Lang::En, "ui.mcp.ask_playlists") => "Download every playlist of this channel as MP3",
+        (Lang::Pt, "ui.mcp.ask_playlists") => "Baixe todas as playlists deste canal em MP3",
+        (Lang::Es, "ui.mcp.ask_playlists") => "Descarga todas las playlists de este canal en MP3",
+
         (Lang::En, "ui.mcp.copy_ask") => "Copy this request",
         (Lang::Pt, "ui.mcp.copy_ask") => "Copiar este pedido",
         (Lang::Es, "ui.mcp.copy_ask") => "Copiar esta petición",

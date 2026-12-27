@@ -315,7 +315,8 @@ final class LocalYtDlpEngine {
                 dlCmd.add("--audio-format");
                 dlCmd.add("mp3");
                 dlCmd.add("--audio-quality");
-                dlCmd.add("0");
+                // Already compressed, as `MP3_VBR_QUALITY` in shared/media.rs.
+                dlCmd.add("5");
             } else {
                 dlCmd.add("-f");
                 if (ffmpegBin.isFile()) {

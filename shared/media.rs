@@ -363,6 +363,10 @@ fn format_ytdlp_error(stderr: &str, url: &str) -> String {
             "O site recusou o acesso (HTTP 403 Forbidden) em {HTTP_403_MAX_ATTEMPTS} tentativas seguidas. Aguarde alguns minutos, atualize o yt-dlp ou selecione um cookies.txt nas Configurações."
         );
     }
+    if lower.contains("http error 429") || lower.contains("too many requests") {
+        return "O site pediu para esperar: foram muitas requisições seguidas. Aguarde alguns minutos e tente de novo."
+            .to_string();
+    }
     if is_browser_cookie_lock_error(stderr) {
         return "Brave / Chrome / Edge on Windows lock their live cookie DB (DPAPI). Follow the 4-step guide below to export a cookies.txt file ('Get cookies.txt LOCALLY') and select it — or use Firefox / a direct v.redd.it link."
             .to_string();
@@ -667,6 +671,249 @@ fn ensure_not_live(probe: &YtDlpJson) -> Result<(), String> {
     Ok(())
 }
 
+/// Asks `yt-dlp` about `url` without downloading it, repeating a refused request and using the
+/// configured cookies when the site asks for a login.
+fn query_ytdlp(
+    tools: &MediaTools,
+    yt_dlp: &Path,
+    url: &str,
+    query: &[&str],
+) -> Result<Output, String> {
+    // Task 1 fix: Never poison YouTube, X.com, Instagram, TikTok, or v.redd.it with a locked browser cookie DB!
+    // Try anonymous first for non-Reddit-post URLs, and only retry with cookies if the platform demands login.
+    let use_cookies_first = url_requires_cookies_first(url) && has_configured_cookies(tools);
+    let run_once = |with_cookies: bool| -> Result<Output, String> {
+        let mut cmd = new_hidden_command(yt_dlp);
+        if with_cookies {
+            apply_ytdlp_auth_args(&mut cmd, tools);
+        }
+        cmd.args(YTDLP_UTF8_OUTPUT)
+            .args(query)
+            .args(["--no-warnings", "--", url])
+            .output()
+            .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))
+    };
+    retry_on_http_403(
+        HTTP_403_BACKOFF,
+        || -> Result<Output, String> {
+            let output = run_once(use_cookies_first)?;
+            if !output.status.success()
+                && !use_cookies_first
+                && has_configured_cookies(tools)
+                && is_auth_required_error(&String::from_utf8_lossy(&output.stderr))
+                && let Ok(with_auth) = run_once(true)
+            {
+                return Ok(with_auth);
+            }
+            Ok(output)
+        },
+        failed_with_http_403,
+    )
+}
+
+/// What a YouTube playlist or channel address holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Collection {
+    pub title: String,
+    /// The channel it belongs to; the title when the site names none.
+    pub owner: String,
+    pub items: CollectionItems,
+    /// Entries that cannot be downloaded: private, deleted or without a title.
+    pub unavailable: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CollectionItems {
+    /// A single playlist.
+    Videos(Vec<ListedVideo>),
+    /// The playlists page of a channel, or the tabs of the channel itself.
+    Playlists(Vec<ListedPlaylist>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedVideo {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    /// Zero when the listing does not say.
+    pub duration_secs: f64,
+    pub is_live: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedPlaylist {
+    pub title: String,
+    pub url: String,
+    /// The videos, when the listing of the channel already brought them.
+    pub videos: Option<PlaylistVideos>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlaylistVideos {
+    pub videos: Vec<ListedVideo>,
+    pub unavailable: usize,
+}
+
+/// One node of `yt-dlp --flat-playlist -J`: the listing itself or one of its entries.
+#[derive(Default, Deserialize)]
+struct FlatEntry {
+    #[serde(default)]
+    ie_key: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    webpage_url: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default)]
+    uploader: Option<String>,
+    #[serde(default)]
+    duration: Option<f64>,
+    #[serde(default)]
+    is_live: Option<bool>,
+    #[serde(default)]
+    live_status: Option<String>,
+    #[serde(default)]
+    entries: Option<Vec<Option<FlatEntry>>>,
+}
+
+impl FlatEntry {
+    /// `None` for an entry YouTube only shows the place of.
+    fn usable_title(&self) -> Option<String> {
+        self.title
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !matches!(*title, "" | "[Private video]" | "[Deleted video]"))
+            .map(str::to_string)
+    }
+
+    fn address(&self) -> Option<String> {
+        self.url.clone().or_else(|| self.webpage_url.clone())
+    }
+}
+
+fn listed_videos(entries: Vec<FlatEntry>) -> PlaylistVideos {
+    let mut listed = PlaylistVideos::default();
+    for entry in entries {
+        let (Some(title), Some(id)) = (entry.usable_title(), entry.id.clone()) else {
+            listed.unavailable += 1;
+            continue;
+        };
+        let url = entry
+            .address()
+            .unwrap_or_else(|| format!("https://www.youtube.com/watch?v={id}"));
+        let is_live = entry.is_live == Some(true)
+            || matches!(
+                entry.live_status.as_deref(),
+                Some("is_live" | "is_upcoming")
+            );
+        listed.videos.push(ListedVideo {
+            id,
+            url,
+            title,
+            duration_secs: entry.duration.unwrap_or(0.0),
+            is_live,
+        });
+    }
+    listed
+}
+
+/// Tells the three shapes apart by the entries and not by the address: tabs carry their own
+/// entries, and the entries of a playlists page point to other listings.
+fn parse_collection(json: &[u8]) -> Result<Collection, String> {
+    let root: FlatEntry = serde_json::from_slice(json)
+        .map_err(|err| format!("Lista inválida retornada pelo yt-dlp: {err}"))?;
+    let Some(entries) = root.entries else {
+        return Err("Este link é de um único vídeo, não de uma playlist ou canal.".into());
+    };
+    let entries: Vec<FlatEntry> = entries.into_iter().flatten().collect();
+    let title = root.title.unwrap_or_else(|| "playlist".into());
+    let owner = root
+        .channel
+        .or(root.uploader)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| title.clone());
+
+    let has_tabs = entries.iter().any(|entry| entry.entries.is_some());
+    let has_playlists = entries
+        .iter()
+        .any(|entry| entry.ie_key.as_deref() == Some("YoutubeTab"));
+    let mut unavailable = 0;
+    let items = if has_tabs || has_playlists {
+        let mut playlists = Vec::new();
+        for entry in entries {
+            let (Some(title), Some(url)) = (entry.usable_title(), entry.address()) else {
+                unavailable += 1;
+                continue;
+            };
+            let videos = entry
+                .entries
+                .map(|videos| listed_videos(videos.into_iter().flatten().collect()));
+            playlists.push(ListedPlaylist { title, url, videos });
+        }
+        CollectionItems::Playlists(playlists)
+    } else {
+        let listed = listed_videos(entries);
+        unavailable = listed.unavailable;
+        CollectionItems::Videos(listed.videos)
+    };
+    Ok(Collection {
+        title,
+        owner,
+        items,
+        unavailable,
+    })
+}
+
+/// Lists a YouTube playlist, the playlists page of a channel or a channel, without downloading.
+///
+/// # Errors
+/// Returns a Portuguese error when the address is not of YouTube, `yt-dlp` is missing or fails, or
+/// the address is of a single video.
+pub fn list_collection(tools: &MediaTools, url: &str) -> Result<Collection, String> {
+    let url = MediaPlatform::YouTube.validate_url(url)?;
+    let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
+        "yt-dlp / youtube-dl não encontrado. Instale via botão 'Instalar yt-dlp' nas Configurações."
+            .to_string()
+    })?;
+    let output = query_ytdlp(tools, yt_dlp, &url, &["--flat-playlist", "-J"])?;
+    if !output.status.success() {
+        return Err(format_ytdlp_error(
+            &String::from_utf8_lossy(&output.stderr),
+            &url,
+        ));
+    }
+    parse_collection(&output.stdout)
+}
+
+/// The id of the video a YouTube address points to, whatever the form of the address.
+#[must_use]
+pub fn youtube_video_id(url: &str) -> Option<String> {
+    let url = MediaPlatform::YouTube.validate_url(url).ok()?;
+    let (_, rest) = url.split_once("://")?;
+    let (host, path) = rest.split_once('/')?;
+    let path = path.split('#').next()?;
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let id = if host.eq_ignore_ascii_case("youtu.be") {
+        path.split('/').next()
+    } else {
+        match path.split_once('/') {
+            Some(("shorts" | "embed" | "live" | "v", id)) => id.split('/').next(),
+            _ if path == "watch" => query.split('&').find_map(|pair| pair.strip_prefix("v=")),
+            _ => None,
+        }
+    }?;
+    let valid = !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    valid.then(|| id.to_string())
+}
+
 /// Probes remote video metadata via `yt-dlp --dump-json` and enforces the 2-hour ceiling.
 ///
 /// # Errors
@@ -689,35 +936,7 @@ pub fn probe_remote_url_with_thumb(
             .to_string()
     })?;
 
-    // Task 1 fix: Never poison YouTube, X.com, Instagram, TikTok, or v.redd.it with a locked browser cookie DB!
-    // Try anonymous first for non-Reddit-post URLs, and only retry with cookies if the platform demands login.
-    let use_cookies_first = url_requires_cookies_first(url) && has_configured_cookies(tools);
-    let run_probe_once = |with_cookies: bool| -> Result<Output, String> {
-        let mut cmd = new_hidden_command(yt_dlp);
-        if with_cookies {
-            apply_ytdlp_auth_args(&mut cmd, tools);
-        }
-        cmd.args(YTDLP_UTF8_OUTPUT)
-            .args(["--dump-json", "--no-playlist", "--no-warnings", "--", url])
-            .output()
-            .map_err(|err| format!("Falha ao executar yt-dlp/youtube-dl: {err}"))
-    };
-    let output = retry_on_http_403(
-        HTTP_403_BACKOFF,
-        || -> Result<Output, String> {
-            let output = run_probe_once(use_cookies_first)?;
-            if !output.status.success()
-                && !use_cookies_first
-                && has_configured_cookies(tools)
-                && is_auth_required_error(&String::from_utf8_lossy(&output.stderr))
-                && let Ok(with_auth) = run_probe_once(true)
-            {
-                return Ok(with_auth);
-            }
-            Ok(output)
-        },
-        failed_with_http_403,
-    )?;
+    let output = query_ytdlp(tools, yt_dlp, url, &["--dump-json", "--no-playlist"])?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -843,6 +1062,44 @@ pub fn parse_ytdlp_percent(line: &str) -> Option<f32> {
         .ok()
         .filter(|v| v.is_finite())
         .map(|v| v.clamp(0.0, 100.0))
+}
+
+/// VBR quality of the MP3 files DoClip writes from downloads and imports.
+const MP3_VBR_QUALITY: &str = "5";
+
+/// An MP3 above this average was not encoded at [`MP3_VBR_QUALITY`].
+const OVERSIZED_MP3_BITS_PER_SEC: f64 = 200_000.0;
+
+/// Whether a downloaded MP3 is still worth compressing: the site already served an MP3, which
+/// `yt-dlp` keeps as it is instead of encoding it.
+#[must_use]
+pub fn is_oversized_mp3(size_bytes: u64, duration_secs: f64) -> bool {
+    duration_secs > 0.0 && size_bytes as f64 * 8.0 / duration_secs > OVERSIZED_MP3_BITS_PER_SEC
+}
+
+/// Why a download failed, for a caller that does something about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadFailure {
+    pub message: String,
+    /// The site refused because of too many requests: the same link may work in a while.
+    pub throttled: bool,
+}
+
+impl From<String> for DownloadFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            throttled: false,
+        }
+    }
+}
+
+fn is_throttled_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    is_http_403_error(stderr)
+        || lower.contains("http error 429")
+        || lower.contains("too many requests")
+        || lower.contains("not a bot")
 }
 
 /// Without this, yt-dlp on Windows writes to a pipe in the system code page.
@@ -995,8 +1252,25 @@ pub fn download_from_platform_with_progress<F>(
     tools: &MediaTools,
     req: &DownloadRequest,
     prefetched_probe: Option<RemoteProbe>,
-    mut on_progress: F,
+    on_progress: F,
 ) -> Result<ProcessedMedia, String>
+where
+    F: FnMut(f32),
+{
+    try_download_from_platform(tools, req, prefetched_probe, on_progress)
+        .map_err(|failure| failure.message)
+}
+
+/// [`download_from_platform_with_progress`] that also tells whether the site asked to slow down.
+///
+/// # Errors
+/// Returns a [`DownloadFailure`] in the same cases.
+pub fn try_download_from_platform<F>(
+    tools: &MediaTools,
+    req: &DownloadRequest,
+    prefetched_probe: Option<RemoteProbe>,
+    mut on_progress: F,
+) -> Result<ProcessedMedia, DownloadFailure>
 where
     F: FnMut(f32),
 {
@@ -1022,12 +1296,12 @@ where
 
     let dest_path = target_dir.join(format!("{chosen_stem}.{ext}"));
     if dest_path.exists() {
-        return Err(format!(
-            "File '{chosen_stem}.{ext}' already exists. Choose a unique name."
-        ));
+        return Err(
+            format!("File '{chosen_stem}.{ext}' already exists. Choose a unique name.").into(),
+        );
     }
     let stem = chosen_stem.clone();
-    let template = target_dir.join(format!("{stem}.%(ext)s"));
+    let template = ytdlp_output_template(&target_dir, &stem);
 
     let use_cookies_first = url_requires_cookies_first(&url) && has_configured_cookies(tools);
     let run_download_once = |with_cookies: bool, on_pct: &mut F| -> Result<Output, String> {
@@ -1057,7 +1331,8 @@ where
                 ]);
             }
             DownloadFormat::Mp3 => {
-                cmd.args(["-x", "--audio-format", "mp3", "--audio-quality", "0"]);
+                cmd.args(["-x", "--audio-format", "mp3", "--audio-quality"])
+                    .arg(MP3_VBR_QUALITY);
             }
         }
         cmd.arg("-o")
@@ -1111,7 +1386,10 @@ where
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format_ytdlp_error(&stderr, &url));
+        return Err(DownloadFailure {
+            message: format_ytdlp_error(&stderr, &url),
+            throttled: is_throttled_error(&stderr),
+        });
     }
 
     let final_path = if dest_path.is_file() {
@@ -1133,11 +1411,14 @@ where
         && let Err(err) = validate_downloaded_duration(duration_secs)
     {
         let _ = std::fs::remove_file(&final_path);
-        return Err(err);
+        return Err(err.into());
     }
 
-    // Automatically compress downloaded videos & audios to save disk space (keeps smaller file)
-    let compressed = compress_media_in_place(tools, &final_path, req.format).is_ok();
+    // A video is encoded again to save disk space. `yt-dlp` already wrote the MP3 at that quality,
+    // and a second lossy pass would only take longer and lose sound.
+    let needs_pass =
+        req.format == DownloadFormat::Mp4 || is_oversized_mp3(probe.size_bytes, duration_secs);
+    let compressed = !needs_pass || compress_media_in_place(tools, &final_path, req.format).is_ok();
     let final_probe = probe_local_media(tools, &final_path).unwrap_or(probe.clone());
 
     let file_name = final_path
@@ -1178,6 +1459,13 @@ where
         thumbnail_path: thumb_path,
         compressed,
     })
+}
+
+/// Builds a `yt-dlp -o` output template, escaping literal `%` in the directory and stem as `%%`
+/// so `yt-dlp` does not try to expand user-chosen titles or folder names as template fields.
+fn ytdlp_output_template(target_dir: &Path, stem: &str) -> String {
+    let prefix = target_dir.join(stem).to_string_lossy().replace('%', "%%");
+    format!("{prefix}.%(ext)s")
 }
 
 fn files_with_stem(dir: &Path, stem: &str) -> Vec<PathBuf> {
@@ -1731,7 +2019,7 @@ fn encode_compressed_copy(
                 .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
         }
         DownloadFormat::Mp3 => {
-            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
+            cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", MP3_VBR_QUALITY]);
         }
     }
     let output = cmd
@@ -1920,7 +2208,7 @@ pub fn import_local_media_to_vault(
                     .args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
             }
             DownloadFormat::Mp3 => {
-                cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", "5"]);
+                cmd.args(["-vn", "-c:a", "libmp3lame", "-q:a", MP3_VBR_QUALITY]);
             }
         }
         cmd.arg(&dest_path);
@@ -1993,6 +2281,30 @@ pub fn import_local_media_to_vault(
         thumbnail_path,
         compressed,
     })
+}
+
+/// Copies a clip to `dir/<name>.<ext>`. It is written aside and renamed, so that a stop half way
+/// leaves a work file and never half a clip.
+///
+/// # Errors
+/// Returns a Portuguese error message when the file cannot be copied.
+pub fn copy_clip(source: &Path, dir: &Path, name: &str, ext: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir)
+        .map_err(|err| format!("Erro ao preparar pasta de destino: {err}"))?;
+    let dest = dir.join(format!("{name}.{ext}"));
+    if dest.exists() {
+        return Err(format!(
+            "File '{name}.{ext}' already exists. Choose a unique name."
+        ));
+    }
+    let partial = work_file_path(dir, ext);
+    std::fs::copy(source, &partial)
+        .and_then(|_| std::fs::rename(&partial, &dest))
+        .map_err(|err| {
+            let _ = std::fs::remove_file(&partial);
+            format!("Erro ao copiar arquivo para a nova pasta: {err}")
+        })?;
+    Ok(dest)
 }
 
 /// Moves a media file into a target Vault folder (falling back to copy + delete across drives).
@@ -2079,9 +2391,155 @@ mod tests {
         });
 
         assert_eq!(names.len(), 8 * 200);
-        assert!(names.iter().all(|name| {
-            is_work_file(&name.file_name().unwrap_or_default().to_string_lossy())
-        }));
+        assert!(
+            names.iter().all(|name| {
+                is_work_file(&name.file_name().unwrap_or_default().to_string_lossy())
+            })
+        );
+    }
+
+    #[test]
+    fn output_template_escapes_percent_signs() {
+        let dir = Path::new("exports/100%_hits/audio");
+        let template = ytdlp_output_template(dir, "clip_50%_(mix)");
+        assert!(template.ends_with(".%(ext)s"), "{template}");
+        assert!(template.contains("100%%_hits"), "{template}");
+        assert!(template.contains("clip_50%%_(mix).%(ext)s"), "{template}");
+    }
+
+    #[test]
+    fn only_an_mp3_above_the_download_quality_is_compressed_again() {
+        // A minute at 128 kbit/s and at 320 kbit/s.
+        assert!(!is_oversized_mp3(960_000, 60.0));
+        assert!(is_oversized_mp3(2_400_000, 60.0));
+        assert!(!is_oversized_mp3(2_400_000, 0.0));
+    }
+
+    #[test]
+    fn a_refusal_for_too_many_requests_is_told_apart() {
+        for stderr in [
+            "ERROR: [youtube] abc: Unable to download: HTTP Error 429: Too Many Requests",
+            "ERROR: [youtube] abc: Sign in to confirm you\u{2019}re not a bot.",
+            "ERROR: unable to download video data: HTTP Error 403: Forbidden",
+        ] {
+            assert!(is_throttled_error(stderr), "{stderr}");
+        }
+        for stderr in [
+            "ERROR: [youtube] abc: Sign in to confirm your age.",
+            "ERROR: [youtube] abc: Video unavailable",
+        ] {
+            assert!(!is_throttled_error(stderr), "{stderr}");
+        }
+    }
+
+    #[test]
+    fn a_playlists_page_lists_playlists() {
+        let listing = parse_collection(
+            br#"{"_type": "playlist", "title": "Name - Playlists", "channel": "Name", "entries": [
+                {"_type": "url", "ie_key": "YoutubeTab", "title": "First",
+                 "url": "https://www.youtube.com/playlist?list=PL1"},
+                {"_type": "url", "ie_key": "YoutubeTab", "title": null,
+                 "url": "https://www.youtube.com/playlist?list=PL2"},
+                null
+            ]}"#,
+        )
+        .expect("listing");
+
+        assert_eq!(listing.owner, "Name");
+        assert_eq!(listing.unavailable, 1);
+        assert_eq!(
+            listing.items,
+            CollectionItems::Playlists(vec![ListedPlaylist {
+                title: "First".into(),
+                url: "https://www.youtube.com/playlist?list=PL1".into(),
+                videos: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn a_playlist_counts_private_and_deleted_videos_apart() {
+        let listing = parse_collection(
+            br#"{"title": "Mix", "uploader": "Someone", "entries": [
+                {"ie_key": "Youtube", "id": "aaa", "title": "Song", "duration": 61,
+                 "url": "https://www.youtube.com/watch?v=aaa"},
+                {"ie_key": "Youtube", "id": "bbb", "title": "[Private video]"},
+                {"ie_key": "Youtube", "id": "ccc", "title": "[Deleted video]"},
+                {"ie_key": "Youtube", "id": "ddd", "title": "Now", "live_status": "is_live"}
+            ]}"#,
+        )
+        .expect("listing");
+
+        assert_eq!(listing.owner, "Someone");
+        assert_eq!(listing.unavailable, 2);
+        let CollectionItems::Videos(videos) = listing.items else {
+            panic!("a playlist holds videos");
+        };
+        assert_eq!(videos.len(), 2);
+        assert_eq!((videos[0].duration_secs, videos[0].is_live), (61.0, false));
+        assert_eq!(videos[1].url, "https://www.youtube.com/watch?v=ddd");
+        assert!(videos[1].is_live);
+    }
+
+    #[test]
+    fn each_tab_of_a_channel_is_a_playlist() {
+        let listing = parse_collection(
+            br#"{"title": "Name", "channel": "Name", "entries": [
+                {"_type": "playlist", "title": "Name - Videos",
+                 "webpage_url": "https://www.youtube.com/@name/videos",
+                 "entries": [{"ie_key": "Youtube", "id": "aaa", "title": "Song"}]},
+                {"_type": "playlist", "title": "Name - Shorts",
+                 "webpage_url": "https://www.youtube.com/@name/shorts",
+                 "entries": [{"ie_key": "Youtube", "id": "bbb", "title": "[Private video]"}]}
+            ]}"#,
+        )
+        .expect("listing");
+
+        let CollectionItems::Playlists(tabs) = listing.items else {
+            panic!("a channel holds its tabs");
+        };
+        let counts: Vec<(&str, usize, usize)> = tabs
+            .iter()
+            .map(|tab| {
+                let listed = tab.videos.as_ref().expect("already listed");
+                (tab.title.as_str(), listed.videos.len(), listed.unavailable)
+            })
+            .collect();
+        assert_eq!(counts, [("Name - Videos", 1, 0), ("Name - Shorts", 0, 1)]);
+    }
+
+    #[test]
+    fn a_single_video_and_other_sites_are_not_listed() {
+        assert!(parse_collection(br#"{"title": "Song", "id": "aaa"}"#).is_err());
+        let tools = MediaTools::default();
+        for url in ["https://vimeo.com/channels/x", "--exec=calc", ""] {
+            assert!(list_collection(&tools, url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_same_video_is_recognised_in_any_form_of_address() {
+        for url in [
+            "https://youtu.be/dQw4w9WgXcQ?si=abc",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&index=2",
+            "https://music.youtube.com/watch?list=PL1&v=dQw4w9WgXcQ#t=1",
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+            "http://youtube.com/embed/dQw4w9WgXcQ",
+        ] {
+            assert_eq!(
+                youtube_video_id(url).as_deref(),
+                Some("dQw4w9WgXcQ"),
+                "{url}"
+            );
+        }
+        for url in [
+            "https://www.youtube.com/playlist?list=PL1",
+            "https://www.youtube.com/@name",
+            "https://vimeo.com/watch?v=dQw4w9WgXcQ",
+            "https://youtu.be/",
+        ] {
+            assert_eq!(youtube_video_id(url), None, "{url}");
+        }
     }
 
     #[test]
