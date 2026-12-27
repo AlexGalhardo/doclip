@@ -95,6 +95,7 @@ ui_texts! {
     // Mini player and video preview
     play: "btn.play",
     pause: "btn.pause",
+    repeat: "ui.player.repeat",
     stop: "mobile.stop_playback",
     expand: "mobile.expand_player",
     fullscreen: "player.fullscreen",

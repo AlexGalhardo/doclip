@@ -30,6 +30,7 @@ final class MiniVideoWindow {
     private final FrameLayout root;
     private final AspectSurfaceView video;
     private final ImageView playPause;
+    private final ImageView repeat;
     private final JSONObject labels;
     private final View.OnLayoutChangeListener relayout =
             (v, l, t, r, b, oldL, oldT, oldR, oldB) -> v.post(this::reposition);
@@ -58,6 +59,9 @@ final class MiniVideoWindow {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
 
+        // Added first: on a very wide video the close button wins where the two targets meet.
+        repeat = addButton("ic_repeat", "repeatLabel", "Repeat", Gravity.BOTTOM | Gravity.END);
+        repeat.setOnClickListener(v -> session.toggleRepeat());
         addButton("ic_fullscreen", "expand", "Expand player", Gravity.TOP | Gravity.START)
                 .setOnClickListener(v -> session.openFull(false));
         addButton("ic_close", "stop", "Stop playback", Gravity.TOP | Gravity.END)
@@ -97,6 +101,7 @@ final class MiniVideoWindow {
         }
         video.setVideoSize(videoWidth, videoHeight);
         onPlaying(session.isPlaying());
+        showRepeat();
 
         View decor = activity.getWindow().getDecorView();
         popup = new PopupWindow(root, width, height);
@@ -132,6 +137,12 @@ final class MiniVideoWindow {
 
     void onVideoSize(int width, int height) {
         video.setVideoSize(width, height);
+    }
+
+    void showRepeat() {
+        boolean on = session.isRepeat();
+        repeat.setColorFilter(on ? PlayerSession.accent(labels) : Color.WHITE);
+        repeat.setSelected(on);
     }
 
     void onPlaying(boolean playing) {

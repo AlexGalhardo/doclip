@@ -221,7 +221,9 @@ export component DoClipWindow inherits Window {
                             clock: AppState.player-clock;
                             playing: AppState.player-playing;
                             progress: AppState.player-progress;
+                            repeating: AppState.player-repeat;
                             toggle => { AppState.player-command("toggle", ""); }
+                            toggle-repeat => { AppState.player-command("toggle-repeat", ""); }
                             seek(fraction) => { AppState.player-command("seek", "" + fraction); }
                             expand => { AppState.player-command("expand", ""); }
                             stop => { AppState.player-command("stop", ""); }

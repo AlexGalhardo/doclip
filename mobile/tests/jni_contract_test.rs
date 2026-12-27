@@ -286,6 +286,17 @@ fn paused_video_primes_a_frame_when_reattached_to_a_new_surface() {
     assert!(SESSION.contains("cancelPriming(true);"));
 }
 
+/// A looping player would wrap past the last frame while a paused one primes a new surface.
+#[test]
+fn repeat_loops_every_native_player_but_not_the_frame_priming() {
+    const SESSION: &str =
+        include_str!("../android/java/com/alexgalhardo/doclip/PlayerSession.java");
+    assert!(SESSION.contains("repeat = options.optBoolean(\"repeat\");"));
+    assert!(SESSION.contains("player.setLooping(repeat);"));
+    assert!(SESSION.contains("player.setLooping(false);"));
+    assert!(ACTIVITY.contains("case \"toggle-repeat\":"));
+}
+
 #[test]
 fn download_engine_supports_cancellation_probing_11_formats_and_subtitles() {
     assert!(ACTIVITY.contains("public void cancelActiveDownload()"));

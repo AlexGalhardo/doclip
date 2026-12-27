@@ -213,12 +213,21 @@ fn mobile_library_playlist_and_category_rename_move_and_transfer_delete() {
         "fullscreen",
         "exitFullscreen",
         "volumeLabel",
+        "repeatLabel",
     ] {
         assert!(
             options[key].as_str().is_some_and(|label| !label.is_empty()),
             "missing player label {key}"
         );
     }
+
+    // Repeat is off until chosen, then saved for the next media without touching the volume.
+    assert_eq!(options["repeat"], false);
+    backend.save_repeat(true).expect("save repeat");
+    let options: serde_json::Value =
+        serde_json::from_str(&backend.player_options()).expect("player options JSON");
+    assert_eq!(options["repeat"], true);
+    assert_eq!(options["volume"], 42);
 
     assert!(backend.register_user_account("ab", "Strong1!").is_err());
     assert!(
@@ -823,6 +832,13 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     window.app().invoke_back();
     assert_eq!(window.app().get_active_tab(), 9);
     window.app().invoke_back();
+
+    // The Repeat button of a native player reaches the audio bar and is saved.
+    for repeat in [true, false] {
+        wired.repeat_from_java(&window, repeat);
+        assert_eq!(window.app().get_player_repeat(), repeat);
+        assert_eq!(backend.load_prefs().expect("prefs").repeat, repeat);
+    }
 
     // The texts of Learn follow the language.
     for lang in [Lang::Pt, Lang::En] {

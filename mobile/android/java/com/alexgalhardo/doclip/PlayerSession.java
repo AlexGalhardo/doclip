@@ -53,6 +53,7 @@ final class PlayerSession {
     private boolean suppressed;
     private boolean pauseWhenHidden;
     private boolean primingFrame;
+    private boolean repeat;
     private int volumePct = 100;
     private float speed = 1.0f;
 
@@ -63,6 +64,7 @@ final class PlayerSession {
             player.pause();
         }
         applyVolume();
+        applyRepeat();
     };
 
     private final Runnable tick = new Runnable() {
@@ -90,6 +92,7 @@ final class PlayerSession {
         if (player == null || !prepared || !source.equals(pathOrUrl)) {
             release();
             volumePct = clampPct(options.optInt("volume", 100));
+            repeat = options.optBoolean("repeat");
             title = mediaTitle == null || mediaTitle.isEmpty() ? "DoClip" : mediaTitle;
             if (!load(pathOrUrl)) return;
         }
@@ -133,6 +136,7 @@ final class PlayerSession {
     private void onPrepared() {
         prepared = true;
         applyVolume();
+        applyRepeat();
         if (display != null && isVideo()) player.setScreenOnWhilePlaying(true);
         if (full != null) full.onPrepared();
         start();
@@ -280,6 +284,8 @@ final class PlayerSession {
         int startMs = (durationMs > 200 && targetMs >= durationMs - 200)
                 ? durationMs - 200 : targetMs;
         player.setVolume(0f, 0f);
+        // A looping player would wrap past the end and leave the first frame on the surface.
+        player.setLooping(false);
         player.setOnSeekCompleteListener(mp -> {
             mp.setOnSeekCompleteListener(null);
             if (!primingFrame || mp != player) return;
@@ -301,6 +307,7 @@ final class PlayerSession {
                 player.pause();
             }
             applyVolume();
+            applyRepeat();
         }
     }
 
@@ -435,6 +442,23 @@ final class PlayerSession {
         } catch (RuntimeException ex) {
             activity.reportPlayerError("Unable to change speed.", "@mobile.err_speed", ex.toString());
         }
+    }
+
+    boolean isRepeat() {
+        return repeat;
+    }
+
+    /** A button of a player: the choice also goes to the app, which saves it for every player. */
+    void toggleRepeat() {
+        repeat = !repeat;
+        if (!primingFrame) applyRepeat();
+        if (full != null) full.showRepeat();
+        if (mini != null) mini.showRepeat();
+        activity.reportPlayerRepeat(repeat);
+    }
+
+    private void applyRepeat() {
+        if (player != null && prepared) player.setLooping(repeat);
     }
 
     int shownVolume() {
