@@ -2,7 +2,6 @@ use app::auth;
 use app::domain::{
     DEFAULT_CATEGORIES, DEFAULT_VAULTS, MediaPlatform, plan_60s_splits, validate_duration,
 };
-use app::i18n::Lang;
 use app::media::CompressionBatchSummary;
 use app::mobile::screens::{
     PickerFilter, free_asset_name, free_split_base, job_output, media_meta, name_taken,
@@ -841,7 +840,7 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     }
 
     // The texts of Learn follow the language.
-    for lang in [Lang::Pt, Lang::En] {
+    for lang in [app::i18n::Lang::Pt, app::i18n::Lang::En] {
         window.app().invoke_set_language(lang.code().into());
         assert_eq!(
             window.app().get_learn().entry_hint,
