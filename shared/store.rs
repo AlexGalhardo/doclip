@@ -1,14 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use chrono::Local;
 use laravel::db;
 
-use crate::auth::{self, DEFAULT_PASSWORD, DEFAULT_USERNAME};
+use crate::auth::{self, Attempts, DEFAULT_PASSWORD, DEFAULT_USERNAME};
 use crate::domain::{
-    AppPrefs, CATEGORY_COLOR_PALETTE, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS, HistoryEntry,
-    MAX_CATEGORIES, MAX_VAULT_DEPTH, MediaAsset, UserAccount, VaultFolder, VaultSnapshot,
-    compute_directory_size, ensure_vault_subfolders, sanitize_category_name,
+    AppPrefs, AuthSession, CATEGORY_COLOR_PALETTE, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS,
+    HistoryEntry, MAX_CATEGORIES, MAX_VAULT_DEPTH, MediaAsset, UserAccount, VaultFolder,
+    VaultSnapshot, compute_directory_size, ensure_vault_subfolders, sanitize_category_name,
     sanitize_vault_folder_name, validate_asset_name, vault_depth, vault_folder_to_category_name,
     vault_media_subdir,
 };
@@ -2607,6 +2608,360 @@ pub async fn mark_setup_completed() -> laravel::Result<()> {
     Ok(())
 }
 
+/// An account operation that was refused, in words meant for the screen. Any other error of these
+/// functions is a failure of the database or the system.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct Refused(pub String);
+
+fn refused(message: impl Into<String>) -> laravel::Error {
+    Refused(message.into()).into()
+}
+
+fn too_many_attempts(wait_secs: u64) -> laravel::Error {
+    refused(format!(
+        "Too many failed attempts. Wait {wait_secs} seconds and try again."
+    ))
+}
+
+const WRONG_CURRENT_PASSWORD: &str = "Wrong current password.";
+const WRONG_RECOVERY: &str = "Invalid username or backup code.";
+const NO_ACCOUNT: &str = "User account not found.";
+const MAX_UNKNOWN_NAMES: usize = 256;
+
+/// Names without an account are slowed down like real ones, so the wait does not tell which exist.
+/// Kept in memory only, and capped because anyone can send any name.
+static UNKNOWN_NAMES: LazyLock<Mutex<HashMap<String, Attempts>>> = LazyLock::new(Mutex::default);
+
+fn count_unknown_attempt(username: &str, now: u64) -> laravel::Result<()> {
+    let name: String = username.chars().take(auth::PASSWORD_MAX_LEN).collect();
+    let mut names = UNKNOWN_NAMES.lock().expect("lock poisoned");
+    if names.len() >= MAX_UNKNOWN_NAMES && !names.contains_key(&name) {
+        names.clear();
+    }
+    let attempts = names.entry(name).or_default();
+    *attempts = attempts.count(now).map_err(too_many_attempts)?;
+    Ok(())
+}
+
+/// Password hashing takes long enough to stall the requests that share the async thread.
+async fn off_thread<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> laravel::Result<T> {
+    Ok(tokio::task::spawn_blocking(work).await?)
+}
+
+/// What signing in and confirming a password need to know about one account.
+struct Account {
+    id: i64,
+    username: String,
+    is_admin: bool,
+    iterations: u32,
+    salt: Vec<u8>,
+    digest: Vec<u8>,
+    /// The digest as stored: updates compare it, so they never overwrite a newer password.
+    digest_hex: String,
+    session_version: i64,
+    /// Present only while two-factor sign-in is on.
+    totp_secret: Option<String>,
+}
+
+async fn find_account(raw_username: &str) -> laravel::Result<Option<Account>> {
+    let username = raw_username.trim().to_ascii_lowercase();
+    let rows = db::query!(
+        "SELECT u.id, u.username, u.is_admin, u.iterations, u.salt, u.digest,
+                COALESCE(s.session_version, 0) AS session_version, t.secret_base32
+           FROM users u
+           LEFT JOIN user_security s ON s.user_id = u.id
+           LEFT JOIN user_totp t ON t.user_id = u.id AND t.enabled = 1
+          WHERE LOWER(u.username) = LOWER({username})
+          LIMIT 1"
+    )
+    .select()
+    .await?;
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    let salt_hex: String = row.try_get("salt")?;
+    let digest_hex: String = row.try_get("digest")?;
+    let iterations: i64 = row.try_get("iterations")?;
+    let is_admin: i64 = row.try_get("is_admin")?;
+    Ok(Some(Account {
+        id: row.try_get("id")?,
+        username: row.try_get("username")?,
+        is_admin: is_admin != 0,
+        iterations: u32::try_from(iterations).unwrap_or(0),
+        salt: auth::decode_hex(&salt_hex).map_err(laravel::Error::msg)?,
+        digest: auth::decode_hex(&digest_hex).map_err(laravel::Error::msg)?,
+        digest_hex,
+        session_version: row.try_get("session_version")?,
+        totp_secret: row.try_get("secret_base32")?,
+    }))
+}
+
+/// One counted attempt: the state of the account before it and after it.
+struct Counted {
+    before: Attempts,
+    after: Attempts,
+}
+
+/// Counts an attempt before its secret is looked at, so that attempts made at the same moment
+/// cannot all pass before one failure is recorded. A success takes the count back.
+async fn count_attempt(user_id: i64, now: u64) -> laravel::Result<Counted> {
+    // Holds the write lock from the start, so two attempts cannot read the same count.
+    let mut tx = db::begin().await?;
+    let row = db::query!(
+        tx,
+        "SELECT failed_attempts, retry_after FROM user_security WHERE user_id = {user_id}"
+    )
+    .select()
+    .await?
+    .into_iter()
+    .next();
+    let before = match row {
+        Some(row) => Attempts {
+            failures: u32::try_from(row.try_get::<i64>("failed_attempts")?).unwrap_or(0),
+            retry_after: u64::try_from(row.try_get::<i64>("retry_after")?).unwrap_or(0),
+        },
+        None => Attempts::default(),
+    };
+    let after = match before.count(now) {
+        Ok(after) => after,
+        Err(wait_secs) => {
+            tx.rollback().await?;
+            return Err(too_many_attempts(wait_secs));
+        }
+    };
+    let failures = i64::from(after.failures);
+    let retry_after = i64::try_from(after.retry_after).unwrap_or(i64::MAX);
+    db::query!(
+        tx,
+        "INSERT INTO user_security (user_id, failed_attempts, retry_after)
+         VALUES ({user_id}, {failures}, {retry_after})
+         ON CONFLICT(user_id) DO UPDATE SET
+             failed_attempts = {failures}, retry_after = {retry_after}"
+    )
+    .insert()
+    .await?;
+    tx.commit().await?;
+    Ok(Counted { before, after })
+}
+
+async fn reset_attempts(user_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE user_security SET failed_attempts = 0, retry_after = 0 WHERE user_id = {user_id}"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
+/// Takes back the count of one attempt that turned out right, keeping the earlier failures.
+///
+/// A failure counted meanwhile keeps its wait: clearing it would let whoever knows the password
+/// guess two-factor codes without waiting, by signing in at the same time.
+async fn refund_attempt(user_id: i64, counted: &Counted) -> laravel::Result<()> {
+    let seconds = |at: u64| i64::try_from(at).unwrap_or(i64::MAX);
+    let failures = i64::from(counted.after.failures);
+    let (retry_before, retry_after) = (
+        seconds(counted.before.retry_after),
+        seconds(counted.after.retry_after),
+    );
+    db::query!(
+        "UPDATE user_security
+            SET retry_after = CASE
+                    WHEN failed_attempts = {failures} AND retry_after = {retry_after}
+                    THEN {retry_before} ELSE retry_after END,
+                failed_attempts = MAX(failed_attempts - 1, 0)
+          WHERE user_id = {user_id}"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
+/// Checks `password` against the account as one counted attempt, returned when it is right for the
+/// caller to take back. `None` means it is wrong.
+async fn try_password(
+    account: &Account,
+    password: &str,
+    now: u64,
+) -> laravel::Result<Option<Counted>> {
+    let counted = count_attempt(account.id, now).await?;
+    let (iterations, salt, digest) = (
+        account.iterations,
+        account.salt.clone(),
+        account.digest.clone(),
+    );
+    let password = password.to_string();
+    let matches = off_thread(move || {
+        let matches = auth::verify_pbkdf2(iterations, &salt, &digest, &password);
+        if !matches {
+            // An older, cheaper hash must not answer faster than a name without an account.
+            auth::spend_pbkdf2_time(auth::USER_PASSWORD_ITERATIONS.saturating_sub(iterations));
+        }
+        matches
+    })
+    .await?;
+    Ok(matches.then_some(counted))
+}
+
+async fn check_current_password(username: &str, password: &str) -> laravel::Result<Account> {
+    let Some(account) = find_account(username).await? else {
+        return Err(refused(NO_ACCOUNT));
+    };
+    if try_password(&account, password, auth::unix_now())
+        .await?
+        .is_none()
+    {
+        return Err(refused(WRONG_CURRENT_PASSWORD));
+    }
+    reset_attempts(account.id).await?;
+    Ok(account)
+}
+
+/// A password hash in the form the database stores it.
+struct StoredHash {
+    iterations: i64,
+    salt: String,
+    digest: String,
+}
+
+impl StoredHash {
+    fn new((iterations, salt, digest): (u32, Vec<u8>, Vec<u8>)) -> Self {
+        Self {
+            iterations: i64::from(iterations),
+            salt: auth::encode_hex(&salt),
+            digest: auth::encode_hex(&digest),
+        }
+    }
+}
+
+/// Hashes a password that has to pass the strong-password rules.
+async fn hash_new_password(password: &str) -> laravel::Result<StoredHash> {
+    let password = password.to_string();
+    let hash = off_thread(move || auth::hash_strong_password(&password))
+        .await?
+        .map_err(refused)?;
+    Ok(StoredHash::new(hash))
+}
+
+/// Replaces a hash made with fewer iterations, now that the password is at hand.
+async fn upgrade_password_hash(account: &Account, password: &str) -> laravel::Result<()> {
+    let password = password.to_string();
+    let hash = off_thread(move || auth::hash_password(&password))
+        .await?
+        .map_err(laravel::Error::msg)?;
+    let StoredHash {
+        iterations,
+        salt,
+        digest,
+    } = StoredHash::new(hash);
+    let (user_id, old_digest) = (account.id, account.digest_hex.as_str());
+    db::query!(
+        "UPDATE users SET iterations = {iterations}, salt = {salt}, digest = {digest}
+          WHERE id = {user_id} AND digest = {old_digest}"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
+/// New backup codes, with the hash of each to store.
+async fn new_backup_codes() -> laravel::Result<(Vec<String>, Vec<StoredHash>)> {
+    off_thread(|| {
+        let codes = auth::generate_backup_codes()?;
+        let hashes = codes
+            .iter()
+            .map(|code| auth::hash_backup_code(code).map(StoredHash::new))
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok::<_, String>((codes, hashes))
+    })
+    .await?
+    .map_err(laravel::Error::msg)
+}
+
+async fn insert_backup_codes(
+    tx: &mut db::Transaction<'_>,
+    user_id: i64,
+    hashes: &[StoredHash],
+) -> laravel::Result<()> {
+    let now = now_timestamp();
+    for StoredHash {
+        iterations,
+        salt,
+        digest,
+    } in hashes
+    {
+        db::query!(
+            tx,
+            "INSERT INTO user_backup_codes (user_id, iterations, salt, digest, used, created_at)
+             VALUES ({user_id}, {iterations}, {salt}, {digest}, 0, {now})"
+        )
+        .insert()
+        .await?;
+    }
+    Ok(())
+}
+
+/// The unused backup code of `user_id` that `raw_code` matches. A miss costs the same however many
+/// codes the account has left.
+async fn find_unused_backup_code(user_id: i64, raw_code: &str) -> laravel::Result<Option<i64>> {
+    let rows = db::query!(
+        "SELECT id, iterations, salt, digest FROM user_backup_codes
+          WHERE user_id = {user_id} AND used = 0"
+    )
+    .select()
+    .await?;
+    let mut codes = Vec::with_capacity(rows.len());
+    for row in rows {
+        let salt_hex: String = row.try_get("salt")?;
+        let digest_hex: String = row.try_get("digest")?;
+        let (Ok(salt), Ok(digest)) = (auth::decode_hex(&salt_hex), auth::decode_hex(&digest_hex))
+        else {
+            continue;
+        };
+        let iterations: i64 = row.try_get("iterations")?;
+        let iterations = u32::try_from(iterations).unwrap_or(0);
+        codes.push((row.try_get::<i64>("id")?, iterations, salt, digest));
+    }
+    let raw_code = raw_code.to_string();
+    off_thread(move || {
+        let matched = codes
+            .iter()
+            .find(|(_, iterations, salt, digest)| {
+                auth::verify_backup_code(*iterations, salt, digest, &raw_code)
+            })
+            .map(|(id, ..)| *id);
+        if matched.is_none() {
+            for _ in codes.len()..auth::BACKUP_CODE_COUNT {
+                auth::spend_pbkdf2_time(auth::BACKUP_CODE_ITERATIONS);
+            }
+        }
+        matched
+    })
+    .await
+}
+
+/// Raises the session counter, which refuses every session signed in before, and returns it.
+async fn end_sessions(tx: &mut db::Transaction<'_>, user_id: i64) -> laravel::Result<i64> {
+    db::query!(
+        tx,
+        "INSERT INTO user_security (user_id, session_version) VALUES ({user_id}, 1)
+         ON CONFLICT(user_id) DO UPDATE SET
+             session_version = session_version + 1, failed_attempts = 0, retry_after = 0"
+    )
+    .insert()
+    .await?;
+    db::query!(
+        tx,
+        "SELECT session_version FROM user_security WHERE user_id = {user_id}"
+    )
+    .scalar::<i64>()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("Failed to end the other sessions."))
+}
+
 /// Registers a new user account with strict lowercase username (`4..=16` chars), strong password,
 /// and 5 cryptographically generated PBKDF2-hashed one-time backup recovery codes.
 pub async fn register_user_account(
@@ -2614,8 +2969,11 @@ pub async fn register_user_account(
     raw_password: &str,
 ) -> laravel::Result<crate::domain::CreatedAccount> {
     let username = auth::validate_username(raw_username).map_err(laravel::Error::msg)?;
-    let (iterations, salt, digest) =
-        auth::hash_strong_password(raw_password).map_err(laravel::Error::msg)?;
+    let StoredHash {
+        iterations,
+        salt,
+        digest,
+    } = hash_new_password(raw_password).await?;
 
     let existing =
         db::query!("SELECT id FROM users WHERE LOWER(username) = LOWER({username}) LIMIT 1")
@@ -2627,34 +2985,21 @@ pub async fn register_user_account(
         )));
     }
 
-    let backup_codes = auth::generate_backup_codes().map_err(laravel::Error::msg)?;
+    let (backup_codes, code_hashes) = new_backup_codes().await?;
     let now = now_timestamp();
-    let salt_hex = auth::encode_hex(&salt);
-    let digest_hex = auth::encode_hex(&digest);
-    let iters_i = i64::from(iterations);
 
+    let mut tx = db::begin().await?;
     let user_id = db::query!(
+        tx,
         "INSERT INTO users (username, iterations, salt, digest, is_admin, created_at, updated_at)
-         VALUES ({username}, {iters_i}, {salt_hex}, {digest_hex}, 1, {now}, {now})
+         VALUES ({username}, {iterations}, {salt}, {digest}, 1, {now}, {now})
          RETURNING id"
     )
     .insert_returning_id()
     .await?
     .ok_or_else(|| laravel::Error::msg("Failed to create user account in SQLite."))?;
-
-    for code in &backup_codes {
-        let (c_iters, c_salt, c_digest) =
-            auth::hash_backup_code(code).map_err(laravel::Error::msg)?;
-        let c_iters_i = i64::from(c_iters);
-        let c_salt_hex = auth::encode_hex(&c_salt);
-        let c_digest_hex = auth::encode_hex(&c_digest);
-        db::query!(
-            "INSERT INTO user_backup_codes (user_id, iterations, salt, digest, used, created_at)
-             VALUES ({user_id}, {c_iters_i}, {c_salt_hex}, {c_digest_hex}, 0, {now})"
-        )
-        .insert()
-        .await?;
-    }
+    insert_backup_codes(&mut tx, user_id, &code_hashes).await?;
+    tx.commit().await?;
 
     let _ = mark_setup_completed().await;
     let _ = record_history(
@@ -2666,101 +3011,274 @@ pub async fn register_user_account(
     .await;
 
     Ok(crate::domain::CreatedAccount {
-        session: crate::domain::AuthSession {
+        session: AuthSession {
             username,
             is_admin: true,
+            session_version: 0,
+            default_password: false,
         },
         backup_codes,
     })
 }
 
-/// Resets a user's password using one of their 5 unused backup recovery codes (single-use).
+/// Checks a username and password, counting failures. `None` means one of them is wrong.
+///
+/// With two-factor sign-in on, the session is complete only after [`verify_user_totp_or_backup`].
+///
+/// # Errors
+/// Returns [`Refused`] while the wait after repeated failures runs, and any database failure.
+pub async fn sign_in_with_password(
+    username: &str,
+    password: &str,
+) -> laravel::Result<Option<AuthSession>> {
+    sign_in_with_password_at(username, password, auth::unix_now()).await
+}
+
+/// [`sign_in_with_password`] with the clock given by the caller, in unix seconds.
+///
+/// # Errors
+/// As [`sign_in_with_password`].
+pub async fn sign_in_with_password_at(
+    username: &str,
+    password: &str,
+    now: u64,
+) -> laravel::Result<Option<AuthSession>> {
+    let name = username.trim().to_ascii_lowercase();
+    if name.is_empty() || password.is_empty() {
+        return Ok(None);
+    }
+    let Some(account) = find_account(&name).await? else {
+        count_unknown_attempt(&name, now)?;
+        off_thread(|| auth::spend_pbkdf2_time(auth::USER_PASSWORD_ITERATIONS)).await?;
+        return Ok(None);
+    };
+    let Some(counted) = try_password(&account, password, now).await? else {
+        return Ok(None);
+    };
+    // With a second factor the sign-in is not over: clearing the count here would let whoever
+    // knows the password guess codes without ever waiting.
+    if account.totp_secret.is_some() {
+        refund_attempt(account.id, &counted).await?;
+    } else {
+        reset_attempts(account.id).await?;
+    }
+    if account.iterations < auth::USER_PASSWORD_ITERATIONS
+        && upgrade_password_hash(&account, password).await.is_err()
+    {
+        // The message is fixed: a query error would carry the hash.
+        crate::telemetry::capture("database", "Could not upgrade a password hash.", |report| {
+            report
+        });
+    }
+    Ok(Some(AuthSession {
+        username: account.username,
+        is_admin: account.is_admin,
+        session_version: account.session_version,
+        default_password: password == DEFAULT_PASSWORD,
+    }))
+}
+
+/// Confirms the password of a signed-in user before a sensitive change.
+///
+/// # Errors
+/// Returns [`Refused`] when it is wrong or during a wait, and any database failure.
+pub async fn confirm_password(username: &str, password: &str) -> laravel::Result<()> {
+    check_current_password(username, password).await.map(drop)
+}
+
+/// Changes the password and ends the sessions opened before. Returns the session that replaces the
+/// caller's own.
+///
+/// # Errors
+/// Returns [`Refused`] for a wrong current password, a new one that is weak or the same, or during
+/// a wait, and any database failure.
+pub async fn change_password(
+    username: &str,
+    current_password: &str,
+    new_password: &str,
+) -> laravel::Result<AuthSession> {
+    let account = check_current_password(username, current_password).await?;
+    if new_password == current_password {
+        return Err(refused(
+            "The new password must be different from the current one.",
+        ));
+    }
+    let StoredHash {
+        iterations,
+        salt,
+        digest,
+    } = hash_new_password(new_password).await?;
+    let (user_id, old_digest) = (account.id, account.digest_hex.as_str());
+    let now = now_timestamp();
+
+    let mut tx = db::begin().await?;
+    let changed = db::query!(
+        tx,
+        "UPDATE users
+            SET iterations = {iterations}, salt = {salt}, digest = {digest}, updated_at = {now}
+          WHERE id = {user_id} AND digest = {old_digest}"
+    )
+    .update()
+    .await?;
+    if changed == 0 {
+        tx.rollback().await?;
+        return Err(refused("The password changed meanwhile. Try again."));
+    }
+    let session_version = end_sessions(&mut tx, user_id).await?;
+    tx.commit().await?;
+
+    let _ = record_history(
+        "password_changed",
+        "user",
+        &account.username,
+        "other sessions ended",
+    )
+    .await;
+
+    Ok(AuthSession {
+        username: account.username,
+        is_admin: account.is_admin,
+        session_version,
+        default_password: false,
+    })
+}
+
+/// Replaces every backup code with 5 new ones, which are only ever returned here.
+///
+/// # Errors
+/// Returns [`Refused`] when the password is wrong or during a wait, and any database failure.
+pub async fn regenerate_backup_codes(
+    username: &str,
+    password: &str,
+) -> laravel::Result<Vec<String>> {
+    let account = check_current_password(username, password).await?;
+    let (codes, hashes) = new_backup_codes().await?;
+    let (user_id, checked_digest) = (account.id, account.digest_hex.as_str());
+
+    let mut tx = db::begin().await?;
+    // The password may have changed while the codes were being hashed.
+    let unchanged = db::query!(
+        tx,
+        "SELECT id FROM users WHERE id = {user_id} AND digest = {checked_digest}"
+    )
+    .select()
+    .await?;
+    if unchanged.is_empty() {
+        tx.rollback().await?;
+        return Err(refused("The password changed meanwhile. Try again."));
+    }
+    db::query!(
+        tx,
+        "DELETE FROM user_backup_codes WHERE user_id = {user_id}"
+    )
+    .delete()
+    .await?;
+    insert_backup_codes(&mut tx, user_id, &hashes).await?;
+    tx.commit().await?;
+
+    let _ = record_history(
+        "backup_codes_regenerated",
+        "user",
+        &account.username,
+        "5 backup codes issued",
+    )
+    .await;
+    Ok(codes)
+}
+
+/// Whether `session` was opened after the last password change of its account. `false` as well for
+/// an account that does not exist.
+///
+/// # Errors
+/// Returns any database failure.
+pub async fn is_session_current(session: &AuthSession) -> laravel::Result<bool> {
+    let username = session.username.trim().to_ascii_lowercase();
+    let version = db::query!(
+        "SELECT COALESCE(s.session_version, 0)
+           FROM users u
+           LEFT JOIN user_security s ON s.user_id = u.id
+          WHERE LOWER(u.username) = LOWER({username})
+          LIMIT 1"
+    )
+    .scalar::<i64>()
+    .await?;
+    Ok(version == Some(session.session_version))
+}
+
+/// Resets a user's password using one of their 5 unused backup recovery codes (single-use). Also
+/// turns two-factor sign-in off and ends the sessions opened before.
+///
+/// # Errors
+/// Returns [`Refused`] for a weak password, a username or code that does not match, or during a
+/// wait, and any database failure.
 pub async fn reset_password_with_backup_code(
     raw_username: &str,
     raw_backup_code: &str,
     new_password: &str,
-) -> laravel::Result<crate::domain::AuthSession> {
-    let username = auth::validate_username(raw_username).map_err(laravel::Error::msg)?;
-    let (new_iters, new_salt, new_digest) =
-        auth::hash_strong_password(new_password).map_err(laravel::Error::msg)?;
-
-    let user_rows = db::query!(
-        "SELECT id, username, is_admin FROM users WHERE LOWER(username) = LOWER({username}) LIMIT 1"
-    )
-    .select()
-    .await?;
-    let Some(urow) = user_rows.into_iter().next() else {
-        return Err(laravel::Error::msg("Invalid username or backup code."));
-    };
-    let user_id: i64 = urow.try_get("id")?;
-    let stored_username: String = urow.try_get("username")?;
-    let is_admin: i64 = urow.try_get("is_admin")?;
-
-    let code_rows = db::query!(
-        "SELECT id, iterations, salt, digest FROM user_backup_codes
-          WHERE user_id = {user_id} AND used = 0"
-    )
-    .select()
-    .await?;
-
-    let mut matched_code_id: Option<i64> = None;
-    for crow in code_rows {
-        let cid: i64 = crow.try_get("id")?;
-        let iters_i: i64 = crow.try_get("iterations")?;
-        let salt_hex: String = crow.try_get("salt")?;
-        let digest_hex: String = crow.try_get("digest")?;
-        let Ok(salt) = auth::decode_hex(&salt_hex) else {
-            continue;
-        };
-        let Ok(digest) = auth::decode_hex(&digest_hex) else {
-            continue;
-        };
-        if auth::verify_backup_code(
-            u32::try_from(iters_i).unwrap_or(0),
-            &salt,
-            &digest,
-            raw_backup_code,
-        ) {
-            matched_code_id = Some(cid);
-            break;
-        }
-    }
-
-    let Some(code_id) = matched_code_id else {
-        return Err(laravel::Error::msg("Invalid or already-used backup code."));
-    };
-
-    let now = now_timestamp();
-    let new_iters_i = i64::from(new_iters);
-    let new_salt_hex = auth::encode_hex(&new_salt);
-    let new_digest_hex = auth::encode_hex(&new_digest);
-
-    db::query!("UPDATE user_backup_codes SET used = 1 WHERE id = {code_id}")
-        .update()
+) -> laravel::Result<AuthSession> {
+    let username = auth::validate_username(raw_username).map_err(refused)?;
+    auth::validate_strong_password(new_password).map_err(refused)?;
+    let now = auth::unix_now();
+    let Some(account) = find_account(&username).await? else {
+        count_unknown_attempt(&username, now)?;
+        off_thread(|| {
+            for _ in 0..auth::BACKUP_CODE_COUNT {
+                auth::spend_pbkdf2_time(auth::BACKUP_CODE_ITERATIONS);
+            }
+        })
         .await?;
+        return Err(refused(WRONG_RECOVERY));
+    };
+    count_attempt(account.id, now).await?;
+    let Some(code_id) = find_unused_backup_code(account.id, raw_backup_code).await? else {
+        return Err(refused(WRONG_RECOVERY));
+    };
+    let StoredHash {
+        iterations,
+        salt,
+        digest,
+    } = hash_new_password(new_password).await?;
+    let user_id = account.id;
+    let changed_at = now_timestamp();
+
+    let mut tx = db::begin().await?;
+    let consumed = db::query!(
+        tx,
+        "UPDATE user_backup_codes SET used = 1 WHERE id = {code_id} AND used = 0"
+    )
+    .update()
+    .await?;
+    if consumed == 0 {
+        tx.rollback().await?;
+        return Err(refused(WRONG_RECOVERY));
+    }
     db::query!(
+        tx,
         "UPDATE users
-            SET iterations = {new_iters_i}, salt = {new_salt_hex}, digest = {new_digest_hex}, updated_at = {now}
+            SET iterations = {iterations}, salt = {salt}, digest = {digest}, updated_at = {changed_at}
           WHERE id = {user_id}"
     )
     .update()
     .await?;
-
-    db::query!("DELETE FROM user_totp WHERE user_id = {user_id}")
+    db::query!(tx, "DELETE FROM user_totp WHERE user_id = {user_id}")
         .delete()
         .await?;
+    let session_version = end_sessions(&mut tx, user_id).await?;
+    tx.commit().await?;
 
     let _ = record_history(
         "password_reset_backup_code",
         "user",
-        &stored_username,
+        &account.username,
         "backup code consumed",
     )
     .await;
 
-    Ok(crate::domain::AuthSession {
-        username: stored_username,
-        is_admin: is_admin != 0,
+    Ok(AuthSession {
+        username: account.username,
+        is_admin: account.is_admin,
+        session_version,
+        default_password: false,
     })
 }
 
@@ -2842,11 +3360,12 @@ pub async fn enable_user_totp(
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase())
         .collect();
-    if !auth::verify_totp_now(&clean_secret, verification_code) {
-        return Err(laravel::Error::msg(
+    let Some(step) = auth::matching_totp_step(&clean_secret, verification_code, auth::unix_now())
+    else {
+        return Err(refused(
             "Invalid 6-digit authenticator code. Check your phone's clock and try again.",
         ));
-    }
+    };
 
     let clean_user = username.trim().to_ascii_lowercase();
     let user_rows = db::query!(
@@ -2855,13 +3374,15 @@ pub async fn enable_user_totp(
     .select()
     .await?;
     let Some(urow) = user_rows.into_iter().next() else {
-        return Err(laravel::Error::msg("User account not found."));
+        return Err(refused(NO_ACCOUNT));
     };
     let user_id: i64 = urow.try_get("id")?;
     let stored_username: String = urow.try_get("username")?;
     let now = now_timestamp();
 
+    let mut tx = db::begin().await?;
     let written = db::query!(
+        tx,
         "INSERT INTO user_totp (user_id, secret_base32, enabled, created_at, updated_at)
          VALUES ({user_id}, {clean_secret}, 1, {now}, {now})
          ON CONFLICT(user_id) DO UPDATE SET
@@ -2873,10 +3394,21 @@ pub async fn enable_user_totp(
     .update()
     .await?;
     if written == 0 {
-        return Err(laravel::Error::msg(
+        tx.rollback().await?;
+        return Err(refused(
             "2FA is already enabled. Disable it before setting it up again.",
         ));
     }
+    // The code that turned it on is used, so it must not open a session as well.
+    let step = i64::try_from(step).unwrap_or(i64::MAX);
+    db::query!(
+        tx,
+        "INSERT INTO user_security (user_id, last_totp_step) VALUES ({user_id}, {step})
+         ON CONFLICT(user_id) DO UPDATE SET last_totp_step = {step}"
+    )
+    .insert()
+    .await?;
+    tx.commit().await?;
 
     let _ = record_history(
         "totp_enabled",
@@ -2889,36 +3421,31 @@ pub async fn enable_user_totp(
 }
 
 /// Disables offline 2FA for `username` after confirming either their current password or a valid 6-digit TOTP code.
+///
+/// # Errors
+/// Returns [`Refused`] when neither matches or during a wait, and any database failure.
 pub async fn disable_user_totp(username: &str, password_or_code: &str) -> laravel::Result<()> {
-    let clean_user = username.trim().to_ascii_lowercase();
-    let users = list_users().await?;
-    let Some(user) = users
-        .iter()
-        .find(|u| u.username.trim().to_ascii_lowercase() == clean_user)
-    else {
-        return Err(laravel::Error::msg("User account not found."));
+    let Some(account) = find_account(username).await? else {
+        return Err(refused(NO_ACCOUNT));
     };
-    let user_id = user.id;
-
-    let password_ok =
-        auth::verify_pbkdf2(user.iterations, &user.salt, &user.digest, password_or_code);
-    let totp_rows = db::query!(
-        "SELECT secret_base32 FROM user_totp WHERE user_id = {user_id} AND enabled = 1 LIMIT 1"
-    )
-    .select()
-    .await?;
-    let totp_ok = totp_rows
-        .into_iter()
-        .next()
-        .and_then(|r| r.try_get::<String>("secret_base32").ok())
-        .is_some_and(|secret| auth::verify_totp_now(&secret, password_or_code));
-
-    if !password_ok && !totp_ok {
-        return Err(laravel::Error::msg(
+    let now = auth::unix_now();
+    let mut confirmed = try_password(&account, password_or_code, now)
+        .await?
+        .is_some();
+    if !confirmed
+        && let Some(secret) = &account.totp_secret
+        && let Some(step) = auth::matching_totp_step(secret, password_or_code, now)
+    {
+        confirmed = consume_totp_step(account.id, step, now).await?;
+    }
+    if !confirmed {
+        return Err(refused(
             "Enter your current password or a valid 6-digit 2FA code to disable 2FA.",
         ));
     }
+    reset_attempts(account.id).await?;
 
+    let user_id = account.id;
     db::query!("DELETE FROM user_totp WHERE user_id = {user_id}")
         .delete()
         .await?;
@@ -2926,69 +3453,73 @@ pub async fn disable_user_totp(username: &str, password_or_code: &str) -> larave
     let _ = record_history(
         "totp_disabled",
         "user",
-        &user.username,
+        &account.username,
         "offline 2FA disabled",
     )
     .await;
     Ok(())
 }
 
-/// Verifies either a live 6-digit TOTP code OR consumes a single-use backup recovery code for `username`.
-pub async fn verify_user_totp_or_backup(username: &str, raw_code: &str) -> laravel::Result<bool> {
-    let clean_user = username.trim().to_ascii_lowercase();
-    let rows = db::query!(
-        "SELECT u.id, t.secret_base32, t.enabled
-           FROM users u
-           LEFT JOIN user_totp t ON t.user_id = u.id
-          WHERE LOWER(u.username) = LOWER({clean_user})
-          LIMIT 1"
+/// Records the time step of a valid code and clears the failures. A step that is not newer than
+/// the last one is a replay. It is one statement, so of two requests with one code only one passes.
+async fn consume_totp_step(user_id: i64, step: u64, now: u64) -> laravel::Result<bool> {
+    let step = i64::try_from(step).unwrap_or(i64::MAX);
+    // A stored step ahead of the accepted window was written while the clock was wrong.
+    let newest = i64::try_from(now / auth::TOTP_PERIOD_SECS)
+        .unwrap_or(i64::MAX)
+        .saturating_add(auth::TOTP_WINDOW_STEPS);
+    let accepted = db::query!(
+        "UPDATE user_security
+            SET last_totp_step = {step}, failed_attempts = 0, retry_after = 0
+          WHERE user_id = {user_id} AND (last_totp_step < {step} OR last_totp_step > {newest})"
     )
-    .select()
+    .update()
     .await?;
-    let Some(row) = rows.into_iter().next() else {
+    Ok(accepted == 1)
+}
+
+/// Verifies either a live 6-digit TOTP code OR consumes a single-use backup recovery code for
+/// `username`. Each code works once.
+///
+/// # Errors
+/// Returns [`Refused`] while the wait after repeated failures runs, and any database failure.
+pub async fn verify_user_totp_or_backup(username: &str, raw_code: &str) -> laravel::Result<bool> {
+    verify_user_totp_or_backup_at(username, raw_code, auth::unix_now()).await
+}
+
+/// [`verify_user_totp_or_backup`] with the clock given by the caller, in unix seconds.
+///
+/// # Errors
+/// As [`verify_user_totp_or_backup`].
+pub async fn verify_user_totp_or_backup_at(
+    username: &str,
+    raw_code: &str,
+    now: u64,
+) -> laravel::Result<bool> {
+    let Some(account) = find_account(username).await? else {
         return Ok(false);
     };
-    let user_id: i64 = row.try_get("id")?;
-    let enabled: i64 = row.try_get("enabled").unwrap_or(0);
-    if enabled == 0 {
+    let Some(secret) = &account.totp_secret else {
         return Ok(true);
-    }
-    let secret: String = row.try_get("secret_base32").unwrap_or_default();
-    if auth::verify_totp_now(&secret, raw_code) {
-        return Ok(true);
+    };
+    count_attempt(account.id, now).await?;
+    if let Some(step) = auth::matching_totp_step(secret, raw_code, now) {
+        return consume_totp_step(account.id, step, now).await;
     }
 
     // Fallback: allow a single-use backup recovery code so the user is never locked out offline
-    let code_rows = db::query!(
-        "SELECT id, iterations, salt, digest FROM user_backup_codes
-          WHERE user_id = {user_id} AND used = 0"
-    )
-    .select()
-    .await?;
-    for crow in code_rows {
-        let cid: i64 = crow.try_get("id")?;
-        let iters_i: i64 = crow.try_get("iterations")?;
-        let salt_hex: String = crow.try_get("salt")?;
-        let digest_hex: String = crow.try_get("digest")?;
-        let Ok(salt) = auth::decode_hex(&salt_hex) else {
-            continue;
-        };
-        let Ok(digest) = auth::decode_hex(&digest_hex) else {
-            continue;
-        };
-        if auth::verify_backup_code(
-            u32::try_from(iters_i).unwrap_or(0),
-            &salt,
-            &digest,
-            raw_code,
-        ) {
-            db::query!("UPDATE user_backup_codes SET used = 1 WHERE id = {cid}")
-                .update()
-                .await?;
-            return Ok(true);
-        }
+    let Some(code_id) = find_unused_backup_code(account.id, raw_code).await? else {
+        return Ok(false);
+    };
+    let consumed =
+        db::query!("UPDATE user_backup_codes SET used = 1 WHERE id = {code_id} AND used = 0")
+            .update()
+            .await?;
+    if consumed == 0 {
+        return Ok(false);
     }
-    Ok(false)
+    reset_attempts(account.id).await?;
+    Ok(true)
 }
 
 #[cfg(test)]
