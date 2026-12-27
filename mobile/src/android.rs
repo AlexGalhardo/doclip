@@ -192,6 +192,14 @@ impl PlatformBridge for AndroidBridge {
         let _ = self.call("startAutoUpgradeMonitor", &[]);
     }
 
+    fn set_system_bars(&self, status: &str, navigation: &str, light: bool) {
+        // Bars in the wrong color are still usable, so there is nothing to report.
+        let _ = self.call(
+            "setSystemBars",
+            &[status, navigation, if light { "true" } else { "false" }],
+        );
+    }
+
     fn open_url(&self, url: &str) -> Result<(), String> {
         self.call("openExternalUrl", &[url])
     }
@@ -300,17 +308,14 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onMediaJobFin
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onDownloadProgress(
-    mut env: JNIEnv<'_>,
+    _env: JNIEnv<'_>,
     _activity: JObject<'_>,
     stage: i32,
     percent: i32,
-    label: JString<'_>,
 ) {
-    let label_str = env.get_string(&label).map(String::from).unwrap_or_default();
     on_window(move |ui| {
-        ui.set_download_stage(stage);
-        ui.set_download_progress(percent);
-        ui.set_download_progress_label(label_str.into());
+        ui.app().set_download_stage(stage);
+        ui.app().set_download_progress(percent);
     });
 }
 
@@ -341,8 +346,7 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onStatusMessa
     if let Ok(msg) = env.get_string(&message).map(String::from) {
         let err_flag = is_error != 0;
         on_window(move |ui| {
-            ui.set_status_is_error(err_flag);
-            ui.set_status_message(msg.into());
+            mobile::handle_status_message(&ui, &msg, err_flag);
         });
     }
 }
@@ -365,7 +369,7 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onBackKey(
     _env: JNIEnv<'_>,
     _activity: JObject<'_>,
 ) {
-    on_window(|ui| ui.invoke_back());
+    on_window(|ui| ui.app().invoke_back());
 }
 
 #[unsafe(no_mangle)]
@@ -378,9 +382,18 @@ pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onSafeInsetsC
     let top = f32::from(u16::try_from(top_dp.max(0)).unwrap_or(0));
     let bottom = f32::from(u16::try_from(bottom_dp.max(0)).unwrap_or(0));
     on_window(move |ui| {
-        ui.set_safe_inset_top(top);
-        ui.set_safe_inset_bottom(bottom);
+        ui.app().set_safe_inset_top(top);
+        ui.app().set_safe_inset_bottom(bottom);
     });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_alexgalhardo_doclip_DoClipActivity_onFontScaleChanged(
+    _env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    percent: i32,
+) {
+    on_window(move |ui| mobile::apply_font_scale(&ui, percent));
 }
 
 #[unsafe(no_mangle)]
@@ -475,8 +488,8 @@ fn android_main(app: AndroidApp) {
     slint::android::init(app.clone()).expect("inicializar Slint no Android");
     let window = DoClipWindow::new().expect("criar janela DoClip");
     // Safe non-fullscreen defaults from frame 0 before JNI WindowInsets callback fires
-    window.set_safe_inset_top(42.0);
-    window.set_safe_inset_bottom(56.0);
+    window.app().set_safe_inset_top(42.0);
+    window.app().set_safe_inset_bottom(56.0);
     mobile::run(
         window,
         directory.join("doclip.sqlite"),

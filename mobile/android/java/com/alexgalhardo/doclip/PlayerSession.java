@@ -51,6 +51,7 @@ final class PlayerSession {
     private boolean completed;
     private boolean muted;
     private boolean suppressed;
+    private boolean pauseWhenHidden;
     private int volumePct = 100;
     private float speed = 1.0f;
 
@@ -115,7 +116,8 @@ final class PlayerSession {
 
     private void fail(String detail) {
         stop();
-        activity.reportPlayerError("Unable to play this file in native player.", detail);
+        activity.reportPlayerError(
+                "Unable to play this file in native player.", "@mobile.err_playback", detail);
     }
 
     private void onPrepared() {
@@ -160,6 +162,7 @@ final class PlayerSession {
             release();
             return;
         }
+        if (pauseWhenHidden && isVideo()) pause();
         showMiniWindow();
         restartTick();
         publish();
@@ -179,11 +182,16 @@ final class PlayerSession {
         closing.dismiss();
     }
 
-    /** The floating window sits above every Slint overlay, so it steps aside while one is open. */
-    void setSuppressed(boolean on) {
+    /**
+     * The floating window sits above everything Slint draws, so it steps aside while a sheet is
+     * open. On the screens where it would cover a button it also stops the video.
+     */
+    void setSuppressed(boolean on, boolean stopVideo) {
         suppressed = on;
+        pauseWhenHidden = stopVideo;
         if (on) {
             dismissMini();
+            if (stopVideo && isVideo()) pause();
         } else if (player != null && prepared) {
             showMiniWindow();
         }
@@ -367,7 +375,7 @@ final class PlayerSession {
             // Setting a non-zero speed resumes a paused MediaPlayer.
             if (!playing) player.pause();
         } catch (RuntimeException ex) {
-            activity.reportPlayerError("Unable to change speed.", ex.toString());
+            activity.reportPlayerError("Unable to change speed.", "@mobile.err_speed", ex.toString());
         }
     }
 

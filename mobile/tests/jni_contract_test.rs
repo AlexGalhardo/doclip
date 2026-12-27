@@ -188,16 +188,39 @@ fn imports_are_classified_by_content_and_only_mp3_audio_is_accepted() {
     assert!(refusal < delivery);
 }
 
+/// Every `.slint` file of the interface with its content.
+fn slint_sources() -> Vec<(std::path::PathBuf, String)> {
+    let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")];
+    let mut sources = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("ui folder").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "slint") {
+                let source = std::fs::read_to_string(&path).expect("Slint source");
+                sources.push((path, source));
+            }
+        }
+    }
+    sources
+}
+
 /// The Android font shows an empty box for many symbols, so icons are drawn, never written.
 #[test]
 fn no_icon_is_written_as_a_text_character() {
     const PUNCTUATION: &str = "·×–—…";
-    for (number, line) in UI.lines().enumerate() {
-        if let Some(symbol) = line
-            .chars()
-            .find(|c| !c.is_ascii() && !c.is_alphabetic() && !PUNCTUATION.contains(*c))
-        {
-            panic!("ui/app.slint:{}: draw {symbol:?} as a glyph", number + 1);
+    let sources = slint_sources();
+    assert!(sources.len() > 5, "the screens are split into files");
+    for (path, source) in sources {
+        for (number, line) in source.lines().enumerate() {
+            if let Some(symbol) = line
+                .chars()
+                .find(|c| !c.is_ascii() && !c.is_alphabetic() && !PUNCTUATION.contains(*c))
+            {
+                let place = format!("{}:{}", path.display(), number + 1);
+                panic!("{place}: draw {symbol:?} as a glyph");
+            }
         }
     }
 }
@@ -242,4 +265,13 @@ fn an_apk_is_signed_with_the_debug_key_only_when_asked() {
         SIGN_SCRIPT.contains("e41990129c32f7b4ef49abb12ff9175703bfdca0e28c81d4ffedaf3d62efac5b")
     );
     assert!(BUILD_SCRIPT.contains("-CheckOnly"));
+}
+
+/// Without a height of its own the message bar covered the whole screen.
+#[test]
+fn the_message_bar_is_as_tall_as_its_text_and_at_most_three_lines() {
+    const TOAST: &str = include_str!("../ui/shell/toast.slint");
+    assert!(TOAST.contains("height: bar.preferred-height;"));
+    assert!(TOAST.contains("height: min(self.preferred-height, 58px);"));
+    assert!(TOAST.contains("overflow: elide;"));
 }

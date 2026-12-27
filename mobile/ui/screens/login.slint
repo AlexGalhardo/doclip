@@ -1,0 +1,358 @@
+import { ControlSize, KitTextField, TextPurpose } from "@kit";
+import { ScrollView } from "std-widgets.slint";
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { Button, ButtonKind, CheckRow } from "../widgets.slint";
+
+// One password rule and whether it is met.
+component Rule inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> met;
+
+    spacing: 8px;
+    alignment: start;
+    Symbol {
+        glyph: root.met ? AppGlyphs.circle-check() : AppGlyphs.circle();
+        size: 16px;
+        ink: root.met ? Tokens.ok : Tokens.muted;
+    }
+    Text {
+        text: root.text;
+        font-size: Tokens.text-support;
+        color: root.met ? Tokens.ok : Tokens.muted;
+        vertical-alignment: center;
+        accessible-role: checkbox;
+        accessible-label: root.text;
+        accessible-checkable: true;
+        accessible-checked: root.met;
+    }
+}
+
+component Rules inherits VerticalLayout {
+    spacing: 6px;
+    Rule { text: AppState.text.rule-length; met: AppState.pw-has-len; }
+    Rule { text: AppState.text.rule-upper; met: AppState.pw-has-upper; }
+    Rule { text: AppState.text.rule-lower; met: AppState.pw-has-lower; }
+    Rule { text: AppState.text.rule-digit; met: AppState.pw-has-digit; }
+    Rule { text: AppState.text.rule-special; met: AppState.pw-has-special; }
+}
+
+component LoginError inherits HorizontalLayout {
+    spacing: 8px;
+    Symbol {
+        glyph: AppGlyphs.triangle-alert();
+        size: 18px;
+        ink: Tokens.danger;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: AppState.login-error;
+        font-size: Tokens.text-support;
+        font-weight: 600;
+        color: Tokens.danger;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+}
+
+export component LoginScreen inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    background: Tokens.bg;
+
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        // Centred while the form fits; taller than the screen, it scrolls.
+        content-height: max(form.preferred-height, self.visible-height);
+
+        HorizontalLayout {
+            alignment: center;
+
+            form := VerticalLayout {
+                width: min(scroll.visible-width, 480px);
+                alignment: center;
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("../../assets/logo.png");
+                        width: 44px;
+                        height: 44px;
+                        image-fit: contain;
+                    }
+                }
+                Text {
+                    text: AppState.auth-mode == "register" ? AppState.text.create-title :
+                          AppState.auth-mode == "recover" ? AppState.text.recover-title :
+                          AppState.auth-mode == "totp" ? AppState.text.two-step :
+                          AppState.auth-mode == "backup-codes" ? AppState.text.codes-title : AppState.text.sign-in-title;
+                    font-size: Tokens.text-title;
+                    font-weight: 700;
+                    color: Tokens.text;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                // A line of explanation only where the step asks for something unusual.
+                if AppState.auth-mode != "login" && AppState.auth-mode != "register": Text {
+                    text: AppState.auth-mode == "recover" ? AppState.text.recover-note :
+                          AppState.auth-mode == "totp" ? AppState.text.two-factor-prompt : AppState.text.codes-hint;
+                    font-size: Tokens.text-body;
+                    color: Tokens.muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                if AppState.auth-mode == "login": VerticalLayout {
+                    spacing: 12px;
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        leading-icon: AppGlyphs.user();
+                        label: AppState.text.username;
+                        text <=> AppState.login-username;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                        commit-requested(_) => { AppState.login-submit(); }
+                    }
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        leading-icon: AppGlyphs.lock();
+                        label: AppState.text.password;
+                        purpose: TextPurpose.password;
+                        reveal-label: AppState.text.show-password;
+                        hide-label: AppState.text.hide-password;
+                        text <=> AppState.login-password;
+                        commit-requested(_) => { AppState.login-submit(); }
+                    }
+                    CheckRow {
+                        text: AppState.text.remember;
+                        checked: AppState.login-remember;
+                        clicked => { AppState.login-remember = !AppState.login-remember; }
+                    }
+                    if AppState.login-error != "": LoginError {}
+                    Button {
+                        height: 56px;
+                        kind: ButtonKind.primary;
+                        text: AppState.text.sign-in;
+                        clicked => { AppState.login-submit(); }
+                    }
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Button {
+                            horizontal-stretch: 0;
+                            kind: ButtonKind.quiet;
+                            text: AppState.text.create-account;
+                            clicked => { AppState.switch-auth-mode("register"); }
+                        }
+                        Button {
+                            horizontal-stretch: 0;
+                            kind: ButtonKind.quiet;
+                            text: AppState.text.forgot;
+                            clicked => { AppState.switch-auth-mode("recover"); }
+                        }
+                    }
+                }
+
+                if AppState.auth-mode == "totp": VerticalLayout {
+                    spacing: 12px;
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        label: AppState.text.code-label;
+                        placeholder: "123456";
+                        text <=> AppState.login-totp-code;
+                        commit-requested(_) => { AppState.totp-login-submit(); }
+                    }
+                    if AppState.login-error != "": LoginError {}
+                    Button {
+                        height: 56px;
+                        kind: ButtonKind.primary;
+                        text: AppState.text.verify;
+                        clicked => { AppState.totp-login-submit(); }
+                    }
+                    Button {
+                        kind: ButtonKind.quiet;
+                        text: AppState.text.back-to-sign-in;
+                        clicked => { AppState.switch-auth-mode("login"); }
+                    }
+                }
+
+                if AppState.auth-mode == "register": VerticalLayout {
+                    spacing: 12px;
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        leading-icon: AppGlyphs.user();
+                        label: AppState.text.username;
+                        description: AppState.text.username-hint;
+                        text <=> AppState.login-username;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                        commit-requested(_) => { AppState.register-submit(); }
+                    }
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        leading-icon: AppGlyphs.lock();
+                        label: AppState.text.password;
+                        purpose: TextPurpose.password;
+                        reveal-label: AppState.text.show-password;
+                        hide-label: AppState.text.hide-password;
+                        text <=> AppState.login-password;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                        commit-requested(_) => { AppState.register-submit(); }
+                    }
+                    Rules {}
+                    if AppState.login-error != "": LoginError {}
+                    Button {
+                        height: 56px;
+                        kind: ButtonKind.primary;
+                        text: AppState.text.create-account;
+                        clicked => { AppState.register-submit(); }
+                    }
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Button {
+                            horizontal-stretch: 0;
+                            kind: ButtonKind.quiet;
+                            text: AppState.text.back-to-sign-in;
+                            clicked => { AppState.switch-auth-mode("login"); }
+                        }
+                        Button {
+                            horizontal-stretch: 0;
+                            kind: ButtonKind.quiet;
+                            text: AppState.text.forgot;
+                            clicked => { AppState.switch-auth-mode("recover"); }
+                        }
+                    }
+                }
+
+                if AppState.auth-mode == "recover": VerticalLayout {
+                    spacing: 12px;
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        leading-icon: AppGlyphs.user();
+                        label: AppState.text.username;
+                        text <=> AppState.login-username;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                        commit-requested(_) => { AppState.recover-submit(); }
+                    }
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        label: AppState.text.recovery-code;
+                        placeholder: "ABCD-1234";
+                        text <=> AppState.recover-backup-code;
+                        commit-requested(_) => { AppState.recover-submit(); }
+                    }
+                    KitTextField {
+                        theme: AppState.theme;
+                        control-size: ControlSize.comfortable;
+                        leading-icon: AppGlyphs.lock();
+                        label: AppState.text.new-password;
+                        purpose: TextPurpose.password;
+                        reveal-label: AppState.text.show-password;
+                        hide-label: AppState.text.hide-password;
+                        text <=> AppState.login-password;
+                        edited(_) => { AppState.auth-inputs-changed(); }
+                        commit-requested(_) => { AppState.recover-submit(); }
+                    }
+                    Rules {}
+                    if AppState.login-error != "": LoginError {}
+                    Button {
+                        height: 56px;
+                        kind: ButtonKind.primary;
+                        text: AppState.text.recover-submit;
+                        clicked => { AppState.recover-submit(); }
+                    }
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Button {
+                            horizontal-stretch: 0;
+                            kind: ButtonKind.quiet;
+                            text: AppState.text.back-to-sign-in;
+                            clicked => { AppState.switch-auth-mode("login"); }
+                        }
+                        Button {
+                            horizontal-stretch: 0;
+                            kind: ButtonKind.quiet;
+                            text: AppState.text.create-account;
+                            clicked => { AppState.switch-auth-mode("register"); }
+                        }
+                    }
+                }
+
+                if AppState.auth-mode == "backup-codes": VerticalLayout {
+                    spacing: 8px;
+                    for code[i] in AppState.generated-backup-codes: Rectangle {
+                        height: 44px;
+                        border-radius: Tokens.radius-control;
+                        background: Tokens.card;
+                        border-width: 1px;
+                        border-color: Tokens.line;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            Text {
+                                text: i + 1;
+                                font-size: Tokens.text-support;
+                                color: Tokens.muted;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: code;
+                                font-size: Tokens.text-body;
+                                font-weight: 700;
+                                color: Tokens.text;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Button {
+                        text: AppState.text.copy-codes;
+                        icon: AppGlyphs.copy();
+                        clicked => { AppState.copy-backup-codes(); }
+                    }
+                    Button {
+                        height: 56px;
+                        kind: ButtonKind.primary;
+                        text: AppState.text.enter-app;
+                        clicked => { AppState.finish-backup-codes(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    padding-top: 12px;
+                    Button {
+                        horizontal-stretch: 0;
+                        kind: ButtonKind.quiet;
+                        icon: AppGlyphs.languages();
+                        text: AppState.lang == "pt" ? "Português" : AppState.lang == "es" ? "Español" : "English";
+                        clicked => { AppState.modal-kind = "language"; }
+                    }
+                    Button {
+                        horizontal-stretch: 0;
+                        kind: ButtonKind.quiet;
+                        icon: AppState.dark-mode ? AppGlyphs.sun() : AppGlyphs.moon();
+                        text: AppState.dark-mode ? AppState.text.light-theme : AppState.text.dark-theme;
+                        clicked => { AppState.toggle-theme(); }
+                    }
+                }
+                Text {
+                    text: "DoClip " + AppState.app-version;
+                    font-size: Tokens.text-caption;
+                    color: Tokens.muted;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}

@@ -7,17 +7,19 @@ use std::rc::Rc;
 
 use slint::{Image, Model as _, ModelRc, SharedString, VecModel};
 
-use super::{ActiveWindow, PickedVideo, PlatformBridge, UiController, build_split_part_rows};
+use super::display::{self, size_label};
+use super::{
+    ActiveWindow, PickedVideo, PlatformBridge, UiController, build_split_part_rows, current_lang,
+    refuse, show_error,
+};
 use crate::domain::{
     HistoryEntry, MAX_ASSET_NAME_LEN, MediaAsset, SPLIT_CHUNK_SECS, TrimRange, VaultSnapshot,
-    format_bytes, format_duration, parse_timestamp, plan_60s_splits, sanitize_filename,
-    validate_asset_name, validate_duration, vault_folder_to_category_name, vault_media_subdir,
+    format_duration, parse_timestamp, plan_60s_splits, sanitize_filename, validate_asset_name,
+    validate_duration, vault_folder_to_category_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::unique_output_path;
-use crate::{
-    DoClipWindow, FilterChipData, HistoryItemData, MediaCardData, MediaText, SplitPartData,
-};
+use crate::{DoClipWindow, FilterChipData, HistoryItemData, MediaCardData, SplitPartData};
 
 const TAB_EDIT: i32 = 6;
 const TAB_SPLIT: i32 = 7;
@@ -102,12 +104,12 @@ fn is_video(asset: &MediaAsset) -> bool {
 
 /// `1080p · 212 MB`, omitting the resolution when it was never probed.
 #[must_use]
-pub fn media_meta(width: u32, height: u32, size_bytes: u64) -> String {
+pub fn media_meta(width: u32, height: u32, size_bytes: u64, lang: Lang) -> String {
     let short_side = width.min(height);
     if short_side == 0 {
-        format_bytes(size_bytes)
+        size_label(size_bytes, lang)
     } else {
-        format!("{short_side}p · {}", format_bytes(size_bytes))
+        format!("{short_side}p · {}", size_label(size_bytes, lang))
     }
 }
 
@@ -203,100 +205,51 @@ pub fn selected_parts_csv(parts: &[SplitPartData]) -> String {
         .join(",")
 }
 
-/// Localized strings of the redesigned screens and the mini player.
-#[must_use]
-pub(super) fn media_text(lang: Lang) -> MediaText {
-    let t = |key: &str| SharedString::from(tr(lang, key));
-    MediaText {
-        edit_subtitle: t("mobile.edit_subtitle"),
-        split_subtitle: t("mobile.split_subtitle"),
-        search: t("mobile.search"),
-        upload: t("mobile.upload"),
-        only_long: t("mobile.only_long"),
-        empty: t("mobile.empty"),
-        trim_title: t("mobile.trim_title"),
-        change: t("mobile.change"),
-        fullscreen: t("player.fullscreen"),
-        start: t("mobile.start"),
-        end: t("mobile.end"),
-        original: t("mobile.original"),
-        crop_note: t("mobile.crop_note"),
-        new_name: t("mobile.new_name"),
-        save_to: t("mobile.save_to"),
-        processing: t("mobile.processing"),
-        base_name: t("mobile.base_name"),
-        parts_title: t("mobile.parts_title"),
-        parts_hint: t("mobile.parts_hint"),
-        history_all: t("mobile.history_all"),
-        history_downloads: t("mobile.history_downloads"),
-        history_edits: t("mobile.history_edits"),
-        history_splits: t("mobile.history_splits"),
-        history_folders: t("mobile.history_folders"),
-        history_deletions: t("mobile.history_deletions"),
-        history_empty: t("mobile.history_empty"),
-        edit: t("mobile.edit"),
-        cut60: t("mobile.cut60"),
-        view: t("mobile.view"),
-        copy_link: t("mobile.copy_link"),
-        show_folder: t("mobile.show_folder"),
-        refresh: t("mobile.refresh"),
-        play: t("btn.play"),
-        pause: t("btn.pause"),
-        stop: t("mobile.stop_playback"),
-        expand: t("mobile.expand_player"),
-    }
-}
-
-fn show_error(ui: &DoClipWindow, message: impl Into<SharedString>) {
-    ui.set_status_is_error(true);
-    ui.set_status_message(message.into());
-}
-
-fn current_lang(ui: &DoClipWindow) -> Lang {
-    Lang::from_code(ui.get_lang().as_str())
-}
-
 fn update_clip_label(ui: &DoClipWindow) {
-    let start = parse_timestamp(&ui.get_edit_start());
-    let end = parse_timestamp(&ui.get_edit_end());
+    let start = parse_timestamp(&ui.app().get_edit_start());
+    let end = parse_timestamp(&ui.app().get_edit_end());
     let length = match (start, end) {
         (Ok(start), Ok(end)) if end > start => format_duration(end - start),
         _ => "--:--".into(),
     };
+    ui.app().set_edit_length_label(length.as_str().into());
     let label = tr(current_lang(ui), "mobile.export_clip").replace("{}", &length);
-    ui.set_edit_clip_label(label.into());
+    ui.app().set_edit_clip_label(label.into());
 }
 
 fn update_split_labels(ui: &DoClipWindow) {
     let lang = current_lang(ui);
-    let parts = ui.get_split_parts();
+    let parts = ui.app().get_split_parts();
     let selected = parts.iter().filter(|p| p.selected).count();
-    ui.set_split_plan_summary(
-        tr(lang, "mobile.parts_summary")
-            .replace("{}", &parts.row_count().to_string())
+    ui.app().set_split_selected_label(
+        tr(lang, "mobile.selected_count")
+            .replace("{n}", &selected.to_string())
+            .replace("{total}", &parts.row_count().to_string())
             .into(),
     );
-    ui.set_split_selected_count(i32::try_from(selected).unwrap_or(0));
-    ui.set_split_generate_label(
-        tr(lang, "mobile.generate")
-            .replace("{}", &selected.to_string())
-            .into(),
-    );
+    ui.app()
+        .set_split_selected_count(i32::try_from(selected).unwrap_or(0));
+    let generate = if selected == 1 {
+        tr(lang, "mobile.create_one").to_string()
+    } else {
+        tr(lang, "mobile.generate").replace("{}", &selected.to_string())
+    };
+    ui.app().set_split_generate_label(generate.into());
 }
 
 /// Rebuilds the part rows for the typed base name, keeping what the user unchecked.
 fn refresh_split_parts(ui: &DoClipWindow, duration_secs: f64) {
-    let previous = ui.get_split_parts();
+    let previous = ui.app().get_split_parts();
     let unchecked: HashSet<i32> = previous
         .iter()
         .filter(|p| !p.selected)
         .map(|p| p.index)
         .collect();
-    let mut rows = build_split_part_rows(&ui.get_split_base_name(), duration_secs);
+    let mut rows = build_split_part_rows(&ui.app().get_split_base_name(), duration_secs);
     for row in &mut rows {
         row.selected = !unchecked.contains(&row.index);
     }
-    ui.set_split_parts(ModelRc::new(VecModel::from(rows)));
+    ui.app().set_split_parts(ModelRc::new(VecModel::from(rows)));
     update_split_labels(ui);
 }
 
@@ -306,7 +259,6 @@ impl PickedVideo {
             path: asset.file_path.clone(),
             title: asset.title.clone(),
             duration_secs: asset.duration_secs,
-            size_bytes: asset.size_bytes,
             vault_id: Some(asset.vault_id),
         }
     }
@@ -314,7 +266,7 @@ impl PickedVideo {
 
 impl UiController {
     /// Cached poster of a video, asking the platform for it the first time.
-    fn thumbnail(&self, path: &str) -> (bool, Image) {
+    pub(super) fn thumbnail(&self, path: &str) -> (bool, Image) {
         if let Some(image) = self.media.thumbs.get(path) {
             return (true, image.clone());
         }
@@ -349,42 +301,40 @@ impl UiController {
         if tab == TAB_SPLIT {
             plan_60s_splits(source.duration_secs)?;
             self.media.split_vault_id = vault_id;
-            ui.set_split_source_label(source.title.clone().into());
-            ui.set_split_source_meta(
+            ui.app().set_split_source_label(
                 format!(
                     "{} · {}",
-                    format_duration(source.duration_secs),
-                    format_bytes(source.size_bytes)
+                    source.title,
+                    format_duration(source.duration_secs)
                 )
                 .into(),
             );
-            ui.set_split_has_thumb(has_thumb);
-            ui.set_split_thumb(thumb);
-            ui.set_split_base_name(free_split_base(&self.snapshot.assets, &source.title).into());
-            ui.set_split_parts(ModelRc::new(VecModel::from(Vec::<SplitPartData>::new())));
+            ui.app()
+                .set_split_base_name(free_split_base(&self.snapshot.assets, &source.title).into());
+            ui.app()
+                .set_split_parts(ModelRc::new(VecModel::from(Vec::<SplitPartData>::new())));
             refresh_split_parts(ui, source.duration_secs);
-            ui.set_split_ready(true);
+            ui.app().set_split_ready(true);
             self.split_source = Some(source);
         } else {
             self.media.edit_vault_id = vault_id;
-            ui.set_edit_source_label(source.title.clone().into());
-            ui.set_edit_has_thumb(has_thumb);
-            ui.set_edit_thumb(thumb);
-            ui.set_edit_duration_label(format_duration(source.duration_secs).into());
-            ui.set_edit_start("00:00".into());
-            ui.set_edit_end(format_duration(source.duration_secs).into());
-            ui.set_edit_trim_start_frac(0.0);
-            ui.set_edit_trim_end_frac(1.0);
-            ui.set_edit_crop_pos_x(0.5);
-            ui.set_edit_crop_pos_y(0.5);
-            ui.set_edit_output_name(free_asset_name(&self.snapshot.assets, &source.title).into());
-            ui.set_strip_frames(ModelRc::new(VecModel::from(vec![
+            ui.app().set_edit_source_label(source.title.clone().into());
+            ui.app().set_edit_has_thumb(has_thumb);
+            ui.app().set_edit_thumb(thumb);
+            ui.app().set_edit_start("00:00".into());
+            ui.app()
+                .set_edit_end(format_duration(source.duration_secs).into());
+            ui.app().set_edit_trim_start_frac(0.0);
+            ui.app().set_edit_trim_end_frac(1.0);
+            ui.app()
+                .set_edit_output_name(free_asset_name(&self.snapshot.assets, &source.title).into());
+            ui.app().set_strip_frames(ModelRc::new(VecModel::from(vec![
                 Image::default();
                 STRIP_FRAMES
             ])));
             self.bridge.request_thumbnail("strip", &source.path);
             update_clip_label(ui);
-            ui.set_edit_ready(true);
+            ui.app().set_edit_ready(true);
             self.edit_source = Some(source);
         }
         Ok(())
@@ -392,46 +342,43 @@ impl UiController {
 
     pub(super) fn clear_edit_source(&mut self, ui: &DoClipWindow) {
         self.edit_source = None;
-        ui.set_edit_ready(false);
-        ui.set_edit_source_label("".into());
-        ui.set_edit_start("00:00".into());
-        ui.set_edit_end("00:30".into());
-        ui.set_edit_trim_start_frac(0.0);
-        ui.set_edit_trim_end_frac(1.0);
-        ui.set_edit_crop_pos_x(0.5);
-        ui.set_edit_crop_pos_y(0.5);
-        ui.set_edit_output_name("".into());
-        ui.set_strip_frames(ModelRc::new(VecModel::from(Vec::<Image>::new())));
+        ui.app().set_edit_ready(false);
+        ui.app().set_edit_source_label("".into());
+        ui.app().set_edit_start("00:00".into());
+        ui.app().set_edit_end("00:30".into());
+        ui.app().set_edit_trim_start_frac(0.0);
+        ui.app().set_edit_trim_end_frac(1.0);
+        ui.app().set_edit_output_name("".into());
+        ui.app()
+            .set_strip_frames(ModelRc::new(VecModel::from(Vec::<Image>::new())));
     }
 
     pub(super) fn clear_split_source(&mut self, ui: &DoClipWindow) {
         self.split_source = None;
-        ui.set_split_ready(false);
-        ui.set_split_source_label("".into());
-        ui.set_split_plan_summary("".into());
-        ui.set_split_base_name("".into());
-        ui.set_split_parts(ModelRc::new(VecModel::from(Vec::<SplitPartData>::new())));
+        ui.app().set_split_ready(false);
+        ui.app().set_split_source_label("".into());
+        ui.app().set_split_base_name("".into());
+        ui.app()
+            .set_split_parts(ModelRc::new(VecModel::from(Vec::<SplitPartData>::new())));
     }
 
     pub(super) fn reset_picker(&mut self, ui: &DoClipWindow) {
         self.media.filter = PickerFilter::Recent;
         self.media.search.clear();
-        ui.set_picker_search("".into());
-        ui.set_target_open(false);
+        ui.app().set_picker_search("".into());
     }
 
     /// Returns from the trim or split screen to its picker. `false` when there was nothing to leave.
     pub(super) fn leave_source(&mut self, ui: &DoClipWindow) -> bool {
-        match ui.get_active_tab() {
-            TAB_EDIT if self.edit_source.is_some() && !ui.get_edit_busy() => {
+        match ui.app().get_active_tab() {
+            TAB_EDIT if self.edit_source.is_some() && !ui.app().get_edit_busy() => {
                 self.clear_edit_source(ui);
             }
-            TAB_SPLIT if self.split_source.is_some() && !ui.get_split_busy() => {
+            TAB_SPLIT if self.split_source.is_some() && !ui.app().get_split_busy() => {
                 self.clear_split_source(ui);
             }
             _ => return false,
         }
-        ui.set_target_open(false);
         self.sync_window(ui);
         true
     }
@@ -439,7 +386,7 @@ impl UiController {
     /// Picker grid, folder chips, destination dropdown and translated action labels.
     pub(super) fn sync_media(&self, ui: &DoClipWindow) {
         let lang = current_lang(ui);
-        let tab = ui.get_active_tab();
+        let tab = ui.app().get_active_tab();
         let longer_than = (tab == TAB_SPLIT).then_some(SPLIT_CHUNK_SECS);
         let assets = &self.snapshot.assets;
 
@@ -458,7 +405,8 @@ impl UiController {
                 .map(|v| chip(v.id, &v.name, PickerFilter::Vault(v.id))),
         );
         chips.push(chip(0, tr(lang, "mobile.all"), PickerFilter::All));
-        ui.set_picker_filters(ModelRc::new(VecModel::from(chips)));
+        ui.app()
+            .set_picker_filters(ModelRc::new(VecModel::from(chips)));
 
         let picking = (tab == TAB_EDIT && self.edit_source.is_none())
             || (tab == TAB_SPLIT && self.split_source.is_none());
@@ -481,30 +429,31 @@ impl UiController {
         } else {
             Vec::new()
         };
-        ui.set_picker_cards(ModelRc::new(VecModel::from(cards)));
+        ui.app()
+            .set_picker_cards(ModelRc::new(VecModel::from(cards)));
 
         let target = match tab {
             TAB_SPLIT => self.media.split_vault_id,
             _ => self.media.edit_vault_id,
         };
-        let folder_label = |name: &str| format!("{name} / video");
         let folders: Vec<FilterChipData> = self
             .snapshot
             .vaults
             .iter()
             .map(|v| FilterChipData {
                 id: i32::try_from(v.id).unwrap_or(0),
-                name: folder_label(&v.name).into(),
+                name: v.name.clone().into(),
                 active: v.id == target,
             })
             .collect();
-        ui.set_target_folders(ModelRc::new(VecModel::from(folders)));
-        ui.set_target_folder_label(
+        ui.app()
+            .set_target_folders(ModelRc::new(VecModel::from(folders)));
+        ui.app().set_target_folder_label(
             self.snapshot
                 .vaults
                 .iter()
                 .find(|v| v.id == target)
-                .map(|v| folder_label(&v.name))
+                .map(|v| v.name.clone())
                 .unwrap_or_default()
                 .into(),
         );
@@ -517,7 +466,14 @@ impl UiController {
         }
     }
 
-    pub(super) fn history_card(&self, entry: &HistoryEntry, visible: bool) -> HistoryItemData {
+    /// One row of the History; the caller heads the first one of each day.
+    pub(super) fn history_card(
+        &self,
+        entry: &HistoryEntry,
+        lang: Lang,
+        visible: bool,
+    ) -> HistoryItemData {
+        let lines = display::history_lines(entry, lang);
         let asset = entry
             .asset_id
             .filter(|_| entry.asset_exists)
@@ -529,9 +485,16 @@ impl UiController {
         };
         HistoryItemData {
             id: i32::try_from(entry.id).unwrap_or(0),
-            action: entry.action.clone().into(),
-            title: entry.title.clone().into(),
-            details: entry.details.clone().into(),
+            title: lines.title.into(),
+            note: lines.note.into(),
+            day: SharedString::new(),
+            details: asset
+                .map(|a| {
+                    let meta = media_meta(a.width, a.height, a.size_bytes, lang);
+                    format!("{} · {meta}", a.vault_name)
+                })
+                .unwrap_or_default()
+                .into(),
             source_url: entry.source_url.clone().into(),
             asset_id: entry
                 .asset_id
@@ -541,16 +504,8 @@ impl UiController {
                 .vault_id
                 .and_then(|v| i32::try_from(v).ok())
                 .unwrap_or(0),
+            is_event: lines.is_event,
             asset_exists: entry.asset_exists,
-            created_at: entry.created_at.clone().into(),
-            folder: asset
-                .map(|a| a.vault_name.clone())
-                .unwrap_or_default()
-                .into(),
-            meta: asset
-                .map(|a| media_meta(a.width, a.height, a.size_bytes))
-                .unwrap_or_default()
-                .into(),
             duration: asset
                 .map(|a| format_duration(a.duration_secs))
                 .unwrap_or_default()
@@ -561,6 +516,23 @@ impl UiController {
             thumb,
         }
     }
+}
+
+/// `load_source`, with the reason of a refusal in the language of the app.
+pub(super) fn load_checked(
+    ctrl: &mut UiController,
+    ui: &DoClipWindow,
+    tab: i32,
+    source: PickedVideo,
+) -> Result<(), String> {
+    let lang = current_lang(ui);
+    if validate_duration(source.duration_secs).is_err() {
+        return Err(tr(lang, "mobile.err_too_long").into());
+    }
+    if tab == TAB_SPLIT && plan_60s_splits(source.duration_secs).is_err() {
+        return Err(tr(lang, "mobile.err_split_length").into());
+    }
+    ctrl.load_source(ui, tab, source)
 }
 
 /// Picks a library asset for the trim or split screen.
@@ -575,11 +547,11 @@ fn pick_asset(ctrl: &mut UiController, ui: &DoClipWindow, tab: i32, asset_id: i6
         return;
     };
     if !Path::new(&source.path).is_file() {
-        show_error(ui, tr(current_lang(ui), "mobile.missing_file"));
+        refuse(ui, "mobile.missing_file");
         return;
     }
-    ui.set_status_message("".into());
-    if let Err(err) = ctrl.load_source(ui, tab, source) {
+    ui.app().set_status_message("".into());
+    if let Err(err) = load_checked(ctrl, ui, tab, source) {
         show_error(ui, err);
     }
     ctrl.sync_window(ui);
@@ -601,11 +573,12 @@ fn trim_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<TrimRequest, S
         .folder_path(ctrl.media.edit_vault_id)
         .ok_or_else(|| tr(lang, "mobile.need_folder"))?;
     let range = TrimRange::try_new(
-        parse_timestamp(&ui.get_edit_start())?,
-        parse_timestamp(&ui.get_edit_end())?,
+        parse_timestamp(&ui.app().get_edit_start())?,
+        parse_timestamp(&ui.app().get_edit_end())?,
         source.duration_secs,
     )?;
-    let name = validate_asset_name(&ui.get_edit_output_name())?;
+    let name = validate_asset_name(&ui.app().get_edit_output_name())
+        .map_err(|_| tr(lang, "mobile.name_rule"))?;
     if name_taken(&ctrl.snapshot.assets, &name) {
         return Err(tr(lang, "mobile.name_taken").into());
     }
@@ -621,23 +594,24 @@ fn trim_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<TrimRequest, S
 }
 
 fn start_edit(ctrl: &UiController, bridge: &dyn PlatformBridge, ui: &DoClipWindow) {
-    if ui.get_edit_busy() {
+    if ui.app().get_edit_busy() {
         return;
     }
     let request = match trim_request(ctrl, ui) {
         Ok(request) => request,
         Err(err) => return show_error(ui, err),
     };
-    ui.set_edit_busy(true);
-    ui.set_status_is_error(false);
-    ui.set_status_message(tr(current_lang(ui), "mobile.processing").into());
+    ui.app().set_edit_busy(true);
+    ui.app().set_status_is_error(false);
+    ui.app()
+        .set_status_message(tr(current_lang(ui), "mobile.processing").into());
     if let Err(err) = bridge.trim_video(
         &request.input,
         &request.output,
         request.range.start_secs,
         request.range.end_secs,
     ) {
-        ui.set_edit_busy(false);
+        ui.app().set_edit_busy(false);
         show_error(ui, err);
     }
 }
@@ -660,7 +634,7 @@ fn split_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<SplitRequest,
         .folder_path(ctrl.media.split_vault_id)
         .ok_or_else(|| tr(lang, "mobile.need_folder"))?;
     plan_60s_splits(source.duration_secs)?;
-    let parts: Vec<SplitPartData> = ui.get_split_parts().iter().collect();
+    let parts: Vec<SplitPartData> = ui.app().get_split_parts().iter().collect();
     let selected_csv = selected_parts_csv(&parts);
     if selected_csv.is_empty() {
         return Err(tr(lang, "mobile.no_parts").into());
@@ -669,7 +643,7 @@ fn split_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<SplitRequest,
     std::fs::create_dir_all(&video_dir).map_err(|err| err.to_string())?;
     for part in parts.iter().filter(|p| p.selected) {
         let stem = part.file_name.trim_end_matches(".mp4");
-        validate_asset_name(stem)?;
+        validate_asset_name(stem).map_err(|_| tr(lang, "mobile.name_rule"))?;
         // The native splitter writes straight to these names, overwriting what is there.
         if name_taken(&ctrl.snapshot.assets, stem)
             || video_dir.join(part.file_name.as_str()).exists()
@@ -680,23 +654,24 @@ fn split_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<SplitRequest,
     Ok(SplitRequest {
         input: source.path.clone(),
         output_dir: video_dir.to_string_lossy().to_string(),
-        base_name: sanitize_filename(&ui.get_split_base_name(), "reels"),
+        base_name: sanitize_filename(&ui.app().get_split_base_name(), "reels"),
         duration_secs: source.duration_secs,
         selected_csv,
     })
 }
 
 fn start_split(ctrl: &UiController, bridge: &dyn PlatformBridge, ui: &DoClipWindow) {
-    if ui.get_split_busy() {
+    if ui.app().get_split_busy() {
         return;
     }
     let request = match split_request(ctrl, ui) {
         Ok(request) => request,
         Err(err) => return show_error(ui, err),
     };
-    ui.set_split_busy(true);
-    ui.set_status_is_error(false);
-    ui.set_status_message(tr(current_lang(ui), "mobile.processing").into());
+    ui.app().set_split_busy(true);
+    ui.app().set_status_is_error(false);
+    ui.app()
+        .set_status_message(tr(current_lang(ui), "mobile.processing").into());
     if let Err(err) = bridge.split_video_60(
         &request.input,
         &request.output_dir,
@@ -704,7 +679,7 @@ fn start_split(ctrl: &UiController, bridge: &dyn PlatformBridge, ui: &DoClipWind
         request.duration_secs,
         &request.selected_csv,
     ) {
-        ui.set_split_busy(false);
+        ui.app().set_split_busy(false);
         show_error(ui, err);
     }
 }
@@ -719,27 +694,27 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_pick_library_video(move |asset_id| {
+        window.app().on_pick_library_video(move |asset_id| {
             let Some(ui) = weak.upgrade() else { return };
-            let tab = ui.get_active_tab();
+            let tab = ui.app().get_active_tab();
             pick_asset(&mut st.borrow_mut(), &ui, tab, i64::from(asset_id));
         });
     }
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_open_history_asset(move |asset_id, tab| {
+        window.app().on_open_history_asset(move |asset_id, tab| {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
             ctrl.reload();
             let busy = if tab == TAB_SPLIT {
-                ui.get_split_busy()
+                ui.app().get_split_busy()
             } else {
-                ui.get_edit_busy()
+                ui.app().get_edit_busy()
             };
             ctrl.reset_media_preview_context(&ui);
-            ui.set_active_tab(tab);
-            ui.set_status_message("".into());
+            ui.app().set_active_tab(tab);
+            ui.app().set_status_message("".into());
             if busy {
                 ctrl.sync_window(&ui);
             } else {
@@ -750,7 +725,7 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_media_search_changed(move |query| {
+        window.app().on_media_search_changed(move |query| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().media.search = query.to_string();
             st.borrow().sync_media(&ui);
@@ -759,7 +734,7 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_select_media_filter(move |id| {
+        window.app().on_select_media_filter(move |id| {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().media.filter = PickerFilter::from_chip_id(id);
             st.borrow().sync_media(&ui);
@@ -768,7 +743,7 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_change_source(move || {
+        window.app().on_change_source(move || {
             let Some(ui) = weak.upgrade() else { return };
             st.borrow_mut().leave_source(&ui);
         });
@@ -776,15 +751,14 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_select_target_vault(move |vault_id| {
+        window.app().on_select_target_vault(move |vault_id| {
             let Some(ui) = weak.upgrade() else { return };
             let mut ctrl = st.borrow_mut();
-            if ui.get_active_tab() == TAB_SPLIT {
+            if ui.app().get_active_tab() == TAB_SPLIT {
                 ctrl.media.split_vault_id = i64::from(vault_id);
             } else {
                 ctrl.media.edit_vault_id = i64::from(vault_id);
             }
-            ui.set_target_open(false);
             ctrl.sync_media(&ui);
         });
     }
@@ -792,10 +766,10 @@ pub(super) fn wire(
         let st = Rc::clone(state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_preview_source(move |fullscreen| {
+        window.app().on_preview_source(move |fullscreen| {
             let Some(ui) = weak.upgrade() else { return };
             let ctrl = st.borrow();
-            let source = if ui.get_active_tab() == TAB_SPLIT {
+            let source = if ui.app().get_active_tab() == TAB_SPLIT {
                 &ctrl.split_source
             } else {
                 &ctrl.edit_source
@@ -815,36 +789,41 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_edit_trim_changed(move |start_frac, end_frac| {
-            let Some(ui) = weak.upgrade() else { return };
-            let duration = st
-                .borrow()
-                .edit_source
-                .as_ref()
-                .map_or(30.0, |src| src.duration_secs.max(1.0));
-            let start = f64::from(start_frac.clamp(0.0, 0.95)) * duration;
-            let end = f64::from(end_frac.clamp(0.05, 1.0)) * duration;
-            ui.set_edit_start(format_duration(start).into());
-            ui.set_edit_end(format_duration(end.max(start + 0.5).min(duration)).into());
-            update_clip_label(&ui);
-        });
+        window
+            .app()
+            .on_edit_trim_changed(move |start_frac, end_frac| {
+                let Some(ui) = weak.upgrade() else { return };
+                let duration = st
+                    .borrow()
+                    .edit_source
+                    .as_ref()
+                    .map_or(30.0, |src| src.duration_secs.max(1.0));
+                let start = f64::from(start_frac.clamp(0.0, 0.95)) * duration;
+                let end = f64::from(end_frac.clamp(0.05, 1.0)) * duration;
+                ui.app().set_edit_start(format_duration(start).into());
+                ui.app()
+                    .set_edit_end(format_duration(end.max(start + 0.5).min(duration)).into());
+                update_clip_label(&ui);
+            });
     }
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_edit_range_typed(move || {
+        window.app().on_edit_range_typed(move || {
             let Some(ui) = weak.upgrade() else { return };
             let ctrl = st.borrow();
             let Some(source) = &ctrl.edit_source else {
                 return;
             };
             if let (Ok(start), Ok(end)) = (
-                parse_timestamp(&ui.get_edit_start()),
-                parse_timestamp(&ui.get_edit_end()),
+                parse_timestamp(&ui.app().get_edit_start()),
+                parse_timestamp(&ui.app().get_edit_end()),
             ) && let Ok(trim) = TrimRange::try_new(start, end, source.duration_secs)
             {
-                ui.set_edit_trim_start_frac((trim.start_secs / source.duration_secs) as f32);
-                ui.set_edit_trim_end_frac((trim.end_secs / source.duration_secs) as f32);
+                ui.app()
+                    .set_edit_trim_start_frac((trim.start_secs / source.duration_secs) as f32);
+                ui.app()
+                    .set_edit_trim_end_frac((trim.end_secs / source.duration_secs) as f32);
             }
             update_clip_label(&ui);
         });
@@ -853,7 +832,7 @@ pub(super) fn wire(
         let st = Rc::clone(state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_start_edit(move || {
+        window.app().on_start_edit(move || {
             let Some(ui) = weak.upgrade() else { return };
             start_edit(&st.borrow(), br.as_ref(), &ui);
         });
@@ -861,7 +840,7 @@ pub(super) fn wire(
     {
         let st = Rc::clone(state);
         let weak = user.clone();
-        window.on_split_name_edited(move || {
+        window.app().on_split_name_edited(move || {
             let Some(ui) = weak.upgrade() else { return };
             if let Some(source) = &st.borrow().split_source {
                 refresh_split_parts(&ui, source.duration_secs);
@@ -870,9 +849,9 @@ pub(super) fn wire(
     }
     {
         let weak = user.clone();
-        window.on_toggle_split_part(move |index| {
+        window.app().on_toggle_split_part(move |index| {
             let Some(ui) = weak.upgrade() else { return };
-            let parts = ui.get_split_parts();
+            let parts = ui.app().get_split_parts();
             if let Some((row, mut part)) = parts.iter().enumerate().find(|(_, p)| p.index == index)
             {
                 part.selected = !part.selected;
@@ -882,10 +861,22 @@ pub(super) fn wire(
         });
     }
     {
+        let weak = user.clone();
+        window.app().on_set_all_split_parts(move |selected| {
+            let Some(ui) = weak.upgrade() else { return };
+            let parts = ui.app().get_split_parts();
+            for (row, mut part) in parts.iter().enumerate() {
+                part.selected = selected;
+                parts.set_row_data(row, part);
+            }
+            update_split_labels(&ui);
+        });
+    }
+    {
         let st = Rc::clone(state);
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_start_split60(move || {
+        window.app().on_start_split60(move || {
             let Some(ui) = weak.upgrade() else { return };
             start_split(&st.borrow(), br.as_ref(), &ui);
         });
@@ -893,7 +884,7 @@ pub(super) fn wire(
     {
         let br = Rc::clone(bridge);
         let weak = user.clone();
-        window.on_player_command(move |command, value| {
+        window.app().on_player_command(move |command, value| {
             let Some(ui) = weak.upgrade() else { return };
             if let Err(err) = br.player_command(&command, &value) {
                 show_error(&ui, err);
@@ -912,15 +903,16 @@ pub(crate) fn handle_player_state(
     position_ms: i32,
     duration_ms: i32,
 ) {
-    ui.set_player_mode(mode);
-    ui.set_player_title(title.into());
-    ui.set_player_playing(playing);
-    ui.set_player_progress(if duration_ms > 0 {
+    ui.app().set_player_mode(mode);
+    ui.app().set_player_title(title.into());
+    ui.app().set_player_playing(playing);
+    ui.app().set_player_progress(if duration_ms > 0 {
         (f64::from(position_ms) / f64::from(duration_ms)).clamp(0.0, 1.0) as f32
     } else {
         0.0
     });
-    ui.set_player_clock(player_clock(position_ms, duration_ms).into());
+    ui.app()
+        .set_player_clock(player_clock(position_ms, duration_ms).into());
 }
 
 /// Called by Android JNI for each extracted frame.
@@ -940,7 +932,7 @@ pub(crate) fn handle_thumbnail(
         |source: &Option<PickedVideo>| source.as_ref().is_some_and(|s| s.path == video_path);
     let mut ctrl = ctrl_rc.borrow_mut();
     if kind == "strip" {
-        let frames = ui.get_strip_frames();
+        let frames = ui.app().get_strip_frames();
         if is_source(&ctrl.edit_source)
             && let Ok(row) = usize::try_from(index)
             && row < frames.row_count()
@@ -954,12 +946,8 @@ pub(crate) fn handle_thumbnail(
         .thumbs
         .insert(video_path.to_string(), image.clone());
     if is_source(&ctrl.edit_source) {
-        ui.set_edit_has_thumb(true);
-        ui.set_edit_thumb(image.clone());
-    }
-    if is_source(&ctrl.split_source) {
-        ui.set_split_has_thumb(true);
-        ui.set_split_thumb(image.clone());
+        ui.app().set_edit_has_thumb(true);
+        ui.app().set_edit_thumb(image.clone());
     }
 
     let ids: Vec<i32> = ctrl
@@ -969,7 +957,22 @@ pub(crate) fn handle_thumbnail(
         .filter(|a| a.file_path == video_path)
         .filter_map(|a| i32::try_from(a.id).ok())
         .collect();
-    let cards = ui.get_picker_cards();
+    for rows in [ui.app().get_assets(), ui.app().get_download_recent_assets()] {
+        for (row, mut item) in rows.iter().enumerate() {
+            if ids.contains(&item.id) {
+                item.has_thumb = true;
+                item.thumb = image.clone();
+                rows.set_row_data(row, item);
+            }
+        }
+    }
+    let mut sheet = ui.app().get_sheet_clip();
+    if ids.contains(&sheet.id) {
+        sheet.has_thumb = true;
+        sheet.thumb = image.clone();
+        ui.app().set_sheet_clip(sheet);
+    }
+    let cards = ui.app().get_picker_cards();
     for (row, mut card) in cards.iter().enumerate() {
         if ids.contains(&card.id) {
             card.has_thumb = true;
@@ -977,7 +980,7 @@ pub(crate) fn handle_thumbnail(
             cards.set_row_data(row, card);
         }
     }
-    let entries = ui.get_history_entries();
+    let entries = ui.app().get_history_entries();
     for (row, mut entry) in entries.iter().enumerate() {
         if entry.is_video && ids.contains(&entry.asset_id) {
             entry.has_thumb = true;

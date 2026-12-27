@@ -1,5 +1,5 @@
 fn main() {
-    println!("cargo:rerun-if-changed=ui/app.slint");
+    println!("cargo:rerun-if-changed=ui");
     println!("cargo:rerun-if-changed=assets/logo.png");
     println!("cargo:rerun-if-changed=database/migrations");
     println!("cargo:rerun-if-changed=src");

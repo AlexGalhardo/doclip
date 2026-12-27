@@ -1,0 +1,133 @@
+import { ControlSize, KitTextField, TextPurpose } from "@kit";
+import { ScrollView } from "std-widgets.slint";
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs, Symbol } from "../icons.slint";
+import { Pressable, Chip } from "../widgets.slint";
+
+// The video to trim or to split, two per row.
+export component PickerScreen inherits VerticalLayout {
+    // Width of the screen body, which the tiles divide in two.
+    in property <length> body-width;
+
+    property <length> tile-width: (root.body-width - 12px) / 2;
+    property <length> picture-height: root.tile-width * 9 / 16;
+
+    alignment: start;
+    spacing: 12px;
+
+    KitTextField {
+        theme: AppState.theme;
+        control-size: ControlSize.comfortable;
+        purpose: TextPurpose.search;
+        placeholder: AppState.text.search;
+        accessible-name: AppState.text.search;
+        text <=> AppState.picker-search;
+        edited(value) => { AppState.media-search-changed(value); }
+    }
+
+    ScrollView {
+        height: Tokens.touch;
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: always-off;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for chip in AppState.picker-filters: Chip {
+                text: chip.name;
+                active: chip.active;
+                clicked => { AppState.select-media-filter(chip.id); }
+            }
+        }
+    }
+
+    if AppState.active-tab == 7: Text {
+        text: AppState.text.only-long;
+        font-size: Tokens.text-support;
+        color: Tokens.muted;
+        wrap: word-wrap;
+    }
+
+    if AppState.picker-cards.length == 0: Text {
+        text: AppState.text.picker-empty;
+        font-size: Tokens.text-body;
+        color: Tokens.muted;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        property <length> tile-height: root.picture-height + 52px;
+        height: ceil(AppState.picker-cards.length / 2) * (self.tile-height + 8px);
+
+        for card[i] in AppState.picker-cards: Pressable {
+            x: mod(i, 2) * (root.tile-width + 12px);
+            y: floor(i / 2) * (parent.tile-height + 8px);
+            width: root.tile-width;
+            height: parent.tile-height;
+            accessible-name: card.title + ", " + card.folder + ", " + card.duration;
+            clicked => { AppState.pick-library-video(card.id); }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: root.picture-height;
+                border-radius: Tokens.radius-control;
+                background: Tokens.raised;
+                clip: true;
+                if card.has-thumb: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: card.thumb;
+                    image-fit: cover;
+                }
+                if !card.has-thumb: Symbol {
+                    width: 100%;
+                    height: 100%;
+                    glyph: AppGlyphs.play();
+                    size: 22px;
+                    ink: Tokens.muted;
+                }
+                Rectangle {
+                    x: parent.width - self.width - 5px;
+                    y: parent.height - self.height - 5px;
+                    width: badge.preferred-width + 12px;
+                    height: 20px;
+                    border-radius: 4px;
+                    background: #000000cc;
+                    badge := Text {
+                        width: 100%;
+                        height: 100%;
+                        text: card.duration;
+                        font-size: Tokens.text-caption;
+                        font-weight: 600;
+                        color: #ffffff;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            VerticalLayout {
+                x: 0px;
+                y: root.picture-height + 4px;
+                width: 100%;
+                height: parent.height - self.y;
+                spacing: 2px;
+                Text {
+                    text: card.title;
+                    font-size: Tokens.text-support;
+                    font-weight: 600;
+                    color: Tokens.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: card.folder;
+                    font-size: Tokens.text-caption;
+                    color: Tokens.muted;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

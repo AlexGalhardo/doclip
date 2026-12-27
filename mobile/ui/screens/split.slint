@@ -1,0 +1,109 @@
+import { ControlSize, KitTextField } from "@kit";
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs } from "../icons.slint";
+import { Button, ButtonKind, IconButton, Pressable, CheckMark, SelectField, Divider } from "../widgets.slint";
+
+// The parts of the chosen video, each one kept or skipped.
+export component SplitScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: AppState.split-selected-label;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            icon: AppGlyphs.play();
+            accessible-name: AppState.text.watch;
+            clicked => { AppState.preview-source(false); }
+        }
+        Button {
+            horizontal-stretch: 0;
+            kind: ButtonKind.quiet;
+            text: AppState.split-selected-count == AppState.split-parts.length ? AppState.text.uncheck-all : AppState.text.check-all;
+            clicked => { AppState.set-all-split-parts(AppState.split-selected-count != AppState.split-parts.length); }
+        }
+    }
+
+    for p in AppState.split-parts: Pressable {
+        height: 56px;
+        border-radius: Tokens.radius-control;
+        background: p.selected ? Tokens.soft : transparent;
+        accessible-name: AppState.text.part + " " + p.index + ", " + p.range-label;
+        accessible-checkable: true;
+        accessible-checked: p.selected;
+        clicked => { AppState.toggle-split-part(p.index); }
+
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                CheckMark { checked: p.selected; }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: AppState.text.part + " " + p.index;
+                font-size: Tokens.text-body;
+                font-weight: 600;
+                color: p.selected ? Tokens.text : Tokens.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: p.range-label;
+                font-size: Tokens.text-support;
+                color: Tokens.muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Name, playlist and the button, kept in sight under the list of parts.
+export component SplitFooter inherits Rectangle {
+    background: Tokens.bg;
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 8px;
+        spacing: 8px;
+
+        Divider {}
+        HorizontalLayout {
+            spacing: 12px;
+            KitTextField {
+                theme: AppState.theme;
+                control-size: ControlSize.comfortable;
+                label: AppState.text.base-name;
+                text <=> AppState.split-base-name;
+                edited(_) => { AppState.split-name-edited(); }
+            }
+            SelectField {
+                label: AppState.text.playlist;
+                value: AppState.target-folder-label;
+                clicked => { AppState.modal-kind = "target-playlist"; }
+            }
+        }
+        Button {
+            height: 56px;
+            kind: ButtonKind.primary;
+            icon: AppGlyphs.timer();
+            enabled: !AppState.split-busy && AppState.split-selected-count > 0;
+            text: AppState.split-busy ? AppState.text.splitting : AppState.split-generate-label;
+            clicked => { AppState.start-split60(); }
+        }
+    }
+}
