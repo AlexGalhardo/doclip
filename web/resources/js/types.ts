@@ -20,6 +20,49 @@ export interface VaultFolder {
     updated_at: string;
 }
 
+export type VideoFormat = "mp4" | "mkv" | "webm" | "mov";
+export type AudioFormat = "mp3" | "m4a" | "aac" | "flac" | "wav" | "ogg" | "opus";
+export type DownloadFormat = VideoFormat | AudioFormat;
+
+export const VIDEO_FORMATS: readonly VideoFormat[] = ["mp4", "mkv", "webm", "mov"];
+export const AUDIO_FORMATS: readonly AudioFormat[] = [
+    "mp3",
+    "m4a",
+    "aac",
+    "flac",
+    "wav",
+    "ogg",
+    "opus",
+];
+export const ALL_DOWNLOAD_FORMATS: readonly DownloadFormat[] = [
+    ...VIDEO_FORMATS,
+    ...AUDIO_FORMATS,
+];
+
+export type SubtitleFormat = "srt" | "vtt" | "ass" | "ssa";
+export const SUBTITLE_FORMATS: readonly SubtitleFormat[] = ["srt", "vtt", "ass", "ssa"];
+
+export interface VideoQualityOption {
+    height: number;
+    label: string;
+    estimated_bytes?: number | null;
+}
+
+export interface SubtitleTrack {
+    lang: string;
+    label: string;
+    auto_generated?: boolean;
+}
+
+export interface SubtitleFile {
+    file_name: string;
+    lang: string;
+    format: SubtitleFormat;
+    size_bytes: number;
+}
+
+export type DownloadJobStage = "downloading" | "done" | "error" | "cancelled";
+
 export interface MediaAsset {
     id: number;
     vault_id: number;
@@ -39,6 +82,7 @@ export interface MediaAsset {
     size_bytes: number;
     thumbnail_path: string;
     compressed?: boolean;
+    subtitles?: SubtitleFile[];
     created_at: string;
     updated_at: string;
 }
@@ -224,6 +268,8 @@ export interface RemotePreviewInfo {
     height: number;
     thumbnail_url: string;
     uploader: string;
+    available_qualities?: VideoQualityOption[];
+    subtitles?: SubtitleTrack[];
 }
 
 export interface SharedProps {
@@ -316,7 +362,7 @@ export function subscribeSessionDelete(fn: (enabled: boolean) => void): () => vo
 export function sanitizeFilename(raw: string, fallback = "meme"): string {
     const cleaned = raw
         .trim()
-        .replace(/\.(mp4|mp3)$/i, "")
+        .replace(/\.(mp4|mkv|webm|mov|mp3|m4a|aac|flac|wav|ogg|opus)$/i, "")
         .replace(/[^a-zA-Z0-9_\-\s.]/g, "_")
         .replace(/\s+/g, "_")
         .replace(/_+/g, "_")

@@ -674,6 +674,91 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Ver na biblioteca",
         es: "Ver en la biblioteca",
     },
+    "dl.cancel": {
+        en: "Cancel download",
+        pt: "Cancelar download",
+        es: "Cancelar descarga",
+    },
+    "dl.cancelling": {
+        en: "Cancelling…",
+        pt: "Cancelando…",
+        es: "Cancelando…",
+    },
+    "dl.cancelled": {
+        en: "Download cancelled.",
+        pt: "Download cancelado.",
+        es: "Descarga cancelada.",
+    },
+    "dl.quality": {
+        en: "Quality",
+        pt: "Qualidade",
+        es: "Calidad",
+    },
+    "dl.quality_auto": {
+        en: "Best available",
+        pt: "Melhor disponível",
+        es: "Mejor disponible",
+    },
+    "dl.video_formats": {
+        en: "Video",
+        pt: "Vídeo",
+        es: "Video",
+    },
+    "dl.audio_formats": {
+        en: "Audio",
+        pt: "Áudio",
+        es: "Audio",
+    },
+    "dl.subtitles": {
+        en: "Subtitles",
+        pt: "Legendas",
+        es: "Subtítulos",
+    },
+    "dl.subtitles_none": {
+        en: "No subtitles",
+        pt: "Sem legendas",
+        es: "Sin subtítulos",
+    },
+    "dl.subtitles_only": {
+        en: "Subtitles only",
+        pt: "Só legenda",
+        es: "Solo subtítulos",
+    },
+    "dl.subtitle_format": {
+        en: "Subtitle format",
+        pt: "Formato da legenda",
+        es: "Formato de subtítulo",
+    },
+    "dl.subtitles_saved": {
+        en: "Subtitles saved: {name}",
+        pt: "Legenda salva: {name}",
+        es: "Subtítulos guardados: {name}",
+    },
+    "dl.download_subtitles": {
+        en: "Download subtitles",
+        pt: "Baixar legendas",
+        es: "Descargar subtítulos",
+    },
+    "dl.subtitles_auto_badge": {
+        en: "auto",
+        pt: "auto",
+        es: "auto",
+    },
+    "clip.subtitles": {
+        en: "Subtitles",
+        pt: "Legendas",
+        es: "Subtítulos",
+    },
+    "player.browser_preview_unsupported": {
+        en: "This browser cannot play .{format} videos inline.",
+        pt: "Este navegador não consegue reproduzir vídeos .{format} diretamente.",
+        es: "Este navegador no puede reproducir videos .{format} en línea.",
+    },
+    "player.download_clip": {
+        en: "Download file",
+        pt: "Baixar arquivo",
+        es: "Descargar archivo",
+    },
     "cookies.on": {
         en: "Cookies: in use",
         pt: "Cookies: em uso",

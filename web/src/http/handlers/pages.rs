@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -12,7 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::auth;
-use crate::domain::{AuthSession, MediaPlatform, VaultSnapshot};
+use crate::domain::{AuthSession, DownloadFormat, MediaPlatform, VaultSnapshot};
 use crate::http::guard::current_session;
 use crate::http::handlers::api::{account_error, resolve_db_path, resolve_tools};
 use crate::media;
@@ -346,6 +347,9 @@ pub async fn download_page(request: Request) -> laravel::Result<Response> {
             MediaPlatform::download_platforms()
                 .iter()
                 .any(|platform| asset.platform.eq_ignore_ascii_case(platform.as_str()))
+                || asset
+                    .platform
+                    .eq_ignore_ascii_case(MediaPlatform::DirectStream.as_str())
         })
         .take(25)
         .collect();
@@ -447,12 +451,54 @@ pub async fn stream_media(Params(asset_id): Params<i64>) -> Response {
         return Response::new("Arquivo de mídia não encontrado no disco.")
             .with_status(StatusCode::NOT_FOUND);
     }
-    let mime = if asset.format.eq_ignore_ascii_case("mp3") {
-        "audio/mpeg"
-    } else {
-        "video/mp4"
-    };
+    let mime = DownloadFormat::parse(&asset.format).map_or("video/mp4", DownloadFormat::mime_type);
     File::new(path).content_type(mime).into_response()
+}
+
+/// Serves a companion subtitle file belonging to `asset_id` after strict basename verification.
+pub async fn stream_subtitle(Params((asset_id, file)): Params<(i64, String)>) -> Response {
+    if file.is_empty()
+        || file.contains('/')
+        || file.contains('\\')
+        || file.contains("..")
+        || file.contains('\0')
+        || Path::new(&file).file_name().and_then(|n| n.to_str()) != Some(file.as_str())
+    {
+        return Response::new("Legenda não encontrada.").with_status(StatusCode::NOT_FOUND);
+    }
+    let Ok(Some(asset)) = store::find_asset(asset_id).await else {
+        return Response::new("Asset não encontrado.").with_status(StatusCode::NOT_FOUND);
+    };
+    let asset_path = PathBuf::from(&asset.file_path);
+    let requested = file;
+    let found = tokio::task::spawn_blocking(move || {
+        media::list_clip_subtitles(&asset_path)
+            .into_iter()
+            .find(|sub| sub.file_name == requested)
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(sub) = found else {
+        return Response::new("Legenda não encontrada.").with_status(StatusCode::NOT_FOUND);
+    };
+    let sub_path = PathBuf::from(&sub.file_path);
+    if !sub_path.is_file() {
+        return Response::new("Legenda não encontrada.").with_status(StatusCode::NOT_FOUND);
+    }
+    let Ok(bytes) = tokio::fs::read(&sub_path).await else {
+        return Response::new("Legenda não encontrada.").with_status(StatusCode::NOT_FOUND);
+    };
+    let disposition_name = sub.file_name.replace(['"', '\\', '\r', '\n'], "_");
+    let disposition = format!("inline; filename=\"{disposition_name}\"");
+    let http_resp = http::Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, sub.format.mime_type())
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(bytes))
+        .expect("subtitle response builder must succeed");
+    Response::from_http(http_resp)
 }
 
 /// Serves an asset's generated JPEG poster thumbnail.

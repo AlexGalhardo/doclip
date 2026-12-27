@@ -81,11 +81,11 @@ An optional argument that is absent or `null` counts as not given. An argument o
 
 | Tool | Description |
 | :--- | :--- |
-| `list_assets` | Filter assets by `query` (title/file/category), `vault_id`, `category_id`, `format` (`mp4`/`mp3`), and `compressed` (`true`/`false`). |
+| `list_assets` | Filter assets by `query` (title/file/category), `vault_id`, `category_id`, `format` (`mp4`/`mkv`/`webm`/`mov`/`mp3`/`m4a`/`aac`/`flac`/`wav`/`ogg`/`opus`), and `compressed` (`true`/`false`). Each item includes any companion `subtitles`. |
 | `upload_local_media` | Import and auto-compress a local video or audio file into a playlist (or lazily into `exports/outros/`), enforcing `<= 2 h`. |
-| `compress_media` | Batch-compress uncompressed `.mp4`/`.mp3` items in a playlist or the full library, skipping already-compressed (`✓`) items. |
-| `probe_media_url` | Inspect a public YouTube/X/Reddit/Instagram/TikTok URL (title, duration, resolution, 2-hour limit) before downloading. |
-| `download_media` | Download and auto-compress `.mp4` or `.mp3` from YouTube, X.com, Reddit, Instagram, or TikTok (`<= 2 h`). |
+| `compress_media` | Batch-compress uncompressed lossy video/audio items in a playlist or the full library, skipping already-compressed (`✓`) and lossless (`flac`/`wav`) items. |
+| `probe_media_url` | Inspect a public YouTube, X.com, Reddit, Instagram, TikTok, or HLS/DASH (`stream`) URL — returns title, duration, resolution, `available_qualities`, `subtitles`, and 2-hour limit check before downloading. |
+| `download_media` | Download video (`mp4`, `mkv`, `webm`, `mov`), audio (`mp3`, `m4a`, `aac`, `flac`, `wav`, `ogg`, `opus`), or companion subtitles from YouTube, X.com, Reddit, Instagram, TikTok, or HLS/DASH (`stream`, `<= 2 h`). Supports optional `max_height`, `subtitle_lang`, `subtitle_format` (`srt`/`vtt`/`ass`/`ssa`), `subtitle_auto`, and `subtitles_only`. |
 | `extract_audio_mp3` | Extract standalone `.mp3` audio from a video asset into `<vault>/audio/` (duplicate-guarded). |
 | `edit_video` | Trim (`start_secs`/`end_secs`; a missing one is the beginning or the end of the video) and/or crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`, all four together) an existing video asset via FFmpeg. |
 | `split_video_60s` | Automatically split a `> 1 min` (`<= 2 h`) video asset into numbered 60-second Reels clips. |
@@ -97,7 +97,7 @@ An optional argument that is absent or `null` counts as not given. An argument o
 | Tool | Description |
 | :--- | :--- |
 | `list_playlist` | Look at a playlist, the `/playlists` page of a channel or a channel before downloading (`url`): title, owner, `kind` (`playlist` holds videos, `playlists` holds playlists; each tab of a channel counts as one), the real `count`, how many entries are `unavailable` and up to 200 `items`. |
-| `download_playlist` | Download every video (`url`; `format` `mp3` by default or `mp4`; `parent_name`, `category_id`, `parallel` optional). Returns `job_id`, `parent_folder` and `workers` as soon as the address is listed, and goes on in the background. |
+| `download_playlist` | Download every video (`url`; `format` `mp3` by default or any of the 11 supported video/audio formats; `parent_name`, `category_id`, `parallel` optional). Returns `job_id`, `parent_folder` and `workers` as soon as the address is listed, and goes on in the background. |
 | `get_download_job` | State and counters of a job (`job_id`, default the latest). `wait_secs` (0 to 50) holds the answer until the job ends or the time passes. |
 | `cancel_download_job` | Stop taking new videos; the downloads in progress finish. |
 

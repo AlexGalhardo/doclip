@@ -5,6 +5,9 @@ import {
     clipsInScope,
     detectPlatform,
     formatTotalDuration,
+    isAudioClip,
+    isAudioFormat,
+    isVideoFormat,
     matchingClips,
     originOf,
     qualityOf,
@@ -63,6 +66,9 @@ describe("the site of a link", () => {
             ["https://v.redd.it/abc", "reddit"],
             ["http://instagr.am/p/1", "instagram"],
             ["https://vm.tiktok.com/x", "tiktok"],
+            ["https://cdn.example.com/live/master.m3u8", "stream"],
+            ["https://media.example.org/vod/manifest.mpd?token=abc", "stream"],
+            ["https://streams.example.net/list.m3u", "stream"],
         ];
         for (const [link, platform] of links) expect(detectPlatform(link)).toBe(platform as never);
     });
@@ -75,10 +81,33 @@ describe("the site of a link", () => {
             "https://notyoutube.com/x",
             "https://youtube.com.evil.test/x",
             "ftp://youtube.com",
+            "http://cdn.example.com/master.m3u8",
+            "https://localhost/master.m3u8",
+            "https://127.0.0.1/master.m3u8",
+            "https://192.168.1.10/stream.mpd",
+            "https://10.0.0.5/stream.m3u8",
+            "https://169.254.169.254/latest.m3u8",
+            "https://user:pass@cdn.example.com/stream.m3u8",
         ]) {
             expect(detectPlatform(link)).toBeNull();
         }
     });
+});
+
+test("classifies all 11 video and audio formats consistently", () => {
+    for (const fmt of ["mp4", "mkv", "webm", "mov"]) {
+        expect(isVideoFormat(fmt)).toBe(true);
+        expect(isAudioFormat(fmt)).toBe(false);
+        expect(isAudioClip({ format: fmt })).toBe(false);
+    }
+    for (const fmt of ["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"]) {
+        expect(isAudioFormat(fmt)).toBe(true);
+        expect(isVideoFormat(fmt)).toBe(false);
+        expect(isAudioClip({ format: fmt })).toBe(true);
+    }
+    expect(qualityOf({ format: "flac", width: 0, height: 0 })).toBe("FLAC");
+    expect(qualityOf({ format: "mkv", width: 1920, height: 1080 })).toBe("1080p");
+    expect(originOf("stream")).toEqual({ name: "HLS / DASH" });
 });
 
 test("total lengths are said in words", () => {

@@ -52,7 +52,9 @@ function AudioBar({
             </div>
             <div className="w-20 min-w-0 shrink-0 sm:w-52">
                 <div className="truncate text-sm font-bold">{track.title}</div>
-                <div className="truncate text-xs opacity-70">{track.folder} · MP3</div>
+                <div className="truncate text-xs opacity-70">
+                    {track.folder} · {(track.format ?? "mp3").toUpperCase()}
+                </div>
             </div>
 
             <div className="flex min-w-0 flex-1 flex-col items-center gap-1">

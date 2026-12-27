@@ -1,10 +1,11 @@
 import { ControlSize, KitTextField, TextPurpose } from "@kit";
+import { ScrollView } from "std-widgets.slint";
 import { AppState } from "../state.slint";
 import { Tokens } from "../tokens.slint";
 import { AppGlyphs, Symbol } from "../icons.slint";
-import { Button, ButtonKind, Chip, Card, SelectField, ClipRow, Notice, SectionTitle } from "../widgets.slint";
+import { Button, ButtonKind, Chip, Card, SelectField, ClipRow, Notice, SectionTitle, Switch } from "../widgets.slint";
 
-// One screen for the five sites: the link says which one it is.
+// One screen for the five sites and HLS/DASH streams: the link says which one it is.
 export component DownloadScreen inherits VerticalLayout {
     alignment: start;
     spacing: 12px;
@@ -19,11 +20,11 @@ export component DownloadScreen inherits VerticalLayout {
         text <=> AppState.download-url;
         edited(_) => { AppState.download-inputs-changed(); }
         commit-requested(_) => {
-            if (AppState.download-stage == 0) { AppState.start-download(); }
+            if (!AppState.dl-busy) { AppState.start-download(); }
         }
     }
 
-    // The recognised site, or a warning as soon as the link is not one of the five.
+    // The recognised site, or a warning as soon as the link is not recognised.
     if AppState.download-url != "": HorizontalLayout {
         alignment: start;
         spacing: 8px;
@@ -55,7 +56,7 @@ export component DownloadScreen inherits VerticalLayout {
         }
     }
 
-    if AppState.download-stage > 0: Card {
+    if AppState.dl-busy: Card {
         inner-spacing: 8px;
         Text {
             text: AppState.download-name;
@@ -68,13 +69,14 @@ export component DownloadScreen inherits VerticalLayout {
             spacing: 8px;
             Text {
                 horizontal-stretch: 1;
-                text: AppState.download-stage == 1 ? AppState.text.reading-link : AppState.text.downloading;
+                text: AppState.dl-cancelling ? AppState.text.dl-cancelling
+                    : AppState.download-stage == 1 ? AppState.text.reading-link : AppState.text.downloading;
                 font-size: Tokens.text-support;
                 color: Tokens.muted;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            if AppState.download-stage > 1: Text {
+            if AppState.download-stage > 1 && !AppState.dl-cancelling: Text {
                 text: AppState.download-progress + "%";
                 font-size: Tokens.text-body;
                 font-weight: 700;
@@ -102,9 +104,16 @@ export component DownloadScreen inherits VerticalLayout {
             color: Tokens.muted;
             wrap: word-wrap;
         }
+        Button {
+            kind: ButtonKind.danger;
+            icon: AppGlyphs.x();
+            text: AppState.dl-cancelling ? AppState.text.dl-cancelling : AppState.text.dl-cancel;
+            enabled: !AppState.dl-cancelling;
+            clicked => { AppState.cancel-download(); }
+        }
     }
 
-    if AppState.download-stage == 0: Card {
+    if !AppState.dl-busy: Card {
         KitTextField {
             theme: AppState.theme;
             control-size: ControlSize.comfortable;
@@ -128,27 +137,164 @@ export component DownloadScreen inherits VerticalLayout {
         }
     }
 
-    if AppState.download-stage == 0: HorizontalLayout {
-        spacing: 8px;
-        Chip {
-            horizontal-stretch: 1;
-            text: AppState.text.video-mp4;
-            active: !AppState.download-is-mp3;
-            clicked => { AppState.download-is-mp3 = false; }
+    // Grouped Video and Audio format selectors (11 core formats)
+    if !AppState.dl-busy: Card {
+        inner-spacing: 8px;
+        Text {
+            text: AppState.text.dl-video-formats;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.muted;
         }
-        Chip {
-            horizontal-stretch: 1;
-            text: AppState.text.audio-mp3;
-            active: AppState.download-is-mp3;
-            clicked => { AppState.download-is-mp3 = true; }
+        ScrollView {
+            height: Tokens.touch;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: always-off;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                for item in [
+                    { code: "mp4", label: "MP4" },
+                    { code: "mkv", label: "MKV" },
+                    { code: "webm", label: "WEBM" },
+                    { code: "mov", label: "MOV" },
+                ]: Chip {
+                    text: item.label;
+                    active: AppState.dl-format == item.code;
+                    clicked => { AppState.select-format(item.code); }
+                }
+            }
+        }
+        Text {
+            text: AppState.text.dl-audio-formats;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.muted;
+        }
+        ScrollView {
+            height: Tokens.touch;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: always-off;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                for item in [
+                    { code: "mp3", label: "MP3" },
+                    { code: "m4a", label: "M4A" },
+                    { code: "aac", label: "AAC" },
+                    { code: "flac", label: "FLAC" },
+                    { code: "wav", label: "WAV" },
+                    { code: "ogg", label: "OGG" },
+                    { code: "opus", label: "OPUS" },
+                ]: Chip {
+                    text: item.label;
+                    active: AppState.dl-format == item.code;
+                    clicked => { AppState.select-format(item.code); }
+                }
+            }
         }
     }
 
-    if AppState.download-stage == 0: Button {
+    // Probed video quality selector (shown for video formats when qualities were probed)
+    if !AppState.dl-busy && !AppState.dl-format-is-audio && AppState.dl-qualities.length > 0: Card {
+        inner-spacing: 8px;
+        Text {
+            text: AppState.text.dl-quality;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.muted;
+        }
+        ScrollView {
+            height: Tokens.touch;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: always-off;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                for q in AppState.dl-qualities: Chip {
+                    text: q;
+                    active: AppState.dl-quality == q;
+                    clicked => { AppState.select-quality(q); }
+                }
+            }
+        }
+    }
+
+    // Companion / separate subtitle selector (shown when subtitles were probed)
+    if !AppState.dl-busy && AppState.dl-subtitles.length > 0: Card {
+        inner-spacing: 8px;
+        Text {
+            text: AppState.text.dl-subtitles;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.muted;
+        }
+        ScrollView {
+            height: Tokens.touch;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: always-off;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                for sub in AppState.dl-subtitles: Chip {
+                    text: sub;
+                    active: AppState.dl-subtitle == sub;
+                    clicked => { AppState.select-subtitle(sub); }
+                }
+            }
+        }
+        if AppState.dl-subtitle != "" && AppState.dl-subtitle != AppState.text.dl-subtitles-none: VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: AppState.text.dl-subtitle-format;
+                font-size: Tokens.text-support;
+                font-weight: 600;
+                color: Tokens.muted;
+            }
+            ScrollView {
+                height: Tokens.touch;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: always-off;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    for item in [
+                        { code: "srt", label: "SRT" },
+                        { code: "vtt", label: "VTT" },
+                        { code: "ass", label: "ASS" },
+                        { code: "ssa", label: "SSA" },
+                    ]: Chip {
+                        text: item.label;
+                        active: AppState.dl-subtitle-format == item.code;
+                        clicked => { AppState.select-subtitle-format(item.code); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: AppState.text.dl-subtitles-only;
+                    font-size: Tokens.text-body;
+                    color: Tokens.text;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                Switch {
+                    accessible-name: AppState.text.dl-subtitles-only;
+                    checked: AppState.dl-subtitles-only;
+                    toggled => { AppState.toggle-subtitles-only(); }
+                }
+            }
+        }
+    }
+
+    if !AppState.dl-busy: Button {
         height: 56px;
         kind: ButtonKind.primary;
         icon: AppGlyphs.download();
-        text: AppState.download-is-mp3 ? AppState.text.download-audio : AppState.text.download-video;
+        text: AppState.dl-subtitles-only ? AppState.text.dl-subtitles-only
+            : AppState.dl-format-is-audio ? AppState.text.download-audio : AppState.text.download-video;
         clicked => { AppState.start-download(); }
     }
 

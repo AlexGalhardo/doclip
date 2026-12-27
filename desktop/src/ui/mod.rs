@@ -21,7 +21,7 @@ pub mod update;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -40,7 +40,7 @@ use crate::domain::{
 use crate::i18n::{Lang, tr};
 use crate::media::{self, MediaTools};
 use crate::services::audio_player::LiveAudioPlayer;
-use crate::services::backend::DesktopBackend;
+use crate::services::backend::{DesktopBackend, DownloadOptions, DownloadOutcome};
 use crate::services::display::{screen_size, window_profile};
 use crate::services::mcp::{DEFAULT_MCP_HTTP_PORT, McpHttpServer};
 use crate::services::updater::{self, LocalUpdate, UpdateCheckResult};
@@ -428,6 +428,16 @@ impl DoClipApp {
         cx: &mut Context<Self>,
     ) {
         window.push_notification(Notification::warning(msg.into()), cx);
+        cx.notify();
+    }
+
+    pub fn toast_info(
+        &mut self,
+        msg: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.push_notification(Notification::info(msg.into()), cx);
         cx.notify();
     }
 
@@ -1123,7 +1133,7 @@ impl DoClipApp {
         cx: &mut Context<Self>,
     ) {
         self.stop_video_player(window, cx);
-        let is_video = !asset.format.eq_ignore_ascii_case("mp3");
+        let is_video = asset.is_video();
         if !is_video {
             self.exit_video_fullscreen(window, cx);
         }
@@ -1599,6 +1609,14 @@ impl DoClipApp {
         .detach();
     }
 
+    pub fn cancel_active_download(&mut self, cx: &mut Context<Self>) {
+        if let Some(flag) = &self.download_ui.cancel_flag {
+            flag.store(true, Ordering::Relaxed);
+            self.download_ui.cancelling = true;
+            cx.notify();
+        }
+    }
+
     pub fn start_platform_download(
         &mut self,
         platform: MediaPlatform,
@@ -1611,6 +1629,17 @@ impl DoClipApp {
         let url = self.download_ui.url_input.read(cx).value().to_string();
         let custom_name = self.download_ui.name_input.read(cx).value().to_string();
         let format = self.download_ui.format;
+        let max_height = if format.is_video() {
+            self.download_ui.max_height
+        } else {
+            None
+        };
+        let subtitle_lang = self.download_ui.subtitle_lang.clone();
+        let subtitle_format = subtitle_lang
+            .as_ref()
+            .map(|_| self.download_ui.subtitle_format);
+        let subtitle_auto = self.download_ui.subtitle_auto;
+        let subtitles_only = self.download_ui.subtitles_only && subtitle_lang.is_some();
         let Some(vault_id) = self
             .download_ui
             .target_vault_id
@@ -1639,6 +1668,9 @@ impl DoClipApp {
             .as_ref()
             .filter(|(link, _)| link.as_str() == url.trim())
             .map(|(_, probe)| probe.clone());
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        self.download_ui.cancel_flag = Some(Arc::clone(&cancel_flag));
+        self.download_ui.cancelling = false;
         self.download_ui.stage = DownloadStage::FetchingPreview;
         cx.notify();
         let origin_page = self.active_page;
@@ -1664,16 +1696,34 @@ impl DoClipApp {
                 Ok(p) => p,
                 Err(err) => {
                     let trimmed = url.trim().to_string();
+                    let cancelled = cancel_flag.load(Ordering::Relaxed)
+                        || media::is_download_cancelled_error(&err);
                     let _ = this.update_in(cx, |app, window, cx| {
                         app.download_ui.stage = DownloadStage::Idle;
-                        if crate::media::error_suggests_cookies(&err) {
-                            app.download_ui.auth_failed_url = Some(trimmed);
+                        app.download_ui.cancel_flag = None;
+                        app.download_ui.cancelling = false;
+                        if cancelled {
+                            app.toast_info(tr(app.lang, "ui.dl.cancelled"), window, cx);
+                        } else {
+                            if media::error_suggests_cookies(&err) {
+                                app.download_ui.auth_failed_url = Some(trimmed);
+                            }
+                            app.toast_error(err, window, cx);
                         }
-                        app.toast_error(err, window, cx);
                     });
                     return;
                 }
             };
+
+            if cancel_flag.load(Ordering::Relaxed) {
+                let _ = this.update_in(cx, |app, window, cx| {
+                    app.download_ui.stage = DownloadStage::Idle;
+                    app.download_ui.cancel_flag = None;
+                    app.download_ui.cancelling = false;
+                    app.toast_info(tr(app.lang, "ui.dl.cancelled"), window, cx);
+                });
+                return;
+            }
 
             let _ = this.update_in(cx, |app, window, cx| {
                 app.keep_download_probe(url.trim().to_string(), probe.clone(), window, cx);
@@ -1681,10 +1731,18 @@ impl DoClipApp {
                 cx.notify();
             });
 
-            let done_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let done_flag = Arc::new(AtomicBool::new(false));
             let done_bg = Arc::clone(&done_flag);
+            let options = DownloadOptions {
+                max_height,
+                subtitle_lang,
+                subtitle_format,
+                subtitle_auto,
+                subtitles_only,
+                cancel: Some(Arc::clone(&cancel_flag)),
+            };
             let dl_future = cx.background_executor().spawn(async move {
-                let res = backend.download_media_with_progress(
+                let res = backend.download_media_cancellable(
                     platform,
                     &url,
                     &custom_name,
@@ -1692,6 +1750,7 @@ impl DoClipApp {
                     vault_id,
                     category_id,
                     Some(probe),
+                    options,
                     move |pct| {
                         let scaled = (pct.clamp(0.0, 100.0) * 10.0).round() as u32;
                         pct_worker.store(scaled, Ordering::Relaxed);
@@ -1723,8 +1782,11 @@ impl DoClipApp {
 
             let _ = this.update_in(cx, |app, window, cx| {
                 app.download_ui.stage = DownloadStage::Idle;
+                app.download_ui.cancel_flag = None;
+                app.download_ui.cancelling = false;
                 match result {
-                    Ok(asset) => {
+                    Ok(DownloadOutcome::Asset { asset, .. }) => {
+                        let asset = *asset;
                         let msg = tr(app.lang, "ui.msg.downloaded")
                             .replace("{name}", &asset.file_name)
                             .replace("{size}", &size_label(asset.size_bytes, app.lang));
@@ -1738,8 +1800,22 @@ impl DoClipApp {
                         app.reload_snapshot();
                         app.toast_success(msg, window, cx);
                     }
+                    Ok(DownloadOutcome::SubtitlesOnly { subtitles }) => {
+                        let saved_names = subtitles
+                            .iter()
+                            .map(|s| s.file_name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let msg =
+                            tr(app.lang, "ui.dl.subtitles_saved").replace("{name}", &saved_names);
+                        app.clear_download_link(window, cx);
+                        app.toast_success(msg, window, cx);
+                    }
+                    Err(err) if media::is_download_cancelled_error(&err) => {
+                        app.toast_info(tr(app.lang, "ui.dl.cancelled"), window, cx);
+                    }
                     Err(err) => {
-                        if crate::media::error_suggests_cookies(&err) {
+                        if media::error_suggests_cookies(&err) {
                             let current = app
                                 .download_ui
                                 .url_input

@@ -15,8 +15,8 @@ use gpui_kit::*;
 
 use crate::design::text;
 use crate::domain::{
-    CATEGORY_COLOR_PALETTE, Category, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, VaultFolder,
-    VaultSnapshot, vault_folder_to_category_name,
+    CATEGORY_COLOR_PALETTE, Category, DownloadFormat, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS,
+    VaultFolder, VaultSnapshot, vault_folder_to_category_name,
 };
 use crate::i18n::{Lang, tr};
 use crate::services::backend::{open_in_native_player, reveal_in_explorer};
@@ -118,7 +118,7 @@ fn existing(chosen: Option<i64>, mut ids: impl Iterator<Item = i64>) -> Option<i
 }
 
 pub(super) fn is_audio(asset: &MediaAsset) -> bool {
-    asset.format.eq_ignore_ascii_case("mp3")
+    asset.is_audio()
 }
 
 /// What stands for a clip without a picture.
@@ -190,12 +190,12 @@ fn source_label(asset: &MediaAsset, lang: Lang) -> SharedString {
 }
 
 fn quality_label(asset: &MediaAsset) -> String {
-    if is_audio(asset) {
-        "MP3".to_string()
+    if asset.is_audio() {
+        asset.format.to_ascii_uppercase()
     } else if asset.height > 0 {
         format!("{}p", asset.height)
     } else {
-        "MP4".to_string()
+        asset.format.to_ascii_uppercase()
     }
 }
 
@@ -603,7 +603,11 @@ pub fn run_batch_compress_media(
 fn uncompressed(assets: &[MediaAsset], vault: Option<i64>) -> usize {
     assets
         .iter()
-        .filter(|a| vault.is_none_or(|id| a.vault_id == id) && !a.compressed)
+        .filter(|a| {
+            vault.is_none_or(|id| a.vault_id == id)
+                && !a.compressed
+                && !DownloadFormat::parse(&a.format).is_some_and(DownloadFormat::is_lossless)
+        })
         .count()
 }
 
@@ -1977,6 +1981,16 @@ pub(crate) fn render_clip_panel(
         })),
     );
 
+    let subtitles = crate::media::list_clip_subtitles(Path::new(&asset.file_path));
+    let subtitles_row = (!subtitles.is_empty()).then(|| {
+        let summary = subtitles
+            .iter()
+            .map(|sub| sub.file_name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        detail_row(look, tr(lang, "ui.clip.subtitles"), summary, None)
+    });
+
     let doomed = asset.clone();
     let delete = app.session_delete_enabled.then(|| {
         h_flex()
@@ -2036,6 +2050,7 @@ pub(crate) fn render_clip_panel(
                             short_path(&asset.file_path),
                             Some(copy_path),
                         ))
+                        .children(subtitles_row)
                         .children(delete),
                 )
                 .child(app.mini_room()),

@@ -172,6 +172,14 @@ impl PlatformBridge for AndroidBridge {
         self.call("localDownload", &[request_json, output_dir])
     }
 
+    fn cancel_active_download(&self) -> Result<(), String> {
+        self.call("cancelActiveDownload", &[])
+    }
+
+    fn probe_remote_url(&self, url: &str, cookies_file: &str) -> Result<(), String> {
+        self.call("probeUrl", &[url, cookies_file])
+    }
+
     fn update_ytdlp(&self) -> Result<(), String> {
         self.call("updateLocalYtDlp", &[])
     }

@@ -8,11 +8,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::domain::{
-    AccentColor, CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, TrimRange,
-    format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct,
+    AccentColor, CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, SubtitleFormat,
+    TrimRange, format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct,
 };
 use crate::media::{self, Collection, CollectionItems};
-use crate::services::backend::DesktopBackend;
+use crate::services::backend::{DesktopBackend, DownloadOptions, DownloadOutcome};
 use crate::services::display::detect_primary_monitor;
 use crate::services::playlist_jobs::{self, JobRequest, THROTTLE_PAUSE};
 use crate::store::VaultDeleteMode;
@@ -199,14 +199,18 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "list_assets",
-            description: "Search and filter saved video (.mp4) and audio (.mp3) assets across DoClip.",
+            description: "Search and filter saved video (mp4, mkv, webm, mov) and audio (mp3, m4a, aac, flac, wav, ogg, opus) assets across DoClip, including any companion subtitle files.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "Filter by asset title, file name, or category name" },
                     "vault_id": { "type": "integer", "description": "Filter by playlist/Vault ID" },
                     "category_id": { "type": "integer", "description": "Filter by Category ID" },
-                    "format": { "type": "string", "enum": ["mp4", "mp3"], "description": "Filter by media format" },
+                    "format": {
+                        "type": "string",
+                        "enum": ["mp4", "mkv", "webm", "mov", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"],
+                        "description": "Filter by media format"
+                    },
                     "compressed": { "type": "boolean", "description": "Optional filter for FFmpeg-compressed assets (true/false)" }
                 }
             }),
@@ -227,7 +231,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "compress_media",
-            description: "Batch-compress all uncompressed .mp4 and .mp3 assets via FFmpeg in one playlist (or the entire library when vault_id is omitted), skipping already-compressed items.",
+            description: "Batch-compress uncompressed lossy video and audio assets via FFmpeg in one playlist (or the entire library when vault_id is omitted), skipping already-compressed and lossless (flac, wav) items.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -237,28 +241,42 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "probe_media_url",
-            description: "Inspect a public YouTube, X.com, Reddit, Instagram, or TikTok URL (title, duration, resolution, 2-hour ceiling check) before downloading.",
+            description: "Inspect a public YouTube, X.com, Reddit, Instagram, TikTok, or HLS/DASH stream URL (title, duration, resolution, available video qualities, subtitles, 2-hour ceiling check) before downloading.",
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "platform": { "type": "string", "enum": ["youtube", "x", "reddit", "instagram", "tiktok"] },
-                    "url": { "type": "string", "description": "Public video URL to inspect" }
+                    "platform": { "type": "string", "enum": ["youtube", "x", "reddit", "instagram", "tiktok", "stream"] },
+                    "url": { "type": "string", "description": "Public video or HLS/DASH manifest URL to inspect" }
                 },
                 "required": ["platform", "url"]
             }),
         },
         McpToolSpec {
             name: "download_media",
-            description: "Download and auto-compress a video (.mp4) or audio (.mp3) from YouTube, X.com, Reddit, Instagram, or TikTok (max 2 h).",
+            description: "Download a video (mp4, mkv, webm, mov), audio (mp3, m4a, aac, flac, wav, ogg, opus), or companion subtitles from YouTube, X.com, Reddit, Instagram, TikTok, or HLS/DASH streams (max 2 h).",
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "platform": { "type": "string", "enum": ["youtube", "x", "reddit", "instagram", "tiktok"] },
-                    "url": { "type": "string", "description": "Public video URL" },
+                    "platform": { "type": "string", "enum": ["youtube", "x", "reddit", "instagram", "tiktok", "stream"] },
+                    "url": { "type": "string", "description": "Public video or HLS/DASH manifest URL" },
                     "custom_name": { "type": "string", "description": "Unified asset name (4-128 chars, globally unique)" },
-                    "format": { "type": "string", "enum": ["mp4", "mp3"], "default": "mp4" },
+                    "format": {
+                        "type": "string",
+                        "enum": ["mp4", "mkv", "webm", "mov", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"],
+                        "default": "mp4"
+                    },
                     "vault_id": { "type": "integer", "description": "Destination playlist/Vault ID" },
-                    "category_id": { "type": "integer", "description": "Optional Category ID" }
+                    "category_id": { "type": "integer", "description": "Optional Category ID" },
+                    "max_height": { "type": "integer", "description": "Optional maximum video height in pixels (e.g. 360, 480, 720, 1080, 1440, 2160)" },
+                    "subtitle_lang": { "type": "string", "description": "Optional subtitle language code to save alongside the clip (e.g. 'en', 'pt')" },
+                    "subtitle_format": {
+                        "type": "string",
+                        "enum": ["srt", "vtt", "ass", "ssa"],
+                        "default": "srt",
+                        "description": "Output subtitle format when subtitle_lang is provided"
+                    },
+                    "subtitle_auto": { "type": "boolean", "default": false, "description": "Whether to fetch auto-generated subtitles for subtitle_lang" },
+                    "subtitles_only": { "type": "boolean", "default": false, "description": "When true, save only the requested subtitle track without video/audio" }
                 },
                 "required": ["platform", "url", "custom_name", "vault_id"]
             }),
@@ -281,10 +299,14 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                 "type": "object",
                 "properties": {
                     "url": { "type": "string", "description": "YouTube playlist, channel /playlists page or channel URL" },
-                    "format": { "type": "string", "enum": ["mp3", "mp4"], "default": "mp3" },
+                    "format": {
+                        "type": "string",
+                        "enum": ["mp4", "mkv", "webm", "mov", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"],
+                        "default": "mp3"
+                    },
                     "parent_name": { "type": "string", "description": "Folder that holds the playlists (default: the channel name)" },
                     "category_id": { "type": "integer", "description": "Category of every clip (default: one named after the parent folder, when the library has room)" },
-                    "parallel": { "type": "integer", "description": "Downloads at once, from 1 to the number of cores (default: all cores for mp3, a quarter for mp4)" }
+                    "parallel": { "type": "integer", "description": "Downloads at once, from 1 to the number of cores (default: all cores for audio, a quarter for video)" }
                 },
                 "required": ["url"]
             }),
@@ -463,16 +485,8 @@ fn build_settings_payload(backend: &DesktopBackend) -> Result<Value, String> {
 fn build_stats_payload(backend: &DesktopBackend) -> Result<Value, String> {
     let snap = backend.load_snapshot()?;
     let total_assets = snap.assets.len();
-    let mp4_count = snap
-        .assets
-        .iter()
-        .filter(|a| !a.format.eq_ignore_ascii_case("mp3"))
-        .count();
-    let mp3_count = snap
-        .assets
-        .iter()
-        .filter(|a| a.format.eq_ignore_ascii_case("mp3"))
-        .count();
+    let mp4_count = snap.assets.iter().filter(|a| a.is_video()).count();
+    let mp3_count = snap.assets.iter().filter(|a| a.is_audio()).count();
     let compressed_count = snap.assets.iter().filter(|a| a.compressed).count();
     let uncompressed_count = total_assets.saturating_sub(compressed_count);
     let covers_count = snap
@@ -946,7 +960,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             let fmt = opt_str(args, "format")?;
             let compressed = opt_bool(args, "compressed")?;
 
-            let filtered: Vec<_> = snap
+            let filtered: Vec<Value> = snap
                 .assets
                 .into_iter()
                 .filter(|a| {
@@ -974,6 +988,14 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                         || a.title.to_lowercase().contains(&q)
                         || a.file_name.to_lowercase().contains(&q)
                         || a.category_name.to_lowercase().contains(&q)
+                })
+                .map(|a| {
+                    let subtitles = media::list_clip_subtitles(Path::new(&a.file_path));
+                    let mut obj = serde_json::to_value(&a).unwrap_or_else(|_| json!({}));
+                    if let Some(map) = obj.as_object_mut() {
+                        map.insert("subtitles".into(), json!(subtitles));
+                    }
+                    obj
                 })
                 .collect();
             Ok(json!({ "count": filtered.len(), "assets": filtered }))
@@ -1016,6 +1038,8 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 "height": info.height,
                 "thumbnail_url": info.thumbnail_url,
                 "local_thumbnail": info.local_thumbnail.map(|p| p.display().to_string()),
+                "available_qualities": info.available_qualities,
+                "subtitles": info.subtitles,
                 "within_duration_limit": info.duration_secs <= MAX_DURATION_SECS
             }))
         }
@@ -1027,15 +1051,44 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             let format: DownloadFormat = opt_str(args, "format")?.unwrap_or("mp4").parse()?;
             let vault_id = req_i64(args, "vault_id")?;
             let category_id = opt_i64(args, "category_id")?;
-            let asset = backend.download_media(
+            let max_height = opt_u32(args, "max_height")?;
+            if max_height == Some(0) {
+                return Err("Argument 'max_height' must be a positive integer.".into());
+            }
+            let subtitle_lang = opt_str(args, "subtitle_lang")?.map(str::to_string);
+            let subtitle_format = opt_str(args, "subtitle_format")?
+                .map(str::parse::<SubtitleFormat>)
+                .transpose()?;
+            let subtitle_auto = opt_bool(args, "subtitle_auto")?.unwrap_or(false);
+            let subtitles_only = opt_bool(args, "subtitles_only")?.unwrap_or(false);
+            let options = DownloadOptions {
+                max_height: if format.is_video() { max_height } else { None },
+                subtitle_lang,
+                subtitle_format,
+                subtitle_auto,
+                subtitles_only,
+                cancel: None,
+            };
+            match backend.download_media_cancellable(
                 platform,
                 url,
                 custom_name,
                 format,
                 vault_id,
                 category_id,
-            )?;
-            Ok(json!({ "asset": asset }))
+                None,
+                options,
+                |_| {},
+            )? {
+                DownloadOutcome::Asset { asset, subtitles } => Ok(json!({
+                    "asset": asset,
+                    "subtitles": subtitles,
+                })),
+                DownloadOutcome::SubtitlesOnly { subtitles } => Ok(json!({
+                    "subtitles_only": true,
+                    "subtitles": subtitles,
+                })),
+            }
         }
         "list_playlist" => {
             let url = req_str(args, "url")?;

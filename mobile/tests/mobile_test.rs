@@ -432,6 +432,8 @@ fn leftover_picked_copies_are_swept_but_library_and_recent_files_stay() {
 #[derive(Default)]
 struct FakeDownloads {
     folders: std::cell::RefCell<Vec<String>>,
+    requests: std::cell::RefCell<Vec<String>>,
+    cancellations: std::cell::Cell<usize>,
     player: std::cell::RefCell<Vec<String>>,
     bars: std::cell::RefCell<Vec<(String, String, bool)>>,
 }
@@ -451,8 +453,13 @@ impl app::mobile::PlatformBridge for FakeDownloads {
     fn split_video_60(&self, _: &str, _: &str, _: &str, _: f64, _: &str) -> Result<(), String> {
         Ok(())
     }
-    fn local_download(&self, _: &str, output_dir: &str) -> Result<(), String> {
+    fn local_download(&self, request_json: &str, output_dir: &str) -> Result<(), String> {
+        self.requests.borrow_mut().push(request_json.into());
         self.folders.borrow_mut().push(output_dir.into());
+        Ok(())
+    }
+    fn cancel_active_download(&self) -> Result<(), String> {
+        self.cancellations.set(self.cancellations.get() + 1);
         Ok(())
     }
     fn update_ytdlp(&self) -> Result<(), String> {
@@ -821,8 +828,107 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
 
     // Deletion was turned on above; the next session starts protected again.
     assert!(window.app().get_session_delete_enabled());
+
+    // Plans 036/037/038: probe qualities & subtitles, select format/quality/subs, cancel, subtitles-only.
+    window.app().invoke_select_tab(1);
+    window
+        .app()
+        .set_download_url("https://cdn.example.com/live/master.m3u8".into());
+    window.app().invoke_download_inputs_changed();
+    assert_eq!(window.app().get_download_site(), "HLS / DASH");
+
+    let probe_json = serde_json::json!({
+        "url": "https://cdn.example.com/live/master.m3u8",
+        "title": "Stream Clip",
+        "duration_secs": 120.0,
+        "width": 1920,
+        "height": 1080,
+        "available_qualities": [
+            { "height": 1080, "label": "1080p", "estimated_bytes": 10_485_760 },
+            { "height": 720, "label": "720p" }
+        ],
+        "subtitles": [
+            { "lang": "en", "label": "English", "auto_generated": false }
+        ]
+    });
+    wired.finish_media_job(&window, "probe", &probe_json.to_string());
+    {
+        use slint::Model as _;
+        assert_eq!(window.app().get_dl_qualities().row_count(), 3);
+        assert_eq!(window.app().get_dl_subtitles().row_count(), 2);
+    }
+    window.app().invoke_select_format("mkv".into());
+    assert_eq!(window.app().get_dl_format(), "mkv");
+    assert!(!window.app().get_dl_format_is_audio());
+    window.app().invoke_select_quality("720p".into());
+    window.app().invoke_select_subtitle("English [en]".into());
+    window.app().invoke_select_subtitle_format("vtt".into());
+    window.app().set_download_name("stream_test_clip".into());
+    window.app().invoke_start_download();
+    assert!(window.app().get_dl_busy());
+    {
+        let last_req = downloads
+            .requests
+            .borrow()
+            .last()
+            .cloned()
+            .expect("request");
+        let parsed: serde_json::Value = serde_json::from_str(&last_req).expect("req json");
+        assert_eq!(parsed["platform"], "stream");
+        assert_eq!(parsed["format"], "mkv");
+        assert_eq!(parsed["max_height"], 720);
+        assert_eq!(parsed["subtitle_lang"], "en");
+        assert_eq!(parsed["subtitle_format"], "vtt");
+        assert_eq!(parsed["subtitles_only"], false);
+    }
+    window.app().invoke_cancel_download();
+    assert!(window.app().get_dl_cancelling());
+    assert_eq!(downloads.cancellations.get(), 1);
+    wired.status_from_java(&window, "download_cancelled", false);
+    assert!(!window.app().get_dl_busy());
+    assert!(!window.app().get_dl_cancelling());
+    assert!(!window.app().get_status_is_error());
+    assert_eq!(window.app().get_status_message(), "Download cancelled.");
+
+    // Subtitles-only download shows calm toast without creating a media DB row.
+    let asset_count_before = backend.load_snapshot().expect("snap").assets.len();
+    window.app().invoke_toggle_subtitles_only();
+    assert!(window.app().get_dl_subtitles_only());
+    window.app().invoke_start_download();
+    wired.finish_media_job(
+        &window,
+        "download",
+        &serde_json::json!({
+            "subtitles_only": true,
+            "title": "stream_test_clip",
+            "file_name": "stream_test_clip.en.vtt",
+            "local_file_path": std::path::Path::new(&folder).join("stream_test_clip.en.vtt").to_string_lossy(),
+        })
+        .to_string(),
+    );
+    assert!(!window.app().get_status_is_error());
+    assert_eq!(
+        window.app().get_status_message(),
+        "Subtitles saved: stream_test_clip.en.vtt"
+    );
+    assert_eq!(
+        backend.load_snapshot().expect("snap").assets.len(),
+        asset_count_before
+    );
+
     window.app().invoke_logout();
     assert!(!window.app().get_session_delete_enabled());
+}
+
+#[test]
+fn muxer_guard_accepts_mp4_and_webm_only() {
+    use app::mobile::screens::is_muxer_supported_path;
+    assert!(is_muxer_supported_path("/data/clip.mp4"));
+    assert!(is_muxer_supported_path("/data/clip.WEBM"));
+    assert!(!is_muxer_supported_path("/data/clip.mkv"));
+    assert!(!is_muxer_supported_path("/data/clip.mov"));
+    assert!(!is_muxer_supported_path("/data/song.mp3"));
+    assert!(!is_muxer_supported_path("/data/song.flac"));
 }
 
 #[test]

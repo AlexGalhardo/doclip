@@ -70,7 +70,7 @@ impl MediaState {
     }
 }
 
-/// Videos (never `.mp3`) offered by a picker, newest first as the snapshot orders them.
+/// Videos (never audio) offered by a picker, newest first as the snapshot orders them.
 /// `longer_than_secs` restricts the list to sources that can actually be split.
 #[must_use]
 pub fn picker_assets<'a>(
@@ -99,7 +99,24 @@ pub fn picker_assets<'a>(
 }
 
 fn is_video(asset: &MediaAsset) -> bool {
-    !asset.format.eq_ignore_ascii_case("mp3")
+    asset.is_video()
+}
+
+/// Whether Android's `MediaMuxer` can safely trim or split this media container.
+#[must_use]
+pub fn is_muxer_supported_path(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("webm"))
+}
+
+fn muxer_unsupported_message(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Pt => "Cortar e dividir em 60s no Android suportam apenas vídeos MP4 e WebM.",
+        Lang::Es => "Recortar y dividir en 60s en Android solo admiten videos MP4 y WebM.",
+        Lang::En => "Android trim and 60s split support MP4 and WebM videos only.",
+    }
 }
 
 /// `1080p · 212 MB`, omitting the resolution when it was never probed.
@@ -526,6 +543,9 @@ pub(super) fn load_checked(
     source: PickedVideo,
 ) -> Result<(), String> {
     let lang = current_lang(ui);
+    if !is_muxer_supported_path(&source.path) {
+        return Err(muxer_unsupported_message(lang).into());
+    }
     if validate_duration(source.duration_secs).is_err() {
         return Err(tr(lang, "mobile.err_too_long").into());
     }
@@ -569,6 +589,9 @@ fn trim_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<TrimRequest, S
         .edit_source
         .as_ref()
         .ok_or_else(|| tr(lang, "mobile.pick_first"))?;
+    if !is_muxer_supported_path(&source.path) {
+        return Err(muxer_unsupported_message(lang).into());
+    }
     let folder = ctrl
         .folder_path(ctrl.media.edit_vault_id)
         .ok_or_else(|| tr(lang, "mobile.need_folder"))?;
@@ -630,6 +653,9 @@ fn split_request(ctrl: &UiController, ui: &DoClipWindow) -> Result<SplitRequest,
         .split_source
         .as_ref()
         .ok_or_else(|| tr(lang, "mobile.pick_first"))?;
+    if !is_muxer_supported_path(&source.path) {
+        return Err(muxer_unsupported_message(lang).into());
+    }
     let folder = ctrl
         .folder_path(ctrl.media.split_vault_id)
         .ok_or_else(|| tr(lang, "mobile.need_folder"))?;

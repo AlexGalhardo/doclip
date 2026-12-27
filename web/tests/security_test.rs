@@ -200,6 +200,7 @@ async fn anonymous_requests_cannot_read_or_change_anything() {
         (Method::DELETE, "/api/v1/categories/1"),
         (Method::POST, "/api/v1/assets/upload"),
         (Method::POST, "/api/v1/assets/compress"),
+        (Method::GET, "/api/v1/assets/1/subtitles"),
         (Method::POST, "/api/v1/assets/1/move"),
         (Method::POST, "/api/v1/assets/1/extract-mp3"),
         (Method::PUT, "/api/v1/assets/1"),
@@ -207,12 +208,14 @@ async fn anonymous_requests_cannot_read_or_change_anything() {
         (Method::POST, "/api/v1/downloads"),
         (Method::POST, "/api/v1/downloads/probe"),
         (Method::POST, "/api/v1/downloads/start"),
+        (Method::POST, "/api/v1/downloads/dl-1/cancel"),
         (Method::GET, "/api/v1/downloads/jobs/1"),
         (Method::POST, "/api/v1/edit-video"),
         (Method::POST, "/api/v1/edit-video/upload"),
         (Method::POST, "/api/v1/split-60s"),
         (Method::POST, "/api/v1/split-60s/upload"),
         (Method::GET, "/media/1"),
+        (Method::GET, "/media/1/subtitles/clip.en.vtt"),
         (Method::GET, "/thumb/1"),
         (Method::GET, "/filmstrip/1/0"),
         (Method::GET, "/vault-cover/1"),
@@ -831,5 +834,134 @@ async fn a_session_of_an_account_that_does_not_exist_is_refused() {
             .with_session(&forged)
             .await
             .assert_redirect_to("/login");
+    }
+}
+
+#[tokio::test]
+async fn download_cancel_route_enforces_auth_and_csrf_and_cancels_active_jobs() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let session = signed_in_cookie(&application).await;
+
+    let (job_id, cancel_flag) = app::http::jobs::start_download();
+    let uri = format!("/api/v1/downloads/{job_id}/cancel");
+
+    // Anonymous requests must be refused with 401 without flipping the flag.
+    application.post(&uri).await.assert_status(401);
+    assert!(!cancel_flag.load(std::sync::atomic::Ordering::Relaxed));
+
+    // Cross-site requests without a CSRF token must be refused with 403.
+    let forged = application
+        .post(&uri)
+        .cookie(SESSION_COOKIE, &session)
+        .header("sec-fetch-site", "cross-site")
+        .await;
+    assert_eq!(forged.status().as_u16(), 403);
+    assert!(!cancel_flag.load(std::sync::atomic::Ordering::Relaxed));
+
+    // Authenticated same-origin request cancels the job cleanly.
+    let ok = application
+        .post(&uri)
+        .cookie(SESSION_COOKIE, &session)
+        .header("sec-fetch-site", "same-origin")
+        .await;
+    ok.assert_ok();
+    assert_eq!(ok.json()["cancelled"], true);
+    assert!(cancel_flag.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(app::http::jobs::is_cancelled(&job_id));
+
+    // Unknown job IDs return 404.
+    application
+        .post("/api/v1/downloads/dl-does-not-exist/cancel")
+        .cookie(SESSION_COOKIE, &session)
+        .header("sec-fetch-site", "same-origin")
+        .await
+        .assert_status(404);
+}
+
+#[tokio::test]
+async fn subtitle_route_serves_owned_companion_files_and_blocks_path_traversal() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    let session = signed_in_cookie(&application).await;
+    let vault_root = tmp.path().join("vaults");
+
+    let asset_id = application
+        .scope(async || {
+            let vault = store::create_vault("subs_vault", None, "", &vault_root).await?;
+            let video_dir = std::path::Path::new(&vault.folder_path).join("video");
+            std::fs::create_dir_all(&video_dir).expect("video dir");
+            let clip_path = video_dir.join("clip_sub.mp4");
+            let owned_vtt = video_dir.join("clip_sub.en.vtt");
+            let sibling_vtt = video_dir.join("other_clip.en.vtt");
+            let outside_secret = std::path::Path::new(&vault.folder_path).join("secret.vtt");
+            std::fs::write(&clip_path, b"video-bytes").expect("clip");
+            std::fs::write(&owned_vtt, b"WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n")
+                .expect("owned sub");
+            std::fs::write(&sibling_vtt, b"WEBVTT\n\n00:00.000 --> 00:01.000\nOther\n")
+                .expect("sibling sub");
+            std::fs::write(&outside_secret, b"WEBVTT\n\nSecret\n").expect("outside sub");
+
+            store::create_asset(&store::NewAssetRecord {
+                vault_id: vault.id,
+                category_id: None,
+                title: "clip_sub".into(),
+                file_name: "clip_sub.mp4".into(),
+                file_path: clip_path.to_string_lossy().into_owned(),
+                format: "mp4".into(),
+                platform: "youtube".into(),
+                source_url: String::new(),
+                duration_secs: 10.0,
+                width: 1280,
+                height: 720,
+                size_bytes: 11,
+                thumbnail_path: String::new(),
+            })
+            .await
+        })
+        .await
+        .expect("seed asset with companion subtitle");
+
+    // Listing endpoint exposes only companion subtitles and omits local paths.
+    let list_resp = application
+        .get(format!("/api/v1/assets/{asset_id}/subtitles"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    list_resp.assert_ok();
+    let subs = list_resp.json()["subtitles"]
+        .as_array()
+        .expect("subtitles array")
+        .clone();
+    assert_eq!(subs.len(), 1);
+    assert_eq!(subs[0]["file_name"], "clip_sub.en.vtt");
+    assert_eq!(subs[0]["lang"], "en");
+    assert_eq!(subs[0]["format"], "vtt");
+    assert!(subs[0].get("file_path").is_none());
+
+    // Valid companion subtitle is served inline with the right MIME type.
+    let ok = application
+        .get(format!("/media/{asset_id}/subtitles/clip_sub.en.vtt"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    ok.assert_ok()
+        .assert_header("content-type", "text/vtt; charset=utf-8")
+        .assert_header(
+            "content-disposition",
+            "inline; filename=\"clip_sub.en.vtt\"",
+        );
+
+    // Unowned sibling subtitles and every path-traversal pattern must return 404.
+    for bad in [
+        "other_clip.en.vtt",
+        "..%2Fsecret.vtt",
+        "..%5Csecret.vtt",
+        "..%2F..%2Fdoclip-test.sqlite",
+        "secret.vtt",
+    ] {
+        application
+            .get(format!("/media/{asset_id}/subtitles/{bad}"))
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_status(404);
     }
 }

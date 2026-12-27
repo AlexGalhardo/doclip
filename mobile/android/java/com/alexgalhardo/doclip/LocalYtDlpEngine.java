@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.media.MediaMetadataRetriever;
 import android.system.Os;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -18,16 +19,20 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
-import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -73,8 +78,332 @@ final class LocalYtDlpEngine {
     private static final Pattern CANONICAL_POST_PATTERN =
             Pattern.compile("https://www\\.reddit\\.com/r/[A-Za-z0-9_-]+/comments/[A-Za-z0-9]+(?:/[^\"'<>\\s?]*)?");
     private static final Object INIT_LOCK = new Object();
+    private static final AtomicBoolean CANCELLED = new AtomicBoolean(false);
+    private static final AtomicReference<Process> ACTIVE_PROCESS = new AtomicReference<>(null);
+    private static final int[] STANDARD_VIDEO_HEIGHTS_DESC = {2160, 1440, 1080, 720, 480, 360};
+    private static final Set<String> VIDEO_FORMATS = new HashSet<>(
+            Arrays.asList("mp4", "mkv", "webm", "mov"));
+    private static final Set<String> AUDIO_FORMATS = new HashSet<>(
+            Arrays.asList("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"));
+    private static final Set<String> SUBTITLE_FORMATS = new HashSet<>(
+            Arrays.asList("srt", "vtt", "ass", "ssa"));
+    private static final Set<String> PRIMARY_AUTO_SUB_LANGS = new HashSet<>(Arrays.asList(
+            "en", "en-us", "en-gb", "en-orig", "pt", "pt-br", "pt-pt", "es", "es-419",
+            "fr", "de", "it", "ja", "ko", "zh", "zh-hans", "zh-hant", "ru"));
+
+    private static final class CancelledException extends Exception {
+        private static final long serialVersionUID = 1L;
+    }
 
     private LocalYtDlpEngine() {}
+
+    static void cancelActiveDownload() {
+        CANCELLED.set(true);
+        Process proc = ACTIVE_PROCESS.get();
+        if (proc != null) {
+            proc.destroy();
+            proc.destroyForcibly();
+        }
+    }
+
+    static boolean isAudioFormat(String format) {
+        return format != null && AUDIO_FORMATS.contains(format.toLowerCase(Locale.ROOT));
+    }
+
+    static boolean isVideoFormat(String format) {
+        return format != null && VIDEO_FORMATS.contains(format.toLowerCase(Locale.ROOT));
+    }
+
+    static String normalizeFormat(String raw) {
+        if (raw == null) return "mp4";
+        String f = raw.trim().toLowerCase(Locale.ROOT);
+        if (f.startsWith(".")) f = f.substring(1);
+        if (VIDEO_FORMATS.contains(f) || AUDIO_FORMATS.contains(f)) {
+            return f;
+        }
+        return "mp4";
+    }
+
+    static String normalizeSubtitleFormat(String raw) {
+        if (raw == null) return "srt";
+        String f = raw.trim().toLowerCase(Locale.ROOT);
+        if (f.startsWith(".")) f = f.substring(1);
+        return SUBTITLE_FORMATS.contains(f) ? f : "srt";
+    }
+
+    static String ytDlpAudioFormat(String format) {
+        if ("ogg".equals(format)) return "vorbis";
+        return format;
+    }
+
+    static boolean isValidSubLangCode(String lang) {
+        if (lang == null || lang.isEmpty() || lang.length() > 24 || "live_chat".equals(lang)) {
+            return false;
+        }
+        for (int i = 0; i < lang.length(); i++) {
+            char c = lang.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '-' || c == '_';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    static boolean isDrmError(String stderr) {
+        if (stderr == null || stderr.isEmpty()) return false;
+        String lower = stderr.toLowerCase(Locale.ROOT);
+        return lower.contains("drm protected")
+                || lower.contains("this video is drm")
+                || lower.contains("widevine")
+                || lower.contains("fairplay")
+                || lower.contains("playready");
+    }
+
+    private static int mapHeightToStandardTier(int height) {
+        if (height >= 2000) return 2160;
+        if (height >= 1300) return 1440;
+        if (height >= 960) return 1080;
+        if (height >= 640) return 720;
+        if (height >= 420) return 480;
+        if (height >= 300) return 360;
+        return 0;
+    }
+
+    private static long estimateStreamBytes(JSONObject fmt, double durationSecs) {
+        long size = fmt.optLong("filesize", 0L);
+        if (size > 0L) return size;
+        long approx = fmt.optLong("filesize_approx", 0L);
+        if (approx > 0L) return approx;
+        double tbr = fmt.optDouble("tbr", 0.0);
+        if (durationSecs > 0.0 && tbr > 0.0) {
+            return Math.round(tbr * 1000.0 / 8.0 * durationSecs);
+        }
+        return 0L;
+    }
+
+    private static JSONArray extractAvailableQualities(JSONObject meta, double durationSecs) {
+        JSONArray formats = meta.optJSONArray("formats");
+        long bestAudioBytes = 0L;
+        if (formats != null) {
+            for (int i = 0; i < formats.length(); i++) {
+                JSONObject fmt = formats.optJSONObject(i);
+                if (fmt == null) continue;
+                String vcodec = fmt.optString("vcodec", "");
+                String acodec = fmt.optString("acodec", "");
+                if ("none".equals(vcodec) && !acodec.isEmpty() && !"none".equals(acodec)) {
+                    long b = estimateStreamBytes(fmt, durationSecs);
+                    if (b > bestAudioBytes) bestAudioBytes = b;
+                }
+            }
+        }
+
+        Map<Integer, Long> byTier = new TreeMap<>();
+        if (formats != null) {
+            for (int i = 0; i < formats.length(); i++) {
+                JSONObject fmt = formats.optJSONObject(i);
+                if (fmt == null) continue;
+                int h = fmt.optInt("height", 0);
+                if (h <= 0) continue;
+                if ("none".equals(fmt.optString("vcodec", ""))) continue;
+                int tier = mapHeightToStandardTier(h);
+                if (tier == 0) continue;
+                boolean videoOnly = "none".equals(fmt.optString("acodec", ""));
+                long streamBytes = estimateStreamBytes(fmt, durationSecs);
+                long est = streamBytes > 0L ? (videoOnly ? streamBytes + bestAudioBytes : streamBytes) : 0L;
+                Long prev = byTier.get(tier);
+                if (prev == null || est > prev) {
+                    byTier.put(tier, est);
+                }
+            }
+        }
+
+        if (byTier.isEmpty()) {
+            int fallbackTier = mapHeightToStandardTier(meta.optInt("height", 0));
+            if (fallbackTier > 0) {
+                byTier.put(fallbackTier, 0L);
+            }
+        }
+
+        JSONArray result = new JSONArray();
+        for (int tier : STANDARD_VIDEO_HEIGHTS_DESC) {
+            if (!byTier.containsKey(tier)) continue;
+            long est = byTier.get(tier);
+            try {
+                JSONObject opt = new JSONObject();
+                opt.put("height", tier);
+                opt.put("label", tier + "p");
+                if (est > 0L) {
+                    opt.put("estimated_bytes", est);
+                }
+                result.put(opt);
+            } catch (Exception ignored) {
+            }
+        }
+        return result;
+    }
+
+    private static String firstTrackLabel(JSONArray entries, String fallback) {
+        if (entries != null) {
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject entry = entries.optJSONObject(i);
+                if (entry == null) continue;
+                String name = entry.optString("name", "").trim();
+                if (!name.isEmpty()) return name;
+            }
+        }
+        return fallback;
+    }
+
+    private static JSONArray extractSubtitleTracks(JSONObject meta) {
+        JSONArray result = new JSONArray();
+        Set<String> seenLower = new HashSet<>();
+
+        JSONObject manual = meta.optJSONObject("subtitles");
+        if (manual != null) {
+            Iterator<String> keys = manual.keys();
+            while (keys.hasNext()) {
+                String lang = keys.next();
+                if (!isValidSubLangCode(lang)) continue;
+                String label = firstTrackLabel(manual.optJSONArray(lang), lang);
+                seenLower.add(lang.toLowerCase(Locale.ROOT));
+                try {
+                    JSONObject track = new JSONObject();
+                    track.put("lang", lang);
+                    track.put("label", label);
+                    track.put("auto_generated", false);
+                    result.put(track);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        JSONObject autoCaps = meta.optJSONObject("automatic_captions");
+        if (autoCaps != null) {
+            int autoCount = autoCaps.length();
+            Iterator<String> keys = autoCaps.keys();
+            while (keys.hasNext()) {
+                String lang = keys.next();
+                if (!isValidSubLangCode(lang)) continue;
+                String lower = lang.toLowerCase(Locale.ROOT);
+                if (seenLower.contains(lower)) continue;
+                boolean keep = autoCount <= 20
+                        || PRIMARY_AUTO_SUB_LANGS.contains(lower)
+                        || lower.endsWith("-orig");
+                if (!keep) continue;
+                String baseLabel = firstTrackLabel(autoCaps.optJSONArray(lang), lang);
+                seenLower.add(lower);
+                try {
+                    JSONObject track = new JSONObject();
+                    track.put("lang", lang);
+                    track.put("label", baseLabel + " (auto)");
+                    track.put("auto_generated", true);
+                    result.put(track);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        return result;
+    }
+
+    static String probeUrl(Context context, String rawUrl, String cookiesFile) throws IOException {
+        ensureInitialized(context, null);
+        String url = rawUrl == null ? "" : rawUrl.trim();
+        if (url.isEmpty()) {
+            throw new IOException("Empty URL.");
+        }
+
+        File binDir = new File(context.getApplicationInfo().nativeLibraryDir);
+        File pythonBin = new File(binDir, "libpython.so");
+        File qjsBin = new File(binDir, "libqjs.so");
+        File ytdlp = ytdlpFile(context);
+        Map<String, String> env = buildRuntimeEnv(context);
+
+        String effectiveUrl = url;
+        String titleHint = null;
+        if (isRedditUrl(url)) {
+            ResolvedReddit resolved = resolveRedditUrl(url);
+            effectiveUrl = resolved.targetUrl;
+            titleHint = resolved.titleHint;
+        }
+
+        List<String> probeCmd = new ArrayList<>();
+        probeCmd.add(pythonBin.getAbsolutePath());
+        probeCmd.add(ytdlp.getAbsolutePath());
+        probeCmd.add("--no-cache-dir");
+        probeCmd.add("--no-playlist");
+        probeCmd.add("--no-warnings");
+        probeCmd.add("--dump-json");
+        if (cookiesFile != null && !cookiesFile.trim().isEmpty()) {
+            File cf = new File(cookiesFile.trim());
+            if (cf.isFile()) {
+                probeCmd.add("--cookies");
+                probeCmd.add(cf.getAbsolutePath());
+            }
+        }
+        if (qjsBin.isFile()) {
+            probeCmd.add("--js-runtimes");
+            probeCmd.add("quickjs:" + qjsBin.getAbsolutePath());
+        }
+        probeCmd.add("--");
+        probeCmd.add(effectiveUrl);
+
+        CommandResult res;
+        try {
+            res = runCommand(probeCmd, env, null, false);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Probe interrupted.", ex);
+        } catch (CancelledException ex) {
+            throw new IOException("download_cancelled");
+        }
+        if (res.exitCode != 0) {
+            if (isDrmError(res.stderr)) {
+                throw new IOException("@err.media.drm_protected");
+            }
+            throw new IOException(compactError(res.stderr, res.stdout, "yt-dlp probe failed."));
+        }
+
+        String probeLine = firstJsonLine(res.stdout);
+        if (probeLine == null) {
+            throw new IOException("Could not parse video metadata from yt-dlp.");
+        }
+
+        try {
+            JSONObject meta = new JSONObject(probeLine);
+            if (meta.optBoolean("is_live", false)
+                    || "is_live".equals(meta.optString("live_status", ""))
+                    || "is_upcoming".equals(meta.optString("live_status", ""))) {
+                throw new IOException("Live or scheduled streams cannot be downloaded.");
+            }
+            String remoteTitle = meta.optString("title", "");
+            if (titleHint != null && !titleHint.isEmpty()
+                    && (remoteTitle.isEmpty() || "HLSPlaylist".equalsIgnoreCase(remoteTitle))) {
+                remoteTitle = titleHint;
+            }
+            double durationSecs = meta.optDouble("duration", 0.0);
+            if (Double.isNaN(durationSecs) || durationSecs < 0.0) durationSecs = 0.0;
+            if (durationSecs > MAX_DURATION_SECS) {
+                throw new IOException("Video exceeds the maximum 2-hour (02:00:00) DoClip ceiling.");
+            }
+            int width = meta.optInt("width", 0);
+            int height = meta.optInt("height", 0);
+
+            JSONObject out = new JSONObject();
+            out.put("url", url);
+            out.put("title", remoteTitle);
+            out.put("duration_secs", durationSecs);
+            out.put("width", width);
+            out.put("height", height);
+            out.put("available_qualities", extractAvailableQualities(meta, durationSecs));
+            out.put("subtitles", extractSubtitleTracks(meta));
+            return out.toString();
+        } catch (IOException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IOException("Failed to build probe payload: " + ex.getMessage(), ex);
+        }
+    }
 
     static boolean isBundled(Context context) {
         File binDir = new File(context.getApplicationInfo().nativeLibraryDir);
@@ -247,19 +576,37 @@ final class LocalYtDlpEngine {
             String outputDirPath,
             ProgressSink sink
     ) {
+        File outDir = null;
+        String stem = null;
+        Set<File> preexisting = new HashSet<>();
         try {
+            CANCELLED.set(false);
             ensureInitialized(context, sink);
 
             JSONObject req = new JSONObject(requestJson);
             String platform = req.optString("platform", "youtube");
             String url = req.optString("url", "").trim();
             String rawName = req.optString("custom_name", "clip").trim();
-            String format = req.optString("format", "mp4").trim().toLowerCase();
-            if (!"mp3".equals(format)) format = "mp4";
+            String format = normalizeFormat(req.optString("format", "mp4"));
+            int maxHeight = Math.max(0, req.optInt("max_height", 0));
+            String subtitleLang = req.optString("subtitle_lang", "").trim();
+            String subtitleFormat = normalizeSubtitleFormat(req.optString("subtitle_format", "srt"));
+            boolean subtitleAuto = req.optBoolean("subtitle_auto", false);
+            boolean subtitlesOnly = req.optBoolean("subtitles_only", false);
+            String cookiesFile = req.optString("cookies_file", "").trim();
 
-            String stem = sanitizeStem(rawName);
-            File outDir = new File(outputDirPath);
+            if (subtitlesOnly && !isValidSubLangCode(subtitleLang)) {
+                throw new IOException("@err.media.no_subtitles");
+            }
+
+            stem = sanitizeStem(rawName);
+            outDir = new File(outputDirPath);
             outDir.mkdirs();
+            preexisting = filesWithStem(outDir, stem);
+
+            if (CANCELLED.get()) {
+                throw new CancelledException();
+            }
 
             File binDir = new File(context.getApplicationInfo().nativeLibraryDir);
             File pythonBin = new File(binDir, "libpython.so");
@@ -279,6 +626,10 @@ final class LocalYtDlpEngine {
                 titleHint = resolved.titleHint;
             }
 
+            if (CANCELLED.get()) {
+                throw new CancelledException();
+            }
+
             // Stage 1: Probe URL metadata and enforce 2-hour ceiling
             sink.onProgress(1, 20, "Stage 1/2: Inspecting URL metadata on device...");
             List<String> probeCmd = new ArrayList<>();
@@ -288,6 +639,10 @@ final class LocalYtDlpEngine {
             probeCmd.add("--no-playlist");
             probeCmd.add("--no-warnings");
             probeCmd.add("--dump-json");
+            if (!cookiesFile.isEmpty() && new File(cookiesFile).isFile()) {
+                probeCmd.add("--cookies");
+                probeCmd.add(cookiesFile);
+            }
             if (qjsBin.isFile()) {
                 probeCmd.add("--js-runtimes");
                 probeCmd.add("quickjs:" + qjsBin.getAbsolutePath());
@@ -295,8 +650,11 @@ final class LocalYtDlpEngine {
             probeCmd.add("--");
             probeCmd.add(effectiveUrl);
 
-            CommandResult probeRes = runRetryingHttp403(probeCmd, env, outDir, stem, null);
+            CommandResult probeRes = runRetryingHttp403(probeCmd, env, outDir, stem, null, true);
             if (probeRes.exitCode != 0) {
+                if (isDrmError(probeRes.stderr)) {
+                    throw new IOException("@err.media.drm_protected");
+                }
                 throw new IOException(compactError(probeRes.stderr, probeRes.stdout, "yt-dlp probe failed."));
             }
 
@@ -305,17 +663,27 @@ final class LocalYtDlpEngine {
                 throw new IOException("Could not parse video metadata from yt-dlp.");
             }
             JSONObject meta = new JSONObject(probeLine);
+            if (meta.optBoolean("is_live", false)
+                    || "is_live".equals(meta.optString("live_status", ""))
+                    || "is_upcoming".equals(meta.optString("live_status", ""))) {
+                throw new IOException("Live or scheduled streams exceed the 2-hour DoClip ceiling.");
+            }
             String remoteTitle = meta.optString("title", stem);
             if (titleHint != null && !titleHint.isEmpty()
                     && (remoteTitle.isEmpty() || "HLSPlaylist".equalsIgnoreCase(remoteTitle))) {
                 remoteTitle = titleHint;
             }
             double durationSecs = meta.optDouble("duration", 0.0);
+            if (Double.isNaN(durationSecs) || durationSecs < 0.0) durationSecs = 0.0;
             int width = meta.optInt("width", 0);
             int height = meta.optInt("height", 0);
 
             if (durationSecs > MAX_DURATION_SECS) {
                 throw new IOException("Video exceeds the maximum 2-hour (02:00:00) DoClip ceiling.");
+            }
+
+            if (CANCELLED.get()) {
+                throw new CancelledException();
             }
 
             // Stage 2: Download & mux directly on device with live 0..100% progress
@@ -329,10 +697,16 @@ final class LocalYtDlpEngine {
             dlCmd.add(ytdlp.getAbsolutePath());
             dlCmd.add("--no-cache-dir");
             dlCmd.add("--no-playlist");
+            dlCmd.add("--match-filter");
+            dlCmd.add("!is_live");
             dlCmd.add("--newline");
             dlCmd.add("--progress");
             dlCmd.add("--progress-template");
             dlCmd.add("download:DOCLIP_PCT:%(progress._percent_str)s");
+            if (!cookiesFile.isEmpty() && new File(cookiesFile).isFile()) {
+                dlCmd.add("--cookies");
+                dlCmd.add(cookiesFile);
+            }
             if (qjsBin.isFile()) {
                 dlCmd.add("--js-runtimes");
                 dlCmd.add("quickjs:" + qjsBin.getAbsolutePath());
@@ -342,23 +716,10 @@ final class LocalYtDlpEngine {
                 dlCmd.add(ffmpegBin.getAbsolutePath());
             }
 
-            if ("mp3".equals(format)) {
-                dlCmd.add("-x");
-                dlCmd.add("--audio-format");
-                dlCmd.add("mp3");
-                dlCmd.add("--audio-quality");
-                // Already compressed, as `MP3_VBR_QUALITY` in shared/media.rs.
-                dlCmd.add("5");
-            } else {
-                dlCmd.add("-f");
-                if (ffmpegBin.isFile()) {
-                    dlCmd.add("bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[ext=mp4]/best");
-                    dlCmd.add("--merge-output-format");
-                    dlCmd.add("mp4");
-                } else {
-                    dlCmd.add("best[height<=1080][ext=mp4]/best[ext=mp4]/best");
-                }
+            if (!subtitlesOnly) {
+                appendFormatArgs(dlCmd, format, maxHeight, ffmpegBin.isFile());
             }
+            appendSubtitleArgs(dlCmd, subtitleLang, subtitleFormat, subtitleAuto, subtitlesOnly);
 
             dlCmd.add("-o");
             dlCmd.add(outTemplate);
@@ -376,10 +737,46 @@ final class LocalYtDlpEngine {
                     sink.onProgress(2, pct, "Stage 2/2: Downloading on device... " + pct + "%");
                 } catch (NumberFormatException ignored) {
                 }
-            });
+            }, true);
+
+            if (CANCELLED.get()) {
+                throw new CancelledException();
+            }
 
             if (dlRes.exitCode != 0) {
+                if (isDrmError(dlRes.stderr)) {
+                    throw new IOException("@err.media.drm_protected");
+                }
                 throw new IOException(compactError(dlRes.stderr, dlRes.stdout, "yt-dlp download failed."));
+            }
+
+            List<File> subtitleFiles = listSubtitleFiles(outDir, stem);
+            JSONArray subtitlesJson = buildSubtitlesJson(subtitleFiles, stem);
+
+            if (subtitlesOnly) {
+                if (subtitleFiles.isEmpty()) {
+                    throw new IOException("@err.media.no_subtitles");
+                }
+                File firstSub = subtitleFiles.get(0);
+                long totalSubBytes = 0L;
+                for (File sf : subtitleFiles) totalSubBytes += sf.length();
+                JSONObject payload = new JSONObject();
+                payload.put("subtitles_only", true);
+                payload.put("title", stem);
+                payload.put("file_name", firstSub.getName());
+                payload.put("local_file_path", firstSub.getAbsolutePath());
+                payload.put("format", format);
+                payload.put("platform", platform);
+                payload.put("source_url", url);
+                payload.put("duration_secs", durationSecs);
+                payload.put("width", 0);
+                payload.put("height", 0);
+                payload.put("local_size_bytes", totalSubBytes);
+                payload.put("subtitles", subtitlesJson);
+
+                sink.onProgress(0, 100, "");
+                sink.onDownloadComplete(payload.toString());
+                return;
             }
 
             File finalFile = locateDownloadedFile(outDir, stem, format);
@@ -388,7 +785,7 @@ final class LocalYtDlpEngine {
             }
 
             // Fill missing duration/dimensions from Android's native MediaMetadataRetriever
-            if (durationSecs <= 0.0 || ("mp4".equals(format) && (width == 0 || height == 0))) {
+            if (durationSecs <= 0.0 || (isVideoFormat(format) && (width == 0 || height == 0))) {
                 MediaMetadataRetriever mmr = new MediaMetadataRetriever();
                 try {
                     mmr.setDataSource(finalFile.getAbsolutePath());
@@ -410,11 +807,12 @@ final class LocalYtDlpEngine {
             }
 
             if (durationSecs > MAX_DURATION_SECS) {
-                finalFile.delete();
+                sweepNewStemFiles(outDir, stem, preexisting);
                 throw new IOException("Downloaded file exceeds the 2-hour (02:00:00) DoClip limit.");
             }
 
             JSONObject payload = new JSONObject();
+            payload.put("subtitles_only", false);
             payload.put("title", stem);
             payload.put("file_name", finalFile.getName());
             payload.put("local_file_path", finalFile.getAbsolutePath());
@@ -425,12 +823,153 @@ final class LocalYtDlpEngine {
             payload.put("width", width);
             payload.put("height", height);
             payload.put("local_size_bytes", finalFile.length());
+            payload.put("subtitles", subtitlesJson);
 
             sink.onProgress(0, 100, "");
             sink.onDownloadComplete(payload.toString());
-        } catch (Exception | OutOfMemoryError | LinkageError ex) {
+        } catch (CancelledException ex) {
+            if (outDir != null && stem != null) {
+                sweepNewStemFiles(outDir, stem, preexisting);
+            }
             sink.onProgress(0, 0, "");
-            sink.onStatus("@mobile.download_failed|" + ex.getMessage(), true);
+            sink.onStatus("download_cancelled", false);
+        } catch (Exception | OutOfMemoryError | LinkageError ex) {
+            if (CANCELLED.get()) {
+                if (outDir != null && stem != null) {
+                    sweepNewStemFiles(outDir, stem, preexisting);
+                }
+                sink.onProgress(0, 0, "");
+                sink.onStatus("download_cancelled", false);
+            } else {
+                sink.onProgress(0, 0, "");
+                sink.onStatus("@mobile.download_failed|" + ex.getMessage(), true);
+            }
+        } finally {
+            CANCELLED.set(false);
+        }
+    }
+
+    /** Mirrors `build_ytdlp_format_args` in shared/media.rs; never downscales chosen `maxHeight`. */
+    private static void appendFormatArgs(
+            List<String> cmd,
+            String format,
+            int maxHeight,
+            boolean hasFfmpeg
+    ) {
+        if (isAudioFormat(format)) {
+            cmd.add("-x");
+            cmd.add("--audio-format");
+            cmd.add(ytDlpAudioFormat(format));
+            if ("mp3".equals(format) || "ogg".equals(format)) {
+                cmd.add("--audio-quality");
+                cmd.add("5");
+            } else if ("m4a".equals(format) || "aac".equals(format) || "opus".equals(format)) {
+                cmd.add("--audio-quality");
+                cmd.add("0");
+            }
+            return;
+        }
+
+        String hFilter = maxHeight > 0 ? "[height<=" + maxHeight + "]" : "";
+        cmd.add("-f");
+        if (hasFfmpeg) {
+            String selector;
+            if ("mp4".equals(format) || "mov".equals(format)) {
+                selector = hFilter.isEmpty()
+                        ? "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
+                        : "bv*" + hFilter + "[ext=mp4]+ba[ext=m4a]/bv*" + hFilter + "+ba/b" + hFilter + "/bv*+ba/b";
+            } else if ("webm".equals(format)) {
+                selector = hFilter.isEmpty()
+                        ? "bv*[ext=webm]+ba[ext=webm]/b[ext=webm]/bv*+ba/b"
+                        : "bv*" + hFilter + "[ext=webm]+ba[ext=webm]/bv*" + hFilter + "+ba/b" + hFilter + "/bv*+ba/b";
+            } else {
+                selector = hFilter.isEmpty()
+                        ? "bv*+ba/b"
+                        : "bv*" + hFilter + "+ba/b" + hFilter + "/bv*+ba/b";
+            }
+            cmd.add(selector);
+            cmd.add("--merge-output-format");
+            cmd.add(format);
+            if ("mov".equals(format)) {
+                cmd.add("--remux-video");
+                cmd.add("mov");
+            }
+        } else {
+            cmd.add("b" + hFilter + "[ext=" + format + "]/b" + hFilter + "/b");
+        }
+    }
+
+    /** Mirrors `build_ytdlp_subtitle_args` in shared/media.rs. */
+    private static void appendSubtitleArgs(
+            List<String> cmd,
+            String subtitleLang,
+            String subtitleFormat,
+            boolean subtitleAuto,
+            boolean subtitlesOnly
+    ) {
+        if (!isValidSubLangCode(subtitleLang)) return;
+        cmd.add("--write-subs");
+        if (subtitleAuto) {
+            cmd.add("--write-auto-subs");
+        }
+        cmd.add("--sub-langs");
+        cmd.add(subtitleLang);
+        cmd.add("--convert-subs");
+        cmd.add(subtitleFormat);
+        if (subtitlesOnly) {
+            cmd.add("--skip-download");
+        }
+    }
+
+    private static List<File> listSubtitleFiles(File dir, String stem) {
+        List<File> found = new ArrayList<>();
+        File[] files = dir.listFiles();
+        if (files == null) return found;
+        String prefix = stem + ".";
+        for (File f : files) {
+            if (!f.isFile()) continue;
+            String name = f.getName();
+            if (!name.startsWith(prefix)) continue;
+            int lastDot = name.lastIndexOf('.');
+            if (lastDot < 0) continue;
+            String ext = name.substring(lastDot + 1).toLowerCase(Locale.ROOT);
+            if (SUBTITLE_FORMATS.contains(ext)) {
+                found.add(f);
+            }
+        }
+        return found;
+    }
+
+    private static JSONArray buildSubtitlesJson(List<File> subtitleFiles, String stem) {
+        JSONArray arr = new JSONArray();
+        String prefix = stem + ".";
+        for (File f : subtitleFiles) {
+            String name = f.getName();
+            int lastDot = name.lastIndexOf('.');
+            if (lastDot < 0) continue;
+            String ext = name.substring(lastDot + 1).toLowerCase(Locale.ROOT);
+            String middle = name.length() > prefix.length() && lastDot > prefix.length()
+                    ? name.substring(prefix.length(), lastDot)
+                    : "und";
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("file_name", name);
+                obj.put("file_path", f.getAbsolutePath());
+                obj.put("lang", middle);
+                obj.put("format", ext);
+                obj.put("size_bytes", f.length());
+                arr.put(obj);
+            } catch (Exception ignored) {
+            }
+        }
+        return arr;
+    }
+
+    private static void sweepNewStemFiles(File dir, String stem, Set<File> preexisting) {
+        for (File leftover : filesWithStem(dir, stem)) {
+            if (!preexisting.contains(leftover)) {
+                leftover.delete();
+            }
         }
     }
 
@@ -450,7 +989,7 @@ final class LocalYtDlpEngine {
             verCmd.add(pythonBin.getAbsolutePath());
             verCmd.add(tmp.getAbsolutePath());
             verCmd.add("--version");
-            CommandResult ver = runCommand(verCmd, buildRuntimeEnv(context), null);
+            CommandResult ver = runCommand(verCmd, buildRuntimeEnv(context), null, false);
             String version = ver.stdout.trim();
             if (ver.exitCode != 0 || version.isEmpty()) {
                 tmp.delete();
@@ -492,16 +1031,22 @@ final class LocalYtDlpEngine {
             Map<String, String> env,
             File outDir,
             String stem,
-            LineConsumer onLine
-    ) throws IOException, InterruptedException {
+            LineConsumer onLine,
+            boolean trackCancel
+    ) throws IOException, InterruptedException, CancelledException {
         Set<File> preexisting = filesWithStem(outDir, stem);
         for (int attempt = 1; ; attempt++) {
-            CommandResult result = runCommand(cmd, env, onLine);
+            if (trackCancel && CANCELLED.get()) {
+                sweepNewStemFiles(outDir, stem, preexisting);
+                throw new CancelledException();
+            }
+            CommandResult result = runCommand(cmd, env, onLine, trackCancel);
             if (result.exitCode != 0) {
                 // A stale `.part` would be resumed against the new (re-signed) media URL.
-                for (File leftover : filesWithStem(outDir, stem)) {
-                    if (!preexisting.contains(leftover)) leftover.delete();
-                }
+                sweepNewStemFiles(outDir, stem, preexisting);
+            }
+            if (trackCancel && CANCELLED.get()) {
+                throw new CancelledException();
             }
             if (!isHttp403(result.exitCode, result.stderr)) return result;
             if (attempt >= HTTP_403_MAX_ATTEMPTS) {
@@ -509,7 +1054,16 @@ final class LocalYtDlpEngine {
                         + HTTP_403_MAX_ATTEMPTS
                         + " times in a row. Wait a few minutes or update yt-dlp in Settings.");
             }
-            Thread.sleep(HTTP_403_BACKOFF_MS * attempt);
+            long totalWait = HTTP_403_BACKOFF_MS * attempt;
+            long slept = 0L;
+            while (slept < totalWait) {
+                if (trackCancel && CANCELLED.get()) {
+                    throw new CancelledException();
+                }
+                long step = Math.min(100L, totalWait - slept);
+                Thread.sleep(step);
+                slept += step;
+            }
         }
     }
 
@@ -526,44 +1080,63 @@ final class LocalYtDlpEngine {
     private static CommandResult runCommand(
             List<String> cmd,
             Map<String, String> env,
-            LineConsumer onLine
-    ) throws IOException, InterruptedException {
+            LineConsumer onLine,
+            boolean trackCancel
+    ) throws IOException, InterruptedException, CancelledException {
+        if (trackCancel && CANCELLED.get()) {
+            throw new CancelledException();
+        }
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.environment().putAll(env);
         Process proc = pb.start();
+        if (trackCancel) {
+            ACTIVE_PROCESS.set(proc);
+            if (CANCELLED.get()) {
+                proc.destroyForcibly();
+            }
+        }
 
         StringBuilder outBuf = new StringBuilder();
         StringBuilder errBuf = new StringBuilder();
 
-        Thread errThread = new Thread(() -> {
+        try {
+            Thread errThread = new Thread(() -> {
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(proc.getErrorStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        // Keep the tail: yt-dlp prints the failing `ERROR:` line last.
+                        errBuf.append(line).append('\n');
+                        if (errBuf.length() > STDERR_TAIL_CHARS) {
+                            errBuf.delete(0, errBuf.length() - STDERR_TAIL_CHARS);
+                        }
+                        if (onLine != null) onLine.accept(line);
+                    }
+                } catch (IOException ignored) {
+                }
+            }, "DoClip-YtDlp-Err");
+            errThread.start();
+
             try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(proc.getErrorStream(), StandardCharsets.UTF_8))) {
+                    new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = br.readLine()) != null) {
-                    // Keep the tail: yt-dlp prints the failing `ERROR:` line last.
-                    errBuf.append(line).append('\n');
-                    if (errBuf.length() > STDERR_TAIL_CHARS) {
-                        errBuf.delete(0, errBuf.length() - STDERR_TAIL_CHARS);
-                    }
+                    outBuf.append(line).append('\n');
                     if (onLine != null) onLine.accept(line);
                 }
-            } catch (IOException ignored) {
             }
-        }, "DoClip-YtDlp-Err");
-        errThread.start();
 
-        try (BufferedReader br = new BufferedReader(
-                new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                outBuf.append(line).append('\n');
-                if (onLine != null) onLine.accept(line);
+            errThread.join(10_000);
+            int code = proc.waitFor();
+            if (trackCancel && CANCELLED.get()) {
+                throw new CancelledException();
+            }
+            return new CommandResult(code, outBuf.toString(), errBuf.toString());
+        } finally {
+            if (trackCancel) {
+                ACTIVE_PROCESS.compareAndSet(proc, null);
             }
         }
-
-        errThread.join(10_000);
-        int code = proc.waitFor();
-        return new CommandResult(code, outBuf.toString(), errBuf.toString());
     }
 
     private static File locateDownloadedFile(File outDir, String stem, String format) {
@@ -573,10 +1146,15 @@ final class LocalYtDlpEngine {
         if (files == null) return null;
         File best = null;
         for (File f : files) {
-            if (f.isFile() && f.getName().startsWith(stem + ".")) {
-                if (best == null || f.lastModified() > best.lastModified()) {
-                    best = f;
-                }
+            String name = f.getName();
+            if (!f.isFile() || !name.startsWith(stem + ".")) continue;
+            int dot = name.lastIndexOf('.');
+            String ext = dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
+            if (SUBTITLE_FORMATS.contains(ext) || "part".equals(ext) || "ytdl".equals(ext)) {
+                continue;
+            }
+            if (best == null || f.lastModified() > best.lastModified()) {
+                best = f;
             }
         }
         return best;
@@ -584,7 +1162,7 @@ final class LocalYtDlpEngine {
 
     /** Same rules as `validate_asset_name` in shared/domain.rs, so a validated name is kept. */
     static String sanitizeStem(String raw) {
-        String s = raw.replaceAll("(?i)\\.(mp4|mp3)$", "")
+        String s = raw.replaceAll("(?i)\\.(mp4|mkv|webm|mov|mp3|m4a|aac|flac|wav|ogg|opus)$", "")
                 .replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}\\s]+", "_")
                 .replaceAll("^[._ ]+", "");
         s = truncateUtf8(s, MAX_STEM_BYTES).replaceAll("[._ ]+$", "");

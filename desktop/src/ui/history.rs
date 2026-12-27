@@ -185,7 +185,9 @@ fn media_text(lang: Lang, entry: &HistoryEntry, asset: Option<&MediaAsset>) -> S
                 .parse::<MediaPlatform>()
                 .ok()
         })
-        .filter(|p| MediaPlatform::download_platforms().contains(p));
+        .filter(|p| {
+            MediaPlatform::download_platforms().contains(p) || *p == MediaPlatform::DirectStream
+        });
     let kind = match entry.action.as_str() {
         "download_completed" => platform.map_or_else(
             || tr(lang, "ui.history.r_download").to_string(),
@@ -440,7 +442,7 @@ fn media_row(app: &DoClipApp, entry: &HistoryEntry, cx: &mut Context<DoClipApp>)
     let link = (!entry.source_url.trim().is_empty()).then(|| entry.source_url.clone());
     let actions = asset.map(|asset| {
         let asset_id = asset.id;
-        let video = !asset.format.eq_ignore_ascii_case("mp3");
+        let video = asset.is_video();
         let long = asset.duration_secs > SPLIT_CHUNK_SECS;
         let view = cx.entity();
         let menu_asset = asset.clone();

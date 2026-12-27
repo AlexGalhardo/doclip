@@ -549,7 +549,7 @@ pub fn sanitize_vault_folder_name(raw: &str) -> Result<String, String> {
 /// Returns the `video/` or `audio/` subfolder inside a Vault folder (idempotent if already inside).
 #[must_use]
 pub fn vault_media_subdir(vault_folder: &Path, format: &str) -> std::path::PathBuf {
-    let sub = if format.eq_ignore_ascii_case("mp3") {
+    let sub = if DownloadFormat::parse(format).is_some_and(DownloadFormat::is_audio) {
         "audio"
     } else {
         "video"
@@ -580,6 +580,7 @@ pub enum MediaPlatform {
     Reddit,
     Instagram,
     TikTok,
+    DirectStream,
     Local,
     Edited,
     Split60,
@@ -595,6 +596,7 @@ impl MediaPlatform {
             Self::Reddit => "reddit",
             Self::Instagram => "instagram",
             Self::TikTok => "tiktok",
+            Self::DirectStream => "stream",
             Self::Local => "local",
             Self::Edited => "edited",
             Self::Split60 => "split60",
@@ -610,6 +612,7 @@ impl MediaPlatform {
             Self::Reddit => "Reddit",
             Self::Instagram => "Instagram",
             Self::TikTok => "TikTok",
+            Self::DirectStream => "HLS / DASH",
             Self::Local => "Local",
             Self::Edited => "Editado",
             Self::Split60 => "60s Reels",
@@ -625,6 +628,7 @@ impl MediaPlatform {
             Self::Reddit => "https://www.reddit.com/r/.../comments/...",
             Self::Instagram => "https://www.instagram.com/reel/...",
             Self::TikTok => "https://www.tiktok.com/@usuario/video/...",
+            Self::DirectStream => "https://.../playlist.m3u8",
             Self::Local | Self::Edited | Self::Split60 => "https://...",
         }
     }
@@ -695,6 +699,7 @@ impl MediaPlatform {
                     || host == "vm.tiktok.com"
                     || host == "vt.tiktok.com"
             }
+            Self::DirectStream => is_public_stream_manifest_url(&lower),
             Self::Local | Self::Edited | Self::Split60 => false,
         };
 
@@ -715,7 +720,69 @@ impl MediaPlatform {
             .iter()
             .copied()
             .find(|platform| platform.validate_url(raw_url).is_ok())
+            .or_else(|| {
+                Self::DirectStream
+                    .validate_url(raw_url)
+                    .ok()
+                    .map(|_| Self::DirectStream)
+            })
     }
+}
+
+/// Accepts public `https://` HLS (`.m3u8`), MPEG-DASH (`.mpd`), or `.m3u` manifest URLs while
+/// blocking loopback, link-local, and private network hosts (SSRF protection).
+fn is_public_stream_manifest_url(lower: &str) -> bool {
+    let Some(rest) = lower.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || !host.contains('.')
+    {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        let disallowed = match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+                    || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+        if disallowed {
+            return false;
+        }
+    }
+    let path_only = rest
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .strip_prefix(authority)
+        .unwrap_or("");
+    path_only.ends_with(".m3u8") || path_only.ends_with(".mpd") || path_only.ends_with(".m3u")
 }
 
 impl fmt::Display for MediaPlatform {
@@ -734,6 +801,7 @@ impl FromStr for MediaPlatform {
             "reddit" => Ok(Self::Reddit),
             "instagram" | "ig" | "reels" => Ok(Self::Instagram),
             "tiktok" => Ok(Self::TikTok),
+            "stream" | "hls" | "dash" | "directstream" => Ok(Self::DirectStream),
             "local" => Ok(Self::Local),
             "edited" | "edit" => Ok(Self::Edited),
             "split60" | "60s" => Ok(Self::Split60),
@@ -742,21 +810,202 @@ impl FromStr for MediaPlatform {
     }
 }
 
+/// Standard video quality tiers offered when supported by the probed remote video.
+pub const STANDARD_VIDEO_HEIGHTS: [u32; 6] = [360, 480, 720, 1080, 1440, 2160];
+
+/// One selectable video resolution probed from a remote URL before downloading.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VideoQualityOption {
+    pub height: u32,
+    pub label: String,
+    #[serde(default)]
+    pub estimated_bytes: Option<u64>,
+}
+
+/// Output subtitle format for separate or companion subtitle downloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleFormat {
+    Srt,
+    Vtt,
+    Ass,
+    Ssa,
+}
+
+impl SubtitleFormat {
+    pub const ALL: [Self; 4] = [Self::Srt, Self::Vtt, Self::Ass, Self::Ssa];
+
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Srt => "srt",
+            Self::Vtt => "vtt",
+            Self::Ass => "ass",
+            Self::Ssa => "ssa",
+        }
+    }
+
+    #[must_use]
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            Self::Srt => "application/x-subrip; charset=utf-8",
+            Self::Vtt => "text/vtt; charset=utf-8",
+            Self::Ass | Self::Ssa => "text/plain; charset=utf-8",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "srt" => Some(Self::Srt),
+            "vtt" => Some(Self::Vtt),
+            "ass" => Some(Self::Ass),
+            "ssa" => Some(Self::Ssa),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for SubtitleFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.extension())
+    }
+}
+
+impl FromStr for SubtitleFormat {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+            .ok_or_else(|| format!("Unsupported subtitle format '{s}'. Use srt, vtt, ass, or ssa."))
+    }
+}
+
+/// Subtitle track advertised by a remote video during Stage 1 probing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubtitleTrack {
+    pub lang: String,
+    pub label: String,
+    #[serde(default)]
+    pub auto_generated: bool,
+}
+
+/// Companion subtitle file saved alongside a clip in the vault folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubtitleFile {
+    pub file_name: String,
+    pub file_path: String,
+    pub lang: String,
+    pub format: SubtitleFormat,
+    pub size_bytes: u64,
+}
+
 /// Output format selected when downloading media.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadFormat {
     Mp4,
+    Mkv,
+    Webm,
+    Mov,
     Mp3,
+    M4a,
+    Aac,
+    Flac,
+    Wav,
+    Ogg,
+    Opus,
 }
 
 impl DownloadFormat {
+    /// Core video containers in priority order.
+    pub const ALL_VIDEO: [Self; 4] = [Self::Mp4, Self::Mkv, Self::Webm, Self::Mov];
+
+    /// Core audio formats in priority order.
+    pub const ALL_AUDIO: [Self; 7] = [
+        Self::Mp3,
+        Self::M4a,
+        Self::Aac,
+        Self::Flac,
+        Self::Wav,
+        Self::Ogg,
+        Self::Opus,
+    ];
+
+    /// All supported download formats.
+    pub const ALL: [Self; 11] = [
+        Self::Mp4,
+        Self::Mkv,
+        Self::Webm,
+        Self::Mov,
+        Self::Mp3,
+        Self::M4a,
+        Self::Aac,
+        Self::Flac,
+        Self::Wav,
+        Self::Ogg,
+        Self::Opus,
+    ];
+
+    /// Whether this format is a video container.
+    #[must_use]
+    pub const fn is_video(self) -> bool {
+        matches!(self, Self::Mp4 | Self::Mkv | Self::Webm | Self::Mov)
+    }
+
+    /// Whether this format is audio-only.
+    #[must_use]
+    pub const fn is_audio(self) -> bool {
+        !self.is_video()
+    }
+
+    /// Lossless audio formats are never passed through lossy re-compression.
+    #[must_use]
+    pub const fn is_lossless(self) -> bool {
+        matches!(self, Self::Flac | Self::Wav)
+    }
+
+    /// Vault subfolder (`"video"` or `"audio"`).
+    #[must_use]
+    pub const fn media_subdir(self) -> &'static str {
+        if self.is_audio() { "audio" } else { "video" }
+    }
+
     /// File extension without leading dot.
     #[must_use]
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Mp4 => "mp4",
+            Self::Mkv => "mkv",
+            Self::Webm => "webm",
+            Self::Mov => "mov",
             Self::Mp3 => "mp3",
+            Self::M4a => "m4a",
+            Self::Aac => "aac",
+            Self::Flac => "flac",
+            Self::Wav => "wav",
+            Self::Ogg => "ogg",
+            Self::Opus => "opus",
+        }
+    }
+
+    /// Value passed to `yt-dlp --audio-format` when extracting audio.
+    #[must_use]
+    pub const fn yt_dlp_audio_format(self) -> Option<&'static str> {
+        match self {
+            Self::Mp3 => Some("mp3"),
+            Self::M4a => Some("m4a"),
+            Self::Aac => Some("aac"),
+            Self::Flac => Some("flac"),
+            Self::Wav => Some("wav"),
+            Self::Ogg => Some("vorbis"),
+            Self::Opus => Some("opus"),
+            Self::Mp4 | Self::Mkv | Self::Webm | Self::Mov => None,
         }
     }
 
@@ -765,7 +1014,40 @@ impl DownloadFormat {
     pub const fn mime_type(self) -> &'static str {
         match self {
             Self::Mp4 => "video/mp4",
+            Self::Mkv => "video/x-matroska",
+            Self::Webm => "video/webm",
+            Self::Mov => "video/quicktime",
             Self::Mp3 => "audio/mpeg",
+            Self::M4a => "audio/mp4",
+            Self::Aac => "audio/aac",
+            Self::Flac => "audio/flac",
+            Self::Wav => "audio/wav",
+            Self::Ogg => "audio/ogg",
+            Self::Opus => "audio/opus",
+        }
+    }
+
+    /// Parses a format string (with or without a leading dot, case-insensitive).
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "mp4" => Some(Self::Mp4),
+            "mkv" => Some(Self::Mkv),
+            "webm" => Some(Self::Webm),
+            "mov" => Some(Self::Mov),
+            "mp3" => Some(Self::Mp3),
+            "m4a" => Some(Self::M4a),
+            "aac" => Some(Self::Aac),
+            "flac" => Some(Self::Flac),
+            "wav" => Some(Self::Wav),
+            "ogg" | "vorbis" => Some(Self::Ogg),
+            "opus" => Some(Self::Opus),
+            _ => None,
         }
     }
 }
@@ -780,16 +1062,11 @@ impl FromStr for DownloadFormat {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s
-            .trim()
-            .trim_start_matches('.')
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "mp4" => Ok(Self::Mp4),
-            "mp3" => Ok(Self::Mp3),
-            other => Err(format!("Formato inválido '{other}'. Escolha .mp4 ou .mp3.")),
-        }
+        Self::parse(s).ok_or_else(|| {
+            format!(
+                "Formato inválido '{s}'. Use mp4, mkv, webm, mov, mp3, m4a, aac, flac, wav, ogg ou opus."
+            )
+        })
     }
 }
 
@@ -871,6 +1148,20 @@ pub struct MediaAsset {
     pub compressed: bool,
     pub created_at: String,
     pub updated_at: String,
+}
+
+impl MediaAsset {
+    /// Whether this clip's format is a video container.
+    #[must_use]
+    pub fn is_video(&self) -> bool {
+        DownloadFormat::parse(&self.format).is_none_or(DownloadFormat::is_video)
+    }
+
+    /// Whether this clip's format is audio-only.
+    #[must_use]
+    pub fn is_audio(&self) -> bool {
+        DownloadFormat::parse(&self.format).is_some_and(DownloadFormat::is_audio)
+    }
 }
 
 /// Stored local user account (PBKDF2-HMAC-SHA256).
@@ -2534,5 +2825,74 @@ mod tests {
         let (win_w, win_h) = DisplayProfile::initial_window_size(1366, 728);
         assert!(win_w <= 1366.0);
         assert!(win_h <= 728.0);
+    }
+
+    #[test]
+    fn core_download_and_subtitle_formats_round_trip() {
+        assert_eq!(DownloadFormat::ALL.len(), 11);
+        assert_eq!(DownloadFormat::ALL_VIDEO.len(), 4);
+        assert_eq!(DownloadFormat::ALL_AUDIO.len(), 7);
+        for fmt in DownloadFormat::ALL {
+            assert_eq!(DownloadFormat::parse(fmt.extension()), Some(fmt));
+            assert_eq!(
+                DownloadFormat::parse(&format!(".{}", fmt.extension().to_uppercase())),
+                Some(fmt)
+            );
+            assert!(!fmt.mime_type().is_empty());
+            if fmt.is_video() {
+                assert_eq!(fmt.media_subdir(), "video");
+                assert!(fmt.yt_dlp_audio_format().is_none());
+            } else {
+                assert_eq!(fmt.media_subdir(), "audio");
+                assert!(fmt.yt_dlp_audio_format().is_some());
+            }
+        }
+        assert!(DownloadFormat::Flac.is_lossless());
+        assert!(DownloadFormat::Wav.is_lossless());
+        assert!(!DownloadFormat::Mp3.is_lossless());
+        assert_eq!(DownloadFormat::Ogg.yt_dlp_audio_format(), Some("vorbis"));
+
+        for sub in SubtitleFormat::ALL {
+            assert_eq!(SubtitleFormat::parse(sub.extension()), Some(sub));
+            assert!(!sub.mime_type().is_empty());
+        }
+    }
+
+    #[test]
+    fn direct_stream_manifest_urls_enforce_https_and_block_ssrf() {
+        for good in [
+            "https://cdn.example.com/live/master.m3u8",
+            "https://media.example.org/stream/manifest.mpd?token=abc",
+            "https://streams.example.net/list.m3u#top",
+        ] {
+            assert_eq!(
+                MediaPlatform::detect_from_url(good),
+                Some(MediaPlatform::DirectStream),
+                "{good}"
+            );
+            assert!(
+                MediaPlatform::DirectStream.validate_url(good).is_ok(),
+                "{good}"
+            );
+        }
+        for bad in [
+            "http://cdn.example.com/master.m3u8",
+            "https://localhost/master.m3u8",
+            "https://127.0.0.1/master.m3u8",
+            "https://10.0.0.5/master.m3u8",
+            "https://192.168.1.10/master.mpd",
+            "https://169.254.169.254/latest/meta.m3u8",
+            "https://[::1]/master.m3u8",
+            "https://[fe80::1]/master.m3u8",
+            "https://server.local/master.m3u8",
+            "https://api.internal/master.mpd",
+            "https://user:pass@cdn.example.com/master.m3u8",
+            "https://cdn.example.com/video.mp4",
+        ] {
+            assert!(
+                MediaPlatform::DirectStream.validate_url(bad).is_err(),
+                "must reject {bad}"
+            );
+        }
     }
 }

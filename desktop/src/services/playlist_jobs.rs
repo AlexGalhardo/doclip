@@ -553,10 +553,11 @@ struct Listed {
 /// a name or category is invalid, or a single playlist is larger than [`MAX_JOB_VIDEOS`].
 pub fn start(backend: &DesktopBackend, request: JobRequest) -> Result<JobStarted, String> {
     let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let default_workers = match request.format {
-        DownloadFormat::Mp3 => cores,
+    let default_workers = if request.format.is_audio() {
+        cores
+    } else {
         // The video encoder already spreads one file over many threads.
-        DownloadFormat::Mp4 => (cores / 4).max(1),
+        (cores / 4).max(1)
     };
     let workers = request
         .parallel
@@ -1021,6 +1022,11 @@ fn download(
             format: job.format,
             output_dir: folder.path.clone(),
             thumb_dir: context.backend.thumb_dir().to_path_buf(),
+            max_height: None,
+            subtitle_lang: None,
+            subtitle_format: None,
+            subtitle_auto: false,
+            subtitles_only: false,
         };
         // The listing already said what a metadata request would.
         let probe = RemoteProbe {
@@ -1031,6 +1037,8 @@ fn download(
             thumbnail_url: String::new(),
             uploader: context.owner.clone(),
             local_thumbnail: None,
+            available_qualities: Vec::new(),
+            subtitles: Vec::new(),
         };
         let processed =
             media::try_download_from_platform(&context.tools, &request, Some(probe), |_| {})?;
@@ -1071,6 +1079,7 @@ fn copy_to(context: &Context, job: &Job, clip: &MediaAsset, video: &ListedVideo,
             size_bytes: clip.size_bytes,
             thumbnail_path: copy_poster(context, &clip.thumbnail_path),
             compressed: clip.compressed,
+            subtitles: Vec::new(),
         };
         Ok(save(context, &processed, folder, &video.url)?)
     });

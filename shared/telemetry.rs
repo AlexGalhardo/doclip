@@ -94,7 +94,7 @@ const EXTRACTOR_TAGS: [&str; 6] = [
 ];
 
 /// Failures caused by input, account state or the network. They are not bugs.
-const EXPECTED_ERRORS: [&str; 93] = [
+const EXPECTED_ERRORS: &[&str] = &[
     "já existe",
     "áudio não podem ser cortados",
     "passa da duração do vídeo",
@@ -188,6 +188,15 @@ const EXPECTED_ERRORS: [&str; 93] = [
     "notallowederror",
     "resizeobserver",
     "play() request",
+    "download_cancelled",
+    "download cancelled",
+    "download cancelado",
+    "descarga cancelada",
+    "drm-protected",
+    "proteção drm",
+    "protección drm",
+    "widevine",
+    "playready",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

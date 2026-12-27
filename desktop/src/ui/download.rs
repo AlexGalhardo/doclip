@@ -1,6 +1,8 @@
 //! The Download screen: one page that tells the site from the link, reads it and saves it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as LucideIcon;
@@ -16,8 +18,8 @@ use gpui_kit::*;
 
 use crate::design::text;
 use crate::domain::{
-    DownloadFormat, MediaPlatform, format_duration, sanitize_filename, validate_asset_name,
-    vault_media_subdir,
+    DownloadFormat, MediaPlatform, SubtitleFormat, format_duration, sanitize_filename,
+    validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
 use crate::media::RemoteProbe;
@@ -33,6 +35,7 @@ use crate::ui::studio::{
 /// How long the link must stay still before it is read.
 const PROBE_DELAY: Duration = Duration::from_millis(500);
 const RECENT_DOWNLOADS: usize = 12;
+const MAX_SUBTITLE_CHIPS: usize = 10;
 /// Browsers yt-dlp can take cookies from.
 const COOKIE_BROWSERS: [&str; 4] = ["firefox", "chrome", "edge", "brave"];
 
@@ -55,6 +58,20 @@ pub struct DownloadUiState {
     pub target_vault_id: Option<i64>,
     pub target_category_id: Option<i64>,
     pub stage: DownloadStage,
+    /// Shared cancellation flag for the currently active download.
+    pub cancel_flag: Option<Arc<AtomicBool>>,
+    /// True once the user clicked Cancel and the download is terminating.
+    pub cancelling: bool,
+    /// Optional maximum video height (`None` = best available).
+    pub max_height: Option<u32>,
+    /// Optional subtitle track language code (`None` = no subtitles).
+    pub subtitle_lang: Option<String>,
+    /// Output format for downloaded subtitles.
+    pub subtitle_format: SubtitleFormat,
+    /// Whether the chosen subtitle track is auto-generated.
+    pub subtitle_auto: bool,
+    /// When true, save only the chosen subtitle track without video/audio.
+    pub subtitles_only: bool,
     /// What was read from a link, with the link it was read from.
     pub probe: Option<(String, RemoteProbe)>,
     /// Why a link could not be read, with that link.
@@ -87,6 +104,13 @@ impl DownloadUiState {
             target_vault_id: None,
             target_category_id: None,
             stage: DownloadStage::Idle,
+            cancel_flag: None,
+            cancelling: false,
+            max_height: None,
+            subtitle_lang: None,
+            subtitle_format: SubtitleFormat::Srt,
+            subtitle_auto: false,
+            subtitles_only: false,
             probe: None,
             probe_error: None,
             auth_failed_url: None,
@@ -100,6 +124,14 @@ impl DownloadUiState {
     #[must_use]
     pub fn is_busy(&self) -> bool {
         !matches!(self.stage, DownloadStage::Idle)
+    }
+
+    /// Resets per-link quality and subtitle choices when probing a different URL.
+    pub fn reset_probe_options(&mut self) {
+        self.max_height = None;
+        self.subtitle_lang = None;
+        self.subtitle_auto = false;
+        self.subtitles_only = false;
     }
 }
 
@@ -133,6 +165,7 @@ impl DoClipApp {
             .trim()
             .to_string();
         let Some(platform) = MediaPlatform::detect_from_url(&url) else {
+            self.download_ui.reset_probe_options();
             return;
         };
         if self
@@ -143,6 +176,7 @@ impl DoClipApp {
         {
             return;
         }
+        self.download_ui.reset_probe_options();
         let backend = self.backend.clone();
         self.download_ui.probe_task = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(PROBE_DELAY).await;
@@ -176,6 +210,14 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let same_url = self
+            .download_ui
+            .probe
+            .as_ref()
+            .is_some_and(|(read, _)| *read == url);
+        if !same_url {
+            self.download_ui.reset_probe_options();
+        }
         let typed = self.download_ui.name_input.read(cx).value().to_string();
         if typed.trim().is_empty() || typed == self.download_ui.suggested {
             let name = suggested_name(&probe.title).unwrap_or_default();
@@ -190,6 +232,7 @@ impl DoClipApp {
     /// Empties the link and what was read from it.
     pub(crate) fn clear_download_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.download_ui.probe = None;
+        self.download_ui.reset_probe_options();
         self.download_ui.suggested.clear();
         for input in [&self.download_ui.url_input, &self.download_ui.name_input] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -429,6 +472,200 @@ fn render_link_preview(
     )
 }
 
+fn render_format_selector(
+    look: Look,
+    lang: Lang,
+    selected: DownloadFormat,
+    busy: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let mut video_chips = h_flex().flex_wrap().gap(look.px(6.0));
+    for (idx, fmt) in DownloadFormat::ALL_VIDEO.into_iter().enumerate() {
+        let active = selected == fmt;
+        video_chips = video_chips.child(
+            look.chip(
+                ("dl-fmt-v", idx),
+                fmt.extension().to_ascii_uppercase(),
+                active,
+            )
+            .h(look.px(30.0))
+            .px(look.px(10.0))
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.download_ui.format = fmt;
+                cx.notify();
+            })),
+        );
+    }
+
+    let mut audio_chips = h_flex().flex_wrap().gap(look.px(6.0));
+    for (idx, fmt) in DownloadFormat::ALL_AUDIO.into_iter().enumerate() {
+        let active = selected == fmt;
+        audio_chips = audio_chips.child(
+            look.chip(
+                ("dl-fmt-a", idx),
+                fmt.extension().to_ascii_uppercase(),
+                active,
+            )
+            .h(look.px(30.0))
+            .px(look.px(10.0))
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.download_ui.format = fmt;
+                cx.notify();
+            })),
+        );
+    }
+
+    v_flex()
+        .gap(look.px(8.0))
+        .child(
+            v_flex()
+                .gap(look.px(4.0))
+                .child(look.text(text::LABEL, look.ui.dim, tr(lang, "ui.dl.video_formats")))
+                .child(video_chips),
+        )
+        .child(
+            v_flex()
+                .gap(look.px(4.0))
+                .child(look.text(text::LABEL, look.ui.dim, tr(lang, "ui.dl.audio_formats")))
+                .child(audio_chips),
+        )
+}
+
+fn render_quality_field(
+    look: Look,
+    lang: Lang,
+    probe: &RemoteProbe,
+    selected_height: Option<u32>,
+    busy: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let mut chips = h_flex().flex_wrap().gap(look.px(6.0)).child(
+        look.chip(
+            "dl-quality-auto",
+            tr(lang, "ui.dl.quality_auto"),
+            selected_height.is_none(),
+        )
+        .h(look.px(30.0))
+        .px(look.px(10.0))
+        .disabled(busy)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.download_ui.max_height = None;
+            cx.notify();
+        })),
+    );
+    for option in &probe.available_qualities {
+        let height = option.height;
+        chips = chips.child(
+            look.chip(
+                ("dl-quality", u64::from(height)),
+                option.label.clone(),
+                selected_height == Some(height),
+            )
+            .h(look.px(30.0))
+            .px(look.px(10.0))
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.download_ui.max_height = Some(height);
+                cx.notify();
+            })),
+        );
+    }
+    look.field(tr(lang, "ui.dl.quality"), chips, None)
+}
+
+fn render_subtitles_field(
+    look: Look,
+    lang: Lang,
+    probe: &RemoteProbe,
+    state: &DownloadUiState,
+    busy: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Div {
+    let mut track_chips = h_flex().flex_wrap().gap(look.px(6.0)).child(
+        look.chip(
+            "dl-sub-none",
+            tr(lang, "ui.dl.subtitles_none"),
+            state.subtitle_lang.is_none(),
+        )
+        .h(look.px(30.0))
+        .px(look.px(10.0))
+        .disabled(busy)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.download_ui.subtitle_lang = None;
+            this.download_ui.subtitle_auto = false;
+            this.download_ui.subtitles_only = false;
+            cx.notify();
+        })),
+    );
+    for (idx, track) in probe.subtitles.iter().take(MAX_SUBTITLE_CHIPS).enumerate() {
+        let lang_code = track.lang.clone();
+        let auto_gen = track.auto_generated;
+        let active = state.subtitle_lang.as_deref() == Some(lang_code.as_str())
+            && state.subtitle_auto == auto_gen;
+        track_chips = track_chips.child(
+            look.chip(("dl-sub-track", idx), track.label.clone(), active)
+                .h(look.px(30.0))
+                .px(look.px(10.0))
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.download_ui.subtitle_lang = Some(lang_code.clone());
+                    this.download_ui.subtitle_auto = auto_gen;
+                    cx.notify();
+                })),
+        );
+    }
+
+    let sub_options = state.subtitle_lang.is_some().then(|| {
+        let mut row = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap(look.px(6.0))
+            .child(look.text(text::LABEL, look.ui.dim, tr(lang, "ui.dl.subtitle_format")));
+        for (idx, sub_fmt) in SubtitleFormat::ALL.into_iter().enumerate() {
+            let active = state.subtitle_format == sub_fmt;
+            row = row.child(
+                look.chip(
+                    ("dl-sub-fmt", idx),
+                    sub_fmt.extension().to_ascii_uppercase(),
+                    active,
+                )
+                .h(look.px(28.0))
+                .px(look.px(10.0))
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.download_ui.subtitle_format = sub_fmt;
+                    cx.notify();
+                })),
+            );
+        }
+        row.child(
+            look.chip(
+                "dl-sub-only",
+                tr(lang, "ui.dl.subtitles_only"),
+                state.subtitles_only,
+            )
+            .h(look.px(28.0))
+            .px(look.px(10.0))
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.download_ui.subtitles_only = !this.download_ui.subtitles_only;
+                cx.notify();
+            })),
+        )
+    });
+
+    look.field(
+        tr(lang, "ui.dl.subtitles"),
+        v_flex()
+            .gap(look.px(8.0))
+            .child(track_chips)
+            .children(sub_options),
+        None,
+    )
+}
+
 fn render_form(
     app: &DoClipApp,
     url: &str,
@@ -452,13 +689,22 @@ fn render_form(
     let stem = sanitize_filename(&typed, "clip");
     let destination: Option<PathBuf> = vault.map(|v| {
         let folder = vault_media_subdir(Path::new(&v.folder_path), ext);
+        let file_name = if state.subtitles_only
+            && let Some(sub_lang) = state.subtitle_lang.as_deref()
+        {
+            format!("{stem}.{sub_lang}.{}", state.subtitle_format.extension())
+        } else {
+            format!("{stem}.{ext}")
+        };
         std::path::absolute(&folder)
             .unwrap_or(folder)
-            .join(format!("{stem}.{ext}"))
+            .join(file_name)
     });
 
-    let video = state.format == DownloadFormat::Mp4;
+    let video = state.format.is_video();
+    let subs_only_active = state.subtitles_only && state.subtitle_lang.is_some();
     let label = match &state.stage {
+        DownloadStage::Idle if subs_only_active => tr(lang, "ui.dl.subtitles_only").to_string(),
         DownloadStage::Idle => tr(
             lang,
             if video {
@@ -475,26 +721,19 @@ fn render_form(
     };
     let busy = state.is_busy();
 
-    let view = cx.entity();
-    let formats = [
-        SharedString::from(tr(lang, "ui.dl.video")),
-        SharedString::from(tr(lang, "ui.dl.audio")),
-    ];
-    let format = look.segmented(
-        "dl-format",
-        &formats,
-        usize::from(!video),
-        move |index, _, cx| {
-            view.update(cx, |this, cx| {
-                this.download_ui.format = if index == 0 {
-                    DownloadFormat::Mp4
-                } else {
-                    DownloadFormat::Mp3
-                };
-                cx.notify();
-            });
-        },
-    );
+    let format = render_format_selector(look, lang, state.format, busy, cx);
+    let current_probe = state
+        .probe
+        .as_ref()
+        .filter(|(read, _)| read == url)
+        .map(|(_, probe)| probe);
+    let quality_field = (video && !subs_only_active)
+        .then(|| current_probe.filter(|p| !p.available_qualities.is_empty()))
+        .flatten()
+        .map(|probe| render_quality_field(look, lang, probe, state.max_height, busy, cx));
+    let subtitles_field = current_probe
+        .filter(|p| !p.subtitles.is_empty())
+        .map(|probe| render_subtitles_field(look, lang, probe, state, busy, cx));
 
     let folder = playlist_select(
         app,
@@ -552,11 +791,40 @@ fn render_form(
         DownloadStage::Downloading { percent } => Some(*percent),
         _ => None,
     };
+    let show_cancel = state.cancel_flag.is_some()
+        && match state.stage {
+            DownloadStage::FetchingPreview => true,
+            DownloadStage::Downloading { percent } => percent < 100.0,
+            DownloadStage::Idle => false,
+        };
+    let cancel_button = show_cancel.then(|| {
+        let cancel_label = tr(
+            lang,
+            if state.cancelling {
+                "ui.dl.cancelling"
+            } else {
+                "ui.dl.cancel"
+            },
+        );
+        look.button(
+            "dl-cancel",
+            ButtonKind::Danger,
+            Some(LucideIcon::X),
+            cancel_label,
+        )
+        .accessibility_label(cancel_label)
+        .disabled(state.cancelling)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.cancel_active_download(cx);
+        }))
+    });
     let url = url.to_string();
 
     v_flex()
         .gap(look.px(14.0))
         .child(look.field(tr(lang, "ui.form.format"), format, None))
+        .children(quality_field)
+        .children(subtitles_field)
         .child(look.field(
             tr(lang, "ui.form.name"),
             look.input(&state.name_input, None),
@@ -569,22 +837,32 @@ fn render_form(
             form.child(look.status_bar(Tone::Warning, tr(lang, "ui.dl.no_playlists"), None))
         })
         .child(
-            look.button(
-                "dl-start",
-                ButtonKind::Primary,
-                Some(LucideIcon::Download),
-                label,
-            )
-            .w_full()
-            .disabled(busy || vault.is_none())
-            .loading(busy)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                // A link edited after it was drawn must be checked again.
-                let current = this.download_ui.url_input.read(cx).value();
-                if current.trim() == url {
-                    this.start_platform_download(platform, window, cx);
-                }
-            })),
+            h_flex()
+                .w_full()
+                .gap(look.px(8.0))
+                .child(
+                    div().flex_1().min_w_0().child(
+                        look.button(
+                            "dl-start",
+                            ButtonKind::Primary,
+                            Some(LucideIcon::Download),
+                            label,
+                        )
+                        .w_full()
+                        .disabled(busy || vault.is_none())
+                        .loading(busy)
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                // A link edited after it was drawn must be checked again.
+                                let current = this.download_ui.url_input.read(cx).value();
+                                if current.trim() == url {
+                                    this.start_platform_download(platform, window, cx);
+                                }
+                            },
+                        )),
+                    ),
+                )
+                .children(cancel_button),
         )
         .when_some(progress, |form, percent| {
             form.child(
@@ -669,6 +947,8 @@ fn render_recent(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
             sites
                 .iter()
                 .any(|site| a.platform.eq_ignore_ascii_case(site.as_str()))
+                || a.platform
+                    .eq_ignore_ascii_case(MediaPlatform::DirectStream.as_str())
         })
         .take(RECENT_DOWNLOADS)
         .map(|asset| {

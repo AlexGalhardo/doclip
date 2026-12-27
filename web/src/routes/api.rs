@@ -39,6 +39,7 @@ pub fn routes(route: &mut Router) {
         v1.post("/assets/upload", api::upload_media_asset)
             .middleware(LimitUploads::megabytes(MEDIA_UPLOAD_LIMIT_MB));
         v1.post("/assets/compress", api::compress_assets);
+        v1.get("/assets/{id}/subtitles", api::list_asset_subtitles);
         v1.post("/assets/{id}/move", api::move_asset);
         v1.post("/assets/{id}/extract-mp3", api::extract_asset_mp3);
         v1.put("/assets/{id}", api::update_asset);
@@ -47,6 +48,7 @@ pub fn routes(route: &mut Router) {
         v1.post("/downloads", api::download_media);
         v1.post("/downloads/probe", api::probe_download);
         v1.post("/downloads/start", api::start_download_job);
+        v1.post("/downloads/{job_id}/cancel", api::cancel_download_job);
         v1.get("/downloads/jobs/{id}", api::download_job_status);
         v1.post("/edit-video", api::edit_video_from_vault);
         v1.post("/edit-video/upload", api::edit_video_upload)

@@ -24,10 +24,9 @@ fn adjacent_track<'a>(
     current: &MediaAsset,
     forward: bool,
 ) -> Option<&'a MediaAsset> {
-    let is_audio = |asset: &MediaAsset| asset.format.eq_ignore_ascii_case("mp3");
     let playlist: Vec<&MediaAsset> = assets
         .iter()
-        .filter(|a| a.vault_id == current.vault_id && is_audio(a) == is_audio(current))
+        .filter(|a| a.vault_id == current.vault_id && a.is_audio() == current.is_audio())
         .collect();
     let index = playlist.iter().position(|a| a.id == current.id)?;
     let step = if forward { 1 } else { playlist.len() - 1 };
