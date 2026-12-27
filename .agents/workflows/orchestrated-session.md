@@ -17,7 +17,7 @@ Only the orchestrator pushes, opens or changes a PR, and prepares a release. The
 
 ## Steps
 
-1. **Resume:** read `plans/README.md` when it exists (it may be only on a local branch) and `git worktree list`. Look at uncommitted work before giving a folder to another agent.
+1. **Resume:** read `STATUS.md`, `plans/README.md` and `git worktree list`. Look at uncommitted work before giving a folder to another agent.
 2. **Brief the agents:** plan, folder, files in scope, what was already discarded, checks to run and the report format. Up to three work in parallel, one for each app (`desktop/`, `web/`, `mobile/`), each in its own worktree. Other uses of worktrees or more agents need the owner's yes.
 3. **Review the delivery:** a report is a claim, not evidence. Read the whole diff, look for changes outside the plan, and run the checks yourself (`scripts/verify.sh <app>`).
 4. **Correct:** the orchestrator fixes what the review finds. A delivery that is wrong as a whole goes back to the same agent with the reasons.
@@ -33,6 +33,6 @@ Only the orchestrator pushes, opens or changes a PR, and prepares a release. The
 - Run one cargo command at a time, with the same `CARGO_TARGET_DIR` for every agent, so that cargo's lock makes the builds take turns. Leave no process running.
 - Report each step with the result that was really seen, and say what failed or was skipped.
 
-## Private plans
+## Plans about security
 
-This repository is public. A plan that describes a security problem stays out of GitHub until its fix is there (`SECURITY.md`). Check that `git diff --name-only origin/main..HEAD` shows no such plan before every push.
+This repository is public. A plan that describes a security problem that is not fixed goes to GitHub only when the owner says so, as on 2026-12-26 for v0.17.0.
