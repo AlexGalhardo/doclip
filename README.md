@@ -73,7 +73,7 @@ Browse your playlists, watch at up to 2x speed, and trim clips on your phone, wi
   <img src="site/public/images/doclip-android.png" alt="DoClip on Android: playlist library, video player, and trim screen" width="100%">
 </p>
 
-<p align="center"><sub>Screenshots use open movies by <a href="https://studio.blender.org/films/">Blender Studio</a>, licensed under CC BY.</sub></p>
+<p align="center"><sub>Demo footage in the screenshots was generated with AI.</sub></p>
 
 ## Works with your AI assistant
 
