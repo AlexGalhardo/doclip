@@ -7,14 +7,12 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, StyledExt as _, WindowExt as _, h_flex,
-};
+use gpui_kit::component::{Icon, IconName, StyledExt as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::GITHUB_LATEST_RELEASE_PAGE_URL;
-use crate::i18n::tr;
+use crate::i18n::{Lang, tr};
 use crate::services::self_update::{self, IN_APP_UPDATE_SUPPORTED, StagedUpdate};
 use crate::services::updater::{self, UpdateCheckResult};
 use crate::telemetry;
@@ -22,9 +20,6 @@ use crate::ui::DoClipApp;
 
 const PULSE_PERIOD: Duration = Duration::from_millis(1200);
 const CONFIRM_WINDOW: Duration = Duration::from_secs(10);
-const ORANGE: u32 = 0x00f9_7316;
-const ORANGE_DEEP: u32 = 0x009a_3412;
-const ORANGE_LIGHT: u32 = 0x00fd_ba74;
 
 pub enum UpdatePhase {
     Idle,
@@ -69,15 +64,6 @@ fn pulse_level(elapsed: Duration) -> f32 {
     (1.0 - (turns * std::f32::consts::TAU).cos()) / 2.0
 }
 
-fn mix(from: u32, to: u32, level: f32) -> Hsla {
-    let channel = |shift: u32| {
-        let a = ((from >> shift) & 0xff) as f32;
-        let b = ((to >> shift) & 0xff) as f32;
-        ((a + (b - a) * level).round() as u32) << shift
-    };
-    Hsla::from(rgb(channel(16) | channel(8) | channel(0)))
-}
-
 fn progress_label(received: u64, total: u64, collapsed: bool) -> String {
     let percent = (received.min(total) * 100).checked_div(total).unwrap_or(0);
     if collapsed || total == 0 {
@@ -91,8 +77,9 @@ fn progress_label(received: u64, total: u64, collapsed: bool) -> String {
     )
 }
 
-fn download_latest(progress: &Progress) -> Result<StagedUpdate, String> {
-    let exe = std::env::current_exe().map_err(|err| format!("Cannot locate the app: {err}"))?;
+fn download_latest(progress: &Progress, lang: Lang) -> Result<StagedUpdate, String> {
+    let exe = std::env::current_exe()
+        .map_err(|err| tr(lang, "ui.msg.no_app_path").replace("{error}", &err.to_string()))?;
     let body = updater::fetch_github_latest_release_json()?;
     let kind = self_update::detect_install_kind(&exe);
     let plan = self_update::plan_update(&body, crate::VERSION, kind)?;
@@ -209,11 +196,9 @@ impl DoClipApp {
             })
             .unwrap_or_else(|| GITHUB_LATEST_RELEASE_PAGE_URL.to_string());
         match updater::open_release_upgrade_url(&url) {
-            Ok(()) => self.toast_success(
-                "Opening GitHub Releases to download the latest DoClip version...",
-                window,
-                cx,
-            ),
+            Ok(()) => {
+                self.toast_success(tr(self.lang, "ui.msg.opening_releases"), window, cx);
+            }
             Err(err) => self.toast_error(err, window, cx),
         }
     }
@@ -225,8 +210,9 @@ impl DoClipApp {
         let (sender, receiver) = mpsc::channel();
         // A dedicated thread: the transfer blocks for minutes. If this view is gone by the time
         // it ends, the unsent update is dropped, which deletes the download.
+        let lang = self.lang;
         std::thread::spawn(move || {
-            let _ = sender.send(download_latest(&progress));
+            let _ = sender.send(download_latest(&progress, lang));
         });
         self.update_ui.download_task = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -241,7 +227,9 @@ impl DoClipApp {
                         }
                         continue;
                     }
-                    Err(TryRecvError::Disconnected) => Err("The download stopped.".into()),
+                    Err(TryRecvError::Disconnected) => {
+                        Err(tr(lang, "ui.msg.download_stopped").into())
+                    }
                 };
                 let _ = this.update_in(cx, |app, window, cx| {
                     match telemetry::watch("update", result) {
@@ -319,8 +307,8 @@ pub(crate) fn render_update_control(
     collapsed: bool,
     cx: &mut Context<DoClipApp>,
 ) -> AnyElement {
-    let foreground = cx.theme().foreground;
-    let orange = Hsla::from(rgb(ORANGE));
+    let ui = app.ui();
+    let foreground = ui.text;
     let frame = h_flex()
         .id(id)
         .relative()
@@ -334,7 +322,8 @@ pub(crate) fn render_update_control(
         .overflow_hidden()
         .rounded_sm()
         .border_2()
-        .text_xs()
+        .bg(ui.warn_soft)
+        .text_sm()
         .font_bold();
 
     let label = match app.update_ui.phase {
@@ -347,7 +336,7 @@ pub(crate) fn render_update_control(
                 (received as f32 / total as f32).min(1.0)
             };
             return frame
-                .border_color(orange)
+                .border_color(ui.warn)
                 .text_color(foreground)
                 .child(
                     div()
@@ -356,7 +345,7 @@ pub(crate) fn render_update_control(
                         .left_0()
                         .h_full()
                         .w(relative(fraction))
-                        .bg(orange.opacity(0.5)),
+                        .bg(ui.warn.opacity(0.35)),
                 )
                 .child(
                     div()
@@ -367,9 +356,8 @@ pub(crate) fn render_update_control(
         }
         UpdatePhase::Installing => {
             return frame
-                .border_color(orange)
+                .border_color(ui.warn)
                 .text_color(foreground)
-                .bg(orange.opacity(0.5))
                 .when(!collapsed, |el| el.child(tr(app.lang, "upd.installing")))
                 .when(collapsed, |el| el.child(Icon::new(IconName::RefreshCw)))
                 .into_any_element();
@@ -384,9 +372,8 @@ pub(crate) fn render_update_control(
 
     let level = pulse_level(app.update_ui.pulse_epoch.elapsed());
     frame
-        .bg(mix(ORANGE, ORANGE_DEEP, level))
-        .border_color(mix(ORANGE, ORANGE_LIGHT, level))
-        .text_color(gpui_kit::white())
+        .border_color(ui.warn.opacity(0.25 + 0.75 * level))
+        .text_color(ui.warn)
         .cursor_pointer()
         .on_click(cx.listener(|this, _, window, cx| {
             this.trigger_remote_upgrade(window, cx);

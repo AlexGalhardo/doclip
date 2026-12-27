@@ -1,171 +1,275 @@
-//! Collapsible sidebar. It never scrolls: rows shrink to the height of the window.
+//! The sidebar: seven entries, the theme and the user. It never scrolls.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::i18n::tr;
 use crate::ui::assets::LOGO_ASSET_PATH;
-use crate::ui::common::{PageId, accent_fg, indigo_soft};
+use crate::ui::common::PageId;
+use crate::ui::components::Look;
 use crate::ui::update::render_update_control;
 use crate::ui::{DoClipApp, LogoutRequested};
 
-const SIDEBAR_MAIN_ITEMS: &[(PageId, IconName)] = &[
-    (PageId::Vault, IconName::FolderOpen),
-    (PageId::Library, IconName::BookOpen),
-    (PageId::YouTube, IconName::Play),
-    (PageId::X, IconName::Globe),
-    (PageId::Reddit, IconName::Inbox),
-    (PageId::Instagram, IconName::Frame),
-    (PageId::TikTok, IconName::GalleryVerticalEnd),
-    (PageId::EditVideo, IconName::Settings2),
-    (PageId::Split60, IconName::RotateCw),
-    (PageId::History, IconName::RefreshCw),
-    (PageId::Mcp, IconName::SquareTerminal),
+const MAIN_ITEMS: [(PageId, LucideIcon); 5] = [
+    (PageId::Library, LucideIcon::Library),
+    (PageId::Download, LucideIcon::Download),
+    (PageId::EditVideo, LucideIcon::Scissors),
+    (PageId::Split60, LucideIcon::Timer),
+    (PageId::History, LucideIcon::RotateCcwClock),
+];
+const FOOT_ITEMS: [(PageId, LucideIcon); 2] = [
+    (PageId::Mcp, LucideIcon::Bot),
+    (PageId::Configuracoes, LucideIcon::Settings),
 ];
 
-/// Vertical sizes, in px, that make the whole sidebar fit the window height.
-#[derive(Debug, Clone, Copy)]
-struct SidebarFit {
-    padding: f32,
-    gap: f32,
-    header_h: f32,
-    row_h: f32,
-    build_h: f32,
-    logo: f32,
+/// Heights in design units.
+const HEADER_H: f32 = 80.0;
+const ROW_H: f32 = 46.0;
+const ROW_GAP: f32 = 4.0;
+const UPDATE_H: f32 = 46.0;
+const USER_H: f32 = 72.0;
+/// Space between the blocks and under the last one.
+const BLOCK_GAP: f32 = 8.0;
+
+/// Height of everything in the column, so it can be checked against the window.
+#[cfg(test)]
+const fn content_height(with_update: bool) -> f32 {
+    let rows = (MAIN_ITEMS.len() + FOOT_ITEMS.len() + 1) as f32;
+    let update = if with_update {
+        UPDATE_H + BLOCK_GAP
+    } else {
+        0.0
+    };
+    HEADER_H + rows * (ROW_H + ROW_GAP) + update + USER_H + BLOCK_GAP * 2.0
 }
 
-impl SidebarFit {
-    /// `rows` counts the equal-height rows: navigation, update, settings, theme and account.
-    fn new(height: f32, rem: f32, collapsed: bool, rows: usize) -> Self {
-        let short = height < 700.0;
-        let logo = if short { 28.0 } else { 32.0 };
-        // Air under the logo only where the height can spare it.
-        let header_space = if height >= 900.0 { 26.0 } else { 8.0 };
-        let mut fit = Self {
-            padding: if short { 4.0 } else { 8.0 },
-            gap: 2.0,
-            // Collapsed, the expand button sits under the logo.
-            header_h: logo + header_space + if collapsed { 18.0 } else { 0.0 },
-            row_h: 0.0,
-            build_h: (rem * 0.75 * 1.35).ceil(),
-            logo,
-        };
-        let natural = rem * 2.25;
-        fit.row_h = natural
-            .min((height - fit.total(rows)) / rows.max(1) as f32)
-            .max(0.0)
-            .floor();
-        fit
-    }
-
-    /// Height of everything in the column: the rows plus header, spacer, divider, build label,
-    /// the gaps between them and the vertical padding.
-    fn total(self, rows: usize) -> f32 {
-        let children = rows + 4;
-        self.padding * 2.0
-            + self.header_h
-            + self.row_h * rows as f32
-            + 1.0
-            + self.build_h
-            + self.gap * (children - 1) as f32
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn sidebar_row(
+/// One line of the column: an icon and its label, which becomes a tooltip in the collapsed bar.
+fn side_row(
+    look: Look,
     id: impl Into<ElementId>,
-    icon: IconName,
-    label: Option<&'static str>,
+    label: &'static str,
+    icon: LucideIcon,
     active: bool,
-    fit: SidebarFit,
-    dark: bool,
-    foreground: Hsla,
+    collapsed: bool,
 ) -> Stateful<Div> {
-    h_flex()
-        .id(id)
-        .w_full()
-        .h(px(fit.row_h))
+    let ui = look.ui;
+    look.row(id, active)
+        .h(look.px(ROW_H))
         .flex_shrink_0()
         .items_center()
-        .when(label.is_none(), |el| el.justify_center())
-        .gap_2p5()
-        .px_2p5()
-        .rounded_sm()
-        .cursor_pointer()
-        .bg(if active {
-            accent_fg(dark)
+        .gap(look.px(12.0))
+        .aria_label(label)
+        .when(collapsed, |row| {
+            row.justify_center()
+                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+        })
+        .when(!collapsed, |row| row.px(look.px(16.0)))
+        .child(Icon::new(icon).size(look.px(22.0)).text_color(if active {
+            ui.accent
         } else {
-            gpui_kit::transparent_black()
-        })
-        .text_color(match (active, dark) {
-            (true, true) => gpui_kit::black(),
-            (true, false) => gpui_kit::white(),
-            (false, _) => foreground,
-        })
-        .hover(move |s| {
-            s.bg(if active {
-                accent_fg(dark)
-            } else {
-                indigo_soft(dark)
-            })
-        })
-        .child(Icon::new(icon))
-        .when_some(label, |el, label| {
-            el.child(
-                div()
+            ui.muted
+        }))
+        .when(!collapsed, |row| {
+            row.child(
+                look.text(text::BODY, if active { ui.text } else { ui.muted }, label)
                     .flex_1()
-                    .min_w_0()
                     .truncate()
-                    .text_sm()
-                    .font_medium()
-                    .child(label),
+                    .when(active, |t| t.font_semibold()),
             )
         })
 }
 
-fn logout_button(id: &'static str, cx: &mut Context<DoClipApp>) -> Button {
-    Button::new(id)
-        .outline()
-        .xsmall()
-        .icon(IconName::ArrowLeft)
+fn nav_row(
+    app: &DoClipApp,
+    look: Look,
+    page: PageId,
+    icon: LucideIcon,
+    collapsed: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Stateful<Div> {
+    side_row(
+        look,
+        ("nav", page as usize),
+        page.label_for(app.lang),
+        icon,
+        app.active_page == page,
+        collapsed,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.navigate_to(page, window, cx);
+    }))
+}
+
+/// The initial of the user in a circle.
+fn avatar(look: Look, username: &str) -> Div {
+    let initial: String = username
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    div()
+        .size(look.px(36.0))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(look.ui.raised)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(look.text(text::BODY, look.ui.text, initial).font_semibold())
+}
+
+/// Switches between the light and the dark theme.
+fn theme_row(
+    app: &DoClipApp,
+    look: Look,
+    collapsed: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Stateful<Div> {
+    let (key, icon) = if app.dark {
+        ("theme.light", LucideIcon::Sun)
+    } else {
+        ("theme.dark", LucideIcon::Moon)
+    };
+    side_row(
+        look,
+        "side-theme",
+        tr(app.lang, key),
+        icon,
+        false,
+        collapsed,
+    )
+    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)))
+}
+
+/// The user, the version and the way out.
+fn user_block(app: &DoClipApp, collapsed: bool, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
+    let username = app.session.username.clone();
+    let logout = app.auth_enabled.then(|| {
+        look.icon_button(
+            "side-logout",
+            tr(app.lang, "auth.logout"),
+            LucideIcon::LogOut,
+        )
+        .w(look.px(36.0))
+        .h(look.px(36.0))
         .on_click(cx.listener(|this, _, window, cx| {
             this.stop_video_player(window, cx);
             this.preview.clear();
             cx.emit(LogoutRequested);
         }))
+    });
+
+    h_flex()
+        .h(look.px(USER_H))
+        .w_full()
+        .flex_shrink_0()
+        .items_center()
+        .gap(look.px(10.0))
+        .border_t_1()
+        .border_color(look.ui.line)
+        .when(collapsed, |row| row.justify_center())
+        .when(!collapsed, |row| {
+            row.pl(look.px(8.0)).child(avatar(look, &username)).child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        look.text(text::BODY, look.ui.text, username)
+                            .truncate()
+                            .font_semibold(),
+                    )
+                    .child(
+                        look.text(
+                            text::LABEL,
+                            look.ui.dim,
+                            concat!("v", env!("CARGO_PKG_VERSION")),
+                        )
+                        .truncate(),
+                    ),
+            )
+        })
+        .children(logout)
 }
 
-pub(crate) fn render_sidebar(
-    app: &DoClipApp,
-    window: &Window,
-    cx: &mut Context<DoClipApp>,
-) -> AnyElement {
-    let theme = cx.theme();
-    let foreground = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = theme.border;
-    let background = theme.background;
-    let surface = theme.secondary;
-    let dark = app.dark;
+pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> AnyElement {
+    let look = app.look();
+    let ui = look.ui;
     let lang = app.lang;
-    let collapsed = app.side_min;
-    let active_page = app.active_page;
+    let view = app.view();
+    let collapsed = view.side_collapsed;
+    // A window too narrow for the labels forces the collapsed bar, so there is nothing to toggle.
+    let forced = collapsed && !app.side_min;
 
-    let update_visible = app.update_control_visible();
-    let account_visible = !collapsed || app.auth_enabled;
-    let rows =
-        SIDEBAR_MAIN_ITEMS.len() + 2 + usize::from(update_visible) + usize::from(account_visible);
-    let fit = SidebarFit::new(
-        f32::from(window.viewport_size().height),
-        f32::from(window.rem_size()),
-        collapsed,
-        rows,
-    );
-    let label_of = |text: &'static str| (!collapsed).then_some(text);
+    let main: Vec<_> = MAIN_ITEMS
+        .iter()
+        .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, cx))
+        .collect();
+    let foot: Vec<_> = FOOT_ITEMS
+        .iter()
+        .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, cx))
+        .collect();
+    let theme = theme_row(app, look, collapsed, cx);
+    let update = app.update_control_visible().then(|| {
+        render_update_control(
+            app,
+            "side-update-cta",
+            f32::from(look.px(UPDATE_H)),
+            collapsed,
+            cx,
+        )
+    });
+    let toggle = (!forced).then(|| {
+        look.icon_button(
+            "btn-toggle-sidebar",
+            tr(
+                lang,
+                if collapsed {
+                    "ui.sidebar.expand"
+                } else {
+                    "ui.sidebar.collapse"
+                },
+            ),
+            if collapsed {
+                LucideIcon::PanelLeftOpen
+            } else {
+                LucideIcon::PanelLeftClose
+            },
+        )
+        .w(look.px(36.0))
+        .h(look.px(36.0))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
+    });
+
+    let logo = img(LOGO_ASSET_PATH)
+        .size(look.px(36.0))
+        .object_fit(ObjectFit::Contain);
+    let header = if collapsed {
+        v_flex()
+            .h(look.px(HEADER_H))
+            .items_center()
+            .justify_center()
+            .gap(look.px(4.0))
+            .child(logo)
+            .children(toggle)
+    } else {
+        h_flex()
+            .h(look.px(HEADER_H))
+            .items_center()
+            .gap(look.px(10.0))
+            .px(look.px(8.0))
+            .child(logo)
+            .child(
+                look.text(text::SECTION, ui.text, "DoClip")
+                    .flex_1()
+                    .font_bold(),
+            )
+            .children(toggle)
+    };
 
     v_flex()
         .w(px(app.sidebar_width()))
@@ -173,173 +277,29 @@ pub(crate) fn render_sidebar(
         .flex_shrink_0()
         .overflow_hidden()
         .border_r_1()
-        .border_color(border)
-        .bg(surface)
-        .px_2()
-        .py(px(fit.padding))
-        .gap(px(fit.gap))
-        .child(
-            h_flex()
-                .h(px(fit.header_h))
-                .flex_shrink_0()
-                .items_center()
-                .px_1()
-                .when(!collapsed, |el| el.justify_between())
-                .when(collapsed, |el| el.justify_center().flex_col().gap_1())
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            img(LOGO_ASSET_PATH)
-                                .size(px(fit.logo))
-                                .rounded_sm()
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .when(!collapsed, |el| {
-                            el.child(div().text_base().font_bold().child("DoClip"))
-                        }),
-                )
-                .child(
-                    Button::new("btn-toggle-sidebar")
-                        .ghost()
-                        .xsmall()
-                        .icon(if collapsed {
-                            IconName::ChevronRight
-                        } else {
-                            IconName::ChevronLeft
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_sidebar(cx);
-                        })),
-                ),
-        )
-        .children(SIDEBAR_MAIN_ITEMS.iter().map(|(page, icon)| {
-            let page = *page;
-            sidebar_row(
-                format!("nav-{page:?}"),
-                icon.clone(),
-                label_of(page.label_for(lang)),
-                active_page == page,
-                fit,
-                dark,
-                foreground,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.navigate_to(page, window, cx);
-            }))
-        }))
+        .border_color(ui.line)
+        .bg(ui.side)
+        .px(look.px(12.0))
+        .gap(look.px(BLOCK_GAP))
+        .child(header.w_full().flex_shrink_0())
+        .child(v_flex().w_full().gap(look.px(ROW_GAP)).children(main))
         .child(div().flex_1().min_h_0())
-        .when(update_visible, |sidebar| {
-            sidebar.child(render_update_control(
-                app,
-                "side-update-cta",
-                fit.row_h,
-                collapsed,
-                cx,
-            ))
-        })
-        .child(div().h(px(1.)).w_full().flex_shrink_0().bg(border))
         .child(
-            sidebar_row(
-                "nav-footer-settings",
-                IconName::Settings,
-                label_of(tr(lang, "nav.settings")),
-                active_page == PageId::Configuracoes,
-                fit,
-                dark,
-                foreground,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.navigate_to(PageId::Configuracoes, window, cx);
-            })),
+            v_flex()
+                .w_full()
+                .gap(look.px(ROW_GAP))
+                .children(foot)
+                .child(theme),
         )
-        .child(
-            sidebar_row(
-                "footer-theme-toggle",
-                if dark { IconName::Sun } else { IconName::Moon },
-                label_of(if dark {
-                    tr(lang, "theme.light")
-                } else {
-                    tr(lang, "theme.dark")
-                }),
-                false,
-                fit,
-                dark,
-                foreground,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.toggle_theme(window, cx);
-            })),
-        )
-        .when(!collapsed, |sidebar| {
-            sidebar.child(
-                h_flex()
-                    .h(px(fit.row_h))
-                    .flex_shrink_0()
-                    .px_2p5()
-                    .rounded_md()
-                    .bg(background)
-                    .border_1()
-                    .border_color(border)
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                Icon::new(IconName::CircleUser)
-                                    .small()
-                                    .text_color(accent_fg(dark)),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .truncate()
-                                    .child(app.session.username.clone()),
-                            ),
-                    )
-                    .when(app.auth_enabled, |row| {
-                        row.child(logout_button("side-logout", cx).label(tr(lang, "auth.logout")))
-                    }),
-            )
-        })
-        .when(collapsed && app.auth_enabled, |sidebar| {
-            sidebar.child(
-                h_flex()
-                    .h(px(fit.row_h))
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .child(logout_button("side-logout-min", cx)),
-            )
-        })
-        .child(
-            div()
-                .h(px(fit.build_h))
-                .flex_shrink_0()
-                .text_center()
-                .text_xs()
-                .text_color(muted)
-                .child(if collapsed {
-                    format!("v{}", env!("CARGO_PKG_VERSION"))
-                } else {
-                    format!("Build {}", env!("CARGO_PKG_VERSION"))
-                }),
-        )
+        .children(update)
+        .child(user_block(app, collapsed, cx))
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     // Not `super::*`, which would pull in GPUI's `test` attribute.
-    use super::{SIDEBAR_MAIN_ITEMS, SidebarFit};
+    use super::content_height;
     use crate::domain::{DisplayProfile, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 
     /// Native title bar, subtracted when the minimum size applies to the whole window.
@@ -347,10 +307,8 @@ mod tests {
 
     #[test]
     fn everything_fits_without_scrolling_on_any_window_and_zoom() {
-        // Navigation + update + settings + theme + account, the fullest sidebar.
-        let rows = SIDEBAR_MAIN_ITEMS.len() + 4;
-        let windows = [
-            (MIN_WINDOW_WIDTH as u32, MIN_WINDOW_HEIGHT as u32),
+        let screens = [
+            (1280, 720),
             (1366, 768),
             (1600, 900),
             (1920, 1080),
@@ -358,27 +316,17 @@ mod tests {
             (3440, 1440),
             (3840, 2160),
         ];
-        for (width, screen_height) in windows {
-            for height in [MIN_WINDOW_HEIGHT as u32, screen_height] {
-                let profile = DisplayProfile::for_window(width, height, width, screen_height);
-                for zoom in [80.0, 100.0, 120.0] {
-                    let rem = profile.base_font_px * zoom / 100.0;
-                    for collapsed in [false, true] {
-                        let available = height as f32 - TITLE_BAR;
-                        let fit = SidebarFit::new(available, rem, collapsed, rows);
-                        let case = format!("{width}x{height} @{zoom}% collapsed={collapsed}");
-                        assert!(fit.total(rows) <= available, "{case}: {fit:?}");
-                        // Rows still hold the label text (`text_sm`).
-                        assert!(fit.row_h >= rem * 0.875 * 1.15, "{case}: {fit:?}");
-                    }
+        for (screen_w, screen_h) in screens {
+            for height in [MIN_WINDOW_HEIGHT as u32, screen_h] {
+                let height = height - TITLE_BAR as u32;
+                let profile =
+                    DisplayProfile::for_window(MIN_WINDOW_WIDTH as u32, height, screen_w, screen_h);
+                for zoom in [80, 100, 120] {
+                    let view = profile.view(zoom, false);
+                    let case = format!("{screen_w}x{screen_h}, window {height} @{zoom}%");
+                    assert!(content_height(true) <= view.height, "{case}: {view:?}");
                 }
             }
         }
-    }
-
-    #[test]
-    fn rows_keep_their_natural_height_on_tall_windows() {
-        let fit = SidebarFit::new(1400.0, 16.0, false, 15);
-        assert!((fit.row_h - 36.0).abs() < 0.001);
     }
 }

@@ -2,23 +2,23 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{Disableable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::domain::{CropRect, format_duration, parse_timestamp};
 use crate::i18n::{Lang, tr};
 use crate::ui::DoClipApp;
-use crate::ui::common::{PageId, highlight, labeled_field};
+use crate::ui::common::PageId;
+use crate::ui::components::{ButtonKind, Look, Tone};
 use crate::ui::preview::{LocalPreview, video_frame};
 use crate::ui::studio::{
-    Choice, PickerState, Workbench, accent_button, dropdown, render_library_picker,
-    render_transport, studio_card, studio_columns,
+    PickerState, aside_width, category_select, measured, playlist_select, render_controls,
+    render_picker, render_source_strip,
 };
 
 /// Active pointer gesture on the visual crop canvas.
@@ -277,13 +277,6 @@ impl CropFormat {
     }
 }
 
-/// Which destination popover of the export panel is open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditDropdown {
-    Folder,
-    Category,
-}
-
 pub struct EditVideoUiState {
     pub selected_asset_id: Option<i64>,
     pub local_file: Option<PathBuf>,
@@ -293,7 +286,6 @@ pub struct EditVideoUiState {
     pub local_width: u32,
     pub local_height: u32,
     pub picker: PickerState,
-    pub open_dropdown: Option<EditDropdown>,
     pub start_input: Entity<InputState>,
     pub end_input: Entity<InputState>,
     pub output_name_input: Entity<InputState>,
@@ -303,6 +295,8 @@ pub struct EditVideoUiState {
     pub crop_box: Option<VisualCropBox>,
     pub crop_drag: Option<CropDragMode>,
     pub crop_canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Room the video has, measured to place the crop box on it.
+    pub stage_size: Rc<Cell<Size<Pixels>>>,
     /// Interactive Trim Range track bounds and active drag handle.
     pub trim_track_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub trim_drag: Option<TrimDragMode>,
@@ -317,7 +311,7 @@ impl EditVideoUiState {
             s
         });
         let end_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:30"));
-        let output_name_input = cx.new(|cx| InputState::new(window, cx).placeholder("edited_clip"));
+        let output_name_input = cx.new(|cx| InputState::new(window, cx));
 
         Self {
             selected_asset_id: None,
@@ -327,7 +321,6 @@ impl EditVideoUiState {
             local_width: 0,
             local_height: 0,
             picker: PickerState::new(lang, window, cx),
-            open_dropdown: None,
             start_input,
             end_input,
             output_name_input,
@@ -336,6 +329,7 @@ impl EditVideoUiState {
             crop_box: None,
             crop_drag: None,
             crop_canvas_bounds: Rc::new(Cell::new(Bounds::default())),
+            stage_size: Rc::new(Cell::new(Size::default())),
             trim_track_bounds: Rc::new(Cell::new(Bounds::default())),
             trim_drag: None,
             busy: false,
@@ -343,8 +337,8 @@ impl EditVideoUiState {
     }
 }
 
-/// Height of the filmstrip inside the timeline card.
-const TIMELINE_TRACK_H: f32 = 64.0;
+/// Height of the filmstrip inside the timeline card, in design units.
+const TIMELINE_TRACK_H: f32 = 72.0;
 
 /// Trim window of the inputs, clamped to the video.
 fn trim_window(app: &DoClipApp, total: f64, cx: &App) -> (f64, f64) {
@@ -357,26 +351,68 @@ fn trim_window(app: &DoClipApp, total: f64, cx: &App) -> (f64, f64) {
     (start, end)
 }
 
-pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
-    let bench = Workbench::of(app, 0.22);
-    let picker = render_library_picker(app, PageId::EditVideo, bench, cx);
-    let player = render_crop_stage(app, bench, cx);
-    let timeline = render_timeline(app, cx);
-    let export = render_export_panel(app, bench, cx);
+pub fn render_edit_video_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    if app.studio_source().is_none() || app.edit_ui.picker.open {
+        return render_picker(app, PageId::EditVideo, cx);
+    }
+    let look = app.look();
+    let lang = app.lang;
+    // After a save the player shows the new clip; this is the way back.
+    let replaced_by = (!app.previewing_source())
+        .then(|| app.preview.asset.as_ref().map(|a| a.file_name.clone()))
+        .flatten();
+    let saved = replaced_by.map(|name| {
+        look.status_bar(
+            Tone::Done,
+            tr(lang, "ui.edit.saved").replace("{name}", &name),
+            Some(
+                look.button(
+                    "edit-back-to-source",
+                    ButtonKind::Secondary,
+                    None,
+                    tr(lang, "ui.edit.back_to_source"),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.play_source_at(0.0, window, cx);
+                })),
+            ),
+        )
+    });
 
-    studio_columns(
-        bench,
-        picker,
-        v_flex().gap_4().child(player).child(timeline),
-        export,
-    )
+    h_flex()
+        .size_full()
+        .items_start()
+        .gap(look.px(16.0))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .gap(look.px(12.0))
+                .child(render_source_strip(
+                    app,
+                    PageId::EditVideo,
+                    None,
+                    Vec::new(),
+                    cx,
+                ))
+                .children(saved)
+                .child(render_crop_stage(app, cx))
+                .child(render_timeline(app, cx)),
+        )
+        .child(
+            render_export_panel(app, cx)
+                .w(aside_width(app))
+                .flex_shrink_0()
+                .h_full(),
+        )
 }
 
 /// The player with the draggable crop box over the video.
-fn render_crop_stage(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipApp>) -> Div {
+fn render_crop_stage(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
-    let accent = highlight(app.accent, true).color;
-    let has_source = app.studio_source().is_some();
+    let accent = look.ui.accent;
     let showing_source = app.previewing_source();
     let (src_w, src_h) = if showing_source {
         (app.edit_ui.local_width, app.edit_ui.local_height)
@@ -384,14 +420,16 @@ fn render_crop_stage(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipA
         app.preview.active_dimensions()
     };
 
-    let stage_h = bench.stage_height(TIMELINE_TRACK_H + bench.rem * 6.0);
+    let stage = app.edit_ui.stage_size.get();
     let ratio = if src_w > 0 && src_h > 0 {
         src_w as f32 / src_h as f32
     } else {
         16.0 / 9.0
     };
-    let canvas_w = (bench.center_w - 24.0).min(stage_h * ratio).max(140.0);
-    let canvas_h = canvas_w / ratio;
+    let canvas_w = f32::from(stage.width)
+        .min(f32::from(stage.height) * ratio)
+        .floor();
+    let canvas_h = (canvas_w / ratio).floor();
 
     let crop = app.edit_ui.crop_box.filter(|_| showing_source);
     let resolved = crop.and_then(|b| b.to_crop_rect(src_w, src_h));
@@ -555,69 +593,40 @@ fn render_crop_stage(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipA
                 .child(handle(left + width, top + height))
         });
 
-    let replaced_by = (has_source && !showing_source)
-        .then(|| app.preview.asset.as_ref().map(|a| a.file_name.clone()))
-        .flatten();
-
     v_flex()
         .w_full()
-        .rounded_md()
+        .flex_1()
+        .min_h(look.px(220.0))
+        .rounded(look.px(8.0))
         .overflow_hidden()
         .bg(gpui_kit::black())
-        .when_some(replaced_by, |stage, name| {
-            stage.child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .justify_between()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(gpui_kit::white())
-                            .child(tr(lang, "edit.saved").replace("{name}", &name)),
-                    )
-                    .child(
-                        Button::new("edit-back-to-source")
-                            .small()
-                            .label(tr(lang, "edit.back_to_source"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.play_source_at(0.0, window, cx);
-                            })),
-                    ),
-            )
-        })
         .child(
             div()
+                .relative()
                 .w_full()
-                .h(px(stage_h + 16.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(if has_source {
-                    surface.into_any_element()
-                } else {
+                .flex_1()
+                .min_h_0()
+                .child(measured(Rc::clone(&app.edit_ui.stage_size)))
+                // Absolute, so the size of the video never changes the room measured for it.
+                .child(
                     div()
-                        .px_4()
-                        .text_sm()
-                        .text_color(gpui_kit::white())
-                        .child(tr(lang, "edit.pick_hint"))
-                        .into_any_element()
-                }),
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(surface),
+                ),
         )
-        .child(render_transport(app, cx))
+        .child(render_controls(app, cx))
 }
 
 /// Filmstrip with the draggable trim window.
 fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
-    let muted = cx.theme().muted_foreground;
-    let accent = highlight(app.accent, app.dark).color;
-    let accent_ink = highlight(app.accent, app.dark).foreground;
+    let accent = look.ui.accent;
+    let accent_ink = look.ui.on_accent;
     let source = app.studio_source();
     let total = source.as_ref().map_or(0.0, |(_, duration)| *duration);
     let (start_s, end_s) = trim_window(app, total, cx);
@@ -640,7 +649,7 @@ fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
     let dim = hsla(0.0, 0.0, 0.0, 0.72);
     let handle = move || {
         div()
-            .w(px(12.))
+            .w(look.px(14.0))
             .h_full()
             .flex_shrink_0()
             .bg(accent)
@@ -648,14 +657,20 @@ fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
             .flex()
             .items_center()
             .justify_center()
-            .child(div().w(px(2.)).h(px(18.)).rounded_full().bg(accent_ink))
+            .child(
+                div()
+                    .w(px(2.))
+                    .h(look.px(22.0))
+                    .rounded_full()
+                    .bg(accent_ink),
+            )
     };
 
     let track = div()
         .id("interactive-trim-range-track")
         .relative()
         .w_full()
-        .h(px(TIMELINE_TRACK_H))
+        .h(look.px(TIMELINE_TRACK_H))
         .overflow_hidden()
         .cursor_pointer()
         .on_mouse_down(
@@ -781,25 +796,22 @@ fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                     .bottom_0()
                     .left(relative(at))
                     .w(px(2.))
-                    .bg(Hsla::from(rgb(0xef4444))),
+                    .bg(gpui_kit::white()),
             )
         });
 
     // Below this width the two handle labels would overlap, so they become one.
     let narrow = width < 0.18;
-    let time_label = |text: String| {
-        div()
+    let time_label = |content: String| {
+        look.text(text::LABEL, accent, content)
             .absolute()
             .top_0()
-            .text_xs()
             .font_bold()
-            .text_color(accent)
-            .child(text)
     };
     let labels = div()
         .relative()
         .w_full()
-        .h(rems(1.2))
+        .h(look.px(20.0))
         .when(total > 0.1 && narrow, |row| {
             row.child(
                 time_label(format!(
@@ -818,223 +830,264 @@ fn render_timeline(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
                 )
         });
 
-    studio_card(app, cx)
-        .w_full()
+    // "Start here" and "End here" move a handle to the moment on the player.
+    let mark = |id: &'static str, key: &'static str, mode: TrimDragMode| {
+        look.button(id, ButtonKind::Quiet, None, tr(lang, key))
+            .disabled(playhead.is_none())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let total = this.edit_ui.local_duration;
+                if total <= 0.1 {
+                    return;
+                }
+                let (start, end) = this.edit_trim_window(cx).unwrap_or((0.0, total));
+                let at = this.preview.current_secs / total;
+                let (start, end) = apply_trim_drag(mode, at, start, end, total);
+                this.set_edit_trim_range(start, end, window, cx);
+            }))
+    };
+    let start_here = mark("edit-start-here", "ui.edit.mark_start", TrimDragMode::Start);
+    let end_here = mark("edit-end-here", "ui.edit.mark_end", TrimDragMode::End);
+    let part =
+        tr(lang, "ui.edit.part").replace("{t}", &format_duration((end_s - start_s).max(0.0)));
+
+    look.panel().w_full().flex_shrink_0().child(
+        v_flex()
+            .w_full()
+            .p(look.px(14.0))
+            .gap(look.px(8.0))
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap(look.px(8.0))
+                    .child(
+                        look.text(text::BODY, look.ui.text, tr(lang, "ui.edit.drag_hint"))
+                            .font_semibold(),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(look.px(6.0))
+                            .child(start_here)
+                            .child(end_here)
+                            .child(look.text(text::BODY, accent, part).font_bold()),
+                    ),
+            )
+            .child(track)
+            .child(labels)
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .child(look.text(text::LABEL, look.ui.muted, "00:00"))
+                    .child(look.text(text::LABEL, look.ui.muted, format_duration(total))),
+            ),
+    )
+}
+
+/// One of the five framings, drawn as its shape.
+fn framing_tile(
+    look: Look,
+    format: CropFormat,
+    lang: Lang,
+    active: bool,
+    cx: &mut Context<DoClipApp>,
+) -> Stateful<Div> {
+    let ui = look.ui;
+    let ink = if active { ui.accent } else { ui.muted };
+    let (w, h) = match format {
+        CropFormat::Original | CropFormat::Wide => (32.0, 18.0),
+        CropFormat::Vertical => (15.0, 27.0),
+        CropFormat::Square | CropFormat::Free => (22.0, 22.0),
+    };
+    let index = CropFormat::ALL
+        .iter()
+        .position(|f| *f == format)
+        .unwrap_or_default();
+    v_flex()
+        .id(("edit-framing", index))
+        .flex_1()
+        .min_w_0()
+        .h(look.px(76.0))
+        .items_center()
+        .justify_between()
+        .py(look.px(8.0))
+        .rounded(look.px(6.0))
+        .border_1()
+        .border_color(if active { ui.accent } else { ui.line })
+        .when(active, |tile| tile.bg(ui.soft))
+        .hover(move |s| s.border_color(ui.accent))
+        .focus_visible(move |s| s.border_color(ui.accent).bg(ui.raised))
+        .tab_index(0)
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.choose_edit_format(format, window, cx);
+        }))
         .child(
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .justify_between()
-                .items_center()
-                .gap_2()
-                .child(div().text_sm().font_bold().child(tr(lang, "edit.timeline")))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(tr(lang, "edit.drag_hint")),
-                ),
+            div().h(look.px(30.0)).flex().items_center().child(
+                div()
+                    .w(look.px(w))
+                    .h(look.px(h))
+                    .rounded(look.px(3.0))
+                    .border_2()
+                    .border_color(ink)
+                    .when(format == CropFormat::Free, |shape| shape.border_dashed()),
+            ),
         )
-        .child(track)
-        .child(labels)
         .child(
-            h_flex()
-                .w_full()
-                .justify_between()
-                .text_xs()
-                .text_color(muted)
-                .child("00:00")
-                .child(format_duration(total)),
+            look.text(
+                text::LABEL,
+                if active { ui.text } else { ui.muted },
+                format.label(lang),
+            )
+            .when(active, |label| label.font_semibold()),
         )
 }
 
-fn render_export_panel(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipApp>) -> Div {
+/// The form of the new clip.
+fn render_export_panel(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
-    let muted = cx.theme().muted_foreground;
-    let accent = highlight(app.accent, app.dark);
     let snap = &app.snapshot;
     let total = app.studio_source().map_or(0.0, |(_, duration)| duration);
     let (start_s, end_s) = trim_window(app, total, cx);
     let (src_w, src_h) = (app.edit_ui.local_width, app.edit_ui.local_height);
     let format = CropFormat::of(app.edit_ui.crop_box, src_w, src_h);
-    let filter_graph = app
-        .edit_ui
-        .crop_box
-        .and_then(|b| b.to_crop_rect(src_w, src_h))
-        .map(|r| r.ffmpeg_filter());
     let playing_selection = app.preview.playing && app.previewing_source();
     let busy = app.edit_ui.busy;
 
-    let format_chips = CropFormat::ALL
+    let tiles = CropFormat::ALL
         .into_iter()
-        .enumerate()
-        .map(|(index, value)| {
-            let id = ("edit-format", index);
-            let button = if value == format {
-                accent_button(id, accent, cx)
-            } else {
-                Button::new(id).outline()
-            };
-            button
-                .small()
-                .label(value.label(lang))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.choose_edit_format(value, window, cx);
-                }))
-        })
+        .map(|value| framing_tile(look, value, lang, value == format, cx))
         .collect::<Vec<_>>();
 
-    let folders = snap
-        .vaults
-        .iter()
-        .map(|v| Choice {
-            id: v.id,
-            label: format!("{} / video", v.name),
-        })
-        .collect();
-    let folder = dropdown(
+    let folder = playlist_select(
+        app,
         "edit-folder",
-        folders,
         app.edit_ui
             .target_vault_id
             .or_else(|| snap.vaults.first().map(|v| v.id)),
-        app.edit_ui.open_dropdown == Some(EditDropdown::Folder),
-        |app, open| app.edit_ui.open_dropdown = open.then_some(EditDropdown::Folder),
         |app, id| app.edit_ui.target_vault_id = Some(id),
         cx,
     );
-    let categories = snap
-        .categories
-        .iter()
-        .map(|c| Choice {
-            id: c.id,
-            label: c.name.clone(),
-        })
-        .collect();
-    let category = dropdown(
+    let category = category_select(
+        app,
         "edit-category",
-        categories,
         app.edit_ui
             .target_category_id
             .or_else(|| snap.categories.first().map(|c| c.id)),
-        app.edit_ui.open_dropdown == Some(EditDropdown::Category),
-        |app, open| app.edit_ui.open_dropdown = open.then_some(EditDropdown::Category),
         |app, id| app.edit_ui.target_category_id = Some(id),
         cx,
     );
+    let save_label = if busy {
+        tr(lang, "ui.edit.saving").to_string()
+    } else if total > 0.1 {
+        tr(lang, "ui.edit.save").replace("{t}", &format_duration((end_s - start_s).max(0.0)))
+    } else {
+        tr(lang, "ui.edit.save_clip").to_string()
+    };
 
-    studio_card(app, cx)
-        .p_4()
-        .gap_3()
-        .when(!bench.stacked, |panel| panel.min_h(px(bench.height)))
+    look.panel()
+        .flex()
+        .flex_col()
+        .p(look.px(18.0))
+        .gap(look.px(14.0))
         .child(
-            div()
-                .text_base()
-                .font_bold()
-                .child(tr(lang, "edit.export_title")),
+            look.text(text::SECTION, look.ui.text, tr(lang, "ui.edit.new_clip"))
+                .flex_shrink_0()
+                .font_bold(),
         )
-        .child(labeled_field(
-            tr(lang, "edit.format"),
-            h_flex().flex_wrap().gap_1p5().children(format_chips),
-            muted,
-        ))
-        .when_some(filter_graph, |panel, graph| {
-            panel.child(div().text_xs().text_color(muted).child(graph))
-        })
         .child(
-            h_flex()
-                .gap_2()
-                .child(
-                    labeled_field(
-                        tr(lang, "edit.start"),
-                        Input::new(&app.edit_ui.start_input),
-                        muted,
+            div().flex_1().min_h_0().child(
+                v_flex()
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .gap(look.px(14.0))
+                    .child(look.field(
+                        tr(lang, "ui.edit.framing"),
+                        h_flex().w_full().gap(look.px(6.0)).children(tiles),
+                        None,
+                    ))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap(look.px(10.0))
+                            .child(
+                                look.field(
+                                    tr(lang, "ui.edit.start"),
+                                    look.input(&app.edit_ui.start_input, None),
+                                    None,
+                                )
+                                .flex_1(),
+                            )
+                            .child(
+                                look.field(
+                                    tr(lang, "ui.edit.end"),
+                                    look.input(&app.edit_ui.end_input, None),
+                                    None,
+                                )
+                                .flex_1(),
+                            ),
                     )
-                    .flex_1(),
+                    .child(look.field(
+                        tr(lang, "ui.form.name"),
+                        look.input(&app.edit_ui.output_name_input, None),
+                        Some(tr(lang, "ui.form.name_hint").into()),
+                    ))
+                    .child(look.field(tr(lang, "ui.form.playlist"), folder, None))
+                    .child(look.field(tr(lang, "ui.form.category"), category, None)),
+            ),
+        )
+        .child(
+            v_flex()
+                .w_full()
+                .flex_shrink_0()
+                .gap(look.px(10.0))
+                .child(
+                    look.button(
+                        "btn-preview-trim-window",
+                        ButtonKind::Secondary,
+                        Some(if playing_selection {
+                            LucideIcon::Pause
+                        } else {
+                            LucideIcon::Play
+                        }),
+                        tr(
+                            lang,
+                            if playing_selection {
+                                "ui.edit.pause_preview"
+                            } else {
+                                "ui.edit.preview_cut"
+                            },
+                        ),
+                    )
+                    .w_full()
+                    .disabled(total <= 0.1)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.preview.playing && this.previewing_source() {
+                            this.toggle_video_play_pause(window, cx);
+                        } else {
+                            this.play_source_at(start_s, window, cx);
+                        }
+                    })),
                 )
                 .child(
-                    labeled_field(
-                        tr(lang, "edit.end"),
-                        Input::new(&app.edit_ui.end_input),
-                        muted,
+                    look.button(
+                        "btn-apply-edit",
+                        ButtonKind::Primary,
+                        Some(LucideIcon::Check),
+                        save_label,
                     )
-                    .flex_1(),
+                    .w_full()
+                    .disabled(busy)
+                    .loading(busy)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_edit_video(window, cx);
+                    })),
                 ),
         )
-        .child(
-            div()
-                .p_3()
-                .rounded_md()
-                .bg(accent.soft)
-                .text_sm()
-                .font_bold()
-                .text_color(accent.color)
-                .child(
-                    tr(lang, "edit.cut_duration")
-                        .replace("{t}", &format_duration((end_s - start_s).max(0.0))),
-                ),
-        )
-        .child(labeled_field(
-            tr(lang, "edit.name"),
-            Input::new(&app.edit_ui.output_name_input),
-            muted,
-        ))
-        .child(labeled_field(tr(lang, "edit.folder"), folder, muted))
-        .child(labeled_field(tr(lang, "edit.category"), category, muted))
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child(tr(lang, "edit.original_kept")),
-        )
-        .when(busy, |panel| {
-            panel.child(
-                h_flex()
-                    .gap_2p5()
-                    .items_center()
-                    .child(Spinner::new().small())
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .child(tr(lang, "proc.editing")),
-                    ),
-            )
-        })
-        .child(div().flex_1())
-        .child(
-            Button::new("btn-preview-trim-window")
-                .outline()
-                .w_full()
-                .disabled(total <= 0.1)
-                .label(if playing_selection {
-                    tr(lang, "edit.pause_preview")
-                } else {
-                    tr(lang, "edit.preview_cut")
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if this.preview.playing && this.previewing_source() {
-                        this.toggle_video_play_pause(window, cx);
-                    } else {
-                        this.play_source_at(start_s, window, cx);
-                    }
-                })),
-        )
-        .child(
-            accent_button("btn-apply-edit", accent, cx)
-                .w_full()
-                .h(px(44.))
-                .disabled(busy)
-                .loading(busy)
-                .label(if busy {
-                    tr(lang, "proc.editing")
-                } else {
-                    tr(lang, "edit.export_title")
-                })
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.start_edit_video(window, cx);
-                })),
-        )
+        .child(app.mini_room())
 }
 
 #[cfg(test)]

@@ -3,19 +3,18 @@
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Disableable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::design::text;
 use crate::i18n::{Lang, tr};
 use crate::telemetry::{self, RecentError, Reporter};
 use crate::ui::DoClipApp;
 use crate::ui::common::PageId;
+use crate::ui::components::ButtonKind;
 
 const SHOWN_ERRORS: usize = 5;
 
@@ -183,33 +182,15 @@ impl DoClipApp {
     }
 }
 
-pub fn render_error_reports_card(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
-    let theme = cx.theme();
-    let (card_bg, subtle_bg, border, muted) = (
-        theme.secondary,
-        theme.background,
-        theme.border,
-        theme.muted_foreground,
-    );
+/// The error reports section of Settings.
+pub(crate) fn render_error_reports(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
     let state = &app.report_ui;
 
-    let toggle = Button::new("cfg-report-toggle")
-        .small()
-        .label(tr(
-            lang,
-            if state.enabled {
-                "report.on"
-            } else {
-                "report.off"
-            },
-        ))
+    let toggle = look
+        .switch("cfg-report-toggle", tr(lang, "report.title"), state.enabled)
         .on_click(cx.listener(|this, _, window, cx| this.toggle_error_reports(window, cx)));
-    let toggle = if state.enabled {
-        toggle.primary()
-    } else {
-        toggle.outline()
-    };
 
     let errors = state
         .recent
@@ -223,147 +204,109 @@ pub fn render_error_reports_card(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
             } else {
                 "report.view"
             };
+            let line = format!(
+                "{} · {} · {}× · {} · {}",
+                entry.area,
+                entry.summary,
+                entry.count,
+                tr(lang, entry.status.label_key()),
+                entry.at
+            );
             h_flex()
-                .gap_3()
+                .w_full()
                 .justify_between()
-                .items_center()
-                .child(div().flex_1().min_w_0().text_xs().child(format!(
-                    "{} · {} · {}× · {} · {}",
-                    entry.area,
-                    entry.summary,
-                    entry.count,
-                    tr(lang, entry.status.label_key()),
-                    entry.at
-                )))
+                .gap(look.px(10.0))
+                .child(look.text(text::LABEL, look.ui.muted, line).flex_1())
                 .when(!url.is_empty(), |row| {
                     row.child(
-                        Button::new(format!("cfg-report-open-{index}"))
-                            .outline()
-                            .small()
-                            .label(tr(lang, action))
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                        look.button(
+                            ("cfg-report-open", index),
+                            ButtonKind::Quiet,
+                            None,
+                            tr(lang, action),
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
                     )
                 })
+        })
+        .collect::<Vec<_>>();
+    let none = errors.is_empty();
+
+    let actions = h_flex()
+        .flex_wrap()
+        .gap(look.px(8.0))
+        .child(
+            look.button(
+                "cfg-report-save",
+                ButtonKind::Secondary,
+                None,
+                tr(lang, "report.token_save"),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.save_report_token(window, cx))),
+        )
+        .child(
+            look.button(
+                "cfg-report-test",
+                ButtonKind::Secondary,
+                None,
+                tr(lang, "report.token_test"),
+            )
+            .disabled(state.testing)
+            .on_click(cx.listener(|this, _, window, cx| this.test_report_token(window, cx))),
+        )
+        .when(state.has_token, |row| {
+            row.child(
+                look.button(
+                    "cfg-report-remove",
+                    ButtonKind::Quiet,
+                    None,
+                    tr(lang, "report.token_remove"),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.remove_report_token(window, cx);
+                })),
+            )
         });
 
     v_flex()
-        .p_5()
-        .rounded_md()
-        .bg(card_bg)
-        .border_1()
-        .border_color(border)
-        .gap_3()
+        .w_full()
+        .gap(look.px(12.0))
         .child(
             h_flex()
+                .w_full()
                 .justify_between()
                 .items_start()
-                .gap_4()
+                .gap(look.px(16.0))
                 .child(
-                    v_flex()
-                        .flex_1()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_base()
-                                .font_semibold()
-                                .child(tr(lang, "report.title")),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(tr(lang, "report.desc")),
-                        ),
+                    look.text(text::SUPPORT, look.ui.muted, tr(lang, "report.desc"))
+                        .flex_1(),
                 )
                 .child(toggle),
         )
         .child(
-            v_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .child(tr(lang, "report.token_label")),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            div().flex_1().child(
-                                Input::new(&state.token_input)
-                                    .id("cfg-report-token")
-                                    .mask_toggle(),
-                            ),
-                        )
-                        .child(
-                            Button::new("cfg-report-save")
-                                .outline()
-                                .small()
-                                .label(tr(lang, "report.token_save"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.save_report_token(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("cfg-report-test")
-                                .outline()
-                                .small()
-                                .disabled(state.testing)
-                                .label(tr(lang, "report.token_test"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.test_report_token(window, cx);
-                                })),
-                        )
-                        .when(state.has_token, |row| {
-                            row.child(
-                                Button::new("cfg-report-remove")
-                                    .outline()
-                                    .small()
-                                    .label(tr(lang, "report.token_remove"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.remove_report_token(window, cx);
-                                    })),
-                            )
-                        }),
-                )
-                .when(state.has_token, |col| {
-                    col.child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .child(tr(lang, "report.token_saved")),
-                    )
-                }),
+            look.field(
+                tr(lang, "report.token_label"),
+                look.input(&state.token_input, None).mask_toggle(),
+                state
+                    .has_token
+                    .then(|| tr(lang, "report.token_saved").into()),
+            ),
         )
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child(tr(lang, "report.hint")),
-        )
+        .child(actions)
+        .child(look.text(text::LABEL, look.ui.dim, tr(lang, "report.hint")))
         .child(
             v_flex()
-                .p_3()
-                .gap_2()
-                .rounded_md()
-                .bg(subtle_bg)
-                .border_1()
-                .border_color(border)
+                .w_full()
+                .pt(look.px(10.0))
+                .gap(look.px(6.0))
+                .border_t_1()
+                .border_color(look.ui.line)
                 .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .child(tr(lang, "report.recent")),
+                    look.text(text::SUPPORT, look.ui.text, tr(lang, "report.recent"))
+                        .font_semibold(),
                 )
-                .when(state.recent.is_empty(), |list| {
-                    list.child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(tr(lang, "report.none")),
-                    )
+                .when(none, |list| {
+                    list.child(look.text(text::LABEL, look.ui.muted, tr(lang, "report.none")))
                 })
                 .children(errors),
         )

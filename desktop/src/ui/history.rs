@@ -1,44 +1,47 @@
-use std::path::Path;
+//! The History screen: what was downloaded, cut and organised, by day, with the chosen clip beside.
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::input::Input;
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::Icon;
+use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{
-    HistoryEntry, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, format_bytes, format_duration,
-};
+use crate::design::text;
+use crate::domain::{HistoryEntry, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, format_duration};
 use crate::i18n::{Lang, tr};
-use crate::services::backend::reveal_in_explorer;
 use crate::ui::DoClipApp;
-use crate::ui::common::{PageId, highlight};
-use crate::ui::preview::render_preview_panel;
-use crate::ui::studio::{
-    Workbench, accent_button, asset_poster, studio_card, studio_columns, thumbnail,
-};
+use crate::ui::common::{PageId, category_title, size_label};
+use crate::ui::components::{ButtonKind, Look};
+use crate::ui::library::{clip_menu, inside_row, kind_icon, render_clip_panel};
+use crate::ui::studio::{asset_poster, poster};
 
-/// Filter column entries: history action (`all` keeps everything) and label key.
-const HISTORY_FILTERS: &[(&str, &str)] = &[
-    ("all", "history.f_all"),
-    ("download_completed", "history.f_downloads"),
-    ("video_edited", "history.f_edits"),
-    ("video_split_60s", "history.f_splits"),
-    ("audio_extracted_mp3", "history.f_audio"),
-    ("upload_imported", "history.f_uploads"),
-    ("vault_created", "history.f_folders"),
-    ("category_created", "history.f_categories"),
-    ("asset_renamed", "history.f_renames"),
-    ("asset_moved", "history.f_moves"),
-    ("asset_deleted", "history.f_deletions"),
+/// The filter chips: what they keep and their label. `organisation` is everything that made no file.
+const HISTORY_FILTERS: [(&str, &str); 7] = [
+    ("all", "ui.history.all"),
+    ("download_completed", "ui.history.downloads"),
+    ("video_edited", "ui.history.edits"),
+    ("video_split_60s", "ui.history.splits"),
+    ("audio_extracted_mp3", "ui.history.audio"),
+    ("upload_imported", "ui.history.uploads"),
+    ("organisation", "ui.history.organisation"),
 ];
+
+/// Whether an entry is a file that was made, not a change in the organisation.
+fn is_media(entry: &HistoryEntry) -> bool {
+    HISTORY_FILTERS
+        .iter()
+        .any(|(code, _)| *code == entry.action)
+}
 
 #[must_use]
 pub fn matches_filter(entry: &HistoryEntry, filter: &str) -> bool {
-    filter == "all" || entry.action == filter
+    match filter {
+        "all" => true,
+        "organisation" => !is_media(entry),
+        action => entry.action == action,
+    }
 }
 
 #[must_use]
@@ -58,27 +61,12 @@ pub fn date_and_time(created_at: &str) -> (&str, &str) {
 
 fn day_label<'a>(lang: Lang, date: &'a str, today: &str, yesterday: &str) -> &'a str {
     if date == today {
-        tr(lang, "history.today")
+        tr(lang, "ui.history.today")
     } else if date == yesterday {
-        tr(lang, "history.yesterday")
+        tr(lang, "ui.history.yesterday")
     } else {
         date
     }
-}
-
-fn kind_label(lang: Lang, action: &str) -> &'static str {
-    let key = match action {
-        "download_completed" => "history.k_download",
-        "video_edited" => "history.k_edit",
-        "video_split_60s" => "history.k_split",
-        "audio_extracted_mp3" => "history.k_audio",
-        "upload_imported" => "history.k_upload",
-        _ => HISTORY_FILTERS
-            .iter()
-            .find(|(code, _)| *code == action)
-            .map_or("history.k_other", |&(_, key)| key),
-    };
-    tr(lang, key)
 }
 
 fn today_and_yesterday() -> (String, String) {
@@ -87,17 +75,143 @@ fn today_and_yesterday() -> (String, String) {
     (format(now), format(now - chrono::Duration::days(1)))
 }
 
-fn is_audio(asset: &MediaAsset) -> bool {
-    asset.format.eq_ignore_ascii_case("mp3")
+/// Actions told in one line when several happen in a row, with the sentence for one and for many.
+fn grouped_keys(action: &str) -> Option<&'static str> {
+    match action {
+        "vault_created" => Some("ui.history.e_vault_created_many"),
+        "vault_cover_updated" => Some("ui.history.e_vault_cover_updated_many"),
+        "category_created" => Some("ui.history.e_category_created_many"),
+        _ => None,
+    }
 }
 
-fn platform_name(asset: &MediaAsset) -> Option<&'static str> {
-    asset
-        .platform
-        .parse::<MediaPlatform>()
-        .ok()
-        .filter(|p| MediaPlatform::download_platforms().contains(p))
-        .map(MediaPlatform::display_name)
+/// Joins the runs of the same grouped action of the same day; every other entry is a row alone.
+fn rows_of<'a>(entries: &[&'a HistoryEntry]) -> Vec<Vec<&'a HistoryEntry>> {
+    let mut rows: Vec<Vec<&'a HistoryEntry>> = Vec::new();
+    for &entry in entries {
+        if grouped_keys(&entry.action).is_some()
+            && let Some(row) = rows.last_mut()
+            && row[0].action == entry.action
+            && date_and_time(&row[0].created_at).0 == date_and_time(&entry.created_at).0
+        {
+            row.push(entry);
+            continue;
+        }
+        rows.push(vec![entry]);
+    }
+    rows
+}
+
+/// The sentence and the icon of a change in the organisation.
+fn event_look(action: &str) -> Option<(&'static str, LucideIcon)> {
+    Some(match action {
+        "vault_created" => ("ui.history.e_vault_created", LucideIcon::Folder),
+        "vault_updated" => ("ui.history.e_vault_updated", LucideIcon::Folder),
+        "vault_deleted" => ("ui.history.e_vault_deleted", LucideIcon::Folder),
+        "vault_cover_updated" => ("ui.history.e_vault_cover_updated", LucideIcon::Folder),
+        "vault_cover_removed" => ("ui.history.e_vault_cover_removed", LucideIcon::Folder),
+        "vault_assets_moved" => ("ui.history.e_vault_assets_moved", LucideIcon::ArrowRight),
+        "category_created" => ("ui.history.e_category_created", LucideIcon::Tag),
+        "category_updated" => ("ui.history.e_category_updated", LucideIcon::Tag),
+        "category_deleted" => ("ui.history.e_category_deleted", LucideIcon::Tag),
+        "category_assets_moved" => ("ui.history.e_category_assets_moved", LucideIcon::ArrowRight),
+        "asset_moved" => ("ui.history.e_asset_moved", LucideIcon::ArrowRight),
+        "asset_renamed" => ("ui.history.e_asset_renamed", LucideIcon::Pencil),
+        "asset_deleted" => ("ui.history.e_asset_deleted", LucideIcon::Trash),
+        "media_compressed" => ("ui.history.e_media_compressed", LucideIcon::FileArchive),
+        "user_registered" => ("ui.history.e_user_registered", LucideIcon::ShieldCheck),
+        "password_reset_backup_code" => (
+            "ui.history.e_password_reset_backup_code",
+            LucideIcon::ShieldCheck,
+        ),
+        "totp_enabled" => ("ui.history.e_totp_enabled", LucideIcon::ShieldCheck),
+        "totp_disabled" => ("ui.history.e_totp_disabled", LucideIcon::ShieldCheck),
+        _ => return None,
+    })
+}
+
+/// The playlist a file was in when the entry was written: `<playlist>/<video|audio>/<file>`.
+fn playlist_of_path(path: &str) -> &str {
+    path.rsplit(['/', '\\']).nth(2).unwrap_or_default()
+}
+
+/// A file name without its extension.
+fn stem(name: &str) -> &str {
+    name.rsplit_once('.')
+        .filter(|(_, ext)| (2..=4).contains(&ext.len()) && ext.chars().all(char::is_alphanumeric))
+        .map_or(name, |(stem, _)| stem)
+}
+
+/// What the entry is about, written as the rest of the app writes it.
+fn entry_name(entry: &HistoryEntry) -> String {
+    match entry.entity_type.as_str() {
+        "asset" => stem(&entry.title).to_string(),
+        "category" => category_title(&entry.title),
+        _ => entry.title.clone(),
+    }
+}
+
+fn event_text(lang: Lang, row: &[&HistoryEntry]) -> String {
+    let first = row[0];
+    if row.len() > 1
+        && let Some(many) = grouped_keys(&first.action)
+    {
+        let names = row
+            .iter()
+            .map(|e| entry_name(e))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return tr(lang, many)
+            .replace("{n}", &row.len().to_string())
+            .replace("{names}", &names);
+    }
+    let name = entry_name(first);
+    match event_look(&first.action) {
+        Some((key, _)) => tr(lang, key)
+            .replace("{name}", &name)
+            .replace("{playlist}", playlist_of_path(&first.file_path)),
+        None => format!("{}: {name}", tr(lang, "history.k_other")),
+    }
+}
+
+/// What made the file, where it is and how big it is.
+fn media_text(lang: Lang, entry: &HistoryEntry, asset: Option<&MediaAsset>) -> String {
+    let platform = asset
+        .map(|a| a.platform.as_str())
+        .or_else(|| entry.details.split_once("platform=").map(|(_, rest)| rest))
+        .and_then(|name| {
+            name.split_whitespace()
+                .next()?
+                .parse::<MediaPlatform>()
+                .ok()
+        })
+        .filter(|p| MediaPlatform::download_platforms().contains(p));
+    let kind = match entry.action.as_str() {
+        "download_completed" => platform.map_or_else(
+            || tr(lang, "ui.history.r_download").to_string(),
+            |p| tr(lang, "ui.history.from_site").replace("{site}", p.display_name()),
+        ),
+        "video_edited" => asset.map_or_else(
+            || tr(lang, "ui.history.r_edit").to_string(),
+            |a| tr(lang, "ui.history.r_cut").replace("{time}", &format_duration(a.duration_secs)),
+        ),
+        "video_split_60s" => tr(lang, "ui.history.r_split").to_string(),
+        "audio_extracted_mp3" => tr(lang, "ui.history.r_audio").to_string(),
+        _ => tr(lang, "ui.history.r_upload").to_string(),
+    };
+    let playlist = asset.map_or_else(
+        || playlist_of_path(&entry.file_path).to_string(),
+        |a| a.vault_name.clone(),
+    );
+    let size = asset.map_or_else(
+        || tr(lang, "ui.history.gone_short").to_string(),
+        |a| size_label(a.size_bytes, lang),
+    );
+    [kind, playlist, size]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 impl DoClipApp {
@@ -146,423 +260,387 @@ impl DoClipApp {
     }
 }
 
-pub fn render_history_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> impl IntoElement {
-    let bench = Workbench::of(app, 0.14);
-    let filters = render_filters(app, bench, cx);
-    let list = render_list(app, bench, cx);
-    let preview = render_preview_column(app, bench, cx);
-    studio_columns(bench, filters, list, preview)
-}
-
-fn render_filters(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipApp>) -> Div {
+pub fn render_history_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
-    let muted = cx.theme().muted_foreground;
-    let hover = cx.theme().foreground.opacity(0.06);
-    let accent = highlight(app.accent, app.dark);
+    let query = app.history_search.read(cx).value().to_string();
+    let shown: Vec<&HistoryEntry> = app
+        .history_entries
+        .iter()
+        .filter(|e| matches_filter(e, &app.history_filter) && matches_search(e, &query))
+        .collect();
 
-    let rows = HISTORY_FILTERS
+    let chips = HISTORY_FILTERS
         .iter()
         .map(|&(code, key)| {
-            let active = app.history_filter == code;
             let count = app
                 .history_entries
                 .iter()
                 .filter(|e| matches_filter(e, code))
                 .count();
-            h_flex()
-                .id(format!("hist-filter-{code}"))
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap_2()
-                .px_2p5()
-                .py_1p5()
-                .rounded_md()
-                .cursor_pointer()
-                .when(active, |row| row.bg(accent.soft).text_color(accent.color))
-                .hover(move |s| if active { s } else { s.bg(hover) })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.history_filter = code.to_string();
-                    cx.notify();
-                }))
-                .child(div().text_sm().truncate().child(tr(lang, key)))
-                .child(div().text_xs().text_color(muted).child(count.to_string()))
+            look.chip(
+                ElementId::from(SharedString::from(format!("hist-filter-{code}"))),
+                format!("{}  {count}", tr(lang, key)),
+                app.history_filter == code,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.history_filter = code.to_string();
+                cx.notify();
+            }))
         })
         .collect::<Vec<_>>();
 
-    studio_card(app, cx)
-        .w(px(bench.side_w))
-        .flex_shrink_0()
-        .when(!bench.stacked, |panel| panel.min_h(px(bench.height)))
+    let search = h_flex()
+        .flex_1()
+        .min_w(look.px(260.0))
+        .justify_end()
+        .gap(look.px(8.0))
         .child(
             div()
-                .text_base()
-                .font_bold()
-                .child(tr(lang, "history.filter_title")),
+                .flex_1()
+                .max_w(look.px(280.0))
+                .child(look.input(&app.history_search, Some(LucideIcon::Search))),
         )
-        .child(v_flex().w_full().gap_0p5().children(rows))
-        .child(Input::new(&app.history_search))
         .child(
-            Button::new("hist-refresh")
-                .outline()
-                .small()
-                .label(tr(lang, "history.refresh"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.reload_snapshot();
-                    cx.notify();
-                })),
-        )
-}
+            look.icon_button(
+                "hist-refresh",
+                tr(lang, "ui.history.refresh"),
+                LucideIcon::RefreshCw,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.reload_snapshot();
+                cx.notify();
+            })),
+        );
 
-fn render_list(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipApp>) -> Div {
-    let lang = app.lang;
-    let muted = cx.theme().muted_foreground;
-    let query = app.history_search.read(cx).value().to_string();
     let (today, yesterday) = today_and_yesterday();
-
     let mut items: Vec<AnyElement> = Vec::new();
     let mut last_date = "";
-    for entry in app
-        .history_entries
-        .iter()
-        .filter(|e| matches_filter(e, &app.history_filter) && matches_search(e, &query))
-    {
-        let (date, _) = date_and_time(&entry.created_at);
+    for row in rows_of(&shown) {
+        let first = row[0];
+        let (date, _) = date_and_time(&first.created_at);
         if date != last_date {
             last_date = date;
             items.push(
-                div()
-                    .px_2()
-                    .pt_1()
-                    .text_sm()
-                    .font_bold()
-                    .text_color(muted)
-                    .child(day_label(lang, date, &today, &yesterday).to_string())
-                    .into_any_element(),
+                look.text(
+                    text::SUPPORT,
+                    look.ui.muted,
+                    day_label(lang, date, &today, &yesterday).to_string(),
+                )
+                .px(look.px(12.0))
+                .pt(look.px(10.0))
+                .pb(look.px(4.0))
+                .font_bold()
+                .into_any_element(),
             );
         }
-        items.push(render_row(app, entry, bench, cx));
+        items.push(if is_media(first) {
+            media_row(app, first, cx)
+        } else {
+            event_row(app, &row, cx)
+        });
     }
     if items.is_empty() {
         let key = if app.history_entries.is_empty() {
-            "history.empty"
+            "ui.history.empty"
         } else {
-            "history.no_match"
+            "ui.history.no_match"
         };
         items.push(
-            div()
-                .p_6()
-                .text_sm()
-                .text_color(muted)
-                .child(tr(lang, key))
+            look.text(text::BODY, look.ui.muted, tr(lang, key))
+                .p(look.px(20.0))
                 .into_any_element(),
         );
     }
 
-    let height = if bench.stacked {
-        bench.height * 0.72
-    } else {
-        bench.height
-    };
-    studio_card(app, cx).h(px(height)).child(
-        v_flex()
-            .w_full()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scrollbar()
-            .gap_1p5()
-            .children(items),
-    )
+    // The clips of the list, in the order shown: what the player steps through.
+    let listed: Vec<usize> = shown
+        .iter()
+        .filter_map(|entry| {
+            let id = app.history_asset(entry)?.id;
+            app.snapshot.assets.iter().position(|a| a.id == id)
+        })
+        .collect();
+
+    h_flex()
+        .size_full()
+        .items_start()
+        .gap(look.px(16.0))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .gap(look.px(12.0))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .gap(look.px(8.0))
+                        .children(chips)
+                        .child(search),
+                )
+                .child(
+                    look.panel().w_full().flex_1().min_h_0().child(
+                        v_flex()
+                            .size_full()
+                            .overflow_y_scrollbar()
+                            .p(look.px(8.0))
+                            .gap(look.px(2.0))
+                            .children(items)
+                            .child(app.mini_room()),
+                    ),
+                ),
+        )
+        .child(render_chosen(app, &listed, cx))
 }
 
-fn render_row(
-    app: &DoClipApp,
-    entry: &HistoryEntry,
-    bench: Workbench,
-    cx: &mut Context<DoClipApp>,
-) -> AnyElement {
+fn time_cell(look: Look, entry: &HistoryEntry) -> Div {
+    look.text(
+        text::LABEL,
+        look.ui.dim,
+        date_and_time(&entry.created_at).1.to_string(),
+    )
+    .w(look.px(48.0))
+    .flex_shrink_0()
+    .text_right()
+}
+
+/// A file that was made: its poster plays it, the row chooses it.
+fn media_row(app: &DoClipApp, entry: &HistoryEntry, cx: &mut Context<DoClipApp>) -> AnyElement {
+    let look = app.look();
     let lang = app.lang;
-    let muted = cx.theme().muted_foreground;
-    let surface = cx.theme().foreground.opacity(0.04);
-    let accent = highlight(app.accent, app.dark);
     let entry_id = entry.id;
+    let key = entry_id.unsigned_abs();
     let selected = app.history_selected == Some(entry_id);
     let asset = app.history_asset(entry);
-    let kind = kind_label(lang, &entry.action);
+    let title = asset.map_or_else(|| stem(&entry.title).to_string(), |a| a.title.clone());
 
-    let meta = asset.map_or_else(
-        || format!("{kind} · {}", entry.details),
-        |asset| {
-            let mut parts = vec![kind.to_string()];
-            if entry.action == "download_completed"
-                && let Some(platform) = platform_name(asset)
-            {
-                parts.push(platform.to_string());
-            }
-            parts.push(asset.vault_name.clone());
-            parts.push(format_bytes(asset.size_bytes));
-            parts.push(format_duration(asset.duration_secs));
-            parts.join(" · ")
-        },
+    let picture = poster(
+        look,
+        asset.and_then(asset_poster),
+        asset.map_or(LucideIcon::Film, kind_icon),
+        look.px(108.0),
+        None,
     );
-    let poster = thumbnail(asset.and_then(asset_poster), bench.rem * 7.5, None);
-    let poster = match asset.map(|a| a.id) {
-        Some(asset_id) => poster
-            .id(format!("hist-play-{entry_id}"))
+    let picture = match asset.map(|a| a.id) {
+        Some(asset_id) => inside_row()
+            .id(("hist-play", key))
             .cursor_pointer()
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(gpui_kit::white())
-                    .child("▶"),
-            )
+            .child(picture)
             .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
                 this.history_selected = Some(entry_id);
                 this.play_history_asset(asset_id, window, cx);
             }))
             .into_any_element(),
-        None => poster.into_any_element(),
+        None => picture.into_any_element(),
     };
 
     let link = (!entry.source_url.trim().is_empty()).then(|| entry.source_url.clone());
-    let copied = tr(lang, "history.link_copied");
-    let copy_button = link.map(|link| {
-        Button::new(format!("hist-copy-link-{entry_id}"))
-            .outline()
-            .small()
-            .label(tr(lang, "btn.copy_link"))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
-                this.toast_success(copied, window, cx);
-            }))
-    });
-
     let actions = asset.map(|asset| {
         let asset_id = asset.id;
-        let audio = is_audio(asset);
-        let too_short = asset.duration_secs <= SPLIT_CHUNK_SECS;
-        let path = asset.file_path.clone();
-        [
-            accent_button(format!("hist-edit-{entry_id}"), accent, cx)
-                .small()
-                .disabled(audio)
-                .when(audio, |b| b.opacity(0.4))
-                .label(tr(lang, "btn.edit"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_asset_in_editor(asset_id, PageId::EditVideo, window, cx);
-                })),
-            Button::new(format!("hist-cut-{entry_id}"))
-                .outline()
-                .small()
-                .disabled(audio || too_short)
-                .label(tr(lang, "history.cut60"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_asset_in_editor(asset_id, PageId::Split60, window, cx);
-                })),
-            Button::new(format!("hist-reveal-{entry_id}"))
-                .outline()
-                .small()
-                .label(tr(lang, "btn.open_folder"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Err(err) = reveal_in_explorer(Path::new(&path)) {
-                        this.toast_error(err, window, cx);
-                    }
-                })),
-        ]
+        let video = !asset.format.eq_ignore_ascii_case("mp3");
+        let long = asset.duration_secs > SPLIT_CHUNK_SECS;
+        let view = cx.entity();
+        let menu_asset = asset.clone();
+        let can_delete = app.session_delete_enabled;
+        let link = link.clone();
+        let more = look
+            .icon_button(
+                ("hist-more", key),
+                tr(lang, "ui.history.more").replace("{name}", &asset.title),
+                LucideIcon::Ellipsis,
+            )
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                let mut menu = clip_menu(menu, look, &view, lang, &menu_asset, can_delete).item(
+                    look.menu_item(
+                        tr(lang, "ui.dl.show_in_library"),
+                        LucideIcon::Library,
+                        &view,
+                        move |this: &mut DoClipApp, window, cx| {
+                            this.view_history_asset_in_folder(asset_id, window, cx);
+                        },
+                    ),
+                );
+                if let Some(link) = link.clone() {
+                    menu = menu.item(look.menu_item(
+                        tr(lang, "ui.clip.copy_link"),
+                        LucideIcon::Link,
+                        &view,
+                        move |this: &mut DoClipApp, window, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                            this.toast_success(tr(this.lang, "ui.clip.link_copied"), window, cx);
+                        },
+                    ));
+                }
+                menu
+            });
+        inside_row()
+            .flex()
+            .gap(look.px(8.0))
+            .when(video && selected, |row| {
+                row.child(
+                    look.button(
+                        ("hist-edit", key),
+                        ButtonKind::Secondary,
+                        Some(LucideIcon::Scissors),
+                        tr(lang, "ui.clip.edit"),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_asset_in_editor(asset_id, PageId::EditVideo, window, cx);
+                    })),
+                )
+                .when(long, |row| {
+                    row.child(
+                        look.button(
+                            ("hist-cut", key),
+                            ButtonKind::Secondary,
+                            Some(LucideIcon::Timer),
+                            "60 s",
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.open_asset_in_editor(asset_id, PageId::Split60, window, cx);
+                            },
+                        )),
+                    )
+                })
+            })
+            .child(more)
     });
 
-    h_flex()
-        .w_full()
-        .flex_wrap()
-        .items_center()
-        .gap_3()
-        .p_2()
-        .rounded_md()
-        .border_1()
-        .border_color(if selected {
-            accent.color
-        } else {
-            gpui_kit::transparent_black()
-        })
-        .bg(if selected { accent.soft } else { surface })
-        .child(poster)
+    look.row(("hist-row", key), selected)
+        .flex_shrink_0()
+        .gap(look.px(16.0))
+        .p(look.px(8.0))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.select_history_entry(entry_id, window, cx);
+        }))
+        .child(picture)
         .child(
             v_flex()
-                .id(format!("hist-select-{entry_id}"))
                 .flex_1()
-                .min_w(px(bench.rem * 12.0))
-                .gap_1()
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.select_history_entry(entry_id, window, cx);
-                }))
+                .min_w_0()
                 .child(
-                    div()
-                        .text_sm()
-                        .font_bold()
-                        .truncate()
-                        .child(entry.title.clone()),
+                    look.text(text::BODY, look.ui.text, title)
+                        .font_semibold()
+                        .truncate(),
                 )
-                .child(div().text_xs().text_color(muted).truncate().child(meta)),
+                .child(
+                    look.text(text::SUPPORT, look.ui.muted, media_text(lang, entry, asset))
+                        .truncate(),
+                ),
         )
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_1p5()
-                .children(actions.into_iter().flatten())
-                .children(copy_button),
-        )
+        .children(actions)
+        .child(time_cell(look, entry))
         .into_any_element()
 }
 
-fn render_preview_column(app: &DoClipApp, bench: Workbench, cx: &mut Context<DoClipApp>) -> Div {
+/// Changes in the organisation, told in one line.
+fn event_row(app: &DoClipApp, row: &[&HistoryEntry], cx: &mut Context<DoClipApp>) -> AnyElement {
+    let look = app.look();
+    let first = row[0];
+    let entry_id = first.id;
+    let selected = app.history_selected == Some(entry_id);
+    let icon = event_look(&first.action).map_or(LucideIcon::Folder, |(_, icon)| icon);
+    look.row(("hist-row", entry_id.unsigned_abs()), selected)
+        .flex_shrink_0()
+        .min_h(look.px(44.0))
+        .gap(look.px(16.0))
+        .px(look.px(8.0))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.select_history_entry(entry_id, window, cx);
+        }))
+        .child(
+            div().w(look.px(108.0)).flex().justify_center().child(
+                Icon::new(icon)
+                    .size(look.px(20.0))
+                    .text_color(look.ui.muted),
+            ),
+        )
+        .child(
+            look.text(text::SUPPORT, look.ui.muted, event_text(app.lang, row))
+                .flex_1()
+                .truncate(),
+        )
+        .child(time_cell(look, first))
+        .into_any_element()
+}
+
+/// Beside the list: the chosen clip with its player, or what is still known about a gone one.
+fn render_chosen(app: &DoClipApp, listed: &[usize], cx: &mut Context<DoClipApp>) -> Div {
+    let look = app.look();
     let lang = app.lang;
-    let muted = cx.theme().muted_foreground;
-    let accent = highlight(app.accent, app.dark);
     let entry = app
         .history_entries
         .iter()
         .find(|e| app.history_selected == Some(e.id));
-    let panel = studio_card(app, cx)
-        .p_4()
-        .gap_3()
-        .when(!bench.stacked, |panel| panel.min_h(px(bench.height)))
-        .child(
-            div()
-                .text_base()
-                .font_bold()
-                .child(tr(lang, "vault.col_preview")),
-        );
-    let Some(entry) = entry else {
-        return panel.child(
-            div()
-                .text_sm()
-                .text_color(muted)
-                .child(tr(lang, "history.pick_preview")),
-        );
+    let asset = entry.and_then(|e| app.history_asset(e));
+    if asset.is_some_and(|a| app.preview.asset.as_ref().is_some_and(|p| p.id == a.id)) {
+        return render_clip_panel(app, listed, cx);
+    }
+
+    let panel = look
+        .panel()
+        .w(look.px(app.view().aside))
+        .flex_shrink_0()
+        .h_full()
+        .flex()
+        .flex_col()
+        .p(look.px(20.0))
+        .gap(look.px(10.0));
+    let Some(entry) = entry.filter(|_| asset.is_none()) else {
+        return panel.items_center().justify_center().child(look.text(
+            text::BODY,
+            look.ui.muted,
+            tr(lang, "ui.history.pick_preview"),
+        ));
     };
 
     let (today, yesterday) = today_and_yesterday();
     let (date, time) = date_and_time(&entry.created_at);
-    let happened = format!(
-        "{} · {} {time}",
-        kind_label(lang, &entry.action),
-        day_label(lang, date, &today, &yesterday)
-    );
-    let source_url = (!entry.source_url.is_empty()).then(|| entry.source_url.clone());
-    let title = div().text_base().font_bold().child(entry.title.clone());
-    let text = move |value: String| div().text_xs().text_color(muted).truncate().child(value);
-
-    let Some(asset) = app.history_asset(entry) else {
-        return panel
-            .child(title)
-            .child(text(happened))
-            .child(text(entry.details.clone()))
-            .children(source_url.map(text))
+    let happened = format!("{} {time}", day_label(lang, date, &today, &yesterday));
+    let source = (!entry.source_url.is_empty()).then(|| {
+        let url = entry.source_url.clone();
+        h_flex()
+            .w_full()
+            .gap(look.px(8.0))
             .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(tr(lang, "history.gone")),
-            );
-    };
-
-    let asset_id = asset.id;
-    let audio = is_audio(asset);
-    let too_short = asset.duration_secs <= SPLIT_CHUNK_SECS;
-    let extracting = app.preview.extracting_mp3;
-    let happened = match platform_name(asset) {
-        Some(platform) => format!("{happened} · {platform}"),
-        None => happened,
-    };
-    let folder = if audio { "audio" } else { "video" };
-    let short_side = asset.width.min(asset.height);
-    let resolution = if short_side > 0 {
-        format!(" · {short_side}p")
-    } else {
-        String::new()
-    };
-    let facts = format!(
-        "{} / {folder}{resolution} · {} · {}",
-        asset.vault_name,
-        format_bytes(asset.size_bytes),
-        format_duration(asset.duration_secs)
-    );
-    let player = if app.preview.asset.as_ref().map(|a| a.id) == Some(asset_id) {
-        render_preview_panel(app, cx).into_any_element()
-    } else {
-        thumbnail(asset_poster(asset), bench.panel_w.min(520.0) - 34.0, None).into_any_element()
-    };
-
-    panel
-        .child(player)
-        .child(title)
-        .child(text(facts))
-        .child(text(happened))
-        .children(source_url.map(text))
-        .when(!audio, |panel| {
-            panel
-                .child(
-                    accent_button("hist-preview-edit", accent, cx)
-                        .w_full()
-                        .h(px(40.))
-                        .label(tr(lang, "history.edit_this"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_asset_in_editor(asset_id, PageId::EditVideo, window, cx);
-                        })),
+                look.text(text::SUPPORT, look.ui.text, url.clone())
+                    .flex_1()
+                    .truncate(),
+            )
+            .child(
+                look.icon_button(
+                    "hist-gone-link",
+                    tr(lang, "ui.clip.copy_link"),
+                    LucideIcon::Copy,
                 )
-                .child(
-                    Button::new("hist-preview-split")
-                        .outline()
-                        .w_full()
-                        .disabled(too_short)
-                        .label(tr(lang, "history.split_this"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_asset_in_editor(asset_id, PageId::Split60, window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("hist-preview-mp3")
-                        .outline()
-                        .w_full()
-                        .disabled(extracting)
-                        .loading(extracting)
-                        .label(tr(lang, "history.extract_mp3"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.extract_preview_audio_mp3(asset_id, window, cx);
-                        })),
-                )
-        })
-        .child(
-            Button::new("hist-preview-in-folder")
-                .outline()
-                .w_full()
-                .label(tr(lang, "btn.view_in_folder"))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.view_history_asset_in_folder(asset_id, window, cx);
+                    cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
+                    this.toast_success(tr(this.lang, "ui.clip.link_copied"), window, cx);
                 })),
-        )
+            )
+    });
+    panel
         .child(
-            Button::new("hist-close-preview")
-                .outline()
-                .w_full()
-                .label(tr(lang, "btn.close"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.stop_preview(window, cx);
-                    this.preview.clear();
-                    this.history_selected = None;
-                    cx.notify();
-                })),
+            look.text(text::SECTION, look.ui.text, entry_name(entry))
+                .font_bold(),
         )
+        .child(look.text(text::SUPPORT, look.ui.muted, happened))
+        // Only a file that was made can be gone; a change in the organisation is complete.
+        .when(is_media(entry), |panel| {
+            panel.child(look.text(text::SUPPORT, look.ui.muted, tr(lang, "ui.history.gone")))
+        })
+        .children(source)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{date_and_time, day_label, matches_filter, matches_search};
+    use super::{
+        date_and_time, day_label, event_text, matches_filter, matches_search, media_text, rows_of,
+    };
     use crate::domain::HistoryEntry;
     use crate::i18n::Lang;
 
@@ -598,6 +676,44 @@ mod tests {
         assert!(matches_search(&download, "youtu.be/ABC"));
         assert!(matches_search(&download, "platform=youtube"));
         assert!(!matches_search(&download, "meme"));
+    }
+
+    #[test]
+    fn organisation_is_everything_that_made_no_file() {
+        let folder = entry("vault_created", "games", "");
+        let download = entry("download_completed", "Boss.mp4", "");
+
+        assert!(matches_filter(&folder, "organisation"));
+        assert!(!matches_filter(&download, "organisation"));
+    }
+
+    #[test]
+    fn a_run_of_new_playlists_is_told_in_one_line() {
+        let games = entry("vault_created", "games", "");
+        let memes = entry("vault_created", "memes", "");
+        let moved = entry("asset_moved", "boss.mp4", "");
+        let mut older = entry("vault_created", "old", "");
+        older.created_at = "20/12/2026 08:00".into();
+
+        let rows = rows_of(&[&games, &memes, &older, &moved, &moved]);
+        let sizes: Vec<usize> = rows.iter().map(Vec::len).collect();
+
+        assert_eq!(sizes, [2, 1, 1, 1]);
+        let line = event_text(Lang::En, &rows[0]);
+        assert!(
+            line.contains('2') && line.contains("games, memes"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn a_gone_file_still_says_where_it_was() {
+        let mut gone = entry("video_edited", "boss_edit.mp4", "");
+        gone.file_path = "D:/clips/exports/games/video/boss_edit.mp4".into();
+
+        let line = media_text(Lang::En, &gone, None);
+
+        assert!(line.contains("games"), "{line}");
     }
 
     #[test]

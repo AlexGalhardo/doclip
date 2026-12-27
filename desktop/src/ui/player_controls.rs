@@ -3,6 +3,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{Icon, StyledExt as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::i18n::{Lang, tr};
@@ -91,6 +92,21 @@ impl PlayerSliders {
         accent: Hsla,
         cx: &Context<DoClipApp>,
     ) -> Div {
+        self.volume_parts(preview, lang, fg, accent, Some(px(90.)), true, cx)
+    }
+
+    /// The same control with a slider of `slider_width`, or none, and the number on request.
+    #[allow(clippy::too_many_arguments)]
+    pub fn volume_parts(
+        &self,
+        preview: &PreviewState,
+        lang: Lang,
+        fg: Hsla,
+        accent: Hsla,
+        slider_width: Option<Pixels>,
+        number: bool,
+        cx: &Context<DoClipApp>,
+    ) -> Div {
         let pct = preview.effective_volume();
         h_flex()
             .items_center()
@@ -107,22 +123,26 @@ impl PlayerSliders {
                         this.toggle_audio_mute(cx);
                     })),
             )
-            .child(
-                slider_box().w(px(90.)).child(
-                    Slider::new(&self.volume)
-                        .bg(accent)
-                        .text_color(accent)
-                        .accessibility_label(tr(lang, "player.volume")),
-                ),
-            )
-            .child(
-                div()
-                    .min_w(px(24.))
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(fg)
-                    .child(pct.to_string()),
-            )
+            .when_some(slider_width, |row, width| {
+                row.child(
+                    slider_box().w(width).child(
+                        Slider::new(&self.volume)
+                            .bg(accent)
+                            .text_color(accent)
+                            .accessibility_label(tr(lang, "player.volume")),
+                    ),
+                )
+            })
+            .when(number, |row| {
+                row.child(
+                    div()
+                        .min_w(px(24.))
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(fg)
+                        .child(pct.to_string()),
+                )
+            })
     }
 }
 
@@ -132,9 +152,13 @@ pub fn control_chip(id: &'static str, fg: Hsla) -> Stateful<Div> {
         .px_2()
         .py_0p5()
         .rounded_md()
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
         .bg(fg.opacity(0.14))
         .hover(move |s| s.bg(fg.opacity(0.3)))
-        .text_xs()
+        .tab_index(0)
+        .focus_visible(move |s| s.border_color(fg))
+        .text_sm()
         .font_semibold()
         .text_color(fg)
         .cursor_pointer()
