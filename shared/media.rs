@@ -134,17 +134,14 @@ impl Split60Request {
     }
 }
 
+/// A program run in the background: no console window and no input. FFmpeg reads its standard input
+/// looking for key presses, and would swallow the requests of an assistant using the stdio server.
 fn new_hidden_command(program: &Path) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.stdin(Stdio::null());
     #[cfg(windows)]
-    {
-        let mut cmd = Command::new(program);
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd
-    }
-    #[cfg(not(windows))]
-    {
-        Command::new(program)
-    }
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
 }
 
 /// `%SystemRoot%`, where Windows keeps its own programs.
