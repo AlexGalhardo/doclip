@@ -1334,8 +1334,11 @@ pub struct AccentSwatch {
     pub code: &'static str,
     pub dark: String,
     pub dark_foreground: String,
+    /// Background of a selection.
+    pub dark_soft: String,
     pub light: String,
     pub light_foreground: String,
+    pub light_soft: String,
 }
 
 impl AccentColor {
@@ -1428,8 +1431,10 @@ impl AccentColor {
             code: self.code(),
             dark: hex_color(dark.accent),
             dark_foreground: hex_color(dark.foreground),
+            dark_soft: hex_color(dark.soft),
             light: hex_color(light.accent),
             light_foreground: hex_color(light.foreground),
+            light_soft: hex_color(light.soft),
         }
     }
 }

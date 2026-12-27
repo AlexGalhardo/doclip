@@ -2,8 +2,15 @@ import React, { useMemo, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import { Loader2, Play, Timer } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
-import { LibraryPicker } from "../components/LibraryPicker";
 import { MediaPreview, SeekRequest } from "../components/MediaPreview";
+import { SourceStrip } from "../components/studio/SourceStrip";
+import { VideoPicker, clipFacts } from "../components/studio/VideoPicker";
+import { Button } from "../components/ui/Button";
+import { Dialog } from "../components/ui/Dialog";
+import { Field, Select } from "../components/ui/Field";
+import { Panel } from "../components/ui/Panel";
+import { StatusBar } from "../components/ui/StatusBar";
+import { cx } from "../components/ui/cx";
 import { useFilmstrip } from "../filmstrip";
 import { pathOf } from "../playerQueue";
 import { closeIfSource, sessionAssetOn } from "../playerSession";
@@ -27,8 +34,9 @@ import {
     sanitizeFilename,
     splitPartStem,
 } from "../types";
-import { Lang, normalizeLang, t } from "../i18n";
+import { normalizeLang, t } from "../i18n";
 import { apiJson, jsonBody, showError } from "../api";
+import { isAudioClip, categoryTitle } from "../library";
 
 interface Split60Props {
     vaults: VaultFolder[];
@@ -36,31 +44,22 @@ interface Split60Props {
     categories: Category[];
 }
 
-const FIELD = "w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white";
-const LABEL = "block text-xs font-semibold text-slate-400";
+/** The video being split: one of the library, or a file of this computer. */
+type Source = { kind: "library"; id: number } | { kind: "file"; file: File; url: string };
 
-function splitSummary(lang: Lang, parts: readonly SplitPart[]): string {
-    const last = parts[parts.length - 1];
-    const total = String(parts.length);
-    if (!last || !isShortPart(last)) {
-        return t(lang, "split.summary_even").replace("{n}", total);
-    }
-    return t(lang, "split.summary")
-        .replace("{n}", total)
-        .replace("{full}", String(parts.length - 1))
-        .replace("{last}", String(Math.round(last.duration)));
-}
+/** What the player dialog shows. */
+type Watching =
+    | { kind: "part"; part: SplitPart }
+    | { kind: "video" }
+    | { kind: "clip"; clip: MediaAsset };
 
 export default function Split60({ vaults, assets, categories }: Split60Props) {
     const { props, url } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
 
-    const videoAssets = useMemo(
-        () => assets.filter((a) => a.format.toLowerCase() === "mp4"),
-        [assets]
-    );
-    // The video asked for by History, or else the long one already playing from this screen.
+    const videoAssets = useMemo(() => assets.filter((a) => !isAudioClip(a)), [assets]);
+    // The video asked for by another screen, or else the long one already playing from this screen.
     const [initialAsset] = useState<MediaAsset | null>(() => {
         const requested = requestedAssetId(url);
         const playing = sessionAssetOn(videoAssets, pathOf(url));
@@ -70,94 +69,90 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
         );
     });
 
-    const [sourceMode, setSourceMode] = useState<"vault" | "upload">("vault");
-    const [selectedAssetId, setSelectedAssetId] = useState<number>(initialAsset?.id ?? 0);
-    const [uploadedFile, setUploadedFile] = useState<File | null>(null);
-    const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+    const [source, setSource] = useState<Source | null>(
+        initialAsset ? { kind: "library", id: initialAsset.id } : null
+    );
     const [localMeta, setLocalMeta] = useState({ duration: 0, width: 0, height: 0 });
-
     const [baseName, setBaseName] = useState(initialAsset?.title ?? "");
     const [targetVaultId, setTargetVaultId] = useState<number>(vaults[0]?.id ?? 0);
     const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
-
     const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
-    const [viewingPart, setViewingPart] = useState<number | null>(null);
+    const [watching, setWatching] = useState<Watching | null>(null);
     const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
     const [splitting, setSplitting] = useState(false);
     const [generatedClips, setGeneratedClips] = useState<MediaAsset[]>([]);
-    const [activeClip, setActiveClip] = useState<MediaAsset | null>(null);
 
-    const selectedAsset = useMemo(
-        () => videoAssets.find((a) => a.id === selectedAssetId) ?? null,
-        [videoAssets, selectedAssetId]
-    );
-
-    const uploading = sourceMode === "upload";
-    const activeDuration = uploading ? localMeta.duration : (selectedAsset?.duration_secs ?? 0);
-    const sourceUrl = uploading
-        ? localPreviewUrl
-        : selectedAsset
-          ? `/media/${selectedAsset.id}`
-          : null;
+    const file = source?.kind === "file" ? source : null;
+    const selectedAsset =
+        source?.kind === "library" ? (videoAssets.find((a) => a.id === source.id) ?? null) : null;
+    const working = file !== null || selectedAsset !== null;
+    const activeDuration = file ? localMeta.duration : (selectedAsset?.duration_secs ?? 0);
+    const sourceUrl = file ? file.url : selectedAsset ? `/media/${selectedAsset.id}` : null;
     const parts = useMemo(() => planSplitParts(activeDuration), [activeDuration]);
     const chosen = parts.filter((part) => !excluded.has(part.index)).map((part) => part.index);
-    const viewed = parts.find((part) => part.index === viewingPart) ?? null;
     const prefix = sanitizeFilename(
         baseName.trim() || selectedAsset?.title || "reels_clip",
         "reels_clip"
     );
-    const frames = useFilmstrip(
-        uploading ? null : (selectedAsset?.id ?? null),
-        uploading ? localPreviewUrl : null,
-        activeDuration
-    );
+    const frames = useFilmstrip(selectedAsset?.id ?? null, file?.url ?? null, activeDuration);
 
     const resetSplit = () => {
         setExcluded(new Set());
-        setViewingPart(null);
+        setWatching(null);
         setSeekRequest(null);
         setGeneratedClips([]);
-        setActiveClip(null);
+    };
+
+    const releaseFile = () => {
+        if (!file) return;
+        closeIfSource(file.url);
+        URL.revokeObjectURL(file.url);
     };
 
     const selectAsset = (asset: MediaAsset) => {
+        releaseFile();
         resetSplit();
-        setSourceMode("vault");
-        setSelectedAssetId(asset.id);
+        setSource({ kind: "library", id: asset.id });
         setBaseName(asset.title);
     };
 
-    const pickFile = (file: File) => {
-        closeIfSource(localPreviewUrl);
-        if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+    const pickFile = (picked: File) => {
+        releaseFile();
         resetSplit();
-        setSourceMode("upload");
-        setUploadedFile(file);
         setLocalMeta({ duration: 0, width: 0, height: 0 });
-        setLocalPreviewUrl(URL.createObjectURL(file));
-        setBaseName(file.name.replace(/\.[^.]+$/, ""));
+        setSource({ kind: "file", file: picked, url: URL.createObjectURL(picked) });
+        setBaseName(picked.name.replace(/\.[^.]+$/, ""));
     };
 
-    const viewPart = (part: SplitPart) => {
-        if (!sourceUrl) return;
-        setActiveClip(null);
-        setViewingPart(part.index);
-        setSeekRequest({
-            time: part.start,
-            autoPlay: true,
-            src: sourceUrl,
-            nonce: Date.now() + Math.random(),
-        });
+    const changeVideo = () => {
+        releaseFile();
+        resetSplit();
+        setSource(null);
     };
 
-    const playFullVideo = () => {
-        setViewingPart(null);
-        setSeekRequest({ time: 0, autoPlay: true, nonce: Date.now() + Math.random() });
+    const watch = (next: Watching) => {
+        setWatching(next);
+        setSeekRequest(
+            next.kind === "clip" || !sourceUrl
+                ? null
+                : {
+                      time: next.kind === "part" ? next.part.start : 0,
+                      autoPlay: true,
+                      src: sourceUrl,
+                      nonce: Date.now() + Math.random(),
+                  }
+        );
     };
 
-    const toggleChecked = (index: number, checked: boolean) => {
+    const stopWatching = () => {
+        const shown = watching?.kind === "clip" ? `/media/${watching.clip.id}` : sourceUrl;
+        closeIfSource(shown);
+        setWatching(null);
+    };
+
+    const setIncluded = (index: number, included: boolean) => {
         const next = new Set(excluded);
-        if (checked) next.delete(index);
+        if (included) next.delete(index);
         else next.add(index);
         setExcluded(next);
     };
@@ -165,19 +160,14 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
     const runSplit = async () => {
         setSplitting(true);
         setGeneratedClips([]);
-        setActiveClip(null);
         // Omitted when nothing is unchecked, so the server stays the authority on the plan.
         const subset = excluded.size > 0 ? chosen : undefined;
 
         try {
             let request: { path: string; init: RequestInit };
-            if (uploading) {
-                if (!uploadedFile) {
-                    pushToast("warning", t(lang, "split.pick_hint"));
-                    return;
-                }
+            if (file) {
                 const form = new FormData();
-                form.append("video", uploadedFile);
+                form.append("video", file.file);
                 form.append("base_name", baseName);
                 form.append("vault_id", String(targetVaultId));
                 if (categoryId) form.append("category_id", String(categoryId));
@@ -207,9 +197,7 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                 assets: MediaAsset[];
                 failed: number;
             }>(request.path, request.init);
-            setViewingPart(null);
             setGeneratedClips(clips);
-            setActiveClip(clips[0] ?? null);
             pushToast("success", t(lang, "split.saved").replace("{n}", String(clips.length)));
             if (failed > 0) {
                 pushToast("error", t(lang, "split.failed").replace("{n}", String(failed)));
@@ -222,91 +210,120 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
         }
     };
 
-    const generateLabel =
-        chosen.length === 1
-            ? t(lang, "split.generate_one")
-            : t(lang, "split.generate").replace("{n}", String(chosen.length));
+    const submitLabel = splitting
+        ? t(lang, "split.splitting")
+        : chosen.length === 1
+          ? t(lang, "split.generate_one")
+          : t(lang, "split.generate").replace("{n}", String(chosen.length));
+    const gives = t(lang, "split.gives").replace("{n}", String(parts.length));
+    const facts = [
+        selectedAsset ? formatDuration(selectedAsset.duration_secs) : t(lang, "picker.local"),
+        selectedAsset ? clipFacts(lang, selectedAsset) : formatDuration(localMeta.duration),
+        parts.length > 0 ? gives : "",
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    const last = parts.at(-1);
 
     return (
-        <AppLayout active="split60" title={t(lang, "nav.split60")} subtitle={t(lang, "split.intro")}>
-            <div className="studio @container">
-                <div className="grid items-start gap-4 @2xl:grid-cols-[minmax(13rem,1fr)_minmax(0,2.4fr)] @6xl:grid-cols-[minmax(15rem,1fr)_minmax(0,2.35fr)_minmax(17rem,1.1fr)]">
-                    <LibraryPicker
-                        lang={lang}
-                        assets={assets}
-                        vaults={vaults}
-                        selectedId={selectedAssetId}
-                        longerThan={SPLIT_CHUNK_SECS}
-                        upload={
-                            uploading && uploadedFile
-                                ? {
-                                      name: uploadedFile.name,
-                                      meta: `${t(lang, "picker.local")} · ${formatDuration(localMeta.duration)} · ${localMeta.width}×${localMeta.height}`,
-                                  }
-                                : null
-                        }
-                        onSelect={selectAsset}
-                        onUpload={pickFile}
-                    />
-
-                    <div className="min-w-0 space-y-4">
-                        {activeClip ? (
-                            <MediaPreview tall asset={activeClip} queue={generatedClips} />
-                        ) : sourceUrl ? (
+        <AppLayout
+            active="split60"
+            title={t(lang, "nav.split60")}
+            subtitle={t(lang, working ? "split.intro" : "split.pick_hint")}
+            fill={working}
+        >
+            {!working ? (
+                <VideoPicker
+                    lang={lang}
+                    assets={assets}
+                    vaults={vaults}
+                    selectedId={initialAsset?.id ?? 0}
+                    longerThan={SPLIT_CHUNK_SECS}
+                    onSelect={selectAsset}
+                    onUpload={pickFile}
+                />
+            ) : (
+                <div className="@container h-full min-h-0 overflow-y-auto">
+                    {/* A file says its own length only once the browser has opened it. */}
+                    {file && localMeta.duration === 0 && (
+                        <div className="hidden">
                             <MediaPreview
-                                tall
-                                asset={uploading ? null : selectedAsset}
-                                queue={videoAssets}
-                                localUrl={uploading ? localPreviewUrl : null}
-                                localName={uploadedFile?.name}
-                                localSizeBytes={uploading ? uploadedFile?.size : undefined}
-                                localDuration={uploading ? localMeta.duration : undefined}
-                                localWidth={uploading ? localMeta.width : undefined}
-                                localHeight={uploading ? localMeta.height : undefined}
-                                trimRange={viewed ? { start: viewed.start, end: viewed.end } : null}
-                                seekRequest={seekRequest}
-                                onUserSeek={() => setViewingPart(null)}
+                                localUrl={file.url}
+                                localName={file.file.name}
                                 onMetadataLoaded={setLocalMeta}
                             />
-                        ) : (
-                            <div className="flex aspect-video items-center justify-center rounded-md bg-black p-6 text-center text-sm text-white">
-                                {t(lang, "split.pick_hint")}
-                            </div>
-                        )}
-
-                        {viewed && !activeClip && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span className="font-semibold text-white">
-                                    {t(lang, "split.viewing").replace(
-                                        "{n}",
-                                        String(viewed.index).padStart(2, "0")
-                                    )}
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={playFullVideo}
-                                    className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 font-semibold text-slate-200 hover:bg-slate-800"
+                        </div>
+                    )}
+                    <div className="grid gap-4 @min-[60rem]:h-full @min-[60rem]:min-h-[34rem] @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(21rem,21cqw,30rem)] @min-[60rem]:grid-rows-[minmax(0,1fr)] @min-[91rem]:gap-5">
+                        <div className="flex min-h-0 min-w-0 flex-col gap-4">
+                            <div className="shrink-0">
+                            <SourceStrip
+                                lang={lang}
+                                image={
+                                    selectedAsset?.thumbnail_path
+                                        ? `/thumb/${selectedAsset.id}`
+                                        : null
+                                }
+                                title={selectedAsset?.title ?? file?.file.name ?? ""}
+                                facts={facts}
+                                onChange={changeVideo}
+                            >
+                                <Button
+                                    variant="quiet"
+                                    icon={Play}
+                                    onClick={() => watch({ kind: "video" })}
                                 >
                                     {t(lang, "split.full_video")}
-                                </button>
+                                </Button>
+                            </SourceStrip>
                             </div>
-                        )}
 
-                        <div className="space-y-2 rounded-md border border-slate-800 bg-slate-900/70 p-3">
-                            <h3 className="text-sm font-bold text-white">
-                                {t(lang, "split.strip_title")}
-                            </h3>
-                            {parts.length === 0 ? (
-                                <p className="text-xs text-slate-400">
-                                    {activeDuration > MAX_DURATION_SECS
-                                        ? "This video exceeds the strict 2-hour (7200s) ceiling."
-                                        : t(lang, "split.pick_hint")}
-                                </p>
-                            ) : (
-                                <>
-                                    <ol className="flex max-h-48 flex-wrap gap-1 overflow-y-auto p-1">
+                            <Panel className="@container/parts flex min-h-[18rem] flex-1 flex-col p-5">
+                                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                                    <h2 className="text-body font-semibold">
+                                        {t(lang, "split.parts_title")}
+                                    </h2>
+                                    {parts.length > 0 && (
+                                        <>
+                                            <p role="status" className="text-support text-muted">
+                                                {t(lang, "split.marked")
+                                                    .replace("{n}", String(chosen.length))
+                                                    .replace("{total}", String(parts.length))}
+                                            </p>
+                                            <Button
+                                                variant="quiet"
+                                                size="sm"
+                                                className="ml-auto"
+                                                onClick={() =>
+                                                    setExcluded(
+                                                        chosen.length === 0
+                                                            ? new Set()
+                                                            : new Set(parts.map((p) => p.index))
+                                                    )
+                                                }
+                                            >
+                                                {t(
+                                                    lang,
+                                                    chosen.length === 0 ? "split.all" : "split.none"
+                                                )}
+                                            </Button>
+                                        </>
+                                    )}
+                                </div>
+
+                                {parts.length === 0 ? (
+                                    <p className="py-8 text-center text-support text-muted">
+                                        {t(
+                                            lang,
+                                            activeDuration > MAX_DURATION_SECS
+                                                ? "split.too_long"
+                                                : "split.pick_hint"
+                                        )}
+                                    </p>
+                                ) : (
+                                    <ol className="-mx-1 mt-3 grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] content-start gap-x-3.5 gap-y-4 overflow-y-auto p-1">
                                         {parts.map((part) => {
-                                            const checked = !excluded.has(part.index);
+                                            const included = !excluded.has(part.index);
                                             const frame =
                                                 frames[
                                                     filmstripIndexAt(
@@ -314,205 +331,212 @@ export default function Split60({ vaults, assets, categories }: Split60Props) {
                                                         part.start + part.duration / 2
                                                     )
                                                 ];
-                                            const number = String(part.index).padStart(2, "0");
+                                            const stem = splitPartStem(
+                                                prefix,
+                                                part.index,
+                                                parts.length
+                                            );
                                             return (
-                                                <li
-                                                    key={part.index}
-                                                    className="max-w-24 min-w-10 flex-1"
-                                                >
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => viewPart(part)}
-                                                        aria-label={`${t(lang, "split.view")} ${number}`}
-                                                        className="block w-full space-y-1 rounded text-left"
+                                                <li key={part.index} className="min-w-0">
+                                                    <div
+                                                        className={cx(
+                                                            "relative aspect-video overflow-hidden rounded-control border-2",
+                                                            included ? "border-accent" : "border-transparent"
+                                                        )}
                                                     >
-                                                        <span
-                                                            className={`block h-14 overflow-hidden rounded bg-slate-800 ${
-                                                                checked ? "" : "opacity-35"
-                                                            }`}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => watch({ kind: "part", part })}
+                                                            aria-label={t(lang, "split.preview").replace(
+                                                                "{n}",
+                                                                String(part.index)
+                                                            )}
+                                                            title={stem}
+                                                            className="block size-full cursor-pointer bg-raised"
                                                         >
                                                             {frame && (
                                                                 <img
                                                                     key={frame}
                                                                     src={frame}
                                                                     alt=""
-                                                                    className="h-full w-full object-cover"
+                                                                    className={cx(
+                                                                        "size-full object-cover",
+                                                                        !included && "opacity-30"
+                                                                    )}
                                                                 />
                                                             )}
-                                                        </span>
-                                                        <span
-                                                            className={`block h-1.5 rounded-full ${
-                                                                !checked
-                                                                    ? "bg-neutral-500/40"
-                                                                    : isShortPart(part)
-                                                                      ? "bg-[#f5b942]"
-                                                                      : "bg-[var(--accent)]"
-                                                            }`}
+                                                        </button>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={included}
+                                                            onChange={(e) =>
+                                                                setIncluded(part.index, e.target.checked)
+                                                            }
+                                                            aria-label={t(lang, "split.include").replace(
+                                                                "{n}",
+                                                                String(part.index)
+                                                            )}
+                                                            className="absolute top-2 left-2 size-6 cursor-pointer accent-(--accent)"
                                                         />
-                                                        <span className="block text-xs font-semibold text-slate-400">
-                                                            {number}
+                                                        <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-[#000000cc] px-1.5 text-label font-semibold text-[#fff]">
+                                                            {Math.round(part.duration)} s
                                                         </span>
-                                                    </button>
+                                                    </div>
+                                                    <p className="mt-1.5 flex justify-between gap-2 text-support">
+                                                        <span
+                                                            className={cx(
+                                                                "font-semibold",
+                                                                !included && "text-dim"
+                                                            )}
+                                                        >
+                                                            {t(lang, "split.part").replace(
+                                                                "{n}",
+                                                                String(part.index)
+                                                            )}
+                                                        </span>
+                                                        <span className="text-muted tabular-nums">
+                                                            {formatDuration(part.start)}
+                                                        </span>
+                                                    </p>
                                                 </li>
                                             );
                                         })}
                                     </ol>
-                                    <p className="text-xs text-slate-400">
-                                        {splitSummary(lang, parts)}
-                                    </p>
-                                </>
+                                )}
+                            </Panel>
+
+                            {generatedClips.length > 0 && (
+                                <Panel className="max-h-[30%] shrink-0 overflow-y-auto p-4">
+                                    <h2 className="px-1 pb-2 text-body font-semibold">
+                                        {t(lang, "split.new_list")}
+                                    </h2>
+                                    <ul className="flex flex-col gap-1">
+                                        {generatedClips.map((clip) => (
+                                            <li key={clip.id}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => watch({ kind: "clip", clip })}
+                                                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-control px-3 py-2 text-left text-support hover:bg-raised"
+                                                >
+                                                    <span className="min-w-0 truncate font-semibold">
+                                                        {clip.file_name}
+                                                    </span>
+                                                    <span className="flex shrink-0 items-center gap-2 text-muted">
+                                                        {formatDuration(clip.duration_secs)} ·{" "}
+                                                        {formatBytes(clip.size_bytes, lang)}
+                                                        <Play aria-hidden="true" className="size-4" />
+                                                    </span>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </Panel>
                             )}
                         </div>
 
-                        {generatedClips.length > 0 && (
-                            <div className="space-y-2 rounded-md border border-slate-700 bg-slate-900/70 p-3">
-                                <div className="text-sm font-bold text-white">
-                                    {t(lang, "split.saved").replace(
-                                        "{n}",
-                                        String(generatedClips.length)
-                                    )}
-                                </div>
-                                <div className="max-h-56 space-y-1.5 overflow-y-auto">
-                                    {generatedClips.map((clip) => (
-                                        <button
-                                            key={clip.id}
-                                            type="button"
-                                            aria-pressed={activeClip?.id === clip.id}
-                                            onClick={() => setActiveClip(clip)}
-                                            className={`flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-xs ${
-                                                activeClip?.id === clip.id
-                                                    ? "accent-soft"
-                                                    : "border-slate-800 bg-slate-950 hover:border-slate-700"
-                                            }`}
-                                        >
-                                            <span className="truncate font-semibold">
-                                                {clip.file_name}
-                                            </span>
-                                            <span className="flex shrink-0 items-center gap-2 text-slate-400">
-                                                {formatDuration(clip.duration_secs)} ·{" "}
-                                                {formatBytes(clip.size_bytes)} · {clip.created_at}
-                                                <Play className="h-3.5 w-3.5" />
-                                            </span>
-                                        </button>
+                        <Panel className="flex min-h-0 flex-col p-5" aria-label={t(lang, "split.new_clips")}>
+                            <form
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    void runSplit();
+                                }}
+                                className="flex min-h-0 flex-1 flex-col gap-3"
+                            >
+                                <h2 className="text-section font-bold">{t(lang, "split.new_clips")}</h2>
+                                <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 py-0.5">
+                                <Field
+                                    label={t(lang, "split.base_name")}
+                                    hint={
+                                        parts.length > 1
+                                            ? `${splitPartStem(prefix, 1, parts.length)}, ${splitPartStem(prefix, 2, parts.length)}…`
+                                            : undefined
+                                    }
+                                    value={baseName}
+                                    onChange={(e) => setBaseName(e.target.value)}
+                                />
+                                <Select
+                                    label={t(lang, "lib.playlist")}
+                                    value={targetVaultId}
+                                    onChange={(e) => setTargetVaultId(Number(e.target.value))}
+                                >
+                                    {vaults.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                            {v.name}
+                                        </option>
                                     ))}
+                                </Select>
+                                <Select
+                                    label={t(lang, "lib.category")}
+                                    value={categoryId}
+                                    onChange={(e) => setCategoryId(Number(e.target.value))}
+                                >
+                                    {categories.map((category) => (
+                                        <option key={category.id} value={category.id}>
+                                            {categoryTitle(category.name)}
+                                        </option>
+                                    ))}
+                                </Select>
+                                {last && isShortPart(last) && (
+                                    <StatusBar tone="info">
+                                        {t(lang, "split.last_short").replace(
+                                            "{n}",
+                                            String(Math.round(last.duration))
+                                        )}
+                                    </StatusBar>
+                                )}
                                 </div>
-                            </div>
-                        )}
-                    </div>
-
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            void runSplit();
-                        }}
-                        className="space-y-3 rounded-md border border-slate-800 bg-slate-900/70 p-4 @2xl:col-start-2 @6xl:col-start-3"
-                    >
-                        <div>
-                            <h2 className="text-base font-bold text-white">
-                                {t(lang, "split.parts_title")}
-                            </h2>
-                            <p className="text-xs text-slate-400">
-                                {t(lang, "split.uncheck_hint")}
-                            </p>
-                        </div>
-                        <ul className="max-h-[min(24rem,50vh)] overflow-y-auto">
-                            {parts.map((part) => {
-                                const checked = !excluded.has(part.index);
-                                return (
-                                    <li
-                                        key={part.index}
-                                        className="flex items-center gap-3 border-b border-slate-800 px-1 py-2"
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={checked}
-                                            onChange={(e) =>
-                                                toggleChecked(part.index, e.target.checked)
-                                            }
-                                            aria-label={t(lang, "split.include").replace(
-                                                "{n}",
-                                                String(part.index)
-                                            )}
-                                            className="h-4 w-4 shrink-0"
+                                <Button
+                                    type="submit"
+                                    variant="primary"
+                                    icon={splitting ? undefined : Timer}
+                                    disabled={splitting || chosen.length === 0 || vaults.length === 0}
+                                    className="h-14"
+                                >
+                                    {splitting && (
+                                        <Loader2
+                                            aria-hidden="true"
+                                            className="size-5 motion-safe:animate-spin"
                                         />
-                                        <div className="min-w-0 flex-1">
-                                            <div
-                                                className={`truncate text-sm font-semibold ${
-                                                    checked ? "text-white" : "text-slate-500"
-                                                }`}
-                                            >
-                                                {splitPartStem(prefix, part.index, parts.length)}
-                                            </div>
-                                            <div className="font-mono text-xs text-slate-400">
-                                                {formatDuration(part.start)} –{" "}
-                                                {formatDuration(part.end)}
-                                            </div>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => viewPart(part)}
-                                            className="shrink-0 rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-                                        >
-                                            {t(lang, "split.view")}
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-
-                        <label className={LABEL}>
-                            {t(lang, "split.base_name")}
-                            <input
-                                type="text"
-                                value={baseName}
-                                onChange={(e) => setBaseName(e.target.value)}
-                                className={`${FIELD} mt-1`}
-                            />
-                        </label>
-                        <label className={LABEL}>
-                            {t(lang, "edit.folder")}
-                            <select
-                                value={targetVaultId}
-                                onChange={(e) => setTargetVaultId(Number(e.target.value))}
-                                className={`${FIELD} mt-1`}
-                            >
-                                {vaults.map((v) => (
-                                    <option key={v.id} value={v.id}>
-                                        {v.name} / video
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className={LABEL}>
-                            {t(lang, "edit.category")}
-                            <select
-                                value={categoryId}
-                                onChange={(e) => setCategoryId(Number(e.target.value))}
-                                className={`${FIELD} mt-1`}
-                            >
-                                {categories.map((cat) => (
-                                    <option key={cat.id} value={cat.id}>
-                                        {cat.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-
-                        <button
-                            type="submit"
-                            disabled={splitting || chosen.length === 0}
-                            className="accent-solid flex w-full items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-bold disabled:opacity-50"
-                        >
-                            {splitting ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                                <Timer className="h-4 w-4" />
-                            )}
-                            {splitting ? "Splitting into 60s clips..." : generateLabel}
-                        </button>
-                    </form>
+                                    )}
+                                    {submitLabel}
+                                </Button>
+                            </form>
+                        </Panel>
+                    </div>
                 </div>
-            </div>
+            )}
+
+            {watching && sourceUrl && (
+                <Dialog
+                    size="lg"
+                    title={
+                        watching.kind === "clip"
+                            ? watching.clip.title
+                            : watching.kind === "part"
+                              ? t(lang, "split.part").replace("{n}", String(watching.part.index))
+                              : t(lang, "split.full_video")
+                    }
+                    closeLabel={t(lang, "btn.close")}
+                    onClose={stopWatching}
+                >
+                    {watching.kind === "clip" ? (
+                        <MediaPreview key={watching.clip.id} asset={watching.clip} queue={generatedClips} />
+                    ) : (
+                        <MediaPreview
+                            asset={file ? null : selectedAsset}
+                            localUrl={file?.url ?? null}
+                            localName={file?.file.name}
+                            localDuration={file ? localMeta.duration : undefined}
+                            trimRange={
+                                watching.kind === "part"
+                                    ? { start: watching.part.start, end: watching.part.end }
+                                    : null
+                            }
+                            seekRequest={seekRequest}
+                        />
+                    )}
+                </Dialog>
+            )}
         </AppLayout>
     );
 }

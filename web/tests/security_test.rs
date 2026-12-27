@@ -194,8 +194,15 @@ async fn the_session_cookie_opens_the_api_and_changes_need_the_same_origin_or_th
     let application = seeded_app(&tmp).await;
     let session = signed_in_cookie(&application).await;
 
+    // The former Home address still opens the clip it names.
+    application
+        .get("/vault?vault_id=3&asset_id=7")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_redirect_to("/biblioteca?vault_id=3&asset_id=7");
+
     let page = application
-        .get("/vault")
+        .get("/biblioteca")
         .cookie(SESSION_COOKIE, &session)
         .await;
     page.assert_ok();
@@ -452,4 +459,43 @@ async fn accounts_that_cannot_be_read_are_an_error_and_not_a_first_run() {
         .expect("hide the accounts");
     assert_eq!(application.get("/login").await.status().as_u16(), 500);
     assert_eq!(login().await.status().as_u16(), 500);
+}
+
+#[tokio::test]
+async fn the_font_and_its_licence_are_served_before_signing_in() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    for (name, content_type) in [
+        ("inter-400.woff2", "font/woff2"),
+        ("inter-600.woff2", "font/woff2"),
+        ("inter-700.woff2", "font/woff2"),
+        ("Inter-OFL.txt", "text/plain; charset=utf-8"),
+    ] {
+        application
+            .get(format!("/fonts/{name}"))
+            .await
+            .assert_ok()
+            .assert_header("content-type", content_type);
+    }
+    application
+        .get("/fonts/..%2Flogo.png")
+        .await
+        .assert_status(404);
+}
+
+#[tokio::test]
+async fn the_stills_of_the_sign_in_screen_are_served_before_signing_in() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let application = seeded_app(&tmp).await;
+    for name in ["agent", "bunny", "llama", "sintel", "spring"] {
+        application
+            .get(format!("/stills/{name}.webp"))
+            .await
+            .assert_ok()
+            .assert_header("content-type", "image/webp");
+    }
+    application
+        .get("/stills/..%2Flogo.png")
+        .await
+        .assert_status(404);
 }

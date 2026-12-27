@@ -1,23 +1,24 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { router, usePage } from "@inertiajs/react";
-import {
-    Download as DownloadIcon,
-    Link2,
-    Play,
-    HardDrive,
-    Clock,
-    FolderCheck,
-    Copy,
-    Calendar,
-    KeyRound,
-    Info,
-} from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, router, usePage } from "@inertiajs/react";
+import { Copy, Download as DownloadIcon, Film, KeyRound, Library, Link2, X } from "lucide-react";
 import { AppLayout } from "../components/AppLayout";
 import { MediaPreview } from "../components/MediaPreview";
-import { pathOf } from "../playerQueue";
+import { CookiesPanel } from "../components/download/CookiesPanel";
+import { RecentDownloads } from "../components/download/RecentDownloads";
+import { copyText } from "../components/library/text";
+import { Button, IconButton, buttonClass } from "../components/ui/Button";
+import { Field, Select } from "../components/ui/Field";
+import { Panel } from "../components/ui/Panel";
+import { Segmented } from "../components/ui/Segmented";
+import { StatusBar, Tag } from "../components/ui/StatusBar";
+import { ApiError, AssetReply, apiJson, failureText, jsonBody } from "../api";
+import { Lang, normalizeLang, t } from "../i18n";
+import { DownloadPlatform, PLATFORM_NAMES, detectPlatform, qualityOf, categoryTitle } from "../library";
 import { sessionAssetOn } from "../playerSession";
 import {
     Category,
+    MAX_ASSET_NAME_LEN,
+    MIN_ASSET_NAME_LEN,
     MediaAsset,
     RemotePreviewInfo,
     SharedProps,
@@ -27,30 +28,29 @@ import {
     formatDuration,
     pushToast,
     sanitizeFilename,
+    sanitizeVaultFolderName,
 } from "../types";
-import { normalizeLang, t } from "../i18n";
-import { useDisplayProfile } from "../display";
-import { AssetReply, ApiError, apiJson, jsonBody, showError } from "../api";
 
 interface DownloadPageProps {
-    platform: string;
-    platform_label: string;
-    placeholder: string;
     vaults: VaultFolder[];
     categories: Category[];
     recent_assets: MediaAsset[];
 }
 
-type DownloadStage =
+type Probe =
     | { kind: "idle" }
-    | { kind: "stage1" }
-    | { kind: "stage2"; percent: number };
+    | { kind: "reading" }
+    | { kind: "ready"; url: string; info: RemotePreviewInfo }
+    | { kind: "failed"; message: string | null };
 
 interface DownloadJob extends AssetReply {
     stage: "downloading" | "done" | "error";
     percent: number;
     error: string | null;
 }
+
+/** Pause after the last key before the link is read. */
+const PROBE_DELAY_MS = 500;
 
 async function waitForDownload(
     jobId: string,
@@ -65,536 +65,412 @@ async function waitForDownload(
     }
 }
 
-export default function Download({
+function linkFromAddress(pageUrl: string): string {
+    return new URLSearchParams(pageUrl.split("?")[1] ?? "").get("url") ?? "";
+}
+
+/** "a, b and c" in the language of the app. */
+function listText(lang: Lang, items: readonly string[]): string {
+    return new Intl.ListFormat(lang, { style: "long", type: "conjunction" }).format(items);
+}
+
+function RecognisedSite({
+    lang,
+    url,
     platform,
-    platform_label,
-    placeholder,
-    vaults,
-    categories,
-    recent_assets,
-}: DownloadPageProps) {
+}: {
+    lang: Lang;
+    url: string;
+    platform: DownloadPlatform | null;
+}): React.JSX.Element {
+    const names = Object.values(PLATFORM_NAMES);
+    if (platform) {
+        const others = names.filter((name) => name !== PLATFORM_NAMES[platform]);
+        return (
+            <div className="flex flex-wrap items-center gap-3">
+                <Tag tone="ok">{PLATFORM_NAMES[platform]}</Tag>
+                <p className="text-support text-muted">
+                    {t(lang, "dl.also").replace("{sites}", listText(lang, others))}
+                </p>
+            </div>
+        );
+    }
+    return (
+        <div className="flex flex-wrap items-center gap-3">
+            {url.trim() !== "" && <Tag tone="warn">{t(lang, "dl.unknown")}</Tag>}
+            <p className="text-support text-muted">
+                {t(lang, "dl.works").replace("{sites}", listText(lang, names))}
+            </p>
+        </div>
+    );
+}
+
+function RemoteVideo({
+    lang,
+    probe,
+    onRetry,
+}: {
+    lang: Lang;
+    probe: Probe;
+    onRetry: () => void;
+}): React.JSX.Element {
+    const info = probe.kind === "ready" ? probe.info : null;
+    const facts = info
+        ? [
+              info.uploader,
+              formatDuration(info.duration_secs),
+              qualityOf({ format: "mp4", width: info.width, height: info.height }),
+          ].filter(Boolean)
+        : [];
+    return (
+        <div className="min-w-0">
+            <div className="flex aspect-video items-center justify-center overflow-hidden rounded-control bg-[#000] text-[#fff]">
+                {info?.thumbnail_url ? (
+                    <img
+                        src={info.thumbnail_url}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="size-full object-contain"
+                    />
+                ) : (
+                    <Film aria-hidden="true" className="size-10 opacity-60" />
+                )}
+            </div>
+            <div role="status" className="pt-3">
+                {probe.kind === "reading" && (
+                    <p className="text-support text-muted">{t(lang, "dl.reading")}</p>
+                )}
+                {info && (
+                    <>
+                        <h2 className="text-section font-bold break-words">{info.title}</h2>
+                        <p className="text-support text-muted">{facts.join(" · ")}</p>
+                    </>
+                )}
+            </div>
+            {probe.kind === "failed" && probe.message && (
+                <div role="alert">
+                    <StatusBar
+                        tone="danger"
+                        action={
+                            <Button size="sm" variant="quiet" onClick={onRetry}>
+                                {t(lang, "dl.retry")}
+                            </Button>
+                        }
+                    >
+                        {probe.message}
+                    </StatusBar>
+                </div>
+            )}
+        </div>
+    );
+}
+
+export default function Download({ vaults, categories, recent_assets }: DownloadPageProps) {
     const { props, url: pageUrl } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
-    const { ultrawide } = useDisplayProfile();
 
-    const [url, setUrl] = useState("");
-    const [customName, setCustomName] = useState("");
+    const [url, setUrl] = useState(() => linkFromAddress(pageUrl));
+    const [typedName, setTypedName] = useState<string | null>(null);
     const [format, setFormat] = useState<"mp4" | "mp3">("mp4");
     const [vaultId, setVaultId] = useState<number>(vaults[0]?.id ?? 0);
     const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
-    const [stage, setStage] = useState<DownloadStage>({ kind: "idle" });
-    const [remotePreview, setRemotePreview] = useState<RemotePreviewInfo | null>(null);
-    const [previewId, setPreviewId] = useState<number | null>(null);
-    const previewAsset = findById(recent_assets, previewId);
-    const [cookiesFile, setCookiesFile] = useState<string>(shared.prefs?.yt_dlp_cookies_file ?? "");
-    const [cookiesBrowser, setCookiesBrowser] = useState<string>(
-        shared.prefs?.yt_dlp_cookies_browser ?? ""
+    const [probe, setProbe] = useState<Probe>({ kind: "idle" });
+    const [percent, setPercent] = useState<number | null>(null);
+    const [failure, setFailure] = useState<string | null>(null);
+    const [shownId, setShownId] = useState<number | null>(
+        () => sessionAssetOn(recent_assets, "/download")?.id ?? null
     );
-    const [showCookies, setShowCookies] = useState<boolean>(platform === "reddit");
+    const shownClip = findById(recent_assets, shownId);
+    const [showCookies, setShowCookies] = useState(false);
+    const linkRef = useRef<HTMLInputElement | null>(null);
+    const latestUrl = useRef(url);
+    latestUrl.current = url;
 
-    // Reset video preview and form context whenever switching sidebar platform links.
+    const platform = detectPlatform(url);
+    const busy = percent !== null;
+    const info = probe.kind === "ready" && probe.url === url ? probe.info : null;
+    // The title of the video is the suggestion until a name is typed.
+    const name =
+        typedName ?? (info ? sanitizeVaultFolderName(info.title).slice(0, MAX_ASSET_NAME_LEN) : "");
+
     useEffect(() => {
-        setPreviewId(sessionAssetOn(recent_assets, pathOf(pageUrl))?.id ?? null);
-        setRemotePreview(null);
-        setUrl("");
-        setCustomName("");
-        setStage({ kind: "idle" });
-        setShowCookies(platform === "reddit");
-    }, [platform]);
+        const link = linkFromAddress(pageUrl);
+        if (link) setUrl(link);
+    }, [pageUrl]);
 
-    const saveCookiesPrefs = async (browser: string, file: string) => {
-        setCookiesBrowser(browser);
-        setCookiesFile(file);
+    /** Reads the video behind the link. `null` when it failed or another link replaced it. */
+    const readLink = async (link: string): Promise<RemotePreviewInfo | null> => {
+        setProbe({ kind: "reading" });
         try {
-            await apiJson(
-                "/api/v1/prefs",
-                jsonBody("PUT", { yt_dlp_cookies_browser: browser, yt_dlp_cookies_file: file })
+            const found = await apiJson<RemotePreviewInfo>(
+                "/api/v1/downloads/probe",
+                jsonBody("POST", { url: link })
             );
-            pushToast("success", "Cookies settings saved.");
-            router.reload({ only: ["prefs"] });
+            if (latestUrl.current !== link) return null;
+            setProbe({ kind: "ready", url: link, info: found });
+            return found;
         } catch (error) {
-            showError(lang, error);
+            if (latestUrl.current === link) {
+                setProbe({ kind: "failed", message: failureText(lang, error) });
+            }
+            return null;
         }
     };
 
-    const selectedVault = useMemo(
-        () => vaults.find((v) => v.id === vaultId) ?? vaults[0] ?? null,
-        [vaults, vaultId]
-    );
+    useEffect(() => {
+        setProbe({ kind: "idle" });
+        setFailure(null);
+        if (!detectPlatform(url)) return;
+        const timer = window.setTimeout(() => void readLink(url), PROBE_DELAY_MS);
+        return () => window.clearTimeout(timer);
+    }, [url]);
 
-    const fullDestinationPath = useMemo(() => {
-        if (!selectedVault) return "Create a Vault folder first.";
-        const sep = selectedVault.folder_path.includes("\\") ? "\\" : "/";
-        const base = selectedVault.folder_path.replace(/[\\/]+$/, "");
-        const sub = format === "mp3" ? "audio" : "video";
-        const stem = customName.trim() ? sanitizeFilename(customName, "clip") : "<clip_name>";
-        return `${base}${sep}${sub}${sep}${stem}.${format}`;
-    }, [selectedVault, customName, format]);
-
-    const busy = stage.kind !== "idle";
-
-    const copyDest = async () => {
-        try {
-            await navigator.clipboard.writeText(fullDestinationPath);
-            pushToast("success", "Destination path copied.");
-        } catch {
-            pushToast("warning", "Clipboard unavailable.");
-        }
+    const clearLink = () => {
+        setUrl("");
+        setTypedName(null);
+        linkRef.current?.focus();
     };
 
-    const runDownload = async () => {
-        if (!url.trim()) {
-            pushToast("warning", "Video link is required.");
-            return;
-        }
-        if (!customName.trim() || customName.trim().length < 4 || customName.trim().length > 128) {
-            pushToast("warning", "File name must be between 4 and 128 characters.");
-            return;
-        }
-
-        setRemotePreview(null);
-        setStage({ kind: "stage1" });
-
+    const download = async (event: React.FormEvent) => {
+        event.preventDefault();
+        setFailure(null);
+        setPercent(0);
         try {
-            setRemotePreview(
-                await apiJson<RemotePreviewInfo>(
-                    "/api/v1/downloads/probe",
-                    jsonBody("POST", { platform, url })
-                )
-            );
-            setStage({ kind: "stage2", percent: 0 });
-
+            const video = info ?? (await readLink(url));
+            if (!video) return;
+            const fileName = typedName ?? sanitizeVaultFolderName(video.title);
             const { job_id } = await apiJson<{ job_id: string }>(
                 "/api/v1/downloads/start",
                 jsonBody("POST", {
-                    platform,
                     url,
-                    custom_name: customName,
+                    custom_name: fileName,
                     format,
                     vault_id: vaultId,
                     category_id: categoryId || null,
                 })
             );
-            const asset = await waitForDownload(job_id, (percent) =>
-                setStage({ kind: "stage2", percent })
-            );
+            const asset = await waitForDownload(job_id, setPercent);
             if (asset) {
-                setPreviewId(asset.id);
+                setShownId(asset.id);
                 pushToast(
                     "success",
-                    `Download complete (100%): ${asset.file_name} (${formatBytes(asset.size_bytes)})`
+                    t(lang, "msg.downloaded")
+                        .replace("{name}", () => asset.file_name)
+                        .replace("{size}", formatBytes(asset.size_bytes, lang))
                 );
             }
             setUrl("");
-            setCustomName("");
-            router.reload({
-                only: ["recent_assets", "vaults"],
-                // The new clip can only be shown once it is in `recent_assets`.
-                onFinish: () => setRemotePreview(null),
-            });
+            setTypedName(null);
+            router.reload({ only: ["recent_assets", "vaults"] });
         } catch (error) {
-            setRemotePreview(null);
-            showError(lang, error);
+            setFailure(failureText(lang, error));
         } finally {
-            setStage({ kind: "idle" });
+            setPercent(null);
         }
     };
 
-    const handleDownload = async (e: React.FormEvent) => {
-        e.preventDefault();
-        await runDownload();
-    };
+    const vault = findById(vaults, vaultId) ?? vaults[0] ?? null;
+    const subfolder = format === "mp3" ? "audio" : "video";
+    const stem = name.trim() ? sanitizeFilename(name, "clip") : "…";
+    const separator = vault?.folder_path.includes("\\") ? "\\" : "/";
+    const fullPath = vault
+        ? [vault.folder_path.replace(/[\\/]+$/, ""), subfolder, `${stem}.${format}`].join(separator)
+        : "";
 
-    const barPct =
-        stage.kind === "stage1"
-            ? 20
-            : stage.kind === "stage2"
-              ? Math.max(5, Math.min(100, stage.percent))
-              : 0;
-
-    const headerActions = (
-        <>
-            {platform === "reddit" && (
-                <button
-                    type="button"
-                    onClick={() => setShowCookies((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-800"
-                >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {cookiesFile || cookiesBrowser ? "Cookies: Active" : "Cookies: Auto"}
-                </button>
-            )}
-            {!ultrawide && (
-                <button
-                    type="button"
-                    disabled={busy || vaults.length === 0}
-                    onClick={() => void runDownload()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-500 disabled:opacity-50"
-                >
-                    <DownloadIcon className="h-3.5 w-3.5" />
-                    {stage.kind === "stage1"
-                        ? "Inspecting..."
-                        : stage.kind === "stage2"
-                          ? `Saving ${stage.percent.toFixed(0)}%`
-                          : "Save to Vault"}
-                </button>
-            )}
-        </>
-    );
-
-    const urlInput = (
-        <div className="relative flex-1">
-            <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
-                id="dl-url"
-                type="url"
-                required
-                value={url}
-                aria-label={t(lang, "dl.link_label")}
-                title="Paste the full video URL from this platform (maximum 2 hours duration)"
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder={placeholder}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pr-4 pl-10 font-mono text-sm text-white outline-none focus:border-indigo-500"
-            />
-        </div>
-    );
-
-    const submitButton = (
-        <button
-            type="submit"
-            disabled={busy || vaults.length === 0}
-            className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50 ${
-                ultrawide ? "w-full py-3.5" : "py-2.5"
-            }`}
+    const cookiesBrowser = shared.prefs?.yt_dlp_cookies_browser ?? "";
+    const cookiesFile = shared.prefs?.yt_dlp_cookies_file ?? "";
+    const headerActions = platform === "reddit" && (
+        <Button
+            icon={KeyRound}
+            aria-expanded={showCookies}
+            onClick={() => setShowCookies((open) => !open)}
         >
-            <DownloadIcon className="h-4 w-4" />
-            {stage.kind === "stage1"
-                ? "Reading URL..."
-                : stage.kind === "stage2"
-                  ? `${stage.percent.toFixed(0)}%`
-                  : ultrawide
-                    ? t(lang, "dl.download")
-                    : `Download (.${format})`}
-        </button>
-    );
-
-    const formFields = (
-        <>
-            <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                    <div className="mb-1.5 flex items-center gap-1.5">
-                        <label className="block text-xs font-medium text-slate-400">
-                            {t(lang, "dl.name_label")}
-                        </label>
-                        <span
-                            title={t(lang, "dl.name_tooltip")}
-                            aria-label={t(lang, "dl.name_tooltip")}
-                            className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-200"
-                        >
-                            <Info className="h-3.5 w-3.5" />
-                        </span>
-                    </div>
-                    <input
-                        type="text"
-                        required
-                        value={customName}
-                        title={t(lang, "dl.name_tooltip")}
-                        onChange={(e) => setCustomName(e.target.value)}
-                        placeholder="gta6_trailer_reaction"
-                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
-                    />
-                </div>
-
-                <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                        Output Format
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setFormat("mp4")}
-                            className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
-                                format === "mp4"
-                                    ? "border-indigo-500 bg-indigo-600 text-white"
-                                    : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                            }`}
-                        >
-                            MP4 Video
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setFormat("mp3")}
-                            className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
-                                format === "mp3"
-                                    ? "border-indigo-500 bg-indigo-600 text-white"
-                                    : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                            }`}
-                        >
-                            MP3 Audio
-                        </button>
-                    </div>
-                </div>
-
-                <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                        {t(lang, "dl.vault_label")}
-                    </label>
-                    <select
-                        value={vaultId}
-                        onChange={(e) => setVaultId(Number(e.target.value))}
-                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
-                    >
-                        {vaults.map((v) => (
-                            <option key={v.id} value={v.id}>
-                                exports/{v.name}/
-                            </option>
-                        ))}
-                    </select>
-                </div>
-
-                <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                        Linked Category
-                    </label>
-                    <select
-                        value={categoryId}
-                        onChange={(e) => setCategoryId(Number(e.target.value))}
-                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-semibold text-white outline-none focus:border-indigo-500"
-                    >
-                        {categories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                                {cat.name}
-                            </option>
-                        ))}
-                    </select>
-                </div>
-            </div>
-
-            {/* Compact Destination Path Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5">
-                <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                        <FolderCheck className="h-3.5 w-3.5" />
-                        {t(lang, "dl.dest_label")}
-                    </div>
-                    <div className="mt-0.5 truncate font-mono text-xs text-slate-200">
-                        {fullDestinationPath}
-                    </div>
-                </div>
-                <button
-                    type="button"
-                    onClick={copyDest}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
-                >
-                    <Copy className="h-3 w-3" /> {t(lang, "btn.copy_path")}
-                </button>
-            </div>
-        </>
-    );
-
-    const cookiesPanel =
-        platform === "reddit" && showCookies && (
-            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950 p-3.5">
-                <div className="text-xs font-semibold text-white">
-                    {t(lang, "reddit.auth_title")}
-                </div>
-                <p className="text-xs text-slate-400">
-                    Export reddit.com cookies via &quot;Get cookies.txt LOCALLY&quot;
-                    or pick a browser profile (applied only to Reddit URLs).
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5">
-                    {["", "firefox", "chrome", "edge", "brave"].map((b) => (
-                        <button
-                            key={b || "none"}
-                            type="button"
-                            onClick={() => saveCookiesPrefs(b, "")}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                                cookiesBrowser === b && !cookiesFile
-                                    ? "bg-indigo-600 text-white"
-                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
-                            }`}
-                        >
-                            {b || "none"}
-                        </button>
-                    ))}
-                </div>
-                <div className="flex items-center gap-2">
-                    <input
-                        type="text"
-                        value={cookiesFile}
-                        onChange={(e) => setCookiesFile(e.target.value)}
-                        placeholder="C:\path\to\cookies.txt"
-                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-indigo-500"
-                    />
-                    <button
-                        type="button"
-                        onClick={() => saveCookiesPrefs("", cookiesFile)}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                    >
-                        Save
-                    </button>
-                </div>
-            </div>
-        );
-
-    const progressPanel =
-        busy && (
-            <div className="space-y-2 border-t border-slate-800 pt-4">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                    <span className="text-white">
-                        {stage.kind === "stage2"
-                            ? "Downloading via yt-dlp + FFmpeg mux"
-                            : "Inspecting source URL metadata..."}
-                    </span>
-                    <span className="font-mono text-slate-300">
-                        {barPct.toFixed(0)}%
-                    </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div
-                        className="h-full rounded-full bg-indigo-500 transition-all duration-200"
-                        style={{ width: `${barPct}%` }}
-                    />
-                </div>
-                <p className="text-xs text-slate-400">
-                    Validating strict 2-hour (7200s) ceiling and SQLite name
-                    uniqueness.
-                </p>
-            </div>
-        );
-
-    const historyCard = (
-        <div className="sticky top-24 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-            <div className="mb-4 flex items-baseline justify-between">
-                <h3 className="text-sm font-bold text-white">
-                    {t(lang, ultrawide ? "dl.history_title" : "dl.recent")} ·{" "}
-                        {platform_label}
-                </h3>
-                <span className="text-xs text-slate-400">
-                    {recent_assets.length} saved
-                </span>
-            </div>
-
-            {recent_assets.length === 0 ? (
-                <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs text-slate-400">
-                    No downloads from {platform_label} yet. Paste a link above to
-                    save your first clip.
-                </div>
-            ) : (
-                <div className="space-y-2">
-                    {recent_assets.map((item) => {
-                        const selected = previewId === item.id;
-                        return (
-                            <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => {
-                                    setRemotePreview(null);
-                                    setPreviewId(item.id);
-                                }}
-                                className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
-                                    selected
-                                        ? "border-indigo-500 bg-indigo-600 text-white"
-                                        : "border-slate-800 bg-slate-950 hover:border-slate-700"
-                                }`}
-                            >
-                                <div className="min-w-0 flex-1">
-                                    <div className="truncate font-mono text-xs font-semibold">
-                                        {item.file_name}
-                                    </div>
-                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] opacity-75">
-                                        <span>{item.vault_name}</span>
-                                        <span className="inline-flex items-center gap-1">
-                                            <Clock className="h-3 w-3" />
-                                            {formatDuration(item.duration_secs)}
-                                        </span>
-                                        <span className="inline-flex items-center gap-1">
-                                            <HardDrive className="h-3 w-3" />
-                                            {formatBytes(item.size_bytes)}
-                                        </span>
-                                        <span className="inline-flex items-center gap-1">
-                                            <Calendar className="h-3 w-3" />
-                                            {item.created_at}
-                                        </span>
-                                    </div>
-                                </div>
-                                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold">
-                                    <Play className="h-3 w-3" />
-                                    {t(lang, "btn.watch")}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-            )}
-        </div>
+            {t(lang, cookiesBrowser || cookiesFile ? "cookies.on" : "cookies.auto")}
+        </Button>
     );
 
     return (
         <AppLayout
-            active={platform}
-            title={`${platform_label} Downloader`}
-            subtitle={t(lang, "sub.download")}
-            headerActions={headerActions}
+            active="download"
+            title={t(lang, "nav.download")}
+            subtitle={t(lang, "dl.intro")}
+            headerActions={headerActions || undefined}
         >
-            {ultrawide ? (
-                <form
-                    onSubmit={handleDownload}
-                    className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1.55fr)] items-start gap-5"
-                >
-                    <div>{historyCard}</div>
-                    <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-                        <h3 className="text-base font-bold text-white">{t(lang, "dl.new_title")}</h3>
-                        <div>
-                            <label
-                                htmlFor="dl-url"
-                                className="mb-1.5 block text-xs font-medium text-slate-400"
-                            >
-                                {t(lang, "dl.link_label")}
-                            </label>
-                            {urlInput}
-                        </div>
-                        {formFields}
-                        {submitButton}
-                        {progressPanel}
-                        {cookiesPanel}
-                    </div>
-                    <div className="sticky top-24 min-w-0">
-                        <MediaPreview
-                            asset={previewAsset}
-                            queue={recent_assets}
-                            remotePreview={remotePreview}
-                        />
-                    </div>
-                </form>
-            ) : (
-                <form onSubmit={handleDownload} className="space-y-5">
-                    {/* Full-Width URL Command Bar (Clean v0.7.0) */}
-                    <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 sm:flex-row sm:items-center">
-                        {urlInput}
-                        {submitButton}
-                    </div>
-
-                    {/* Main 2-Column Split Workbench */}
-                    <div className="grid gap-5 xl:grid-cols-12">
-                        {/* Left Workbench: Save Metadata FIRST -> Video Preview LAST */}
-                        <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 xl:col-span-7">
-                            {formFields}
-                            {cookiesPanel}
-                            {progressPanel}
-                            <MediaPreview
-                                asset={previewAsset}
-                                queue={recent_assets}
-                                remotePreview={remotePreview}
+            <div className="@container">
+                <div className="grid items-start gap-4 @min-[60rem]:grid-cols-[minmax(0,1fr)_clamp(22rem,29.5cqw,48.75rem)] @min-[91rem]:gap-5">
+                    <div className="flex min-w-0 flex-col gap-4">
+                        <div className="flex items-end gap-2">
+                            <Field
+                                ref={linkRef}
+                                type="url"
+                                label={t(lang, "lib.link_label")}
+                                hideLabel
+                                icon={Link2}
+                                autoFocus
+                                autoComplete="off"
+                                spellCheck={false}
+                                placeholder={t(lang, "lib.link_hint")}
+                                value={url}
+                                readOnly={busy}
+                                onChange={(e) => {
+                                    setUrl(e.target.value);
+                                    setTypedName(null);
+                                }}
+                                className="flex-1"
                             />
+                            <Button icon={X} disabled={busy || url === ""} onClick={clearLink} className="h-field">
+                                {t(lang, "dl.clear")}
+                            </Button>
                         </div>
+                        <RecognisedSite lang={lang} url={url} platform={platform} />
 
-                        {/* Right Column: Recent Multi-Platform Saves Feed */}
-                        <div className="xl:col-span-5">{historyCard}</div>
+                        {platform === "reddit" && showCookies && (
+                            <CookiesPanel lang={lang} browser={cookiesBrowser} file={cookiesFile} />
+                        )}
+
+                        {platform && (
+                            <Panel className="@container/form p-5" aria-label={t(lang, "nav.download")}>
+                                <div className="grid gap-6 @min-[53.75rem]/form:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+                                    <RemoteVideo
+                                        lang={lang}
+                                        probe={probe}
+                                        onRetry={() => void readLink(url)}
+                                    />
+                                    <form onSubmit={download} className="flex min-w-0 flex-col gap-4">
+                                        <div>
+                                            <p aria-hidden="true" className="mb-2 text-label font-semibold text-muted">
+                                                {t(lang, "lib.format")}
+                                            </p>
+                                            <Segmented<"mp4" | "mp3">
+                                                label={t(lang, "lib.format")}
+                                                value={format}
+                                                onChange={setFormat}
+                                                options={[
+                                                    { value: "mp4", label: t(lang, "dl.video") },
+                                                    { value: "mp3", label: t(lang, "dl.audio") },
+                                                ]}
+                                                className="h-field"
+                                            />
+                                        </div>
+                                        <Field
+                                            label={t(lang, "form.name")}
+                                            hint={t(lang, "form.name_hint")}
+                                            required
+                                            minLength={MIN_ASSET_NAME_LEN}
+                                            maxLength={MAX_ASSET_NAME_LEN}
+                                            value={name}
+                                            readOnly={busy}
+                                            onChange={(e) => setTypedName(e.target.value)}
+                                        />
+                                        <Select
+                                            label={t(lang, "lib.playlist")}
+                                            value={vaultId}
+                                            disabled={busy}
+                                            onChange={(e) => setVaultId(Number(e.target.value))}
+                                        >
+                                            {vaults.map((v) => (
+                                                <option key={v.id} value={v.id}>
+                                                    {v.name}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                        <Select
+                                            label={t(lang, "lib.category")}
+                                            value={categoryId}
+                                            disabled={busy}
+                                            onChange={(e) => setCategoryId(Number(e.target.value))}
+                                        >
+                                            {categories.map((category) => (
+                                                <option key={category.id} value={category.id}>
+                                                    {categoryTitle(category.name)}
+                                                </option>
+                                            ))}
+                                        </Select>
+
+                                        {failure && (
+                                            <div role="alert">
+                                                <StatusBar tone="danger">{failure}</StatusBar>
+                                            </div>
+                                        )}
+                                        {busy && (
+                                            <div role="status">
+                                                <StatusBar tone="info">
+                                                    <label className="block">
+                                                        {t(lang, "dl.progress").replace(
+                                                            "{percent}",
+                                                            String(Math.round(percent ?? 0))
+                                                        )}
+                                                        <progress
+                                                            max={100}
+                                                            value={percent ?? 0}
+                                                            className="mt-2 block h-2 w-full accent-(--accent)"
+                                                        />
+                                                    </label>
+                                                </StatusBar>
+                                            </div>
+                                        )}
+                                        <Button
+                                            type="submit"
+                                            variant="primary"
+                                            icon={DownloadIcon}
+                                            disabled={busy || !vault}
+                                            className="h-14"
+                                        >
+                                            {t(lang, format === "mp3" ? "dl.download_audio" : "dl.download_video")}
+                                        </Button>
+                                        {vault ? (
+                                            <div className="flex items-center gap-2 text-label text-dim">
+                                                <p className="min-w-0 flex-1 break-all">
+                                                    {t(lang, "dl.goes_to").replace(
+                                                        "{path}",
+                                                        () => `${vault.name}/${subfolder}/${stem}.${format}`
+                                                    )}
+                                                </p>
+                                                <IconButton
+                                                    size="sm"
+                                                    icon={Copy}
+                                                    label={t(lang, "btn.copy_path")}
+                                                    onClick={() =>
+                                                        void copyText(lang, fullPath, t(lang, "msg.path_copied"))
+                                                    }
+                                                />
+                                            </div>
+                                        ) : (
+                                            <p className="text-support text-warn">{t(lang, "dl.no_playlists")}</p>
+                                        )}
+                                    </form>
+                                </div>
+                            </Panel>
+                        )}
+
+                        {shownClip && (
+                            <Panel className="overflow-hidden" aria-label={t(lang, "lib.clip_details")}>
+                                <div className="mx-auto max-w-[56rem]">
+                                    <MediaPreview asset={shownClip} queue={recent_assets} />
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                                    <h2 className="min-w-0 text-section font-bold break-words">{shownClip.title}</h2>
+                                    <Link
+                                        href={`/biblioteca?vault_id=${shownClip.vault_id}&asset_id=${shownClip.id}`}
+                                        className={buttonClass("secondary")}
+                                    >
+                                        <Library aria-hidden="true" className="size-5" />
+                                        {t(lang, "dl.show_in_library")}
+                                    </Link>
+                                </div>
+                            </Panel>
+                        )}
                     </div>
-                </form>
-            )}
+
+                    <RecentDownloads
+                        lang={lang}
+                        clips={recent_assets}
+                        selectedId={shownId}
+                        onPlay={(clip) => setShownId(clip.id)}
+                    />
+                </div>
+            </div>
         </AppLayout>
     );
 }
