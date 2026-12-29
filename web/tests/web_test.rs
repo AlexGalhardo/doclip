@@ -593,4 +593,44 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
         }))
         .await;
     assert_eq!(rec_reuse.status().as_u16(), 422);
+
+    // History exports: all 5 formats (.txt, .csv, .json, .xlsx, .pdf) work with session; unknown fails 422
+    for (fmt, prefix) in [
+        ("txt", "DoClip"),
+        ("csv", "\u{feff}Date/Time"),
+        ("json", "{"),
+        ("xlsx", "PK"),
+        ("pdf", "%PDF-1.4"),
+    ] {
+        let res = application
+            .get(format!("/api/v1/history/export?format={fmt}"))
+            .with_session(&session)
+            .await;
+        res.assert_ok();
+        assert!(
+            res.text().starts_with(prefix),
+            "history export {fmt} must start with {prefix:?}"
+        );
+    }
+    application
+        .get("/api/v1/history/export?format=docx")
+        .with_session(&session)
+        .await
+        .assert_unprocessable();
+
+    // Playlist archive export: .zip returns a valid ZIP archive, invalid format returns 422
+    let zip_res = application
+        .get(format!("/api/v1/vaults/{valid_vault_id}/export?format=zip"))
+        .with_session(&session)
+        .await;
+    zip_res.assert_ok();
+    assert!(
+        zip_res.text().starts_with("PK"),
+        "vault zip export must start with PK signature"
+    );
+    application
+        .get(format!("/api/v1/vaults/{valid_vault_id}/export?format=7z"))
+        .with_session(&session)
+        .await
+        .assert_unprocessable();
 }

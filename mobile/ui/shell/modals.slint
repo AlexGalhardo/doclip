@@ -55,6 +55,22 @@ export component Modals inherits Rectangle {
                 AppState.clear-playlist-cover(AppState.selected-vault-id);
             }
         }
+        if AppState.selected-vault-id > 0: SheetAction {
+            icon: AppGlyphs.download();
+            text: ".ZIP";
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.export-vault-archive(AppState.selected-vault-id, "zip");
+            }
+        }
+        if AppState.selected-vault-id > 0: SheetAction {
+            icon: AppGlyphs.download();
+            text: ".RAR";
+            clicked => {
+                AppState.modal-kind = "";
+                AppState.export-vault-archive(AppState.selected-vault-id, "rar");
+            }
+        }
         SheetAction {
             icon: AppGlyphs.folder();
             text: AppState.text.edit-playlists;

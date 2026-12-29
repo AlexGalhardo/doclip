@@ -30,7 +30,7 @@ import { Field } from "../components/ui/Field";
 import { Menu, MenuItem } from "../components/ui/Menu";
 import { MiniRoom, Panel } from "../components/ui/Panel";
 import { Segmented } from "../components/ui/Segmented";
-import { CompressReply, MovedReply, apiJson, jsonBody, showError } from "../api";
+import { CompressReply, MovedReply, apiFetch, apiJson, jsonBody, showError } from "../api";
 import type { PendingDelete } from "../deletion";
 import { Lang, normalizeLang, t } from "../i18n";
 import {
@@ -299,6 +299,32 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
         setDialog({ kind: "edit-playlist", id: vault.id });
     const copyFolder = (vault: VaultFolder) =>
         void copyText(lang, vault.folder_path, t(lang, "msg.path_copied"));
+    const exportPlaylistArchive = async (vault: VaultFolder, format: "zip" | "rar") => {
+        pushToast("warning", t(lang, "lib.exporting_archive"));
+        try {
+            const response = await apiFetch(
+                `/api/v1/vaults/${vault.id}/export?format=${format}`
+            );
+            if (!response.ok) {
+                const body = (await response.json().catch(() => null)) as { error?: string } | null;
+                pushToast("error", body?.error ?? t(lang, "lib.export_failed"));
+                return;
+            }
+            const blob = await response.blob();
+            const slug = vault.name.replace(/[^a-z0-9_-]+/gi, "_").replace(/^_|_$/g, "") || "playlist";
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = `doclip-${slug}.${format}`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5_000);
+            pushToast("success", t(lang, "lib.exported_archive"));
+        } catch (error) {
+            showError(lang, error);
+        }
+    };
 
     const headerMenu: MenuItem[] = [
         {
@@ -422,6 +448,7 @@ export default function Library({ vaults, assets, categories }: LibraryPageProps
                         onNewCategory={() => setDialog({ kind: "new-category" })}
                         onEditPlaylist={editPlaylist}
                         onCopyFolder={copyFolder}
+                        onExportPlaylist={exportPlaylistArchive}
                         onDeletePlaylist={
                             canDelete
                                 ? (vault) => setDialog({ kind: "delete-playlist", id: vault.id })

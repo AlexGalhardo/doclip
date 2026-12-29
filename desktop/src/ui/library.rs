@@ -14,6 +14,7 @@ use gpui_kit::component::{Disableable as _, Icon, StyledExt as _, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::archive_export::{self, ArchiveFormat};
 use crate::design::text;
 use crate::domain::{
     CATEGORY_COLOR_PALETTE, Category, DownloadFormat, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS,
@@ -470,6 +471,66 @@ pub fn pick_and_import_playlist_cover(
             Ok(_) => {
                 app.reload_snapshot();
                 app.toast_success(tr(app.lang, "ui.toast.cover_saved"), window, cx);
+            }
+            Err(err) => app.toast_error(err, window, cx),
+        });
+    })
+    .detach();
+}
+
+/// Exports a single playlist or entire artist folder (including nested playlists) to `.zip` or `.rar`.
+pub fn export_playlist_archive_dialog(
+    app: &mut DoClipApp,
+    vault_id: i64,
+    format: ArchiveFormat,
+    window: &mut Window,
+    cx: &mut Context<DoClipApp>,
+) {
+    let vaults = app.snapshot.vaults.clone();
+    let assets = app.snapshot.assets.clone();
+    let vault_name = vaults
+        .iter()
+        .find(|v| v.id == vault_id)
+        .map_or_else(|| "playlist".to_string(), |v| v.name.clone());
+    let default_name = format.default_filename(&vault_name);
+    let ext = format.extension();
+    let title = match format {
+        ArchiveFormat::Zip => tr(app.lang, "ui.lib.export_zip").to_string(),
+        ArchiveFormat::Rar => tr(app.lang, "ui.lib.export_rar").to_string(),
+    };
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("doclip-export-archive".into())
+        .spawn(move || {
+            let picked = rfd::FileDialog::new()
+                .set_title(&title)
+                .set_file_name(&default_name)
+                .add_filter(ext.to_ascii_uppercase(), &[ext])
+                .save_file();
+            let _ = tx.send(picked);
+        })
+        .ok();
+
+    cx.spawn_in(window, async move |this, cx| {
+        let outcome = cx
+            .background_executor()
+            .spawn(async move {
+                let path = rx.recv().ok().flatten()?;
+                Some(archive_export::export_vault_archive(
+                    vault_id, &vaults, &assets, format, &path,
+                ))
+            })
+            .await;
+
+        let Some(result) = outcome else {
+            return;
+        };
+        let _ = this.update_in(cx, |app, window, cx| match result {
+            Ok(summary) => {
+                let msg = tr(app.lang, "ui.lib.exported_archive")
+                    .replace("{path}", &summary.archive_path);
+                app.toast_success(msg, window, cx);
             }
             Err(err) => app.toast_error(err, window, cx),
         });
@@ -1222,6 +1283,22 @@ fn playlist_menu(
         ));
     }
     menu = menu
+        .item(look.menu_item(
+            tr(lang, "ui.lib.export_zip"),
+            LucideIcon::Download,
+            view,
+            move |this: &mut DoClipApp, window, cx| {
+                export_playlist_archive_dialog(this, id, ArchiveFormat::Zip, window, cx);
+            },
+        ))
+        .item(look.menu_item(
+            tr(lang, "ui.lib.export_rar"),
+            LucideIcon::Download,
+            view,
+            move |this: &mut DoClipApp, window, cx| {
+                export_playlist_archive_dialog(this, id, ArchiveFormat::Rar, window, cx);
+            },
+        ))
         .item(look.menu_item(
             tr(lang, "ui.lib.scan_folder"),
             LucideIcon::RefreshCw,

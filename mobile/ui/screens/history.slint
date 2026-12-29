@@ -30,6 +30,27 @@ export component HistoryScreen inherits VerticalLayout {
         }
     }
 
+    ScrollView {
+        height: 36px;
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: always-off;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            for fmt in [
+                { id: "txt", name: ".TXT" },
+                { id: "csv", name: ".CSV" },
+                { id: "json", name: ".JSON" },
+                { id: "xlsx", name: ".XLSX" },
+                { id: "pdf", name: ".PDF" },
+            ]: Chip {
+                text: fmt.name;
+                active: false;
+                clicked => { AppState.export-history(fmt.id); }
+            }
+        }
+    }
+
     if AppState.history-entries.length == 0: Text {
         text: AppState.text.history-empty;
         font-size: Tokens.text-body;
