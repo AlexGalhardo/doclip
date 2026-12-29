@@ -2439,46 +2439,48 @@ pub fn wire(
     {
         let st = Rc::clone(&state);
         let weak = user.clone();
-        window.app().on_export_vault_archive(move |vault_id, raw_fmt| {
-            let Some(ui) = weak.upgrade() else { return };
-            let format = match raw_fmt
-                .as_str()
-                .parse::<crate::archive_export::ArchiveFormat>()
-            {
-                Ok(fmt) => fmt,
-                Err(err) => {
-                    show_error(&ui, err);
-                    return;
+        window
+            .app()
+            .on_export_vault_archive(move |vault_id, raw_fmt| {
+                let Some(ui) = weak.upgrade() else { return };
+                let format = match raw_fmt
+                    .as_str()
+                    .parse::<crate::archive_export::ArchiveFormat>()
+                {
+                    Ok(fmt) => fmt,
+                    Err(err) => {
+                        show_error(&ui, err);
+                        return;
+                    }
+                };
+                let ctrl = st.borrow();
+                let vid = i64::from(vault_id);
+                let vault_name = ctrl
+                    .snapshot
+                    .vaults
+                    .iter()
+                    .find(|v| v.id == vid)
+                    .map_or_else(|| "playlist".to_string(), |v| v.name.clone());
+                let dest = ctrl
+                    .backend
+                    .vault_root
+                    .join(format.default_filename(&vault_name));
+                match crate::archive_export::export_vault_archive(
+                    vid,
+                    &ctrl.snapshot.vaults,
+                    &ctrl.snapshot.assets,
+                    format,
+                    &dest,
+                ) {
+                    Ok(summary) => {
+                        let msg = tr(current_lang(&ui), "ui.lib.exported_archive")
+                            .replace("{path}", &summary.archive_path);
+                        ui.app().set_status_is_error(false);
+                        ui.app().set_status_message(msg.into());
+                    }
+                    Err(err) => show_error(&ui, err),
                 }
-            };
-            let ctrl = st.borrow();
-            let vid = i64::from(vault_id);
-            let vault_name = ctrl
-                .snapshot
-                .vaults
-                .iter()
-                .find(|v| v.id == vid)
-                .map_or_else(|| "playlist".to_string(), |v| v.name.clone());
-            let dest = ctrl
-                .backend
-                .vault_root
-                .join(format.default_filename(&vault_name));
-            match crate::archive_export::export_vault_archive(
-                vid,
-                &ctrl.snapshot.vaults,
-                &ctrl.snapshot.assets,
-                format,
-                &dest,
-            ) {
-                Ok(summary) => {
-                    let msg = tr(current_lang(&ui), "ui.lib.exported_archive")
-                        .replace("{path}", &summary.archive_path);
-                    ui.app().set_status_is_error(false);
-                    ui.app().set_status_message(msg.into());
-                }
-                Err(err) => show_error(&ui, err),
-            }
-        });
+            });
     }
     {
         let br = Rc::clone(bridge);
