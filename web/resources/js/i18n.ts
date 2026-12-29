@@ -1005,14 +1005,14 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Enlace del video",
     },
     "lib.link_hint": {
-        en: "Paste a link from YouTube, X, Reddit, Instagram or TikTok",
-        pt: "Cole um link do YouTube, X, Reddit, Instagram ou TikTok",
-        es: "Pega un enlace de YouTube, X, Reddit, Instagram o TikTok",
+        en: "Paste a link from 31+ sites or any public video page",
+        pt: "Cole um link de 31+ sites ou qualquer página de vídeo",
+        es: "Pega un enlace de 31+ sitios o cualquier página de video",
     },
     "lib.link_unknown": {
-        en: "Use a full link from YouTube, X, Reddit, Instagram or TikTok, starting with https://.",
-        pt: "Use um link completo do YouTube, X, Reddit, Instagram ou TikTok, começando com https://.",
-        es: "Usa un enlace completo de YouTube, X, Reddit, Instagram o TikTok, que empiece por https://.",
+        en: "Use a valid public video, audio, or stream link starting with https://.",
+        pt: "Use um link público válido de vídeo, áudio ou stream começando com https://.",
+        es: "Usa un enlace público válido de video, audio o stream que empiece por https://.",
     },
     "lib.all": {
         en: "All",
