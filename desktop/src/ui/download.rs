@@ -938,17 +938,14 @@ pub(crate) fn cookies_select(
 fn render_recent(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div {
     let look = app.look();
     let lang = app.lang;
-    let sites = MediaPlatform::download_platforms();
     let rows = app
         .snapshot
         .assets
         .iter()
         .filter(|a| {
-            sites
-                .iter()
-                .any(|site| a.platform.eq_ignore_ascii_case(site.as_str()))
-                || a.platform
-                    .eq_ignore_ascii_case(MediaPlatform::DirectStream.as_str())
+            a.platform
+                .parse::<MediaPlatform>()
+                .is_ok_and(MediaPlatform::is_remote)
         })
         .take(RECENT_DOWNLOADS)
         .map(|asset| {

@@ -185,9 +185,7 @@ fn media_text(lang: Lang, entry: &HistoryEntry, asset: Option<&MediaAsset>) -> S
                 .parse::<MediaPlatform>()
                 .ok()
         })
-        .filter(|p| {
-            MediaPlatform::download_platforms().contains(p) || *p == MediaPlatform::DirectStream
-        });
+        .filter(|p| p.is_remote());
     let kind = match entry.action.as_str() {
         "download_completed" => platform.map_or_else(
             || tr(lang, "ui.history.r_download").to_string(),

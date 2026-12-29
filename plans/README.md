@@ -50,8 +50,8 @@ The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.m
 | [036](036-cancel-active-download.md) | Cancel an active download before it finishes | P1 | M | v0.17.0 | DONE |
 | [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | DONE |
 | [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | DONE |
-| [039](039-expanded-sites-and-any-video-page.md) | Expanded multi-site support (31 named sites) and any video webpage | P1 | M | 038 | IN PROGRESS |
-| [040](040-advanced-download-and-gif-pipeline.md) | Advanced download pipeline (sections, SponsorBlock, rate/proxy, items, dedup) and Video-to-GIF | P1 | M | 039 | TODO |
+| [039](039-expanded-sites-and-any-video-page.md) | Expanded multi-site support (31 named sites) and any video webpage | P1 | M | 038 | DONE |
+| [040](040-advanced-download-and-gif-pipeline.md) | Advanced download pipeline (sections, SponsorBlock, rate/proxy, items, dedup) and Video-to-GIF | P1 | M | 039 | IN PROGRESS |
 | [041](041-complete-doclip-cli.md) | Complete `doclip` CLI for downloads, editing, crops, cuts, 60s split, GIF, playlists, and library management | P1 | L | 039, 040 | TODO |
 | [042](042-channel-and-playlist-subscriptions.md) | Channel and playlist subscriptions with scheduled checks | P2 | L | 039, 041 | TODO |
 | [043](043-browser-capture-and-bookmarklet.md) | Browser bookmarklet and authenticated stream-capture companion | P3 | M | 039, 041 | TODO |

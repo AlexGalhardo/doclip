@@ -216,7 +216,7 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
             .post(route)
             .with_session(&session)
             .json(json!({
-                "url": "https://example.com/watch?v=1",
+                "url": "https://127.0.0.1/watch?v=1",
                 "custom_name": "teste",
                 "format": "mp4",
                 "vault_id": valid_vault_id

@@ -2457,13 +2457,16 @@ fn parse_collection(json: &[u8]) -> Result<Collection, String> {
     })
 }
 
-/// Lists a YouTube playlist, the playlists page of a channel or a channel, without downloading.
+/// Lists a playlist, channel, album, or set from any supported remote platform without downloading.
 ///
 /// # Errors
-/// Returns a Portuguese error when the address is not of YouTube, `yt-dlp` is missing or fails, or
+/// Returns a Portuguese error when the address is invalid/blocked, `yt-dlp` is missing or fails, or
 /// the address is of a single video.
 pub fn list_collection(tools: &MediaTools, url: &str) -> Result<Collection, String> {
-    let url = MediaPlatform::YouTube.validate_url(url)?;
+    let platform = MediaPlatform::detect_from_url(url).ok_or_else(|| {
+        "Informe um link público https:// válido de playlist ou canal.".to_string()
+    })?;
+    let url = platform.validate_url(url)?;
     let yt_dlp = tools.yt_dlp.as_deref().ok_or_else(|| {
         "yt-dlp / youtube-dl não encontrado. Instale via botão 'Instalar yt-dlp' nas Configurações."
             .to_string()
@@ -4690,10 +4693,16 @@ mod tests {
     }
 
     #[test]
-    fn a_single_video_and_other_sites_are_not_listed() {
+    fn a_single_video_and_invalid_or_private_urls_are_not_listed() {
         assert!(parse_collection(br#"{"title": "Song", "id": "aaa"}"#).is_err());
         let tools = MediaTools::default();
-        for url in ["https://vimeo.com/channels/x", "--exec=calc", ""] {
+        for url in [
+            "https://127.0.0.1/playlist",
+            "http://localhost/list",
+            "https://vimeo.com/channels/x",
+            "--exec=calc",
+            "",
+        ] {
             assert!(list_collection(&tools, url).is_err(), "{url}");
         }
     }

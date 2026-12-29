@@ -374,12 +374,10 @@ pub async fn download_page(request: Request) -> laravel::Result<Response> {
         .assets
         .into_iter()
         .filter(|asset| {
-            MediaPlatform::download_platforms()
-                .iter()
-                .any(|platform| asset.platform.eq_ignore_ascii_case(platform.as_str()))
-                || asset
-                    .platform
-                    .eq_ignore_ascii_case(MediaPlatform::DirectStream.as_str())
+            asset
+                .platform
+                .parse::<MediaPlatform>()
+                .is_ok_and(MediaPlatform::is_remote)
         })
         .take(25)
         .collect();

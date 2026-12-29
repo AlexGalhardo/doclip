@@ -1008,7 +1008,7 @@ enum DownloadRunResult {
 fn platform_of(named: &str, url: &str) -> Result<MediaPlatform, String> {
     if named.is_empty() {
         return MediaPlatform::detect_from_url(url).ok_or_else(|| {
-            "Este link não é do YouTube, X, Reddit, Instagram, TikTok ou HLS/DASH.".to_string()
+            "Este link não é suportado ou aponta para um endereço privado/inválido.".to_string()
         });
     }
     let platform: MediaPlatform = named.parse()?;

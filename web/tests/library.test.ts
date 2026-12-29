@@ -60,7 +60,7 @@ describe("clips shown in the library", () => {
 });
 
 describe("the site of a link", () => {
-    test("is recognised as the server does", () => {
+    test("is recognised across all 31 named sites, HLS/DASH streams and public video pages", () => {
         const links: [string, string][] = [
             ["https://www.youtube.com/watch?v=aqz-KE-bpKQ", "youtube"],
             ["HTTPS://YOUTU.BE/aqz", "youtube"],
@@ -70,28 +70,58 @@ describe("the site of a link", () => {
             ["https://v.redd.it/abc", "reddit"],
             ["http://instagr.am/p/1", "instagram"],
             ["https://vm.tiktok.com/x", "tiktok"],
+            ["https://fb.watch/abc123/", "facebook"],
+            ["https://www.threads.net/@user/post/1", "threads"],
+            ["https://bsky.app/profile/alice/post/1", "bluesky"],
+            ["https://www.tumblr.com/blog/1", "tumblr"],
+            ["https://br.pinterest.com/pin/123/", "pinterest"],
+            ["https://imgur.com/gallery/abc", "imgur"],
+            ["https://vimeo.com/76979871", "vimeo"],
+            ["https://dai.ly/x8abc", "dailymotion"],
+            ["https://www.twitch.tv/videos/123", "twitch"],
+            ["https://kick.com/channel", "kick"],
+            ["https://rumble.com/v1abc", "rumble"],
+            ["https://odysee.com/@ch/vid", "odysee"],
+            ["https://framatube.org/w/abc", "peertube"],
+            ["https://video.example.org/videos/watch/123", "peertube"],
+            ["https://vkvideo.ru/video-1_2", "vk"],
+            ["https://b23.tv/abc", "bilibili"],
+            ["https://www.douyin.com/video/123", "douyin"],
+            ["https://xhslink.com/a/123", "xiaohongshu"],
+            ["https://weibo.com/tv/show/1", "weibo"],
+            ["https://www.kuaishou.com/short-video/1", "kuaishou"],
+            ["https://www.loom.com/share/abc", "loom"],
+            ["https://www.ted.com/talks/sample", "ted"],
+            ["https://archive.org/details/sample", "internet_archive"],
+            ["https://streamable.com/abc", "streamable"],
+            ["https://soundcloud.com/artist/track", "soundcloud"],
+            ["https://www.mixcloud.com/user/show/", "mixcloud"],
+            ["https://artist.bandcamp.com/track/song", "bandcamp"],
             ["https://cdn.example.com/live/master.m3u8", "stream"],
             ["https://media.example.org/vod/manifest.mpd?token=abc", "stream"],
             ["https://streams.example.net/list.m3u", "stream"],
+            ["https://example.com/watch/video", "web"],
+            ["https://youtube.com.evil.test/x", "web"],
         ];
         for (const [link, platform] of links) expect(detectPlatform(link)).toBe(platform as never);
     });
 
-    test("is refused for other sites, look-alikes and links without a scheme", () => {
+    test("is refused for local, private, non-https generic and malformed links", () => {
         for (const link of [
             "",
             "youtube.com/watch?v=1",
-            "https://example.com/youtube.com",
-            "https://notyoutube.com/x",
-            "https://youtube.com.evil.test/x",
             "ftp://youtube.com",
+            "http://example.com/video",
             "http://cdn.example.com/master.m3u8",
             "https://localhost/master.m3u8",
             "https://127.0.0.1/master.m3u8",
             "https://192.168.1.10/stream.mpd",
             "https://10.0.0.5/stream.m3u8",
-            "https://169.254.169.254/latest.m3u8",
+            "https://169.254.169.254/latest/m3u8",
+            "https://[::1]/video",
+            "https://[::ffff:127.0.0.1]/video",
             "https://user:pass@cdn.example.com/stream.m3u8",
+            "https://intranet/video",
         ]) {
             expect(detectPlatform(link)).toBeNull();
         }
