@@ -6,8 +6,8 @@ description: Mandatory synchronization rule keeping design/ (FigCraft), docs/, .
 
 Every feature, UI update, CLI/MCP addition, packaging change, or release must keep all product documentation and design sources in sync **in the same delivery/PR** — never leave stale docs, mockups, or landing-page copy behind.
 
-1. **UI changes -> FigCraft (`design/v2/`):**
-   - Whenever any screen, button, menu, filter, modal, state, or layout changes across `desktop/`, `web/`, or `mobile/`, update the FigCraft generator scripts in `design/v2/` (`desktop.py`, `mobile.py`, `ds.py`, etc.), regenerate with headless FigCraft MCP (`python design/v2/build_screens.py check`, `main`, `monitors`, and `python design/v2/overview.py`), inspect the exported PNGs, and update `design/v2/README.md` (see `.agents/rules/figcraft-design.md`).
+1. **Undocumented UI changes -> Incremental FigCraft sync (`design/v2/`):**
+   - Update `design/v2/` via FigCraft **only** when a delivery introduces or changes visible UI elements that are not yet reflected in `design/v2/` (do **not** touch `design/` for backend-only, CLI-only, docs, test, or dependency changes, and do **not** redraw untouched screens from scratch). Edit only the affected screen builders in `design/v2/` (`desktop.py`, `mobile.py`, `ds.py`, etc.), run `python design/v2/build_screens.py check` and regenerate the affected outputs, inspect the updated PNGs, and record the change in `design/v2/README.md` (see `.agents/rules/figcraft-design.md`).
 2. **User-facing features -> Commercial Site (`site/`) & Root `README.md`:**
    - Whenever supported platforms, export options, editing tools, installers, CLI commands, MCP tools, or showcased UI change, update `site/src/pages/index.astro` and `site/src/components/` (strictly following `.agents/rules/landing-page-copy.md`: plain everyday language outside `#mcp`, zero horizontal overflow in terminal blocks) and verify `bun run build` in `site/`.
    - Keep the root `README.md` accurate on supported sites, headline workflows, CLI/MCP usage, screenshots, and documentation links.

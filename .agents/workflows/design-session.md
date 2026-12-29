@@ -4,7 +4,7 @@ description: Workflow for designing DoClip screens in FigCraft and keeping desig
 
 # Workflow: Design Session (FigCraft)
 
-**Mandatory Sync Rule:** **Updated any UI? Update `design/v2/` with FigCraft together in the same delivery/PR.** Never leave `desktop/`, `web/`, or `mobile/` UI out of sync with `design/v2/`.
+**Mandatory Sync Rule:** **Changed visible UI that is not yet reflected in `design/v2/`? Update only the affected screens in `design/v2/` with FigCraft in the same delivery/PR.** Do **not** touch `design/` for non-UI changes, and do **not** recreate untouched screens from scratch.
 
 1. **Activate:** read `.agents/rules/figcraft-design.md` and `.agents/skills/figcraft-mcp/SKILL.md`.
 2. **Look at the current screen:** inspect the renders in `design/v2/` and the UI code across `desktop/`, `web/`, and `mobile/`, so the mockup covers every existing and new action.
