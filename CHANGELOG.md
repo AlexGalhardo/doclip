@@ -8,6 +8,16 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-29
+
+### Added
+
+- **download:** Support 26 additional sites and any public video webpage ([9cfa8d5](https://github.com/AlexGalhardo/doclip/commit/9cfa8d567dc5be23b9d1e751ed1d11a79fb7a39f))
+- **media:** Add section downloads, SponsorBlock, rate/proxy controls, item selection, URL dedup and GIF export ([3940fd4](https://github.com/AlexGalhardo/doclip/commit/3940fd4dca675fd93de6f5f03dacce843a6d8c77))
+- **export:** Export history in 5 formats and playlists/artists in zip and rar ([76e9ad0](https://github.com/AlexGalhardo/doclip/commit/76e9ad0aa4747deff4519ce7bdb6d9710440badf))
+- **cli:** Add complete doclip CLI for downloads, editing, splits, GIF, playlists and exports ([3d019eb](https://github.com/AlexGalhardo/doclip/commit/3d019ebb5a0c79ef2d86d23faee83c4f292582e3))
+- **installer:** Upgrade Windows installer to Inno Setup 7.1.1 with doclip CLI and localhost audit ([c57885e](https://github.com/AlexGalhardo/doclip/commit/c57885e7dcabad049cb1c721bf400d3a2e3384fa))
+
 ## [0.18.1] - 2026-12-27
 
 ### Added
@@ -415,7 +425,9 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/AlexGalhardo/doclip/compare/v0.18.1...v0.19.0
+[0.18.1]: https://github.com/AlexGalhardo/doclip/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/AlexGalhardo/doclip/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/AlexGalhardo/doclip/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/AlexGalhardo/doclip/compare/v0.16.0...v0.17.0
