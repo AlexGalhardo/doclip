@@ -8,7 +8,7 @@ This repository uses [`AGENTS.md`](./AGENTS.md) as its canonical architecture an
     - `.agents/skills/rust-best-practices/SKILL.md` — mandatory when writing, refactoring, or debugging Rust code.
     - `.agents/skills/rust-review/SKILL.md` — mandatory when reviewing Rust code/diffs before completing tasks or releases.
     - Follow `.agents/rules/rust-quality.md` and `.agents/workflows/rust-session.md`.
-- **Always maintain tri-target parity:** `desktop/` (Windows GPUI Kit), `web/` (Laravel Rust + React + Inertia + Tailwind CSS v4), and `mobile/` (Android Slint Kit).
+- **Always maintain tri-target parity and docs/UI sync:** `desktop/` (Windows GPUI Kit), `web/` (Laravel Rust + React + Inertia + Tailwind CSS v4), and `mobile/` (Android Slint Kit). Whenever UI, features, CLI/MCP, or pipelines change, keep `design/v2/` (FigCraft), `site/`, `README.md`, `docs/`, `.agents/skills/`, and `.agents/rules/` updated in the same delivery/PR (`.agents/rules/docs-and-site-sync.md`, `.agents/rules/figcraft-design.md`).
 - **Consult workspace skills when applicable:**
     - `.agents/skills/add-feature-tri-target/SKILL.md` — new screens, filters, categories, or SQLite migrations.
     - `.agents/skills/media-pipeline/SKILL.md` — download pipeline (`yt-dlp`/`youtube-dl`, cookies auth), FFmpeg editing (trim/visual crop), `.mp3` extraction, and 60-second splitting.
