@@ -56,9 +56,21 @@ To read the certificate of an APK: `apksigner verify --print-certs <apk>`.
 
 ## Produced Artifacts
 
-- `desktop/doclip-desktop_<stamp>.exe` — Windows 10 GPUI Desktop app (embedded official `.ico` + version metadata)
-- `web/doclip-web_<stamp>.exe` — Self-contained Laravel Rust + React Web server
-- `mobile/doclip-mobile_<stamp>.apk` — Signed Android APK (Slint Kit + native `VideoView`/`MediaMuxer`)
+- `doclip-setup-<version>-windows-x64.exe` — Windows x64 installer built with **Inno Setup 7.1.1+** (`packaging/windows/doclip.iss`), bundling `doclip-desktop.exe`, `doclip.exe` (with optional user `PATH` task), and `doclip-web.exe`
+- `desktop/doclip-desktop_<stamp>.exe` / `doclip-desktop-windows-x64.exe` — Portable Windows GPUI Desktop app (embedded official `.ico` + version metadata)
+- `doclip-cli-windows-x64.exe` — Standalone `doclip` CLI binary
+- `web/doclip-web_<stamp>.exe` / `doclip-web-windows-x64.exe` — Self-contained Laravel Rust + React Web server
+- `mobile/doclip-mobile_<stamp>.apk` / `doclip-android-arm64.apk` — Signed Android APK (Slint Kit + native `VideoView`/`MediaMuxer`)
+
+### Auditable Localhost Windows Installer Test
+
+Before publishing a Windows release, run the isolated end-to-end Inno Setup 7.1.1+ audit script (never touches the user's real installation or `PATH`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\windows\test-installer.ps1 -ReportPath .\dist\installer-audit.json
+```
+
+It compiles `packaging/windows/doclip.iss`, runs a silent isolated install, verifies SHA-256 parity of all 3 bundled executables, executes `doclip-desktop.exe --version` and `doclip.exe` (`version`, `sites`, `stats`, `history --export pdf`), runs silent uninstall, and asserts zero leftover files.
 
 ## In-app update (Windows desktop)
 

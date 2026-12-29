@@ -27,7 +27,7 @@ Free, private, and offline for **Windows, macOS, Linux, and Android**.
 
 ## All your videos and audios organized like playlists
 
-Find any clip in seconds. Browse your folders like playlists, switch between videos and audios, watch right beside your list, and keep files light automatically to save disk space.
+Find any clip in seconds. Browse your folders and artist collections like playlists, switch between videos and audios, watch right beside your list, export any playlist or artist folder to `.zip` or `.rar`, and keep files light automatically to save disk space.
 
 <p align="center">
   <img src="site/public/images/doclip-library.png" alt="DoClip Library organizing short videos and audios as playlists with instant preview" width="100%">
@@ -41,17 +41,17 @@ Stop hunting through messy folders. Search by name, folder, or category, play at
   <img src="site/public/images/doclip-home.png" alt="DoClip Home workspace with quick search and side-by-side media player" width="100%">
 </p>
 
-## Save clips from 5 platforms in seconds
+## Save clips from 31+ sites and any public video page
 
-Paste a link from **YouTube, X.com, Reddit, Instagram, or TikTok**, preview it first, and save straight into the right folder — no ads, no shady websites, no wasted time.
+Paste a link from **YouTube, X.com, Reddit, Instagram, TikTok, Vimeo, Twitch, Facebook, Threads, Bluesky, SoundCloud, Bandcamp, Dailymotion, Bilibili, Kick, Rumble, Loom, TED, Internet Archive**, live **HLS/DASH** streams, or **any public video webpage** — preview it first, pick quality, video/audio format, subtitles, or exact sections, and save straight into the right folder with no ads and no wasted time.
 
 <p align="center">
   <img src="site/public/images/doclip-download.png" alt="DoClip downloader saving videos and audios from five platforms" width="100%">
 </p>
 
-## Crop and trim without opening a heavy editor
+## Crop, trim, and export animated GIFs without a heavy editor
 
-Drag directly on the video to reframe for vertical Reels or square posts, pick start and end times, and export a ready-to-use clip in seconds.
+Drag directly on the video to reframe for vertical Reels or square posts, pick start and end times, turn short highlights into crisp looping GIFs, and export a ready-to-use clip in seconds.
 
 <p align="center">
   <img src="site/public/images/doclip-editor.png" alt="DoClip visual crop and trim screen" width="100%">
@@ -83,11 +83,21 @@ Browse your playlists, watch at up to 2x speed, and trim clips on your phone, wi
 
 <p align="center"><sub>Demo footage in the screenshots was generated with AI.</sub></p>
 
-## Works with your AI assistant
+## Export your history and playlists anytime
 
-Connect Claude Code, Cursor, Gemini CLI, or Codex to organize, download, and extract audio from your clips straight from your terminal.
+Export your activity history with dates, filenames, and clickable links in **TXT, CSV, JSON, Excel (`.xlsx`), or PDF**, and package any single playlist or full artist collection into a portable **`.zip`** or **`.rar`** archive.
+
+## Works with the `doclip` CLI and your AI assistant
+
+Use the full **`doclip` command-line tool** (bundled in the Windows installer with optional `PATH` setup) to download, trim, split, make GIFs, manage playlists, and export from scripts, or connect Claude Code, Cursor, Gemini CLI, or Codex over MCP:
 
 ```bash
+# Command-line tool
+doclip get "https://vimeo.com/76979871" --playlist games
+doclip history --export pdf -o history.pdf
+doclip playlist export games --format zip -o games.zip
+
+# AI assistant (MCP)
 claude mcp add doclip -- doclip-desktop --mcp
 ```
 
