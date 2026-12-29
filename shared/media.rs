@@ -5874,12 +5874,24 @@ mod tests {
             proxy: Some("socks5://127.0.0.1:1080".into()),
         };
         let args = build_ytdlp_extra_args(&extra);
-        assert!(args.windows(2).any(|w| w == ["--download-sections", "*15.000-45.000"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--download-sections", "*15.000-45.000"])
+        );
         assert!(args.iter().any(|a| a == "--force-keyframes-at-cuts"));
-        assert!(args.windows(2).any(|w| w == ["--sponsorblock-remove", "default"]));
-        assert!(args.windows(2).any(|w| w == ["--sponsorblock-mark", "intro"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--sponsorblock-remove", "default"])
+        );
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--sponsorblock-mark", "intro"])
+        );
         assert!(args.windows(2).any(|w| w == ["--limit-rate", "2M"]));
-        assert!(args.windows(2).any(|w| w == ["--proxy", "socks5://127.0.0.1:1080"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--proxy", "socks5://127.0.0.1:1080"])
+        );
 
         let tools = discover_tools("", "", "");
         if let Some(ffmpeg) = tools.ffmpeg.as_deref() {

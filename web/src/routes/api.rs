@@ -10,6 +10,7 @@ pub fn routes(route: &mut Router) {
     route.prefix("/v1").group(|v1| {
         v1.get("/state", api::state);
         v1.get("/history", api::list_history);
+        v1.get("/history/export", api::export_history);
         v1.get("/prefs", api::get_prefs);
         v1.put("/prefs", api::update_prefs);
         v1.get("/auth/2fa", api::get_totp_status);
@@ -29,6 +30,7 @@ pub fn routes(route: &mut Router) {
         v1.post("/vaults/{id}/cover", api::upload_vault_cover)
             .middleware(LimitUploads::megabytes(6));
         v1.delete("/vaults/{id}/cover", api::delete_vault_cover);
+        v1.get("/vaults/{id}/export", api::export_vault_archive);
         v1.post("/vaults/{id}/move-all", api::move_vault_assets);
         v1.delete("/vaults/{id}", api::delete_vault);
         v1.post("/categories", api::create_category);

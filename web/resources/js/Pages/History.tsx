@@ -4,8 +4,10 @@ import {
     ArrowRight,
     AudioLines,
     Copy,
+    Download,
     Ellipsis,
     FileArchive,
+    FileText,
     Film,
     Folder,
     Library,
@@ -473,6 +475,27 @@ export default function History({ entries, assets, vaults, categories }: History
                                     onChange={(e) => setQuery(e.target.value)}
                                     className="max-w-[17.5rem] min-w-40 flex-1"
                                 />
+                                <Menu
+                                    label={t(lang, "history.export")}
+                                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-support font-medium text-ink transition hover:bg-raised"
+                                    items={(["txt", "csv", "json", "xlsx", "pdf"] as const).map(
+                                        (ext) => ({
+                                            label: `${ext.toUpperCase()} (.${ext})`,
+                                            icon: FileText,
+                                            onSelect: () => {
+                                                const params = new URLSearchParams({ format: ext });
+                                                if (filter !== "all") params.set("action", filter);
+                                                if (query.trim()) params.set("q", query.trim());
+                                                window.location.assign(
+                                                    `/api/v1/history/export?${params.toString()}`
+                                                );
+                                            },
+                                        })
+                                    )}
+                                >
+                                    <Download aria-hidden="true" className="size-4" />
+                                    <span>{t(lang, "history.export")}</span>
+                                </Menu>
                                 <IconButton
                                     icon={RefreshCw}
                                     label={t(lang, "history.refresh")}

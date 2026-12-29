@@ -3,6 +3,7 @@ import {
     ChevronDown,
     ChevronRight,
     Copy,
+    Download,
     Ellipsis,
     HardDrive,
     LayoutGrid,
@@ -106,6 +107,7 @@ export interface PlaylistRailProps {
     onNewCategory: () => void;
     onEditPlaylist: (vault: VaultFolder) => void;
     onCopyFolder: (vault: VaultFolder) => void;
+    onExportPlaylist: (vault: VaultFolder, format: "zip" | "rar") => void;
     /** Absent while deleting is locked for this session. */
     onDeletePlaylist?: (vault: VaultFolder) => void;
     onEditCategory: (category: Category) => void;
@@ -154,6 +156,16 @@ export function PlaylistRail(props: PlaylistRailProps): React.JSX.Element {
                 label: t(lang, "lib.edit_playlist"),
                 icon: Pencil,
                 onSelect: () => props.onEditPlaylist(vault),
+            },
+            {
+                label: t(lang, "lib.export_zip"),
+                icon: Download,
+                onSelect: () => props.onExportPlaylist(vault, "zip"),
+            },
+            {
+                label: t(lang, "lib.export_rar"),
+                icon: Download,
+                onSelect: () => props.onExportPlaylist(vault, "rar"),
             },
             {
                 label: t(lang, "lib.copy_folder"),

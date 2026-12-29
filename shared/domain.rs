@@ -734,9 +734,9 @@ pub fn parse_timestamp_secs(raw: &str) -> Result<f64, String> {
     }
     let parts: Vec<&str> = trimmed.split(':').collect();
     let secs = match parts.as_slice() {
-        [s] => s
-            .parse::<f64>()
-            .map_err(|_| format!("Invalid timestamp '{trimmed}'. Use seconds or MM:SS / HH:MM:SS."))?,
+        [s] => s.parse::<f64>().map_err(|_| {
+            format!("Invalid timestamp '{trimmed}'. Use seconds or MM:SS / HH:MM:SS.")
+        })?,
         [m, s] => {
             let mins: f64 = m
                 .parse()
@@ -771,7 +771,9 @@ pub fn parse_timestamp_secs(raw: &str) -> Result<f64, String> {
         }
     };
     if !secs.is_finite() || secs < 0.0 {
-        return Err(format!("Timestamp '{trimmed}' must be a non-negative finite time."));
+        return Err(format!(
+            "Timestamp '{trimmed}' must be a non-negative finite time."
+        ));
     }
     Ok(secs)
 }
@@ -943,7 +945,9 @@ pub fn validate_sponsorblock_categories(raw: &str) -> Result<String, String> {
     ];
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("SponsorBlock categories cannot be empty (e.g. default or sponsor,intro).".into());
+        return Err(
+            "SponsorBlock categories cannot be empty (e.g. default or sponsor,intro).".into(),
+        );
     }
     let mut cleaned = Vec::new();
     for part in trimmed.split(',') {
@@ -3836,7 +3840,9 @@ mod tests {
         let sec = parse_section_spec("1:00-2:30").expect("section");
         assert_eq!(sec.to_ytdlp_arg(), "*60.000-150.000");
         assert_eq!(
-            parse_section_spec("1:00-").expect("open end").to_ytdlp_arg(),
+            parse_section_spec("1:00-")
+                .expect("open end")
+                .to_ytdlp_arg(),
             "*60.000-inf"
         );
         assert!(parse_section_spec("2:00-1:00").is_err());

@@ -12,6 +12,7 @@ use laravel::validation::{Valid, Validate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::archive_export::{self, ArchiveFormat};
 use crate::auth;
 use crate::config::paths::Paths;
 use crate::domain::{
@@ -20,6 +21,7 @@ use crate::domain::{
     normalize_zoom_pct, parse_timestamp, sanitize_filename, validate_asset_name,
     vault_media_subdir,
 };
+use crate::history_export::{self, HistoryExportFormat};
 use crate::http::guard::current_session;
 use crate::http::handlers::pages::sign_in;
 use crate::http::inertia::current_tools_status;
@@ -209,6 +211,163 @@ pub async fn list_history() -> Response {
     match store::list_history(200, None).await {
         Ok(entries) => Json(json!({ "entries": entries })).into_response(),
         Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub struct ExportHistoryQuery {
+    #[serde(default)]
+    pub format: String,
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub q: String,
+}
+
+/// Downloads the user's activity history as `.txt`, `.csv`, `.json`, `.xlsx`, or `.pdf`.
+pub async fn export_history(Query(query): Query<ExportHistoryQuery>) -> Response {
+    let raw_fmt = if query.format.trim().is_empty() {
+        "csv"
+    } else {
+        query.format.trim()
+    };
+    let format = match raw_fmt.parse::<HistoryExportFormat>() {
+        Ok(fmt) => fmt,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
+    let snap = match store::load_snapshot().await {
+        Ok(s) => s,
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+    let entries = match store::list_history(5_000, None).await {
+        Ok(e) => e,
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+
+    const MEDIA_ACTIONS: &[&str] = &[
+        "download_completed",
+        "video_edited",
+        "video_split_60s",
+        "audio_extracted_mp3",
+        "upload_imported",
+    ];
+    let action_filter = query.action.trim();
+    let needle = query.q.trim().to_ascii_lowercase();
+    let filtered: Vec<_> = entries
+        .into_iter()
+        .filter(|entry| {
+            let action_ok = match action_filter {
+                "" | "all" => true,
+                "organisation" => !MEDIA_ACTIONS.contains(&entry.action.as_str()),
+                other => entry.action == other,
+            };
+            let search_ok = needle.is_empty()
+                || [&entry.title, &entry.details, &entry.source_url]
+                    .iter()
+                    .any(|field| field.to_ascii_lowercase().contains(&needle));
+            action_ok && search_ok
+        })
+        .collect();
+
+    let rows = history_export::build_export_rows(&filtered, &snap.assets);
+    let now = chrono::Local::now();
+    let exported_at = now.format("%d/%m/%Y %H:%M").to_string();
+    let stamp = now.format("%Y%m%d-%H%M%S").to_string();
+    let filename = format.default_filename(&stamp);
+    let body = history_export::export_history_bytes(&rows, format, &exported_at);
+
+    match http::Response::builder()
+        .status(StatusCode::OK)
+        .header(http::header::CONTENT_TYPE, format.mime_type())
+        .header(
+            http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{filename}\""),
+        )
+        .header(http::header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(body))
+    {
+        Ok(resp) => Response::from_http(resp),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub struct ExportVaultArchiveQuery {
+    #[serde(default)]
+    pub format: String,
+}
+
+/// Packages a single playlist or artist/parent folder (with all child playlists) into `.zip` or `.rar`.
+pub async fn export_vault_archive(
+    Params(id): Params<i64>,
+    Query(query): Query<ExportVaultArchiveQuery>,
+) -> Response {
+    let raw_fmt = if query.format.trim().is_empty() {
+        "zip"
+    } else {
+        query.format.trim()
+    };
+    let format = match raw_fmt.parse::<ArchiveFormat>() {
+        Ok(fmt) => fmt,
+        Err(err) => return json_err(StatusCode::UNPROCESSABLE_ENTITY, err),
+    };
+    let snap = match store::load_snapshot().await {
+        Ok(s) => s,
+        Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    };
+    let Some(vault) = snap.vaults.iter().find(|v| v.id == id) else {
+        return json_err(StatusCode::NOT_FOUND, format!("Playlist #{id} not found."));
+    };
+    let filename = format.default_filename(&vault.name);
+    let tmp_path = std::env::temp_dir().join(format!(
+        "doclip_export_{}_{filename}",
+        media::unique_token()
+    ));
+    let tmp_for_job = tmp_path.clone();
+    let vaults = snap.vaults;
+    let assets = snap.assets;
+    let result = tokio::task::spawn_blocking(move || {
+        archive_export::export_vault_archive(id, &vaults, &assets, format, &tmp_for_job)
+    })
+    .await;
+
+    match result {
+        Ok(Ok(_summary)) => match tokio::fs::read(&tmp_path).await {
+            Ok(bytes) => {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                match http::Response::builder()
+                    .status(StatusCode::OK)
+                    .header(http::header::CONTENT_TYPE, format.mime_type())
+                    .header(
+                        http::header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"{filename}\""),
+                    )
+                    .header(http::header::CACHE_CONTROL, "no-store")
+                    .body(axum::body::Body::from(bytes))
+                {
+                    Ok(resp) => Response::from_http(resp),
+                    Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                }
+            }
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                json_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to read exported archive: {err}"),
+                )
+            }
+        },
+        Ok(Err(err)) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            json_err(StatusCode::UNPROCESSABLE_ENTITY, err)
+        }
+        Err(err) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            json_err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Archive export worker failed: {err}"),
+            )
+        }
     }
 }
 

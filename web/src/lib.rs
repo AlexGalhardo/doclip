@@ -1,4 +1,6 @@
 pub mod app;
+#[path = "../../shared/archive_export.rs"]
+pub mod archive_export;
 #[path = "../../shared/auth.rs"]
 pub mod auth;
 #[path = "../../shared/changelog.rs"]
@@ -8,6 +10,8 @@ pub mod config;
 pub mod design;
 #[path = "../../shared/domain.rs"]
 pub mod domain;
+#[path = "../../shared/history_export.rs"]
+pub mod history_export;
 pub mod http;
 #[path = "../../shared/i18n.rs"]
 pub mod i18n;

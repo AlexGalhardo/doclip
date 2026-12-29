@@ -10,6 +10,7 @@ use gpui_kit::*;
 
 use crate::design::text;
 use crate::domain::{HistoryEntry, MediaAsset, MediaPlatform, SPLIT_CHUNK_SECS, format_duration};
+use crate::history_export::{self, HistoryExportFormat};
 use crate::i18n::{Lang, tr};
 use crate::ui::DoClipApp;
 use crate::ui::common::{PageId, category_title, size_label};
@@ -290,6 +291,29 @@ pub fn render_history_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div 
         })
         .collect::<Vec<_>>();
 
+    let view = cx.entity();
+    let export_btn = look
+        .button(
+            "hist-export",
+            ButtonKind::Secondary,
+            Some(LucideIcon::Download),
+            tr(lang, "ui.history.export"),
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+            for fmt in HistoryExportFormat::ALL {
+                let label = format!("{} (.{})", fmt.label(), fmt.extension());
+                menu = menu.item(look.menu_item(
+                    label,
+                    LucideIcon::FileText,
+                    &view,
+                    move |this: &mut DoClipApp, window, cx| {
+                        export_history_dialog(this, fmt, window, cx);
+                    },
+                ));
+            }
+            menu
+        });
+
     let search = h_flex()
         .flex_1()
         .min_w(look.px(260.0))
@@ -301,6 +325,7 @@ pub fn render_history_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div 
                 .max_w(look.px(280.0))
                 .child(look.input(&app.history_search, Some(LucideIcon::Search))),
         )
+        .child(export_btn)
         .child(
             look.icon_button(
                 "hist-refresh",
@@ -393,6 +418,69 @@ pub fn render_history_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Div 
                 ),
         )
         .child(render_chosen(app, &listed, cx))
+}
+
+/// Opens a native Save dialog on a worker thread and writes the currently filtered history.
+fn export_history_dialog(
+    app: &mut DoClipApp,
+    format: HistoryExportFormat,
+    window: &mut Window,
+    cx: &mut Context<DoClipApp>,
+) {
+    let query = app.history_search.read(cx).value().to_string();
+    let filtered: Vec<HistoryEntry> = app
+        .history_entries
+        .iter()
+        .filter(|entry| matches_filter(entry, &app.history_filter) && matches_search(entry, &query))
+        .cloned()
+        .collect();
+    let assets = app.snapshot.assets.clone();
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let exported_at = chrono::Local::now().format("%d/%m/%Y %H:%M").to_string();
+    let default_name = format.default_filename(&stamp);
+    let ext = format.extension();
+    let label = format.label();
+    let title = format!("{} (.{ext})", tr(app.lang, "ui.history.export"));
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("doclip-export-history".into())
+        .spawn(move || {
+            let picked = rfd::FileDialog::new()
+                .set_title(&title)
+                .set_file_name(&default_name)
+                .add_filter(label, &[ext])
+                .save_file();
+            let _ = tx.send(picked);
+        })
+        .ok();
+
+    cx.spawn_in(window, async move |this, cx| {
+        let outcome = cx
+            .background_executor()
+            .spawn(async move {
+                let path = rx.recv().ok().flatten()?;
+                let rows = history_export::build_export_rows(&filtered, &assets);
+                let bytes = history_export::export_history_bytes(&rows, format, &exported_at);
+                let res = std::fs::write(&path, bytes)
+                    .map(|()| path.display().to_string())
+                    .map_err(|err| format!("Failed to save history export: {err}"));
+                Some(res)
+            })
+            .await;
+
+        let Some(result) = outcome else {
+            return;
+        };
+        let _ = this.update_in(cx, |app, window, cx| match result {
+            Ok(saved_path) => {
+                let msg = tr(app.lang, "ui.history.exported").replace("{path}", &saved_path);
+                app.toast_success(msg, window, cx);
+            }
+            Err(err) => app.toast_error(err, window, cx),
+        });
+    })
+    .detach();
 }
 
 fn time_cell(look: Look, entry: &HistoryEntry) -> Div {

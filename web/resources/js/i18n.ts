@@ -1069,6 +1069,31 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Nova playlist dentro",
         es: "Nueva playlist dentro",
     },
+    "lib.export_zip": {
+        en: "Download as .zip",
+        pt: "Baixar em .zip",
+        es: "Descargar en .zip",
+    },
+    "lib.export_rar": {
+        en: "Download as .rar",
+        pt: "Baixar em .rar",
+        es: "Descargar en .rar",
+    },
+    "lib.exporting_archive": {
+        en: "Preparing archive…",
+        pt: "Preparando arquivo…",
+        es: "Preparando archivo…",
+    },
+    "lib.exported_archive": {
+        en: "Archive download started.",
+        pt: "Download do arquivo iniciado.",
+        es: "Descarga del archivo iniciada.",
+    },
+    "lib.export_failed": {
+        en: "Could not export archive.",
+        pt: "Não foi possível exportar o arquivo.",
+        es: "No se pudo exportar el archivo.",
+    },
     "lib.playlists_one": {
         en: "{n} playlist",
         pt: "{n} playlist",
@@ -2145,6 +2170,16 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Refresh",
         pt: "Atualizar",
         es: "Actualizar",
+    },
+    "history.export": {
+        en: "Export",
+        pt: "Exportar",
+        es: "Exportar",
+    },
+    "history.exported": {
+        en: "History exported.",
+        pt: "Histórico exportado.",
+        es: "Historial exportado.",
     },
     "history.empty": {
         en: "No activity recorded yet.",

@@ -1371,6 +1371,18 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.lib.new_playlist_in") => "Nova playlist dentro",
         (Lang::Es, "ui.lib.new_playlist_in") => "Nueva playlist dentro",
 
+        (Lang::En, "ui.lib.export_zip") => "Download as .zip",
+        (Lang::Pt, "ui.lib.export_zip") => "Baixar em .zip",
+        (Lang::Es, "ui.lib.export_zip") => "Descargar en .zip",
+
+        (Lang::En, "ui.lib.export_rar") => "Download as .rar",
+        (Lang::Pt, "ui.lib.export_rar") => "Baixar em .rar",
+        (Lang::Es, "ui.lib.export_rar") => "Descargar en .rar",
+
+        (Lang::En, "ui.lib.exported_archive") => "Archive saved: {path}",
+        (Lang::Pt, "ui.lib.exported_archive") => "Arquivo salvo: {path}",
+        (Lang::Es, "ui.lib.exported_archive") => "Archivo guardado: {path}",
+
         (Lang::En, "ui.lib.playlists_one") => "{n} playlist",
         (Lang::Pt, "ui.lib.playlists_one") => "{n} playlist",
         (Lang::Es, "ui.lib.playlists_one") => "{n} playlist",
@@ -2034,6 +2046,14 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.history.refresh") => "Refresh",
         (Lang::Pt, "ui.history.refresh") => "Atualizar",
         (Lang::Es, "ui.history.refresh") => "Actualizar",
+
+        (Lang::En, "ui.history.export") => "Export",
+        (Lang::Pt, "ui.history.export") => "Exportar",
+        (Lang::Es, "ui.history.export") => "Exportar",
+
+        (Lang::En, "ui.history.exported") => "History exported: {path}",
+        (Lang::Pt, "ui.history.exported") => "Histórico exportado: {path}",
+        (Lang::Es, "ui.history.exported") => "Historial exportado: {path}",
 
         (Lang::En, "ui.history.empty") => "No activity recorded yet.",
         (Lang::Pt, "ui.history.empty") => "Nenhuma atividade registrada.",
@@ -4118,6 +4138,11 @@ mod tests {
             "ui.lib.new_playlist",
             "ui.lib.new_artist",
             "ui.lib.new_playlist_in",
+            "ui.lib.export_zip",
+            "ui.lib.export_rar",
+            "ui.lib.exported_archive",
+            "ui.history.export",
+            "ui.history.exported",
             "ui.lib.playlists_one",
             "ui.lib.playlists_many",
             "ui.lib.expand_folder",
