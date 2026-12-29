@@ -77,7 +77,7 @@ def _auth_footer() -> list[Node]:
     return [
         *B(16, H - 112, "Português", "languages", "quiet", 48, 14, 140),
         *B(W - 156, H - 112, theme_label, theme_icon, "quiet", 48, 14, 140),
-        M(16, H - 44, "DoClip 0.18.1", 13, "muted", 0, W - 32, "center"),
+        M(16, H - 44, "DoClip 0.19.0", 13, "muted", 0, W - 32, "center"),
         R(W / 2 - 60, H - 9, 120, 4, "muted", 2),
     ]
 
@@ -175,7 +175,7 @@ def actions() -> list[Node]:
 
 def download() -> list[Node]:
     """One Download tab (`download.slint`): URL, recognised site, form card, format chips, CTA and recents."""
-    out = base("Baixar", "Baixar", "YouTube, X, Reddit, Instagram e TikTok")
+    out = base("Baixar", "Baixar", "31+ sites e qualquer página de vídeo")
     out += field(16, 104, W - 32, None, "youtube.com/watch?v=demo-video", "link", 52, 15, focus=True)
     out += [I(16, 168, "circle-check", 18, "ok"), M(42, 177, "YouTube", 14, "ok", 1)]
     out += [panel(16, 198, W - 32, 206)]
@@ -202,7 +202,7 @@ def download() -> list[Node]:
 
 def progress() -> list[Node]:
     """Download in progress and failed notice (`download.slint`)."""
-    out = base("Baixar", "Baixar", "YouTube, X, Reddit, Instagram e TikTok")
+    out = base("Baixar", "Baixar", "31+ sites e qualquer página de vídeo")
     out += field(16, 104, W - 32, None, "Cole outro link depois deste", "link", 52, 15, placeholder=True)
     out += [
         panel(16, 170, W - 32, 134),
@@ -277,15 +277,16 @@ def split() -> list[Node]:
 def history() -> list[Node]:
     out = base("Histórico", "Histórico", None, "settings", "refresh-cw")
     out += chips(16, 104, ["Tudo", "Downloads", "Edições", "60 s"], 0, 40, 14)
-    out.append(M(16, 172, "Hoje", 16, "muted", 1))
-    y = 194
+    out += chips(16, 152, [".TXT", ".CSV", ".JSON", ".XLSX", ".PDF"], -1, 34, 12)
+    out.append(M(16, 206, "Hoje", 16, "muted", 1))
+    y = 228
     events = [(CLIPS[0], "Baixado às 08:20"), (CLIPS[1], "Corte de 45 s às 08:17"), (CLIPS[2], "Corte de 25 s às 08:16"), (CLIPS[3], "Áudio MP3 às 08:16")]
     for clip, note in events:
         out += row(16, y, W - 24, clip, note)
         y += 74
-    out += [I(58, y + 8, "folder", 20, "dim"), M(134, y + 18, "6 playlists criadas", 14, "muted"), M(16, y + 62, "Ontem", 16, "muted", 1)]
-    y += 84
-    for clip, note in [(CLIPS[4], "Baixado às 21:09"), (CLIPS[8], "Baixado às 20:41"), (CLIPS[6], "Baixado às 20:33")]:
+    out += [I(58, y + 8, "folder", 20, "dim"), M(134, y + 18, "6 playlists criadas", 14, "muted"), M(16, y + 60, "Ontem", 16, "muted", 1)]
+    y += 82
+    for clip, note in [(CLIPS[4], "Baixado às 21:09"), (CLIPS[8], "Baixado às 20:41")]:
         out += row(16, y, W - 24, clip, note)
         y += 74
     return out
@@ -317,7 +318,7 @@ def settings() -> list[Node]:
 
     y = card(y + rh * 3 + 12, "Conta e segurança", 6)
     out_w = button(0, 0, "Sair", "log-out", h=38, size=14)[1]
-    item(y, "demo", "DoClip 0.17.2", B(W - 32 - out_w, y + 9, "Sair", "log-out", h=38, size=14))
+    item(y, "demo", "DoClip 0.19.0", B(W - 32 - out_w, y + 9, "Sair", "log-out", h=38, size=14))
     item(y + rh, "Trocar senha", None, go(y + rh))
     item(y + rh * 2, "Códigos de recuperação", "5 disponíveis", go(y + rh * 2))
     item(y + rh * 3, "Verificação em duas etapas", "Pede um código ao entrar", switch(W - 82, y + rh * 3 + 14, False))
@@ -327,7 +328,7 @@ def settings() -> list[Node]:
     y = card(y + rh * 6 + 12, "Programa", 2)
     item(y, "Atualizar baixador", "Resolve links que pararam de abrir", go(y))
     item(y + rh, "Atualizações automáticas", "Verifica novas versões ao abrir", switch(W - 82, y + rh + 14, True))
-    return out + [M(16, H - 30, "DoClip 0.17.2", 13, "dim", 0, W - 32, "center")]
+    return out + [M(16, H - 30, "DoClip 0.19.0", 13, "dim", 0, W - 32, "center")]
 
 
 def watch() -> list[Node]:

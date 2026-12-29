@@ -245,8 +245,32 @@ CACHE: dict[str, str] = {}
 
 def icon_path(name: str) -> str:
     if name not in CACHE:
-        src = (LUCIDE / f"{name}.js").read_text(encoding="utf-8")
-        raw = src[src.index("__iconNode = ") + 13 : src.index("];\nconst") + 1]
+        target = name
+        for _ in range(4):
+            mjs = LUCIDE / f"{target}.mjs"
+            js = LUCIDE / f"{target}.js"
+            src = (mjs if mjs.exists() else js).read_text(encoding="utf-8")
+            alias = re.search(r"from\s+['\"]\./([a-z0-9-]+)\.m?js['\"]", src)
+            if alias and "__iconNode = " not in src and "node: [" not in src:
+                target = alias.group(1)
+                continue
+            break
+        if "__iconNode = " in src:
+            raw = src[src.index("__iconNode = ") + 13 : src.index("];\nconst") + 1]
+        else:
+            start = src.index("node: [") + 6
+            depth = 0
+            end = start
+            for idx in range(start, len(src)):
+                ch = src[idx]
+                if ch == "[":
+                    depth += 1
+                elif ch == "]":
+                    depth -= 1
+                    if depth == 0:
+                        end = idx + 1
+                        break
+            raw = src[start:end]
         raw = re.sub(r"([{,]\s*)([a-zA-Z0-9]+):", r'\1"\2":', raw)
         raw = re.sub(r",(\s*[\]}])", r"\1", raw)
         CACHE[name] = " ".join(_shape(kind, attrs) for kind, attrs in json.loads(raw))
