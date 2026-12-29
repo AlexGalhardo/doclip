@@ -1,0 +1,18 @@
+---
+description: Mandatory synchronization rule keeping design/ (FigCraft), docs/, .agents/skills/, .agents/rules/, site/, and README.md aligned with every feature, UI change, or release.
+---
+
+# Rule: Docs, Skills, Rules, Site & FigCraft Sync
+
+Every feature, UI update, CLI/MCP addition, packaging change, or release must keep all product documentation and design sources in sync **in the same delivery/PR** — never leave stale docs, mockups, or landing-page copy behind.
+
+1. **UI changes -> FigCraft (`design/v2/`):**
+   - Whenever any screen, button, menu, filter, modal, state, or layout changes across `desktop/`, `web/`, or `mobile/`, update the FigCraft generator scripts in `design/v2/` (`desktop.py`, `mobile.py`, `ds.py`, etc.), regenerate with headless FigCraft MCP (`python design/v2/build_screens.py check`, `main`, `monitors`, and `python design/v2/overview.py`), inspect the exported PNGs, and update `design/v2/README.md` (see `.agents/rules/figcraft-design.md`).
+2. **User-facing features -> Commercial Site (`site/`) & Root `README.md`:**
+   - Whenever supported platforms, export options, editing tools, installers, CLI commands, MCP tools, or showcased UI change, update `site/src/pages/index.astro` and `site/src/components/` (strictly following `.agents/rules/landing-page-copy.md`: plain everyday language outside `#mcp`, zero horizontal overflow in terminal blocks) and verify `bun run build` in `site/`.
+   - Keep the root `README.md` accurate on supported sites, headline workflows, CLI/MCP usage, screenshots, and documentation links.
+3. **Architecture, pipeline, domain, CLI, MCP, packaging & tests -> `docs/`:**
+   - Update the matching guide(s) under `docs/` (`architecture.md`, `database-schema.md`, `domain-doclip.md`, `media-tools.md`, `mcp-server.md`, `release-workflow.md`, `testing-and-debugging.md`, `error-reporting.md`, `mobile-ytdlp-architecture.md`) whenever behavior, schemas, flags, endpoints, or tooling change.
+4. **Conventions, workflows & operational guides -> `.agents/rules/`, `.agents/skills/`, `.agents/workflows/`:**
+   - Whenever a new recurring workflow, media pipeline capability, packaging requirement, or development invariant is introduced, update the corresponding files in `.agents/rules/`, `.agents/skills/`, and `.agents/workflows/` (plus `AGENTS.md` / `GEMINI.md` when canonical).
+5. **Pre-PR gate:** Before opening or merging any `release/vX.Y.Z` PR, explicitly verify that `design/v2/`, `site/`, `README.md`, `docs/`, `.agents/rules/`, and `.agents/skills/` reflect every change introduced since the previous release.
