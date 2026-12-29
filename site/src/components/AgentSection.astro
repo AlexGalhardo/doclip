@@ -8,6 +8,7 @@ const { base, repoUrl } = Astro.props;
 const scenes = `${base}images/scenes/`;
 
 const clients = [
+    { id: 'cli', name: 'DoClip CLI', code: 'doclip get "https://vimeo.com/76979871" --playlist games && doclip history --export pdf -o history.pdf' },
     { id: 'claude', name: 'Claude Code', code: 'claude mcp add doclip -- doclip-desktop --mcp' },
     { id: 'codex', name: 'Codex', code: 'codex mcp add doclip -- doclip-desktop --mcp' },
     { id: 'gemini', name: 'Gemini CLI', code: 'gemini mcp add doclip doclip-desktop -- --mcp' },
@@ -29,8 +30,9 @@ const calls = [
     <header class="agent-head">
         <h2>Say it. Your assistant does the filing.</h2>
         <p>
-            DoClip speaks MCP, so Claude Code, Cursor, Gemini CLI, and Codex can work on your library
-            with 29 tools. It all runs on your computer.
+            Run the built-in <code>doclip</code> CLI from your terminal or connect Claude Code,
+            Cursor, Gemini CLI, and Codex over MCP with 29 local tools. Everything runs on your
+            computer.
         </p>
     </header>
 
@@ -85,7 +87,7 @@ const calls = [
                 </button>
             ))}
         </div>
-        <div id="client-panel" class="panel" role="tabpanel" aria-labelledby="client-claude">
+        <div id="client-panel" class="panel" role="tabpanel" aria-labelledby="client-cli">
             <code data-client-code>{clients[0].code}</code>
             <button type="button" id="copy-mcp-btn" class="copy">Copy</button>
         </div>
