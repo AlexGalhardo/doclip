@@ -10,10 +10,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, STANDARD_VIDEO_HEIGHTS,
-    SplitSegment, SubtitleFile, SubtitleFormat, SubtitleTrack, TrimRange, VideoQualityOption,
-    detect_upload_format, plan_60s_splits, sanitize_filename, split_part_stem, validate_asset_name,
-    validate_duration,
+    CropRect, DownloadFormat, GifRequest, GifResult, MAX_DURATION_SECS, MAX_GIF_DURATION_SECS,
+    MAX_GIF_FPS, MAX_GIF_WIDTH, MIN_GIF_FPS, MIN_GIF_WIDTH, MediaPlatform, STANDARD_VIDEO_HEIGHTS,
+    SectionSpec, SplitSegment, SubtitleFile, SubtitleFormat, SubtitleTrack, TrimRange,
+    VideoQualityOption, detect_upload_format, plan_60s_splits, sanitize_filename, split_part_stem,
+    validate_asset_name, validate_duration,
 };
 use crate::i18n::{Lang, tr};
 
@@ -123,7 +124,17 @@ pub struct CompressionBatchSummary {
     pub saved_bytes: u64,
 }
 
-/// Parameters for downloading media from a social platform or direct HLS/DASH stream.
+/// Optional advanced `yt-dlp` flags for section downloads, SponsorBlock, rate limiting, and proxy.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DownloadExtraOptions {
+    pub section: Option<SectionSpec>,
+    pub sponsors_remove: Option<String>,
+    pub sponsors_mark: Option<String>,
+    pub rate_limit: Option<String>,
+    pub proxy: Option<String>,
+}
+
+/// Parameters for downloading media from a social platform, direct stream, or video webpage.
 #[derive(Debug, Clone)]
 pub struct DownloadRequest {
     pub platform: MediaPlatform,
@@ -143,6 +154,8 @@ pub struct DownloadRequest {
     pub subtitle_auto: bool,
     /// When true, saves only the chosen subtitle track (`--skip-download`) without media.
     pub subtitles_only: bool,
+    /// Optional advanced download flags (`--section`, SponsorBlock, rate limit, proxy).
+    pub extra: DownloadExtraOptions,
 }
 
 /// Parameters for trimming and/or cropping a video.
@@ -3150,6 +3163,34 @@ pub fn build_ytdlp_subtitle_args(
     args
 }
 
+/// Builds optional advanced `yt-dlp` flags (section download, SponsorBlock, rate limit, proxy).
+#[must_use]
+pub fn build_ytdlp_extra_args(extra: &DownloadExtraOptions) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(section) = extra.section {
+        args.push("--download-sections".to_string());
+        args.push(section.to_ytdlp_arg());
+        args.push("--force-keyframes-at-cuts".to_string());
+    }
+    if let Some(remove) = extra.sponsors_remove.as_deref().filter(|s| !s.is_empty()) {
+        args.push("--sponsorblock-remove".to_string());
+        args.push(remove.to_string());
+    }
+    if let Some(mark) = extra.sponsors_mark.as_deref().filter(|s| !s.is_empty()) {
+        args.push("--sponsorblock-mark".to_string());
+        args.push(mark.to_string());
+    }
+    if let Some(rate) = extra.rate_limit.as_deref().filter(|s| !s.is_empty()) {
+        args.push("--limit-rate".to_string());
+        args.push(rate.to_string());
+    }
+    if let Some(proxy) = extra.proxy.as_deref().filter(|s| !s.is_empty()) {
+        args.push("--proxy".to_string());
+        args.push(proxy.to_string());
+    }
+    args
+}
+
 fn is_already_compressed_video_codec(codec: &str) -> bool {
     matches!(
         codec.to_ascii_lowercase().as_str(),
@@ -3325,6 +3366,7 @@ where
         req.subtitle_auto,
         req.subtitles_only,
     );
+    let extra_args = build_ytdlp_extra_args(&req.extra);
 
     let run_download_once = |with_cookies: bool, on_pct: &mut F| -> Result<Output, String> {
         if is_cancelled(cancel) {
@@ -3350,6 +3392,7 @@ where
             cmd.args(&format_args);
         }
         cmd.args(&subtitle_args);
+        cmd.args(&extra_args);
         cmd.arg("-o")
             .arg(&template)
             .args(["--", &download_url])
@@ -4030,6 +4073,113 @@ pub fn split_video_60s(
     }
 
     Ok((segments, outputs))
+}
+
+/// Converts a local video (or a slice of it) into a palette-optimized animated `.gif` via FFmpeg.
+///
+/// # Errors
+/// Returns an error if FFmpeg is missing, the input file is invalid, width/fps are out of bounds,
+/// the selected span exceeds [`MAX_GIF_DURATION_SECS`], or FFmpeg fails.
+pub fn convert_video_to_gif(tools: &MediaTools, req: &GifRequest) -> Result<GifResult, String> {
+    if !req.input_path.is_file() {
+        return Err(format!(
+            "Source video not found: {}",
+            req.input_path.display()
+        ));
+    }
+    if !(MIN_GIF_WIDTH..=MAX_GIF_WIDTH).contains(&req.width) {
+        return Err(format!(
+            "GIF width must be between {MIN_GIF_WIDTH} and {MAX_GIF_WIDTH} pixels."
+        ));
+    }
+    if !(MIN_GIF_FPS..=MAX_GIF_FPS).contains(&req.fps) {
+        return Err(format!(
+            "GIF FPS must be between {MIN_GIF_FPS} and {MAX_GIF_FPS}."
+        ));
+    }
+    let ffmpeg = tools
+        .ffmpeg
+        .as_deref()
+        .ok_or_else(|| "FFmpeg not found. Install FFmpeg on PATH to generate GIFs.".to_string())?;
+
+    let probe = probe_local_media(tools, &req.input_path)?;
+    let start = req.start_secs.unwrap_or(0.0);
+    let end = req.end_secs.unwrap_or(probe.duration_secs);
+    if start < 0.0 || end <= start {
+        return Err("GIF trim range is invalid (end must be greater than start).".into());
+    }
+    let clipped_end = if probe.duration_secs > 0.0 {
+        end.min(probe.duration_secs)
+    } else {
+        end
+    };
+    let span = (clipped_end - start).max(0.0);
+    if span <= 0.0 {
+        return Err("GIF clip duration must be greater than 0 seconds.".into());
+    }
+    if span > MAX_GIF_DURATION_SECS {
+        return Err(format!(
+            "GIF clip duration ({span:.1}s) exceeds the {MAX_GIF_DURATION_SECS:.0}s limit. Pass --start/--end or --section to pick a shorter clip."
+        ));
+    }
+
+    if let Some(parent) = req.output_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Failed to create GIF output directory: {err}"))?;
+    }
+
+    let tmp_name = format!(".doclip_gif_{}.gif", unique_token());
+    let tmp_path = req
+        .output_path
+        .parent()
+        .map_or_else(|| PathBuf::from(&tmp_name), |p| p.join(&tmp_name));
+
+    let filter = format!(
+        "fps={},scale={}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
+        req.fps, req.width
+    );
+
+    let mut cmd = new_hidden_command(ffmpeg);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    if start > 0.0 {
+        cmd.arg("-ss").arg(format!("{start:.3}"));
+    }
+    cmd.arg("-i").arg(&req.input_path);
+    if req.end_secs.is_some() || start > 0.0 {
+        cmd.arg("-t").arg(format!("{span:.3}"));
+    }
+    cmd.args(["-vf", &filter, "-loop", "0"]).arg(&tmp_path);
+
+    let output = cmd
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|err| format!("Failed to run FFmpeg for GIF export: {err}"))?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!(
+            "FFmpeg GIF conversion failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+
+    if req.output_path.exists() {
+        let _ = std::fs::remove_file(&req.output_path);
+    }
+    std::fs::rename(&tmp_path, &req.output_path)
+        .map_err(|err| format!("Failed to finalize GIF file: {err}"))?;
+    let size_bytes = std::fs::metadata(&req.output_path)
+        .map(|m| m.len())
+        .unwrap_or(0);
+
+    Ok(GifResult {
+        output_path: req.output_path.display().to_string(),
+        width: req.width,
+        fps: req.fps,
+        duration_secs: span,
+        size_bytes,
+    })
 }
 
 /// Extracts an `.mp3` audio track directly from a video file into `<vault>/audio/<stem>.mp3`.
@@ -5521,6 +5671,7 @@ mod tests {
             subtitle_format: None,
             subtitle_auto: false,
             subtitles_only: false,
+            extra: DownloadExtraOptions::default(),
         };
 
         let res =
@@ -5708,5 +5859,63 @@ mod tests {
             std::slice::from_ref(&managed_dir),
         );
         assert_eq!(recovered, Some(managed_bin));
+    }
+
+    #[test]
+    fn builds_extra_ytdlp_flags_and_converts_synthetic_video_to_gif() {
+        let extra = DownloadExtraOptions {
+            section: Some(SectionSpec {
+                start_secs: Some(15.0),
+                end_secs: Some(45.0),
+            }),
+            sponsors_remove: Some("default".into()),
+            sponsors_mark: Some("intro".into()),
+            rate_limit: Some("2M".into()),
+            proxy: Some("socks5://127.0.0.1:1080".into()),
+        };
+        let args = build_ytdlp_extra_args(&extra);
+        assert!(args.windows(2).any(|w| w == ["--download-sections", "*15.000-45.000"]));
+        assert!(args.iter().any(|a| a == "--force-keyframes-at-cuts"));
+        assert!(args.windows(2).any(|w| w == ["--sponsorblock-remove", "default"]));
+        assert!(args.windows(2).any(|w| w == ["--sponsorblock-mark", "intro"]));
+        assert!(args.windows(2).any(|w| w == ["--limit-rate", "2M"]));
+        assert!(args.windows(2).any(|w| w == ["--proxy", "socks5://127.0.0.1:1080"]));
+
+        let tools = discover_tools("", "", "");
+        if let Some(ffmpeg) = tools.ffmpeg.as_deref() {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let mp4 = tmp.path().join("sample.mp4");
+            let gif = tmp.path().join("sample.gif");
+            let status = new_hidden_command(ffmpeg)
+                .args([
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=duration=2:size=320x180:rate=15",
+                    "-pix_fmt",
+                    "yuv420p",
+                ])
+                .arg(&mp4)
+                .status()
+                .expect("spawn ffmpeg");
+            assert!(status.success(), "generate synthetic mp4");
+
+            let res = convert_video_to_gif(
+                &tools,
+                &GifRequest {
+                    input_path: mp4,
+                    output_path: gif.clone(),
+                    start_secs: Some(0.0),
+                    end_secs: Some(1.5),
+                    width: 240,
+                    fps: 10,
+                },
+            )
+            .expect("convert gif");
+            assert!(res.size_bytes > 100);
+            let bytes = std::fs::read(&gif).expect("read gif");
+            assert!(bytes.starts_with(b"GIF89a"), "valid GIF89a header");
+        }
     }
 }

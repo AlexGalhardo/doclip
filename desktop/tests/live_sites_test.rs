@@ -335,6 +335,7 @@ fn run_one(
         subtitle_format: None,
         subtitle_auto: false,
         subtitles_only: false,
+        extra: media::DownloadExtraOptions::default(),
     };
     let processed =
         match media::download_from_platform_with_progress(tools, &req, Some(probe), |_| {}) {

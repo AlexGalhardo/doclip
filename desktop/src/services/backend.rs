@@ -9,13 +9,13 @@ use laravel::Application;
 use laravel::testing::MakesConsoleRequests as _;
 
 use crate::domain::{
-    AppPrefs, Category, CropRect, DownloadFormat, HistoryEntry, MediaAsset, MediaPlatform,
-    SubtitleFile, SubtitleFormat, TrimRange, UserAccount, VaultFolder, VaultSnapshot,
-    detect_upload_format, validate_asset_name, validate_duration, vault_media_subdir,
+    AppPrefs, Category, CropRect, DownloadFormat, GifRequest, GifResult, HistoryEntry, MediaAsset,
+    MediaPlatform, SubtitleFile, SubtitleFormat, TrimRange, UserAccount, VaultFolder,
+    VaultSnapshot, detect_upload_format, validate_asset_name, validate_duration, vault_media_subdir,
 };
 use crate::media::{
-    self, DownloadRequest, EditRequest, MediaProbe, MediaTools, ProcessedMedia, RemoteProbe,
-    Split60Request,
+    self, DownloadExtraOptions, DownloadRequest, EditRequest, MediaProbe, MediaTools,
+    ProcessedMedia, RemoteProbe, Split60Request,
 };
 use crate::services::playlist_jobs::PlaylistJobs;
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
@@ -27,7 +27,15 @@ use std::os::windows::process::CommandExt as _;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Optional quality, subtitle, and cancellation settings for a remote download.
+/// Per-call cookies override used by CLI (`--cookies`, `--cookies-browser`, `--no-cookies`).
+#[derive(Debug, Clone, Default)]
+pub struct MediaToolsOverride {
+    pub cookies_file: Option<PathBuf>,
+    pub cookies_browser: Option<String>,
+    pub no_cookies: bool,
+}
+
+/// Optional quality, subtitle, advanced `yt-dlp`, and cancellation settings for a remote download.
 #[derive(Debug, Clone, Default)]
 pub struct DownloadOptions {
     pub max_height: Option<u32>,
@@ -36,6 +44,8 @@ pub struct DownloadOptions {
     pub subtitle_auto: bool,
     pub subtitles_only: bool,
     pub cancel: Option<Arc<AtomicBool>>,
+    pub extra: DownloadExtraOptions,
+    pub tools_override: MediaToolsOverride,
 }
 
 /// Result of a completed download: either a saved library asset (with optional companion
@@ -235,8 +245,18 @@ impl DesktopBackend {
         platform: MediaPlatform,
         url: &str,
     ) -> Result<RemoteProbe, String> {
+        self.probe_remote_url_with_override(platform, url, &MediaToolsOverride::default())
+    }
+
+    /// Stage 1 probe applying an optional per-call cookies override.
+    pub fn probe_remote_url_with_override(
+        &self,
+        platform: MediaPlatform,
+        url: &str,
+        override_tools: &MediaToolsOverride,
+    ) -> Result<RemoteProbe, String> {
         let valid_url = platform.validate_url(url)?;
-        let tools = self.discover_tools();
+        let tools = self.discover_tools_with_override(override_tools);
         telemetry::watch_media(
             "probe",
             &tools,
@@ -244,6 +264,40 @@ impl DesktopBackend {
             &[("platform", platform.as_str())],
             media::probe_remote_url_with_thumb(&tools, &valid_url, Some(&self.thumb_dir)),
         )
+    }
+
+    /// Applies per-call cookie overrides on top of discovered tools and saved preferences.
+    #[must_use]
+    pub fn discover_tools_with_override(&self, ov: &MediaToolsOverride) -> MediaTools {
+        let mut tools = self.discover_tools();
+        if ov.no_cookies {
+            tools.cookies_browser = None;
+            tools.cookies_file = None;
+        } else {
+            if let Some(browser) = &ov.cookies_browser {
+                tools.cookies_browser = Some(browser.clone());
+            }
+            if let Some(file) = &ov.cookies_file {
+                tools.cookies_file = Some(file.clone());
+            }
+        }
+        tools
+    }
+
+    /// Looks up an existing asset previously downloaded from `source_url` whose file is still on disk.
+    pub fn find_existing_by_url(&self, source_url: &str) -> Result<Option<MediaAsset>, String> {
+        self.rt
+            .block_on(
+                self.app
+                    .scope(async || store::find_asset_by_source_url(source_url).await),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    /// Converts a video clip (library asset or local file) to a palette-optimized `.gif`.
+    pub fn convert_video_to_gif(&self, req: &GifRequest) -> Result<GifResult, String> {
+        let tools = self.discover_tools();
+        media::convert_video_to_gif(&tools, req)
     }
 
     /// Stage 2 of two-stage download: downloads media or companion subtitles with optional
@@ -287,7 +341,7 @@ impl DesktopBackend {
             .into_iter()
             .find(|v| v.id == vault_id)
             .ok_or_else(|| "Pasta (Vault) selecionada não encontrada.".to_string())?;
-        let tools = self.discover_tools();
+        let tools = self.discover_tools_with_override(&options.tools_override);
         let req = DownloadRequest {
             platform,
             url: url.to_string(),
@@ -300,6 +354,7 @@ impl DesktopBackend {
             subtitle_format: options.subtitle_format,
             subtitle_auto: options.subtitle_auto,
             subtitles_only: options.subtitles_only,
+            extra: options.extra,
         };
         let raw = media::download_from_platform_cancellable(
             &tools,

@@ -51,13 +51,13 @@ The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.m
 | [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | DONE |
 | [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | DONE |
 | [039](039-expanded-sites-and-any-video-page.md) | Expanded multi-site support (31 named sites) and any video webpage | P1 | M | 038 | DONE |
-| [040](040-advanced-download-and-gif-pipeline.md) | Advanced download pipeline (sections, SponsorBlock, rate/proxy, items, dedup) and Video-to-GIF | P1 | M | 039 | IN PROGRESS |
+| [040](040-advanced-download-and-gif-pipeline.md) | Advanced download pipeline (sections, SponsorBlock, rate/proxy, items, dedup) and Video-to-GIF | P1 | M | 039 | DONE |
 | [041](041-complete-doclip-cli.md) | Complete `doclip` CLI for downloads, editing, crops, cuts, 60s split, GIF, playlists, and library management | P1 | L | 039, 040 | TODO |
 | [042](042-channel-and-playlist-subscriptions.md) | Channel and playlist subscriptions with scheduled checks | P2 | L | 039, 041 | TODO |
 | [043](043-browser-capture-and-bookmarklet.md) | Browser bookmarklet and authenticated stream-capture companion | P3 | M | 039, 041 | TODO |
 | [044](044-innosetup-711-and-localhost-audit.md) | Inno Setup 7.1.1 Windows installer upgrade and auditable localhost installer test suite | P1 | M | 041 | TODO |
-| [045](045-history-export-formats.md) | Export activity history to `.txt`, `.csv`, `.json`, `.xlsx`, and `.pdf` (Tri-target + CLI) | P1 | M | 039, 041 | TODO |
-| [046](046-playlist-zip-rar-archive-export.md) | Export playlists and author collections as `.zip` and `.rar` archives (Tri-target + CLI) | P1 | M | 039, 041 | TODO |
+| [045](045-history-export-formats.md) | Export activity history to `.txt`, `.csv`, `.json`, `.xlsx`, and `.pdf` (Tri-target + CLI) | P1 | M | 039, 041 | IN PROGRESS |
+| [046](046-playlist-zip-rar-archive-export.md) | Export playlists and author collections as `.zip` and `.rar` archives (Tri-target + CLI) | P1 | M | 039, 041 | IN PROGRESS |
 | [047](047-google-drive-cloud-backup.md) | Google Drive cloud backup and folder sync (Feasibility study & tri-target architecture) | P2 | L | 046 | STANDBY (needs owner Google Cloud OAuth client + FigCraft UI approval) |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with the reason), REJECTED (with the reason),

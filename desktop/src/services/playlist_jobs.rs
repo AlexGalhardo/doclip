@@ -48,6 +48,8 @@ pub struct JobRequest {
     pub category_id: Option<i64>,
     /// Downloads at once, between 1 and the number of cores.
     pub parallel: Option<usize>,
+    /// Optional 1-based item indices to include from a single playlist (e.g. `[1, 3, 5]`).
+    pub items: Option<Vec<usize>>,
     pub throttle_pause: Duration,
 }
 
@@ -621,7 +623,18 @@ fn prepare(backend: &DesktopBackend, request: &JobRequest) -> Result<Prepared, S
         |typed| folder_segment(&typed, "youtube"),
     );
     let (playlists, unavailable_playlists) = match listing.items {
-        CollectionItems::Videos(videos) => {
+        CollectionItems::Videos(mut videos) => {
+            if let Some(selected) = request.items.as_deref() {
+                videos = videos
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(idx, _)| selected.contains(&(idx + 1)))
+                    .map(|(_, v)| v)
+                    .collect();
+                if videos.is_empty() {
+                    return Err("None of the requested playlist item numbers exist.".into());
+                }
+            }
             ensure_job_size(videos.len())?;
             let content = PlaylistVideos {
                 videos,
@@ -1034,6 +1047,7 @@ fn download(
             subtitle_format: None,
             subtitle_auto: false,
             subtitles_only: false,
+            extra: media::DownloadExtraOptions::default(),
         };
         // The listing already said what a metadata request would.
         let probe = RemoteProbe {

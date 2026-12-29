@@ -2411,6 +2411,34 @@ pub async fn find_asset(asset_id: i64) -> laravel::Result<Option<MediaAsset>> {
     rows.first().map(asset_from_row).transpose()
 }
 
+/// Finds an existing asset previously downloaded from `source_url` whose file still exists on disk.
+pub async fn find_asset_by_source_url(source_url: &str) -> laravel::Result<Option<MediaAsset>> {
+    let trimmed = source_url.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let rows = db::query!(
+        "SELECT a.id, a.vault_id, a.category_id, a.title, a.file_name, a.file_path, a.format,
+                a.platform, a.source_url, a.duration_secs, a.width, a.height, a.size_bytes,
+                a.thumbnail_path, a.compressed, a.created_at, a.updated_at,
+                v.name AS vault_name, c.name AS category_name, c.color AS category_color
+           FROM assets a
+           LEFT JOIN vaults v ON v.id = a.vault_id
+           LEFT JOIN categories c ON c.id = a.category_id
+          WHERE a.source_url = {trimmed}
+          ORDER BY a.id DESC"
+    )
+    .select()
+    .await?;
+    for row in &rows {
+        let asset = asset_from_row(row)?;
+        if Path::new(&asset.file_path).is_file() {
+            return Ok(Some(asset));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether an asset points at this file.
 pub async fn is_file_registered(file_path: &str) -> laravel::Result<bool> {
     let rows = db::query!("SELECT id FROM assets WHERE file_path = {file_path} LIMIT 1")

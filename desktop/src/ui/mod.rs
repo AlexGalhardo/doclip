@@ -1826,6 +1826,7 @@ impl DoClipApp {
                 subtitle_auto,
                 subtitles_only,
                 cancel: Some(Arc::clone(&cancel_flag)),
+                ..DownloadOptions::default()
             };
             let dl_future = cx.background_executor().spawn(async move {
                 let res = backend.download_media_cancellable(
