@@ -184,24 +184,29 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-      - name: Smoke-test Windows Inno Setup installer script
+      - name: Smoke-test Windows Inno Setup 7.1.1 installer script
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist-smoke | Out-Null
           Set-Content -Path dist-smoke/doclip-desktop.exe -Value "smoke"
+          Set-Content -Path dist-smoke/doclip.exe -Value "smoke"
           Set-Content -Path dist-smoke/doclip-web.exe -Value "smoke"
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/make-ico.ps1 -InputPng desktop/assets/logo.png -OutputIco dist-smoke/doclip.ico
-          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-          if (-not $iscc -and (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          }
+          $iscc = @(
+            "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
           if (-not $iscc) {
-            choco install innosetup --no-progress -y
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            $innoSetupInstaller = Join-Path $env:TEMP "innosetup-7.1.1-x64.exe"
+            Invoke-WebRequest -Uri "https://files.jrsoftware.org/is/7/innosetup-7.1.1-x64.exe" -OutFile $innoSetupInstaller
+            $proc = Start-Process -FilePath $innoSetupInstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
+            $iscc = "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe"
           }
-          & $iscc "/DAppVersion=0.7.0" "/DDesktopExe=$(Resolve-Path dist-smoke/doclip-desktop.exe)" "/DWebExe=$(Resolve-Path dist-smoke/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist-smoke/doclip.ico)" "/DOutputDir=$(Resolve-Path dist-smoke)" packaging/windows/doclip.iss
+          & $iscc "/DAppVersion=0.19.0" "/DDesktopExe=$(Resolve-Path dist-smoke/doclip-desktop.exe)" "/DCliExe=$(Resolve-Path dist-smoke/doclip.exe)" "/DWebExe=$(Resolve-Path dist-smoke/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist-smoke/doclip.ico)" "/DOutputDir=$(Resolve-Path dist-smoke)" packaging/windows/doclip.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path dist-smoke/doclip-setup-0.7.0-windows-x64.exe)) { exit 1 }
+          if (-not (Test-Path dist-smoke/doclip-setup-0.19.0-windows-x64.exe)) { exit 1 }
 
   desktop-linux:
     name: Desktop Linux (fmt, clippy, tests & FFmpeg E2E)
