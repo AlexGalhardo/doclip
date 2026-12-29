@@ -46,11 +46,11 @@ fn cli_sites_version_stats_settings_playlists_categories_and_exports_work_end_to
     let (code, _, _) = run_cli(&db, &["asset", "delete", "1"]);
     assert_eq!(code, 2, "delete without --yes must fail with usage code 2");
 
-    // 3. Stats & Settings round-trip
+    // 3. Stats & Settings round-trip (fresh DB starts with 0 playlists until user creates them)
     let (code, out, err) = run_cli(&db, &["stats", "--json"]);
     assert_eq!(code, 0, "stderr: {err}");
     let stats: Value = serde_json::from_str(&out).expect("stats json");
-    assert!(stats["playlists"].as_u64().unwrap_or(0) >= 12);
+    assert_eq!(stats["playlists"].as_u64(), Some(0));
 
     let (code, _, err) = run_cli(&db, &["settings", "lang", "pt"]);
     assert_eq!(code, 0, "stderr: {err}");
