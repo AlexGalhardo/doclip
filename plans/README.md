@@ -55,6 +55,8 @@ The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.m
 | [041](041-complete-doclip-cli.md) | Complete `doclip` CLI for downloads, editing, crops, cuts, 60s split, GIF, playlists, and library management | P1 | L | 039, 040 | TODO |
 | [042](042-channel-and-playlist-subscriptions.md) | Channel and playlist subscriptions with scheduled checks | P2 | L | 039, 041 | TODO |
 | [043](043-browser-capture-and-bookmarklet.md) | Browser bookmarklet and authenticated stream-capture companion | P3 | M | 039, 041 | TODO |
+| [044](044-innosetup-711-and-localhost-audit.md) | Inno Setup 7.1.1 Windows installer upgrade and auditable localhost installer test suite | P1 | M | 041 | TODO |
+| [045](045-history-export-formats.md) | Export activity history to `.txt`, `.csv`, `.json`, `.xlsx`, and `.pdf` (Tri-target + CLI) | P1 | M | 039, 041 | TODO |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with the reason), REJECTED (with the reason),
 STANDBY (kept for later; starts only when the owner asks for that plan by name).
