@@ -50,6 +50,11 @@ The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.m
 | [036](036-cancel-active-download.md) | Cancel an active download before it finishes | P1 | M | v0.17.0 | DONE |
 | [037](037-video-quality-selector.md) | Video quality selector probed per video (360p to 2160p) | P1 | M | 036 | DONE |
 | [038](038-formats-streaming-and-subtitles.md) | Expanded media formats, HLS/DASH streaming input, and subtitles | P1 | L | 034, 036, 037 | DONE |
+| [039](039-expanded-sites-and-any-video-page.md) | Expanded multi-site support (31 named sites) and any video webpage | P1 | M | 038 | IN PROGRESS |
+| [040](040-advanced-download-and-gif-pipeline.md) | Advanced download pipeline (sections, SponsorBlock, rate/proxy, items, dedup) and Video-to-GIF | P1 | M | 039 | TODO |
+| [041](041-complete-doclip-cli.md) | Complete `doclip` CLI for downloads, editing, crops, cuts, 60s split, GIF, playlists, and library management | P1 | L | 039, 040 | TODO |
+| [042](042-channel-and-playlist-subscriptions.md) | Channel and playlist subscriptions with scheduled checks | P2 | L | 039, 041 | TODO |
+| [043](043-browser-capture-and-bookmarklet.md) | Browser bookmarklet and authenticated stream-capture companion | P3 | M | 039, 041 | TODO |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with the reason), REJECTED (with the reason),
 STANDBY (kept for later; starts only when the owner asks for that plan by name).
@@ -89,3 +94,4 @@ The owner delegated the decisions of 017 to 020 on 2026-12-26; each plan states 
 - PBKDF2 on async threads: only at sign-in.
 - Missing CSP: low value for a localhost app with no HTML sink.
 - Seeded `alex` user, 2-hour limit, 20 categories, `-j 1` builds: decisions of the owner.
+- Replacing `yt-dlp` and `FFmpeg` with a custom scratch-built extractor/muxer (as Downbit does in Go): `yt-dlp` + `FFmpeg` already power Desktop, Web, and Android (ARM64 ELF) with 1,000+ maintained extractors, 11 formats, subtitles, SponsorBlock, exact frame cutting, visual crop, and GIF palette optimization at minimal maintenance cost.
