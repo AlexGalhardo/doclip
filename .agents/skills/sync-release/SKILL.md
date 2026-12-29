@@ -5,10 +5,11 @@ description: Compiles and publishes synchronized DoClip releases (Desktop Window
 
 # Skill: Synchronized Tri-Target Release
 
-1. **Pre-release Checklist:**
-   - Confirm `bun run build` succeeds in `web/`.
-   - Confirm `cargo fmt --check`, `cargo clippy -j 1 --all-targets -- -D warnings`, and `cargo test -j 1` pass sequentially with 0 warnings across `web/`, `desktop/`, and `mobile/`.
-   - Run `run-e2e-real.bat` to verify both local FFmpeg pipeline and live multi-platform downloads.
+1. **Pre-release Checklist (including Dependency Freshness):**
+   - Check and bump dependencies to their latest compatible stable versions across `web/` (`bun outdated` / `bun update` + `cargo update`), `site/` (`bun outdated` / `bun update`), `desktop/` (`cargo update`), `mobile/` (`cargo update`, keeping `slint`/`slint-kit` aligned), and Windows installer tooling (`Inno Setup` latest stable in `packaging/windows/doclip.iss` and `.github/workflows/release.yml`).
+   - Confirm `bun run typecheck`, `bun run test`, and `bun run build` succeed in `web/` and `bun run build` succeeds in `site/`.
+   - Confirm `cargo fmt --check`, `cargo clippy --locked -j 1 --all-targets -- -D warnings`, and `cargo test --locked -j 1` pass sequentially with 0 warnings across `web/`, `desktop/`, and `mobile/`.
+   - Run `packaging/windows/test-installer.ps1` on Windows to audit the Inno Setup installer end-to-end and run `run-e2e-real.bat` when verifying live links.
 2. **Version Bump & Metadata:**
    - Bump `version` in `desktop/Cargo.toml`, `web/Cargo.toml`, and `mobile/Cargo.toml`.
    - Update the default `DOCLIP_RELEASE_TAG` in `build-all-release.bat` (preserving **CRLF** line endings).
