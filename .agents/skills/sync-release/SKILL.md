@@ -5,7 +5,8 @@ description: Compiles and publishes synchronized DoClip releases (Desktop Window
 
 # Skill: Synchronized Tri-Target Release
 
-1. **Pre-release Checklist (including Dependency Freshness):**
+1. **Pre-release Checklist (including Dependency Freshness & UI/FigCraft Sync):**
+   - **UI <-> FigCraft (`design/v2/`), `site/` & `README.md` sync:** If any screen, button, menu, modal, or user-facing capability changed in this release, update `design/v2/` via FigCraft (`python design/v2/build_screens.py check`, `main`, `monitors`, `overview.py`, and `design/v2/README.md`), refresh `site/` copy/screenshots (following `.agents/rules/landing-page-copy.md`), and update the root `README.md` before opening the release PR.
    - Check and bump dependencies to their latest compatible stable versions across `web/` (`bun outdated` / `bun update` + `cargo update`), `site/` (`bun outdated` / `bun update`), `desktop/` (`cargo update`), `mobile/` (`cargo update`, keeping `slint`/`slint-kit` aligned), and Windows installer tooling (`Inno Setup` latest stable in `packaging/windows/doclip.iss` and `.github/workflows/release.yml`).
    - Confirm `bun run typecheck`, `bun run test`, and `bun run build` succeed in `web/` and `bun run build` succeeds in `site/`.
    - Confirm `cargo fmt --check`, `cargo clippy --locked -j 1 --all-targets -- -D warnings`, and `cargo test --locked -j 1` pass sequentially with 0 warnings across `web/`, `desktop/`, and `mobile/`.

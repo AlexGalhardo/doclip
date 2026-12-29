@@ -19,6 +19,9 @@ Follow this checklist whenever adding or updating a user-facing feature in DoCli
    - Expose REST API endpoints in `web/src/routes/api.rs` and `web/src/http/handlers/api.rs`.
    - Update React/TypeScript pages in `web/resources/js/Pages/` and `web/resources/js/components/`, then run `bun run build`.
 4. **Mobile (`mobile/`):**
-   - Update `mobile/ui/app.slint` and `mobile/src/mobile.rs` with matching controls, callbacks, and validations.
-5. **Verify sequentially (`-j 1`, 0 warnings):**
+   - Update `mobile/ui/app.slint` (and `mobile/ui/screens/*.slint` / `shell/*.slint`) and `mobile/src/mobile.rs` with matching controls, callbacks, and validations.
+5. **FigCraft UI Sync (`design/v2/`) — mandatory for any UI change:**
+   - Update the FigCraft screen builders in `design/v2/` (`desktop.py`, `mobile.py`, `ds.py`, etc.) so every new/changed screen, button, menu, modal, or state is reflected in `design/v2/` in the **same delivery**.
+   - Regenerate via headless FigCraft MCP (`python design/v2/build_screens.py check`, `main`, `monitors`, and `python design/v2/overview.py`), inspect the exported PNGs for overlaps/clipping, and update `design/v2/README.md`.
+6. **Verify sequentially (`-j 1`, 0 warnings):**
    - Run `cargo fmt`, `cargo clippy -j 1 --all-targets -- -D warnings`, and `cargo test -j 1` across `web/` -> `desktop/` -> `mobile/`.
