@@ -1033,8 +1033,7 @@ fn download(
     let dir = vault_media_subdir(&folder.path, job.format.extension());
     let wanted = clip_name(&video.title, &video.id);
     with_free_name(context, job, &wanted, &dir, |name| {
-        let platform =
-            MediaPlatform::detect_from_url(&video.url).unwrap_or(MediaPlatform::WebPage);
+        let platform = MediaPlatform::detect_from_url(&video.url).unwrap_or(MediaPlatform::WebPage);
         let request = DownloadRequest {
             platform,
             url: video.url.clone(),

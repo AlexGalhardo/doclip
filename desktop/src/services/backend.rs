@@ -11,7 +11,8 @@ use laravel::testing::MakesConsoleRequests as _;
 use crate::domain::{
     AppPrefs, Category, CropRect, DownloadFormat, GifRequest, GifResult, HistoryEntry, MediaAsset,
     MediaPlatform, SubtitleFile, SubtitleFormat, TrimRange, UserAccount, VaultFolder,
-    VaultSnapshot, detect_upload_format, validate_asset_name, validate_duration, vault_media_subdir,
+    VaultSnapshot, detect_upload_format, validate_asset_name, validate_duration,
+    vault_media_subdir,
 };
 use crate::media::{
     self, DownloadExtraOptions, DownloadRequest, EditRequest, MediaProbe, MediaTools,
@@ -28,7 +29,7 @@ use std::os::windows::process::CommandExt as _;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Per-call cookies override used by CLI (`--cookies`, `--cookies-browser`, `--no-cookies`).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MediaToolsOverride {
     pub cookies_file: Option<PathBuf>,
     pub cookies_browser: Option<String>,
