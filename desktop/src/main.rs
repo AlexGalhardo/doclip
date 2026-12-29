@@ -40,6 +40,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if app::cli::args::looks_like_cli_invocation(&args) {
+        return app::cli::run_from_args(&args);
+    }
+
     let mut no_auto_upgrade = false;
     let mut mcp_stdio = false;
     let mut db_override: Option<PathBuf> = None;
