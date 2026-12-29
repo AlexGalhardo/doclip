@@ -1337,18 +1337,18 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.more") => "Mais ações",
         (Lang::Es, "ui.more") => "Más acciones",
 
-        (Lang::En, "ui.link.hint") => "Paste a link from YouTube, X, Reddit, Instagram or TikTok",
-        (Lang::Pt, "ui.link.hint") => "Cole um link do YouTube, X, Reddit, Instagram ou TikTok",
-        (Lang::Es, "ui.link.hint") => "Pega un enlace de YouTube, X, Reddit, Instagram o TikTok",
+        (Lang::En, "ui.link.hint") => "Paste a link from 31+ sites or any public video page",
+        (Lang::Pt, "ui.link.hint") => "Cole um link de 31+ sites ou qualquer página de vídeo",
+        (Lang::Es, "ui.link.hint") => "Pega un enlace de 31+ sitios o cualquier página de video",
 
         (Lang::En, "ui.link.unknown") => {
-            "This link is not from YouTube, X, Reddit, Instagram or TikTok."
+            "Paste a valid public video, audio, or stream link starting with https://."
         }
         (Lang::Pt, "ui.link.unknown") => {
-            "Este link não é do YouTube, X, Reddit, Instagram nem TikTok."
+            "Cole um link público válido de vídeo, áudio ou stream começando com https://."
         }
         (Lang::Es, "ui.link.unknown") => {
-            "Este enlace no es de YouTube, X, Reddit, Instagram ni TikTok."
+            "Pega un enlace público válido de video, audio o stream que empiece por https://."
         }
 
         (Lang::En, "ui.lib.all") => "All",
@@ -3195,9 +3195,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "mobile.tab_split") => "60 s",
         (Lang::Pt, "mobile.tab_split") => "60 s",
         (Lang::Es, "mobile.tab_split") => "60 s",
-        (Lang::En, "mobile.download_sources") => "YouTube, X, Reddit, Instagram and TikTok",
-        (Lang::Pt, "mobile.download_sources") => "YouTube, X, Reddit, Instagram e TikTok",
-        (Lang::Es, "mobile.download_sources") => "YouTube, X, Reddit, Instagram y TikTok",
+        (Lang::En, "mobile.download_sources") => "31+ sites and any public video page",
+        (Lang::Pt, "mobile.download_sources") => "31+ sites e qualquer página de vídeo",
+        (Lang::Es, "mobile.download_sources") => "31+ sitios y cualquier página de video",
         (Lang::En, "mobile.back") => "Back",
         (Lang::Pt, "mobile.back") => "Voltar",
         (Lang::Es, "mobile.back") => "Volver",
