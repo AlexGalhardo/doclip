@@ -225,6 +225,7 @@ fn request(url: &str) -> JobRequest {
         parent_name: None,
         category_id: None,
         parallel: None,
+        items: None,
         throttle_pause: Duration::from_millis(50),
     }
 }

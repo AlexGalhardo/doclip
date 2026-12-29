@@ -674,6 +674,291 @@ impl SiteCategory {
     }
 }
 
+/// Maximum duration (seconds) allowed for a single Video-to-GIF export (prevents accidental multi-GB GIFs).
+pub const MAX_GIF_DURATION_SECS: f64 = 120.0;
+pub const DEFAULT_GIF_WIDTH: u32 = 480;
+pub const MIN_GIF_WIDTH: u32 = 120;
+pub const MAX_GIF_WIDTH: u32 = 1280;
+pub const DEFAULT_GIF_FPS: u32 = 12;
+pub const MIN_GIF_FPS: u32 = 1;
+pub const MAX_GIF_FPS: u32 = 30;
+
+/// Partial time range for `--section` downloads (`start-end`, `start-`, or `-end`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SectionSpec {
+    pub start_secs: Option<f64>,
+    pub end_secs: Option<f64>,
+}
+
+impl SectionSpec {
+    /// Formats this section for `yt-dlp --download-sections` (e.g. `*60.000-150.000` or `*60.000-inf`).
+    #[must_use]
+    pub fn to_ytdlp_arg(&self) -> String {
+        let start = self.start_secs.unwrap_or(0.0);
+        match self.end_secs {
+            Some(end) => format!("*{start:.3}-{end:.3}"),
+            None => format!("*{start:.3}-inf"),
+        }
+    }
+}
+
+/// Parameters for converting a video clip into a palette-optimized `.gif` via FFmpeg.
+#[derive(Debug, Clone)]
+pub struct GifRequest {
+    pub input_path: std::path::PathBuf,
+    pub output_path: std::path::PathBuf,
+    pub start_secs: Option<f64>,
+    pub end_secs: Option<f64>,
+    pub width: u32,
+    pub fps: u32,
+}
+
+/// Metadata of a completed Video-to-GIF conversion.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GifResult {
+    pub output_path: String,
+    pub width: u32,
+    pub fps: u32,
+    pub duration_secs: f64,
+    pub size_bytes: u64,
+}
+
+/// Parses a human timestamp (`90`, `12.5`, `1:30`, `1:02:15.5`) into non-negative seconds.
+///
+/// # Errors
+/// Returns a message when the timestamp is empty, negative, non-finite, or malformed.
+pub fn parse_timestamp_secs(raw: &str) -> Result<f64, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Timestamp cannot be empty.".into());
+    }
+    let parts: Vec<&str> = trimmed.split(':').collect();
+    let secs = match parts.as_slice() {
+        [s] => s
+            .parse::<f64>()
+            .map_err(|_| format!("Invalid timestamp '{trimmed}'. Use seconds or MM:SS / HH:MM:SS."))?,
+        [m, s] => {
+            let mins: f64 = m
+                .parse()
+                .map_err(|_| format!("Invalid minutes in timestamp '{trimmed}'."))?;
+            let sec: f64 = s
+                .parse()
+                .map_err(|_| format!("Invalid seconds in timestamp '{trimmed}'."))?;
+            if !(0.0..60.0).contains(&sec) || mins < 0.0 {
+                return Err(format!("Invalid MM:SS timestamp '{trimmed}'."));
+            }
+            mins * 60.0 + sec
+        }
+        [h, m, s] => {
+            let hours: f64 = h
+                .parse()
+                .map_err(|_| format!("Invalid hours in timestamp '{trimmed}'."))?;
+            let mins: f64 = m
+                .parse()
+                .map_err(|_| format!("Invalid minutes in timestamp '{trimmed}'."))?;
+            let sec: f64 = s
+                .parse()
+                .map_err(|_| format!("Invalid seconds in timestamp '{trimmed}'."))?;
+            if hours < 0.0 || !(0.0..60.0).contains(&mins) || !(0.0..60.0).contains(&sec) {
+                return Err(format!("Invalid HH:MM:SS timestamp '{trimmed}'."));
+            }
+            hours * 3600.0 + mins * 60.0 + sec
+        }
+        _ => {
+            return Err(format!(
+                "Invalid timestamp '{trimmed}'. Use seconds, MM:SS, or HH:MM:SS."
+            ));
+        }
+    };
+    if !secs.is_finite() || secs < 0.0 {
+        return Err(format!("Timestamp '{trimmed}' must be a non-negative finite time."));
+    }
+    Ok(secs)
+}
+
+/// Parses a section range such as `1:00-2:30`, `0:15-`, or `-45`.
+///
+/// # Errors
+/// Returns an error if both bounds are omitted, `end <= start`, or the span exceeds 2 hours.
+pub fn parse_section_spec(raw: &str) -> Result<SectionSpec, String> {
+    let trimmed = raw.trim();
+    let Some((left, right)) = trimmed.split_once('-') else {
+        return Err(format!(
+            "Invalid section '{trimmed}'. Use START-END (e.g. 1:00-2:30 or 1:00-)."
+        ));
+    };
+    let start_secs = if left.trim().is_empty() {
+        None
+    } else {
+        Some(parse_timestamp_secs(left)?)
+    };
+    let end_secs = if right.trim().is_empty() {
+        None
+    } else {
+        Some(parse_timestamp_secs(right)?)
+    };
+    if start_secs.is_none() && end_secs.is_none() {
+        return Err("Section must specify at least a start or end time.".into());
+    }
+    if let (Some(s), Some(e)) = (start_secs, end_secs) {
+        if e <= s {
+            return Err("Section end time must be greater than start time.".into());
+        }
+        if (e - s) > MAX_DURATION_SECS {
+            return Err("Section length exceeds the 2-hour maximum ceiling.".into());
+        }
+    }
+    Ok(SectionSpec {
+        start_secs,
+        end_secs,
+    })
+}
+
+/// Parses a 1-based comma-separated item selector such as `"1,3,5-7"` into sorted unique indices.
+///
+/// # Errors
+/// Returns an error for empty input, index `0`, inverted ranges (`7-5`), or spans over 5,000 items.
+pub fn parse_item_selection(raw: &str) -> Result<Vec<usize>, String> {
+    const MAX_SELECTION: usize = 5_000;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Item selection cannot be empty (e.g. 1,3,5-7).".into());
+    }
+    let mut selected = std::collections::BTreeSet::new();
+    for token in trimmed.split(',') {
+        let part = token.trim();
+        if part.is_empty() {
+            return Err(format!("Invalid item list '{trimmed}'."));
+        }
+        if let Some((a, b)) = part.split_once('-') {
+            let start: usize = a
+                .trim()
+                .parse()
+                .map_err(|_| format!("Invalid range start in '{part}'."))?;
+            let end: usize = b
+                .trim()
+                .parse()
+                .map_err(|_| format!("Invalid range end in '{part}'."))?;
+            if start == 0 || end < start {
+                return Err(format!(
+                    "Invalid range '{part}': indices are 1-based and start must be <= end."
+                ));
+            }
+            if end - start + 1 > MAX_SELECTION || selected.len() + (end - start + 1) > MAX_SELECTION
+            {
+                return Err(format!(
+                    "Item selection exceeds maximum of {MAX_SELECTION} entries."
+                ));
+            }
+            for idx in start..=end {
+                selected.insert(idx);
+            }
+        } else {
+            let idx: usize = part
+                .parse()
+                .map_err(|_| format!("Invalid item number '{part}'."))?;
+            if idx == 0 {
+                return Err("Item numbers are 1-based (minimum 1).".into());
+            }
+            if selected.len() >= MAX_SELECTION {
+                return Err(format!(
+                    "Item selection exceeds maximum of {MAX_SELECTION} entries."
+                ));
+            }
+            selected.insert(idx);
+        }
+    }
+    Ok(selected.into_iter().collect())
+}
+
+/// Validates a `yt-dlp` bandwidth limit such as `500K`, `2M`, `1.5M`, or `250000`.
+///
+/// # Errors
+/// Returns an error if the string contains invalid characters or zero/negative rates.
+pub fn validate_rate_limit(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Rate limit cannot be empty (e.g. 500K, 2M).".into());
+    }
+    let (num_part, suffix) = match trimmed.chars().last() {
+        Some(c) if matches!(c, 'K' | 'k' | 'M' | 'm' | 'G' | 'g') => {
+            (&trimmed[..trimmed.len() - 1], Some(c.to_ascii_uppercase()))
+        }
+        _ => (trimmed, None),
+    };
+    let val: f64 = num_part
+        .parse()
+        .map_err(|_| format!("Invalid rate limit '{trimmed}'. Use e.g. 500K or 2M."))?;
+    if !val.is_finite() || val <= 0.0 {
+        return Err(format!("Rate limit '{trimmed}' must be greater than zero."));
+    }
+    match suffix {
+        Some(s) => Ok(format!("{num_part}{s}")),
+        None => Ok(num_part.to_string()),
+    }
+}
+
+/// Validates an HTTP(S) or SOCKS proxy URL for `yt-dlp --proxy`.
+///
+/// # Errors
+/// Returns an error when the scheme is unsupported or the URL contains control/whitespace chars.
+pub fn validate_proxy_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Proxy URL must be a single valid URL without spaces.".into());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let ok_scheme = lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("socks4://")
+        || lower.starts_with("socks5://")
+        || lower.starts_with("socks5h://");
+    if !ok_scheme {
+        return Err(
+            "Proxy URL must start with http://, https://, socks4://, socks5://, or socks5h://."
+                .into(),
+        );
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Validates comma-separated SponsorBlock categories for `yt-dlp --sponsorblock-remove`/`mark`.
+///
+/// # Errors
+/// Returns an error when an unknown category name is supplied.
+pub fn validate_sponsorblock_categories(raw: &str) -> Result<String, String> {
+    const ALLOWED: &[&str] = &[
+        "default",
+        "all",
+        "sponsor",
+        "intro",
+        "outro",
+        "selfpromo",
+        "preview",
+        "filler",
+        "interaction",
+        "music_offtopic",
+        "poi_highlight",
+        "chapter",
+    ];
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("SponsorBlock categories cannot be empty (e.g. default or sponsor,intro).".into());
+    }
+    let mut cleaned = Vec::new();
+    for part in trimmed.split(',') {
+        let cat = part.trim().to_ascii_lowercase();
+        if !ALLOWED.contains(&cat.as_str()) {
+            return Err(format!(
+                "Unknown SponsorBlock category '{cat}'. Allowed: {}.",
+                ALLOWED.join(", ")
+            ));
+        }
+        cleaned.push(cat);
+    }
+    Ok(cleaned.join(","))
+}
+
 /// Supported media platforms and local creation origins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -3538,6 +3823,47 @@ mod tests {
                 "WebPage must refuse {blocked}"
             );
         }
+    }
+
+    #[test]
+    fn parses_timestamps_sections_items_rate_proxy_and_sponsorblock() {
+        assert!((parse_timestamp_secs("45").expect("secs") - 45.0).abs() < 1e-6);
+        assert!((parse_timestamp_secs("1:30").expect("mmss") - 90.0).abs() < 1e-6);
+        assert!((parse_timestamp_secs("1:02:03.5").expect("hhmmss") - 3723.5).abs() < 1e-6);
+        assert!(parse_timestamp_secs("-5").is_err());
+        assert!(parse_timestamp_secs("1:65").is_err());
+
+        let sec = parse_section_spec("1:00-2:30").expect("section");
+        assert_eq!(sec.to_ytdlp_arg(), "*60.000-150.000");
+        assert_eq!(
+            parse_section_spec("1:00-").expect("open end").to_ytdlp_arg(),
+            "*60.000-inf"
+        );
+        assert!(parse_section_spec("2:00-1:00").is_err());
+
+        assert_eq!(
+            parse_item_selection("1, 3, 5-7, 3").expect("items"),
+            vec![1, 3, 5, 6, 7]
+        );
+        assert!(parse_item_selection("0").is_err());
+        assert!(parse_item_selection("7-5").is_err());
+
+        assert_eq!(validate_rate_limit("2m").expect("rate"), "2M");
+        assert_eq!(validate_rate_limit("500K").expect("rate"), "500K");
+        assert!(validate_rate_limit("0M").is_err());
+        assert!(validate_rate_limit("--exec").is_err());
+
+        assert_eq!(
+            validate_proxy_url("socks5://127.0.0.1:1080").expect("proxy"),
+            "socks5://127.0.0.1:1080"
+        );
+        assert!(validate_proxy_url("ftp://127.0.0.1:21").is_err());
+
+        assert_eq!(
+            validate_sponsorblock_categories("sponsor, intro").expect("sb"),
+            "sponsor,intro"
+        );
+        assert!(validate_sponsorblock_categories("bogus").is_err());
     }
 
     #[test]

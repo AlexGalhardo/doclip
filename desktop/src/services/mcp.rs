@@ -1082,6 +1082,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 subtitle_auto,
                 subtitles_only,
                 cancel: None,
+                ..DownloadOptions::default()
             };
             match backend.download_media_cancellable(
                 platform,
@@ -1118,6 +1119,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 category_id: opt_i64(args, "category_id")?,
                 parallel: opt_u32(args, "parallel")?
                     .map(|n| usize::try_from(n).unwrap_or(usize::MAX)),
+                items: None,
                 throttle_pause: THROTTLE_PAUSE,
             };
             Ok(json!(playlist_jobs::start(backend, request)?))

@@ -1086,6 +1086,7 @@ async fn prepare_download(
             subtitle_format,
             subtitle_auto,
             subtitles_only,
+            extra: media::DownloadExtraOptions::default(),
         },
         vault_id: vault.id,
         category_id: payload.category_id,
