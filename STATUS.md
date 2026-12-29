@@ -1,7 +1,7 @@
 # STATUS — DoClip
 
-**Updated at:** 29/12/2026 15:52 BRT (`America/Sao_Paulo`)
-**Version:** `v0.19.0` — PR opened from branch `release/v0.19.0` targeting `main` (branched from `v0.18.1` / `f227ba4`)
+**Updated at:** 29/12/2026 16:08 BRT (`America/Sao_Paulo`)
+**Version:** `v0.19.0` — PR [#23](https://github.com/AlexGalhardo/doclip/pull/23) opened from branch `release/v0.19.0` targeting `main` (branched from `v0.18.1` / `f227ba4`)
 **Repository:** `https://github.com/AlexGalhardo/doclip` (public, `main` protected)
 
 ## Completed & Committed in `release/v0.19.0`
@@ -21,6 +21,10 @@
   - `web/`: `vite 8.4.6`, `@vitejs/plugin-react 6.4.0`, `lucide-react 1.96.0`, `react 19.2`, `tailwindcss 4.2`, `typescript 5.9.3` (kept `@inertiajs/react 2.3.29` for `laravel-rust 0.4.0` protocol parity).
   - `site/`: `astro 7.5.4`, `vite 8.4.6`.
 - **CI Windows smoke test fixed (`d261d38`):** updated `.github/workflows/ci.yml` to Inno Setup 7.1.1 and bundled `doclip.exe` (`/DCliExe`) to match `packaging/windows/doclip.iss`.
+- **UI, Docs, Site, Skills & Rules Sync (`design/v2/`, `site/`, `README.md`, `docs/`, `.agents/`):**
+  - Codified permanent mandatory sync rules in `.agents/rules/docs-and-site-sync.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/landing-page-copy.md`, `.agents/workflows/rust-session.md`, `.agents/workflows/design-session.md`, `.agents/workflows/orchestrated-session.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/sync-release/SKILL.md`, `AGENTS.md`, and `GEMINI.md`.
+  - Updated `README.md`, `site/` (`index.astro`, `ClipJourney.astro`, `OpenBox.astro`, `AgentSection.astro` — `astro build` passed), `docs/` (`media-tools.md`, `mcp-server.md`, `architecture.md`, `release-workflow.md`), and `.agents/skills/media-pipeline/SKILL.md` for `v0.19.0` (31+ sites + any video page, GIF, 5-format history export, `.zip`/`.rar` playlist export, `doclip` CLI, Inno Setup 7.1.1).
+  - Updated `design/v2/` FigCraft generator scripts (`desktop.py`, `mobile.py`, `ds.py` updated for `lucide-react 1.96` `.mjs` + alias re-exports, `design/v2/README.md`) and regenerated all `.figcraft`, PNG/JPG renders, 12 monitor packs, and contact sheets (`build_screens.py check`, `main`, `monitors`, `overview.py` — 0 errors; updated PNGs visually inspected).
 - **Release `v0.19.0` metadata synchronized:** bumped `desktop/Cargo.toml`, `web/Cargo.toml`, `mobile/Cargo.toml` (+ matching `Cargo.lock` root versions), `mobile/android/AndroidManifest.xml` (`versionCode=15`, `versionName="0.19.0"`), `build-all-release.bat` (CRLF preserved), `site/src/pages/index.astro`, and `CHANGELOG.md` (verified by `python scripts/changelog.py check 0.19.0`).
 
 ## Verification & Rust Review Status

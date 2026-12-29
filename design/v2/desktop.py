@@ -92,7 +92,7 @@ def chrome(v: View, active: str, title: str | None = None, sub: str | None = Non
     for i, (label, icon) in enumerate(foot_items):
         item(v.h - 330 + i * 50, label, icon)
     out += [hr(12, v.h - 76, v.side - 24), R(20, v.h - 56, 36, 36, "raised", 18), M(20, v.h - 38, "D", 16, "text", 1, 36, "center"),
-            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.18.1", 13, "dim", 0, v.side - 114),
+            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.19.0", 13, "dim", 0, v.side - 114),
             I(v.side - 40, v.h - 49, "log-out", 20, "muted")]
     if title:
         out.append(T(v.x, 20, title, 27, "text", 2))
@@ -110,7 +110,7 @@ def link_bar(v: View) -> list[Node]:
     down_w = button(0, 0, "Baixar", "download")[1]
     fx = v.x + 176
     fw = min(860, ux - 20 - down_w - 8 - fx)
-    hint = "Cole um link do YouTube, X, Reddit, Instagram ou TikTok"
+    hint = "Cole um link de 31+ sites ou qualquer página de vídeo"
     if tw(hint, 17) > fw - 70:
         hint = "Cole o link de um vídeo"
     return out + field(fx, 22, fw, None, hint, "link", 44, placeholder=True) + B(fx + fw + 8, 22, "Baixar", "download", "primary")
@@ -328,13 +328,13 @@ def download_empty(v: View) -> list[Node]:
     cw = v.aside()
     x, w = v.x, v.right - cw - v.pad - v.x
     y = v.top
-    hint = "Cole um link do YouTube, X, Reddit, Instagram ou TikTok"
+    hint = "Cole um link de 31+ sites ou qualquer página de vídeo"
     if tw(hint, 18) > w - 220:
         hint = "Cole o link de um vídeo"
     out += field(x, y, w - 150, None, hint, "link", 58, 18, placeholder=True)
     out += B(x + w - 142, y, "Limpar", "x", "disabled", 58, w=142)
     y += 76
-    out.append(M(x, y + 16, "Funciona com YouTube, X, Reddit, Instagram e TikTok, em vídeos de até 2 horas", 15, "muted", 0, w))
+    out.append(M(x, y + 16, "Funciona com 31+ sites (YouTube, Vimeo, Twitch, TikTok, SoundCloud…) e qualquer página pública de vídeo, até 2 horas", 15, "muted", 0, w))
     y += 50
     ph = v.bottom - y
     out.append(panel(x, y, w, ph))
@@ -355,7 +355,7 @@ def download(v: View) -> list[Node]:
     out += B(x + w - 142, y, "Limpar", "x", h=58, w=142)
     y += 76
     out += tag(x, y, "YouTube", "ok", "circle-check", 15, 32)
-    out.append(M(x + 122, y + 16, "Também funciona com X, Reddit, Instagram e TikTok, em vídeos de até 2 horas", 15, "muted", 0, w - 130))
+    out.append(M(x + 122, y + 16, "Também funciona com 31+ sites (Vimeo, Twitch, TikTok, SoundCloud…) e qualquer página de vídeo, até 2 horas", 15, "muted", 0, w - 130))
     y += 50
     ix, iw = x + 24, w - 48
     split = iw > 860
@@ -532,9 +532,14 @@ def history(v: View) -> list[Node]:
     out = chrome(v, "Histórico", "Histórico", "Tudo que você baixou, cortou e organizou.")
     cw = v.aside()
     x, w = v.x, v.right - cw - v.pad - v.x
-    out += chips(x, v.top + 4, ["Tudo", "Downloads", "Edições", "60 segundos", "Áudios", "Organização"][: 6 if w > 760 else 5], 0, 38, 15)
-    if w > 1040:
-        out += field(x + w - 280, v.top, 280, None, "Buscar", "search", 46, 16, placeholder=True)
+    exp_label = "Exportar"
+    exp_w = button(0, 0, exp_label, "download", h=46, size=15)[1]
+    chip_items = ["Tudo", "Downloads", "Edições", "60 segundos", "Áudios", "Organização"]
+    chip_count = 6 if w > 920 else 4 if w > 680 else 3
+    out += chips(x, v.top + 4, chip_items[:chip_count], 0, 38, 15)
+    out += B(x + w - exp_w, v.top, exp_label, "download", h=46, size=15)
+    if w > 1180:
+        out += field(x + w - exp_w - 10 - 240, v.top, 240, None, "Buscar", "search", 46, 16, placeholder=True)
     y = v.top + 62
     out.append(panel(x, y, w, v.bottom - y))
     events = [("Hoje", None, None, None), ("neon_night_walk", "Baixado do YouTube · cinematic · 179,9 MB", "neon", "08:20"),
@@ -703,7 +708,7 @@ def settings(v: View) -> list[Node]:
 
     def extras(px: float, py: float) -> float:
         rows = [("Pasta dos clipes", "C:\\DoClip\\exports", "Abrir"), ("Ferramentas de vídeo", "yt-dlp e FFmpeg encontrados e atualizados", "Verificar"),
-                ("Atualizações automáticas", "Versão 0.18.1, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
+                ("Atualizações automáticas", "Versão 0.19.0, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
         shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 <= v.bottom + 2]
         if not shown:
             return py
@@ -741,7 +746,7 @@ def _auth_shell(v: View, title: str, note: str | None, body_h: float) -> tuple[l
         out.append(T(x, y + 108, note, 15, "muted", 0, fw, "center"))
     theme_label, theme_icon = ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")
     out += B(x, fy, theme_label, theme_icon, "quiet", 40, 15)
-    out.append(M(x, fy + 20, "DoClip 0.18.1", 14, "dim", 0, fw, "right"))
+    out.append(M(x, fy + 20, "DoClip 0.19.0", 14, "dim", 0, fw, "right"))
     return out, x, y + head_h + 12, fw
 
 
@@ -815,6 +820,9 @@ def dialog(v: View) -> list[Node]:
     dw = button(0, 0, "Apagar", "trash-2", "danger")[1]
     out += B(ix + iw - dw, y + 460, "Apagar", "trash-2", "danger")
     out.append(hr(x, y + h - 84, w))
+    zip_w = button(0, 0, "Exportar .zip", "download", h=50, size=15)[1]
+    rar_w = button(0, 0, ".rar", "download", h=50, size=15)[1]
+    out += B(ix, y + h - 66, "Exportar .zip", "download", h=50, size=15, w=zip_w) + B(ix + zip_w + 8, y + h - 66, ".rar", "download", h=50, size=15, w=rar_w)
     sw = button(0, 0, "Salvar", None, "primary", 50)[1] + 30
     out += B(ix + iw - sw, y + h - 66, "Salvar", None, "primary", 50, 17, sw) + B(ix + iw - sw - 130, y + h - 66, "Cancelar", None, "quiet", 50, 17, 118)
     return out
