@@ -18,6 +18,10 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 - **cli:** Add complete doclip CLI for downloads, editing, splits, GIF, playlists and exports ([3d019eb](https://github.com/AlexGalhardo/doclip/commit/3d019ebb5a0c79ef2d86d23faee83c4f292582e3))
 - **installer:** Upgrade Windows installer to Inno Setup 7.1.1 with doclip CLI and localhost audit ([c57885e](https://github.com/AlexGalhardo/doclip/commit/c57885e7dcabad049cb1c721bf400d3a2e3384fa))
 
+### Fixed
+
+- **i18n:** Update download link placeholder for 31+ sites and any video page ([1a10365](https://github.com/AlexGalhardo/doclip/commit/1a1036590d34a6a983244b31dc080fe9a442a853))
+
 ## [0.18.1] - 2026-12-27
 
 ### Added
