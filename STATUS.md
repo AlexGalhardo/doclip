@@ -1,6 +1,6 @@
 # STATUS — DoClip
 
-**Updated at:** 29/12/2026 16:47 BRT (`America/Sao_Paulo`)
+**Updated at:** 29/12/2026 16:59 BRT (`America/Sao_Paulo`)
 **Version:** `v0.19.0` — PR [#23](https://github.com/AlexGalhardo/doclip/pull/23) (`chore(release): v0.19.0`) open on branch `release/v0.19.0` targeting `main` (branched from `v0.18.1` / `f227ba4`)
 **Repository:** `https://github.com/AlexGalhardo/doclip` (public, `main` protected)
 
@@ -18,29 +18,33 @@
   - `047` — Google Drive Cloud Backup feasibility study — **STANDBY** (awaits owner Google Cloud OAuth client + FigCraft UI mockups).
 - **UI & i18n Polish (`1a10365`):**
   - Fixed outdated 5-site download link placeholder & error hints in `shared/i18n.rs` (Desktop + Mobile) and `web/resources/js/i18n.ts` (Web) in EN/PT/ES to reflect **31+ sites and any public video page**.
+- **CI Fixes Pushed Just Now:**
+  - `desktop/tests/cli_test.rs`: fixed `stats["playlists"]` assertion on a fresh isolated SQLite database (`0` playlists initially because `DEFAULT_VAULTS` is empty on fresh open-source installs; was mistakenly asserting `>= 12`).
+  - `mobile/src/mobile.rs`: applied `cargo fmt` to the `on_export_vault_archive` callback so `cargo fmt --check` passes across all three crates (`desktop/`, `web/`, `mobile/`).
 - **Design (`design/v2/`), Site (`site/`), `README.md`, `docs/`, Rules & Skills Synced (`14043e8`, `f9b526c`, `2f8dfe7`, `a1580e0`, `85de3a7`, `dbeff6b`, `af3eeca`):**
-  - Permanent rules codified in `.agents/rules/docs-and-site-sync.md`, `.agents/rules/figcraft-design.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/landing-page-copy.md`, `.agents/workflows/rust-session.md`, `.agents/workflows/design-session.md`, `.agents/workflows/orchestrated-session.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/sync-release/SKILL.md`, `AGENTS.md`, and `GEMINI.md`:
-    - Incremental FigCraft `design/v2/` sync **only** when undocumented UI changes occur (never touch `design/` on non-UI work, never recreate untouched screens from scratch).
-    - Product screenshots in `site/public/images/` and `README.md` MUST **always** be captured from the **native Desktop app (`doclip-desktop.exe`)** against an isolated AI-generated demo sandbox.
-    - Keep `docs/`, `.agents/skills/`, `.agents/rules/`, `site/`, and `README.md` synced in every release PR.
+  - Permanent rules codified in `.agents/rules/docs-and-site-sync.md`, `.agents/rules/figcraft-design.md`, `.agents/rules/code-style-and-git.md`, `.agents/rules/tri-target-sync.md`, `.agents/rules/landing-page-copy.md`, `.agents/workflows/rust-session.md`, `.agents/workflows/design-session.md`, `.agents/workflows/orchestrated-session.md`, `.agents/skills/add-feature-tri-target/SKILL.md`, `.agents/skills/sync-release/SKILL.md`, `AGENTS.md`, and `GEMINI.md`.
   - Updated `README.md`, `site/` (`index.astro`, `ClipJourney.astro`, `OpenBox.astro`, `AgentSection.astro`), `docs/` (`media-tools.md`, `mcp-server.md`, `architecture.md`, `release-workflow.md`), and `.agents/skills/media-pipeline/SKILL.md`.
-  - Updated `design/v2/` (`desktop.py`, `mobile.py`, `ds.py` updated for `lucide-react 1.96` `.mjs` + alias re-exports, `design/v2/README.md`) and regenerated all FigCraft renders (`build_screens.py check` 0 errors, PNGs visually inspected).
-  - Captured fresh real **Desktop `v0.19.0`** screenshots (AI demo sandbox, never personal library) and replaced all 6 desktop screenshots in `site/public/images/` (`doclip-library.png`, `doclip-home.png`, `doclip-download.png`, `doclip-editor.png`, `doclip-reels-mobile.png`, `doclip-learn.png`).
+  - Updated `design/v2/` and regenerated all FigCraft renders (`build_screens.py check` 0 errors).
+  - Captured fresh real **Desktop `v0.19.0`** screenshots (AI demo sandbox) and replaced all 6 desktop screenshots in `site/public/images/`.
 - **Release `v0.19.0` Metadata & Dependencies:**
   - Frontend deps updated: `web/` (`vite 8.4.6`, `@vitejs/plugin-react 6.4.0`, `lucide-react 1.96.0`, `react 19.2`, `tailwindcss 4.2`, `typescript 5.9.3`, kept `@inertiajs/react 2.3.29` for `laravel-rust 0.4.0`), `site/` (`astro 7.5.4`, `vite 8.4.6`).
   - Version `0.18.1` → `0.19.0` bumped across `desktop/Cargo.toml` (+ `Cargo.lock`), `web/Cargo.toml` (+ `Cargo.lock`), `mobile/Cargo.toml` (+ `Cargo.lock`), `mobile/android/AndroidManifest.xml` (`versionCode="15"`, `versionName="0.19.0"`), `build-all-release.bat` (CRLF verified), `site/src/pages/index.astro`, and `CHANGELOG.md` (verified by `python scripts/changelog.py check 0.19.0`).
 
-## Verification Matrix
+## Verification Matrix (PR #23 CI)
 
 | Check / Target | Status | Notes |
 | :--- | :--- | :--- |
-| `scripts/` (`unittest` + `changelog.py check 0.19.0` + `.bat` CRLF) | **PASS** | Validated after `1a10365` |
-| `web/` frontend (`bun run typecheck`, `bun run test`, `bun run build`) | **PASS** | 60/60 tests (254 expects), built after `1a10365` |
-| `web/` Rust (`fmt`, `clippy --locked -D warnings`, `test --locked`) | **PASS** | 174 tests, 0 warnings (CI re-verifies post-`1a10365`) |
-| `desktop/` Rust (`doclip-desktop v0.19.0` build + live UI run + `clippy`) | **PASS** | 0 warnings; live `doclip-desktop.exe` ran & captured all 6 screenshots |
-| `design/v2/` FigCraft (`build_screens.py check`, `main`, `monitors`, `overview.py`) | **PASS** | 0 overlaps/clipping across all 13 desktop sizes + Android + Light theme |
-| `site/` (`astro build`) | **PASS** | Static site built cleanly with new Desktop `v0.19.0` screenshots |
-| GitHub Actions CI on PR #23 (`web-rust`, `desktop-windows`, `desktop-linux`, `desktop-macos`, `mobile-rust`, `rust-advisories`, `repo-hygiene`) | **RUNNING** | Check via `gh pr checks 23` on next machine |
+| `Repo Hygiene (Migrations, Logo, Versions, CRLF)` | **PASS** | Validated in CI + local `changelog.py check 0.19.0` |
+| `Validate Conventional Commit PR Title` | **PASS** | Validated in CI |
+| `Secrets & Safety Checks` | **PASS** | Validated in CI |
+| `Rust Advisories (web, desktop)` | **PASS** | Validated in CI |
+| `JavaScript Advisories (web)` | **PASS** | Validated in CI |
+| `Commercial Site (Astro 7.5 + Tailwind v4)` | **PASS** | Validated in CI |
+| `Web Frontend (TypeScript + Vite + Tailwind v4)` | **PASS** | 60/60 tests + production bundle PASS in CI |
+| `Web Backend (Rust fmt, clippy, unit & API tests)` | **PASS** | 174 tests, 0 warnings PASS in CI |
+| `Desktop Linux / Windows / macOS (fmt, clippy, tests & FFmpeg E2E)` | **RE-RUNNING** | Previous run passed `fmt`, `clippy`, and all 206 lib tests; failed only at `cli_test.rs:53` (`playlists >= 12`) — **FIXED & PUSHED** |
+| `Mobile Crate (Slint + Rust fmt, clippy & tests)` | **RE-RUNNING** | Previous run failed at `cargo fmt --check` (`mobile/src/mobile.rs`) — **FIXED & PUSHED**; verify `clippy` & `tests` on the new CI run |
+| `rustfmt` check across `desktop/`, `web/`, `mobile/` | **PASS** | Verified locally (`cargo fmt --check` clean on all 3 crates) |
 
 ## Exact Steps to Resume on Another Computer
 
@@ -56,7 +60,8 @@
    gh pr view 23
    gh pr checks 23
    ```
-   - Fix any platform-specific CI failure if reported (remember to re-run `python scripts/changelog.py draft origin/main..HEAD`, update `CHANGELOG.md` + `gh pr edit 23 --body-file ...` if any `fix:`/`feat:` commit is added).
+   - Confirm `Desktop Linux`, `Desktop Windows` (including Inno Setup 7.1.1 smoke test), `Desktop macOS`, and `Mobile Crate` (`fmt` + `clippy` + `tests`) are all **PASS**.
+   - If `Mobile Crate` clippy/tests or the rest of `cli_test.rs` surfaces anything, fix it in a micro-commit (if a `fix:`/`feat:` commit is added, re-run `python scripts/changelog.py draft origin/main..HEAD`, update `CHANGELOG.md`, verify `python scripts/changelog.py check 0.19.0`, and update the PR body with `gh pr edit 23 --body-file ...`).
 3. **Optional pre-merge checks on the new machine (recommended before tagging):**
    - Optional Rust `cargo update` pass (`web/` -> `desktop/` -> `mobile/`, keeping `laravel-rust 0.4.0` and `slint`/`slint-kit` pinned pair aligned) followed by sequential `-j 1` `cargo fmt --check`, `cargo clippy --locked --all-targets -j 1 -- -D warnings`, and `cargo test --locked -j 1`.
    - Windows release binaries + auditable Inno Setup 7.1.1+ localhost installer test:
