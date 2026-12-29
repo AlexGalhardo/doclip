@@ -77,18 +77,23 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item web/target/release/doclip-web.exe dist/doclip-web-windows-x64.exe
           Copy-Item desktop/target/release/doclip-desktop.exe dist/doclip-desktop-windows-x64.exe
+          Copy-Item desktop/target/release/doclip.exe dist/doclip-cli-windows-x64.exe
 
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/make-ico.ps1 -InputPng desktop/assets/logo.png -OutputIco dist/doclip.ico
 
-          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-          if (-not $iscc -and (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          }
+          $iscc = @(
+            "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
           if (-not $iscc) {
-            choco install innosetup --no-progress -y
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            $innoSetupInstaller = Join-Path $env:TEMP "innosetup-7.1.1-x64.exe"
+            Invoke-WebRequest -Uri "https://files.jrsoftware.org/is/7/innosetup-7.1.1-x64.exe" -OutFile $innoSetupInstaller
+            $proc = Start-Process -FilePath $innoSetupInstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
+            $iscc = "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe"
           }
-          & $iscc "/DAppVersion=$version" "/DDesktopExe=$(Resolve-Path desktop/target/release/doclip-desktop.exe)" "/DWebExe=$(Resolve-Path web/target/release/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist/doclip.ico)" "/DOutputDir=$(Resolve-Path dist)" packaging/windows/doclip.iss
+          & $iscc "/DAppVersion=$version" "/DDesktopExe=$(Resolve-Path desktop/target/release/doclip-desktop.exe)" "/DCliExe=$(Resolve-Path desktop/target/release/doclip.exe)" "/DWebExe=$(Resolve-Path web/target/release/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist/doclip.ico)" "/DOutputDir=$(Resolve-Path dist)" packaging/windows/doclip.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item dist/doclip.ico -Force
           Get-ChildItem dist
