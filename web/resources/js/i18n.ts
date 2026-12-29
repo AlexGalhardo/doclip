@@ -595,14 +595,14 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Limpiar",
     },
     "dl.also": {
-        en: "Also works with {sites}, for videos up to 2 hours",
-        pt: "Também funciona com {sites}, em vídeos de até 2 horas",
-        es: "También funciona con {sites}, en videos de hasta 2 horas",
+        en: "Also works with {sites}, +26 more sites and any video page (up to 2 hours)",
+        pt: "Também funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)",
+        es: "También funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)",
     },
     "dl.works": {
-        en: "Works with {sites}, for videos up to 2 hours",
-        pt: "Funciona com {sites}, em vídeos de até 2 horas",
-        es: "Funciona con {sites}, en videos de hasta 2 horas",
+        en: "Works with {sites}, +26 more sites and any video page (up to 2 hours)",
+        pt: "Funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)",
+        es: "Funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)",
     },
     "dl.unknown": {
         en: "Link not recognised",

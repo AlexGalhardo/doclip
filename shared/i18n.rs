@@ -1731,13 +1731,25 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.dl.clear") => "Limpar",
         (Lang::Es, "ui.dl.clear") => "Limpiar",
 
-        (Lang::En, "ui.dl.also") => "Also works with {sites}, for videos up to 2 hours",
-        (Lang::Pt, "ui.dl.also") => "Também funciona com {sites}, em vídeos de até 2 horas",
-        (Lang::Es, "ui.dl.also") => "También funciona con {sites}, en videos de hasta 2 horas",
+        (Lang::En, "ui.dl.also") => {
+            "Also works with {sites}, +26 more sites and any video page (up to 2 hours)"
+        }
+        (Lang::Pt, "ui.dl.also") => {
+            "Também funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)"
+        }
+        (Lang::Es, "ui.dl.also") => {
+            "También funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)"
+        }
 
-        (Lang::En, "ui.dl.works") => "Works with {sites}, for videos up to 2 hours",
-        (Lang::Pt, "ui.dl.works") => "Funciona com {sites}, em vídeos de até 2 horas",
-        (Lang::Es, "ui.dl.works") => "Funciona con {sites}, en videos de hasta 2 horas",
+        (Lang::En, "ui.dl.works") => {
+            "Works with {sites}, +26 more sites and any video page (up to 2 hours)"
+        }
+        (Lang::Pt, "ui.dl.works") => {
+            "Funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)"
+        }
+        (Lang::Es, "ui.dl.works") => {
+            "Funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)"
+        }
 
         (Lang::En, "ui.dl.unknown") => "Link not recognised",
         (Lang::Pt, "ui.dl.unknown") => "Link não reconhecido",

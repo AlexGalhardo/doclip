@@ -15,6 +15,7 @@ import { ApiError, AssetReply, apiFetch, apiJson, failureText, jsonBody } from "
 import { Lang, normalizeLang, t } from "../i18n";
 import {
     DownloadPlatform,
+    FEATURED_PLATFORMS,
     PLATFORM_NAMES,
     categoryTitle,
     detectPlatform,
@@ -108,9 +109,9 @@ function RecognisedSite({
     url: string;
     platform: DownloadPlatform | null;
 }): React.JSX.Element {
-    const names = Object.values(PLATFORM_NAMES);
+    const featuredNames = FEATURED_PLATFORMS.map((p) => PLATFORM_NAMES[p]);
     if (platform) {
-        const others = names.filter((name) => name !== PLATFORM_NAMES[platform]);
+        const others = featuredNames.filter((name) => name !== PLATFORM_NAMES[platform]);
         return (
             <div className="flex flex-wrap items-center gap-3">
                 <Tag tone="ok">{PLATFORM_NAMES[platform]}</Tag>
@@ -124,7 +125,7 @@ function RecognisedSite({
         <div className="flex flex-wrap items-center gap-3">
             {url.trim() !== "" && <Tag tone="warn">{t(lang, "dl.unknown")}</Tag>}
             <p className="text-support text-muted">
-                {t(lang, "dl.works").replace("{sites}", listText(lang, names))}
+                {t(lang, "dl.works").replace("{sites}", listText(lang, featuredNames))}
             </p>
         </div>
     );

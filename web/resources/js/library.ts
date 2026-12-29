@@ -114,7 +114,48 @@ export function matchingClips(
     );
 }
 
-export type DownloadPlatform = "youtube" | "x" | "reddit" | "instagram" | "tiktok" | "stream";
+export type DownloadPlatform =
+    | "youtube"
+    | "x"
+    | "reddit"
+    | "instagram"
+    | "tiktok"
+    | "facebook"
+    | "threads"
+    | "bluesky"
+    | "tumblr"
+    | "pinterest"
+    | "imgur"
+    | "vimeo"
+    | "dailymotion"
+    | "twitch"
+    | "kick"
+    | "rumble"
+    | "odysee"
+    | "peertube"
+    | "vk"
+    | "bilibili"
+    | "douyin"
+    | "xiaohongshu"
+    | "weibo"
+    | "kuaishou"
+    | "loom"
+    | "ted"
+    | "internet_archive"
+    | "streamable"
+    | "soundcloud"
+    | "mixcloud"
+    | "bandcamp"
+    | "stream"
+    | "web";
+
+export const FEATURED_PLATFORMS: readonly DownloadPlatform[] = [
+    "youtube",
+    "x",
+    "reddit",
+    "instagram",
+    "tiktok",
+];
 
 export const PLATFORM_NAMES: Record<DownloadPlatform, string> = {
     youtube: "YouTube",
@@ -122,10 +163,37 @@ export const PLATFORM_NAMES: Record<DownloadPlatform, string> = {
     reddit: "Reddit",
     instagram: "Instagram",
     tiktok: "TikTok",
+    facebook: "Facebook",
+    threads: "Threads",
+    bluesky: "Bluesky",
+    tumblr: "Tumblr",
+    pinterest: "Pinterest",
+    imgur: "Imgur",
+    vimeo: "Vimeo",
+    dailymotion: "Dailymotion",
+    twitch: "Twitch",
+    kick: "Kick",
+    rumble: "Rumble",
+    odysee: "Odysee",
+    peertube: "PeerTube",
+    vk: "VK",
+    bilibili: "Bilibili",
+    douyin: "Douyin",
+    xiaohongshu: "Xiaohongshu",
+    weibo: "Weibo",
+    kuaishou: "Kuaishou",
+    loom: "Loom",
+    ted: "TED",
+    internet_archive: "Internet Archive",
+    streamable: "Streamable",
+    soundcloud: "SoundCloud",
+    mixcloud: "Mixcloud",
+    bandcamp: "Bandcamp",
     stream: "HLS / DASH",
+    web: "Web Page",
 };
 
-type SitePlatform = Exclude<DownloadPlatform, "stream">;
+type SitePlatform = Exclude<DownloadPlatform, "stream" | "web">;
 
 const PLATFORM_HOSTS: Record<SitePlatform, { exact: string[]; suffix: string[] }> = {
     youtube: {
@@ -139,10 +207,109 @@ const PLATFORM_HOSTS: Record<SitePlatform, { exact: string[]; suffix: string[] }
     reddit: { exact: ["reddit.com", "redd.it"], suffix: [".reddit.com", ".redd.it"] },
     instagram: { exact: ["instagram.com", "instagr.am"], suffix: [".instagram.com"] },
     tiktok: { exact: ["tiktok.com"], suffix: [".tiktok.com"] },
+    facebook: { exact: ["facebook.com", "fb.watch", "fb.com"], suffix: [".facebook.com", ".fb.com"] },
+    threads: { exact: ["threads.net", "threads.com"], suffix: [".threads.net", ".threads.com"] },
+    bluesky: { exact: ["bsky.app", "bsky.social"], suffix: [".bsky.app", ".bsky.social"] },
+    tumblr: { exact: ["tumblr.com"], suffix: [".tumblr.com"] },
+    pinterest: { exact: ["pinterest.com", "pin.it"], suffix: [".pinterest.com"] },
+    imgur: { exact: ["imgur.com"], suffix: [".imgur.com"] },
+    vimeo: { exact: ["vimeo.com"], suffix: [".vimeo.com"] },
+    dailymotion: { exact: ["dailymotion.com", "dai.ly"], suffix: [".dailymotion.com"] },
+    twitch: { exact: ["twitch.tv"], suffix: [".twitch.tv"] },
+    kick: { exact: ["kick.com"], suffix: [".kick.com"] },
+    rumble: { exact: ["rumble.com"], suffix: [".rumble.com"] },
+    odysee: { exact: ["odysee.com", "lbry.tv"], suffix: [".odysee.com", ".lbry.tv"] },
+    peertube: {
+        exact: [
+            "peertube.tv",
+            "framatube.org",
+            "tilvids.com",
+            "spectra.video",
+            "diode.zone",
+            "makertube.net",
+            "peertube.social",
+        ],
+        suffix: [
+            ".peertube.tv",
+            ".framatube.org",
+            ".tilvids.com",
+            ".spectra.video",
+            ".diode.zone",
+            ".makertube.net",
+            ".peertube.social",
+        ],
+    },
+    vk: { exact: ["vk.com", "vkvideo.ru", "vk.ru"], suffix: [".vk.com", ".vkvideo.ru", ".vk.ru"] },
+    bilibili: { exact: ["bilibili.com", "b23.tv", "bilibili.tv"], suffix: [".bilibili.com", ".bilibili.tv"] },
+    douyin: { exact: ["douyin.com", "iesdouyin.com"], suffix: [".douyin.com", ".iesdouyin.com"] },
+    xiaohongshu: { exact: ["xiaohongshu.com", "xhslink.com"], suffix: [".xiaohongshu.com"] },
+    weibo: { exact: ["weibo.com", "weibo.cn"], suffix: [".weibo.com", ".weibo.cn"] },
+    kuaishou: {
+        exact: ["kuaishou.com", "gifshow.com", "chenzhongtech.com"],
+        suffix: [".kuaishou.com", ".gifshow.com", ".chenzhongtech.com"],
+    },
+    loom: { exact: ["loom.com"], suffix: [".loom.com"] },
+    ted: { exact: ["ted.com"], suffix: [".ted.com"] },
+    internet_archive: { exact: ["archive.org"], suffix: [".archive.org"] },
+    streamable: { exact: ["streamable.com"], suffix: [".streamable.com"] },
+    soundcloud: { exact: ["soundcloud.com", "snd.sc"], suffix: [".soundcloud.com"] },
+    mixcloud: { exact: ["mixcloud.com"], suffix: [".mixcloud.com"] },
+    bandcamp: { exact: ["bandcamp.com"], suffix: [".bandcamp.com"] },
 };
 
-/** Mirrors `is_public_stream_manifest_url` in shared/domain.rs (blocks loopback/private/link-local hosts). */
-function isPublicStreamManifestUrl(lower: string): boolean {
+const PINTEREST_TLDS = new Set([
+    "com",
+    "co.uk",
+    "fr",
+    "de",
+    "es",
+    "it",
+    "jp",
+    "ca",
+    "com.au",
+    "com.mx",
+    "com.br",
+    "pt",
+    "nl",
+    "at",
+    "ch",
+    "se",
+    "dk",
+    "ie",
+    "nz",
+    "ph",
+    "ru",
+    "cl",
+    "co.kr",
+]);
+
+function isPinterestHost(host: string): boolean {
+    if (host === "pin.it" || host === "pinterest.com" || host.endsWith(".pinterest.com")) return true;
+    const idx = host.lastIndexOf("pinterest.");
+    if (idx === -1 || (idx > 0 && host[idx - 1] !== ".")) return false;
+    return PINTEREST_TLDS.has(host.slice(idx + "pinterest.".length));
+}
+
+function isDisallowedIpv4(host: string): boolean {
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (!ipv4) return false;
+    const [a, b, c, d] = ipv4.slice(1).map(Number);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+    return (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && (b & 0xc0) === 64) ||
+        (a >= 224 && a <= 239) ||
+        (a === 255 && b === 255 && c === 255 && d === 255)
+    );
+}
+
+/** Mirrors `is_public_https_url` in shared/domain.rs (blocks loopback/private/link-local hosts). */
+function isPublicHttpsUrl(lower: string): boolean {
     if (!lower.startsWith("https://")) return false;
     const rest = lower.slice("https://".length);
     const authority = rest.split(/[/?#]/)[0] ?? "";
@@ -156,42 +323,78 @@ function isPublicStreamManifestUrl(lower: string): boolean {
         host.endsWith(".localhost") ||
         host.endsWith(".local") ||
         host.endsWith(".internal") ||
+        host.startsWith(".") ||
+        host.endsWith(".") ||
         !host.includes(".")
     ) {
         return false;
     }
-    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-    if (ipv4) {
-        const [a, b, c, d] = ipv4.slice(1).map(Number);
-        if (a > 255 || b > 255 || c > 255 || d > 255) return false;
-        const disallowed =
-            a === 0 ||
-            a === 10 ||
-            a === 127 ||
-            (a === 169 && b === 254) ||
-            (a === 172 && b >= 16 && b <= 31) ||
-            (a === 192 && b === 168) ||
-            (a === 100 && (b & 0xc0) === 64) ||
-            (a >= 224 && a <= 239) ||
-            (a === 255 && b === 255 && c === 255 && d === 255);
-        if (disallowed) return false;
+    if (authority.startsWith("[")) {
+        // IPv6 literal checks: loopback, unspecified, multicast, ULA fc00::/7, link-local fe80::/10, v4-mapped
+        if (
+            host === "::1" ||
+            host === "::" ||
+            host.startsWith("ff") ||
+            host.startsWith("fc") ||
+            host.startsWith("fd") ||
+            host.startsWith("fe8") ||
+            host.startsWith("fe9") ||
+            host.startsWith("fea") ||
+            host.startsWith("feb")
+        ) {
+            return false;
+        }
+        const v4Mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
+        if (v4Mapped && isDisallowedIpv4(v4Mapped[1])) return false;
+    } else if (isDisallowedIpv4(host)) {
+        return false;
     }
+    return true;
+}
+
+/** Mirrors `is_public_stream_manifest_url` in shared/domain.rs. */
+function isPublicStreamManifestUrl(lower: string): boolean {
+    if (!isPublicHttpsUrl(lower)) return false;
+    const rest = lower.slice("https://".length);
+    const authority = rest.split(/[/?#]/)[0] ?? "";
     const pathOnly = (rest.split(/[?#]/)[0] ?? "").slice(authority.length);
     return pathOnly.endsWith(".m3u8") || pathOnly.endsWith(".mpd") || pathOnly.endsWith(".m3u");
 }
 
 /** Mirrors `MediaPlatform::detect_from_url` in shared/domain.rs, which checks the link again. */
 export function detectPlatform(raw: string): DownloadPlatform | null {
-    const lower = raw.trim().toLowerCase();
+    const trimmed = raw.trim();
+    if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return null;
+    const lower = trimmed.toLowerCase();
     const rest = /^https?:\/\/(.*)$/s.exec(lower)?.[1];
     if (rest === undefined) return null;
-    const host = rest.split(/[/?#]/)[0];
+    const authority = rest.split(/[/?#]/)[0] ?? "";
+    if (!authority || authority.includes("@")) return null;
+    const host = authority.startsWith("[")
+        ? (authority.slice(1).split("]")[0] ?? "")
+        : (authority.split(":")[0] ?? "");
+
     const found = (Object.keys(PLATFORM_HOSTS) as SitePlatform[]).find((platform) => {
+        if (platform === "pinterest") return isPinterestHost(host);
+        if (platform === "peertube") {
+            const { exact, suffix } = PLATFORM_HOSTS.peertube;
+            if (
+                exact.includes(host) ||
+                suffix.some((end) => host.endsWith(end)) ||
+                host.startsWith("peertube.") ||
+                host.includes(".peertube.")
+            ) {
+                return true;
+            }
+            const pathOnly = (rest.split(/[?#]/)[0] ?? "").slice(authority.length);
+            return isPublicHttpsUrl(lower) && pathOnly.startsWith("/videos/watch/");
+        }
         const { exact, suffix } = PLATFORM_HOSTS[platform];
         return exact.includes(host) || suffix.some((end) => host.endsWith(end));
     });
     if (found) return found;
-    return isPublicStreamManifestUrl(lower) ? "stream" : null;
+    if (isPublicStreamManifestUrl(lower)) return "stream";
+    return isPublicHttpsUrl(lower) ? "web" : null;
 }
 
 /** A length in words, for the sum of many clips. */

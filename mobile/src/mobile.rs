@@ -1334,10 +1334,8 @@ impl UiController {
                 .iter()
                 .filter(|a| {
                     a.platform
-                        .eq_ignore_ascii_case(MediaPlatform::DirectStream.as_str())
-                        || MediaPlatform::download_platforms()
-                            .iter()
-                            .any(|p| a.platform.eq_ignore_ascii_case(p.as_str()))
+                        .parse::<MediaPlatform>()
+                        .is_ok_and(MediaPlatform::is_remote)
                 })
                 .take(8)
                 .map(|a| self.asset_item(a, lang, a.is_video()))

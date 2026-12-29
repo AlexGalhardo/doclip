@@ -970,7 +970,12 @@ fn report_to_telemetry(context: &Context, job: &Job, video: &ListedVideo, messag
         &context.tools,
         &[&video.title, &clip_name(&video.title, &video.id)],
         &[
-            ("platform", MediaPlatform::YouTube.as_str()),
+            (
+                "platform",
+                MediaPlatform::detect_from_url(&video.url)
+                    .unwrap_or(MediaPlatform::WebPage)
+                    .as_str(),
+            ),
             ("format", job.format.extension()),
         ],
         Err(message.to_string()),
@@ -1015,8 +1020,10 @@ fn download(
     let dir = vault_media_subdir(&folder.path, job.format.extension());
     let wanted = clip_name(&video.title, &video.id);
     with_free_name(context, job, &wanted, &dir, |name| {
+        let platform =
+            MediaPlatform::detect_from_url(&video.url).unwrap_or(MediaPlatform::WebPage);
         let request = DownloadRequest {
-            platform: MediaPlatform::YouTube,
+            platform,
             url: video.url.clone(),
             custom_name: name.to_string(),
             format: job.format,
@@ -1052,11 +1059,12 @@ fn save(
     folder: &Folder,
     url: &str,
 ) -> Result<MediaAsset, String> {
+    let platform = MediaPlatform::detect_from_url(url).unwrap_or(MediaPlatform::WebPage);
     let id = context.backend.save_output(
         processed,
         folder.vault_id,
         context.category_id,
-        MediaPlatform::YouTube.as_str(),
+        platform.as_str(),
         url.to_string(),
     )?;
     context.backend.find_asset(id)

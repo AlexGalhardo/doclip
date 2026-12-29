@@ -652,6 +652,28 @@ pub fn ensure_vault_subfolders(vault_folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// High-level grouping for supported remote platforms (used by CLI `doclip sites` and docs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SiteCategory {
+    Video,
+    Social,
+    Audio,
+    Stream,
+}
+
+impl SiteCategory {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Video => "Video & Live",
+            Self::Social => "Social & Posts",
+            Self::Audio => "Audio",
+            Self::Stream => "Streams & Any Web Page",
+        }
+    }
+}
+
 /// Supported media platforms and local creation origins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -661,10 +683,111 @@ pub enum MediaPlatform {
     Reddit,
     Instagram,
     TikTok,
+    Facebook,
+    Threads,
+    Bluesky,
+    Tumblr,
+    Pinterest,
+    Imgur,
+    Vimeo,
+    Dailymotion,
+    Twitch,
+    Kick,
+    Rumble,
+    Odysee,
+    PeerTube,
+    Vk,
+    Bilibili,
+    Douyin,
+    Xiaohongshu,
+    Weibo,
+    Kuaishou,
+    Loom,
+    Ted,
+    InternetArchive,
+    Streamable,
+    SoundCloud,
+    Mixcloud,
+    Bandcamp,
     DirectStream,
+    WebPage,
     Local,
     Edited,
     Split60,
+}
+
+fn host_matches(host: &str, domain: &str) -> bool {
+    host == domain
+        || (host.len() > domain.len()
+            && host.ends_with(domain)
+            && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
+}
+
+fn host_matches_any(host: &str, domains: &[&str]) -> bool {
+    domains.iter().any(|domain| host_matches(host, domain))
+}
+
+fn is_pinterest_host(host: &str) -> bool {
+    if host == "pin.it" || host_matches(host, "pinterest.com") {
+        return true;
+    }
+    // Country-code Pinterest domains such as `br.pinterest.com`, `pinterest.co.uk`, `pinterest.fr`.
+    host.split('.').any(|label| label == "pinterest")
+        && !host.ends_with(".pinterest.evil")
+        && (host.starts_with("pinterest.") || host.contains(".pinterest."))
+        && {
+            let after = host
+                .rsplit_once("pinterest.")
+                .map_or("", |(_, suffix)| suffix);
+            matches!(
+                after,
+                "com"
+                    | "co.uk"
+                    | "fr"
+                    | "de"
+                    | "es"
+                    | "it"
+                    | "jp"
+                    | "ca"
+                    | "com.au"
+                    | "com.mx"
+                    | "com.br"
+                    | "pt"
+                    | "nl"
+                    | "at"
+                    | "ch"
+                    | "se"
+                    | "dk"
+                    | "ie"
+                    | "nz"
+                    | "ph"
+                    | "ru"
+                    | "cl"
+                    | "co.kr"
+            )
+        }
+}
+
+fn is_peertube_url(host: &str, lower_url: &str) -> bool {
+    const KNOWN_INSTANCES: &[&str] = &[
+        "peertube.tv",
+        "framatube.org",
+        "tilvids.com",
+        "spectra.video",
+        "diode.zone",
+        "makertube.net",
+        "peertube.social",
+    ];
+    if host_matches_any(host, KNOWN_INSTANCES)
+        || host.starts_with("peertube.")
+        || host.contains(".peertube.")
+    {
+        return true;
+    }
+    if !is_public_https_url(lower_url) {
+        return false;
+    }
+    url_path_only(lower_url).starts_with("/videos/watch/")
 }
 
 impl MediaPlatform {
@@ -677,7 +800,34 @@ impl MediaPlatform {
             Self::Reddit => "reddit",
             Self::Instagram => "instagram",
             Self::TikTok => "tiktok",
+            Self::Facebook => "facebook",
+            Self::Threads => "threads",
+            Self::Bluesky => "bluesky",
+            Self::Tumblr => "tumblr",
+            Self::Pinterest => "pinterest",
+            Self::Imgur => "imgur",
+            Self::Vimeo => "vimeo",
+            Self::Dailymotion => "dailymotion",
+            Self::Twitch => "twitch",
+            Self::Kick => "kick",
+            Self::Rumble => "rumble",
+            Self::Odysee => "odysee",
+            Self::PeerTube => "peertube",
+            Self::Vk => "vk",
+            Self::Bilibili => "bilibili",
+            Self::Douyin => "douyin",
+            Self::Xiaohongshu => "xiaohongshu",
+            Self::Weibo => "weibo",
+            Self::Kuaishou => "kuaishou",
+            Self::Loom => "loom",
+            Self::Ted => "ted",
+            Self::InternetArchive => "internet_archive",
+            Self::Streamable => "streamable",
+            Self::SoundCloud => "soundcloud",
+            Self::Mixcloud => "mixcloud",
+            Self::Bandcamp => "bandcamp",
             Self::DirectStream => "stream",
+            Self::WebPage => "web",
             Self::Local => "local",
             Self::Edited => "edited",
             Self::Split60 => "split60",
@@ -693,28 +843,126 @@ impl MediaPlatform {
             Self::Reddit => "Reddit",
             Self::Instagram => "Instagram",
             Self::TikTok => "TikTok",
+            Self::Facebook => "Facebook",
+            Self::Threads => "Threads",
+            Self::Bluesky => "Bluesky",
+            Self::Tumblr => "Tumblr",
+            Self::Pinterest => "Pinterest",
+            Self::Imgur => "Imgur",
+            Self::Vimeo => "Vimeo",
+            Self::Dailymotion => "Dailymotion",
+            Self::Twitch => "Twitch",
+            Self::Kick => "Kick",
+            Self::Rumble => "Rumble",
+            Self::Odysee => "Odysee",
+            Self::PeerTube => "PeerTube",
+            Self::Vk => "VK",
+            Self::Bilibili => "Bilibili",
+            Self::Douyin => "Douyin",
+            Self::Xiaohongshu => "Xiaohongshu",
+            Self::Weibo => "Weibo",
+            Self::Kuaishou => "Kuaishou",
+            Self::Loom => "Loom",
+            Self::Ted => "TED",
+            Self::InternetArchive => "Internet Archive",
+            Self::Streamable => "Streamable",
+            Self::SoundCloud => "SoundCloud",
+            Self::Mixcloud => "Mixcloud",
+            Self::Bandcamp => "Bandcamp",
             Self::DirectStream => "HLS / DASH",
+            Self::WebPage => "Web Page",
             Self::Local => "Local",
             Self::Edited => "Editado",
             Self::Split60 => "60s Reels",
         }
     }
 
-    /// Example placeholder URL for download forms.
+    /// Grouping category for CLI `doclip sites` and reference listings.
+    #[must_use]
+    pub const fn site_category(self) -> Option<SiteCategory> {
+        match self {
+            Self::YouTube
+            | Self::Vimeo
+            | Self::Dailymotion
+            | Self::Twitch
+            | Self::Kick
+            | Self::Rumble
+            | Self::Odysee
+            | Self::PeerTube
+            | Self::Vk
+            | Self::Bilibili
+            | Self::Douyin
+            | Self::Kuaishou
+            | Self::Loom
+            | Self::Ted
+            | Self::InternetArchive
+            | Self::Streamable => Some(SiteCategory::Video),
+            Self::X
+            | Self::Reddit
+            | Self::Instagram
+            | Self::TikTok
+            | Self::Facebook
+            | Self::Threads
+            | Self::Bluesky
+            | Self::Tumblr
+            | Self::Pinterest
+            | Self::Imgur
+            | Self::Xiaohongshu
+            | Self::Weibo => Some(SiteCategory::Social),
+            Self::SoundCloud | Self::Mixcloud | Self::Bandcamp => Some(SiteCategory::Audio),
+            Self::DirectStream | Self::WebPage => Some(SiteCategory::Stream),
+            Self::Local | Self::Edited | Self::Split60 => None,
+        }
+    }
+
+    /// Whether this platform represents a remote download origin (any supported site, stream, or webpage).
+    #[must_use]
+    pub const fn is_remote(self) -> bool {
+        !matches!(self, Self::Local | Self::Edited | Self::Split60)
+    }
+
+    /// Example placeholder URL for download forms and CLI `doclip sites`.
     #[must_use]
     pub const fn url_placeholder(self) -> &'static str {
         match self {
-            Self::YouTube => "https://www.youtube.com/shorts/...",
-            Self::X => "https://x.com/usuario/status/...",
+            Self::YouTube => "https://www.youtube.com/watch?v=...",
+            Self::X => "https://x.com/user/status/...",
             Self::Reddit => "https://www.reddit.com/r/.../comments/...",
             Self::Instagram => "https://www.instagram.com/reel/...",
-            Self::TikTok => "https://www.tiktok.com/@usuario/video/...",
+            Self::TikTok => "https://www.tiktok.com/@user/video/...",
+            Self::Facebook => "https://www.facebook.com/watch/?v=...",
+            Self::Threads => "https://www.threads.net/@user/post/...",
+            Self::Bluesky => "https://bsky.app/profile/.../post/...",
+            Self::Tumblr => "https://www.tumblr.com/blog/...",
+            Self::Pinterest => "https://www.pinterest.com/pin/...",
+            Self::Imgur => "https://imgur.com/gallery/...",
+            Self::Vimeo => "https://vimeo.com/...",
+            Self::Dailymotion => "https://www.dailymotion.com/video/...",
+            Self::Twitch => "https://www.twitch.tv/videos/...",
+            Self::Kick => "https://kick.com/...",
+            Self::Rumble => "https://rumble.com/v...",
+            Self::Odysee => "https://odysee.com/@channel/...",
+            Self::PeerTube => "https://framatube.org/videos/watch/...",
+            Self::Vk => "https://vk.com/video...",
+            Self::Bilibili => "https://www.bilibili.com/video/BV...",
+            Self::Douyin => "https://www.douyin.com/video/...",
+            Self::Xiaohongshu => "https://www.xiaohongshu.com/explore/...",
+            Self::Weibo => "https://weibo.com/tv/show/...",
+            Self::Kuaishou => "https://www.kuaishou.com/short-video/...",
+            Self::Loom => "https://www.loom.com/share/...",
+            Self::Ted => "https://www.ted.com/talks/...",
+            Self::InternetArchive => "https://archive.org/details/...",
+            Self::Streamable => "https://streamable.com/...",
+            Self::SoundCloud => "https://soundcloud.com/artist/track",
+            Self::Mixcloud => "https://www.mixcloud.com/user/show/",
+            Self::Bandcamp => "https://artist.bandcamp.com/track/...",
             Self::DirectStream => "https://.../playlist.m3u8",
+            Self::WebPage => "https://example.com/video-page",
             Self::Local | Self::Edited | Self::Split60 => "https://...",
         }
     }
 
-    /// All 5 supported download platforms in sidebar order.
+    /// Core 5 featured social/video platforms (kept concise for compact UI summaries).
     #[must_use]
     pub const fn download_platforms() -> &'static [Self] {
         &[
@@ -726,61 +974,159 @@ impl MediaPlatform {
         ]
     }
 
+    /// All 31 named remote sites supported natively alongside `DirectStream` and `WebPage`.
+    #[must_use]
+    pub const fn supported_sites() -> &'static [Self] {
+        &[
+            Self::YouTube,
+            Self::Instagram,
+            Self::Facebook,
+            Self::X,
+            Self::Threads,
+            Self::Bluesky,
+            Self::TikTok,
+            Self::Reddit,
+            Self::Tumblr,
+            Self::Pinterest,
+            Self::Imgur,
+            Self::Vimeo,
+            Self::Dailymotion,
+            Self::Twitch,
+            Self::Kick,
+            Self::Rumble,
+            Self::Odysee,
+            Self::PeerTube,
+            Self::Vk,
+            Self::Bilibili,
+            Self::Douyin,
+            Self::Xiaohongshu,
+            Self::Weibo,
+            Self::Kuaishou,
+            Self::Loom,
+            Self::Ted,
+            Self::InternetArchive,
+            Self::SoundCloud,
+            Self::Mixcloud,
+            Self::Bandcamp,
+            Self::Streamable,
+        ]
+    }
+
+    /// All 33 remote platform variants (31 named sites + HLS/DASH + generic video web page).
+    #[must_use]
+    pub const fn all_remote_platforms() -> &'static [Self] {
+        &[
+            Self::YouTube,
+            Self::Instagram,
+            Self::Facebook,
+            Self::X,
+            Self::Threads,
+            Self::Bluesky,
+            Self::TikTok,
+            Self::Reddit,
+            Self::Tumblr,
+            Self::Pinterest,
+            Self::Imgur,
+            Self::Vimeo,
+            Self::Dailymotion,
+            Self::Twitch,
+            Self::Kick,
+            Self::Rumble,
+            Self::Odysee,
+            Self::PeerTube,
+            Self::Vk,
+            Self::Bilibili,
+            Self::Douyin,
+            Self::Xiaohongshu,
+            Self::Weibo,
+            Self::Kuaishou,
+            Self::Loom,
+            Self::Ted,
+            Self::InternetArchive,
+            Self::SoundCloud,
+            Self::Mixcloud,
+            Self::Bandcamp,
+            Self::Streamable,
+            Self::DirectStream,
+            Self::WebPage,
+        ]
+    }
+
     /// Validates that a URL belongs to this download platform.
     ///
     /// # Errors
     /// Returns a user-facing Portuguese error message when the URL is empty, malformed,
-    /// or points to a different domain.
+    /// points to a private/local address, or points to a different domain.
     pub fn validate_url(self, raw_url: &str) -> Result<String, String> {
         let url = raw_url.trim();
         if url.is_empty() {
             return Err("Informe o link do vídeo antes de baixar.".into());
+        }
+        if url.chars().any(char::is_control) {
+            return Err("O link contém caracteres inválidos.".into());
         }
         let lower = url.to_ascii_lowercase();
         if !(lower.starts_with("http://") || lower.starts_with("https://")) {
             return Err("O link deve começar com http:// ou https://.".into());
         }
 
-        let host = lower
+        let authority = lower
             .strip_prefix("https://")
             .or_else(|| lower.strip_prefix("http://"))
             .unwrap_or("")
             .split(['/', '?', '#'])
             .next()
             .unwrap_or("");
+        if authority.is_empty() || authority.contains('@') {
+            return Err("O link informado é inválido.".into());
+        }
+        let host = if let Some(bracketed) = authority.strip_prefix('[') {
+            bracketed.split(']').next().unwrap_or("")
+        } else {
+            authority.split(':').next().unwrap_or("")
+        };
 
         let valid = match self {
             Self::YouTube => {
-                host == "youtu.be"
-                    || host == "youtube.com"
-                    || host.ends_with(".youtube.com")
-                    || host == "youtube-nocookie.com"
-                    || host.ends_with(".youtube-nocookie.com")
+                host_matches_any(host, &["youtu.be", "youtube.com", "youtube-nocookie.com"])
             }
-            Self::X => {
-                host == "x.com"
-                    || host.ends_with(".x.com")
-                    || host == "twitter.com"
-                    || host.ends_with(".twitter.com")
-                    || host == "fxtwitter.com"
-                    || host == "vxtwitter.com"
+            Self::X => host_matches_any(
+                host,
+                &["x.com", "twitter.com", "fxtwitter.com", "vxtwitter.com"],
+            ),
+            Self::Reddit => host_matches_any(host, &["reddit.com", "redd.it"]),
+            Self::Instagram => host_matches_any(host, &["instagram.com", "instagr.am"]),
+            Self::TikTok => host_matches_any(host, &["tiktok.com"]),
+            Self::Facebook => host_matches_any(host, &["facebook.com", "fb.watch", "fb.com"]),
+            Self::Threads => host_matches_any(host, &["threads.net", "threads.com"]),
+            Self::Bluesky => host_matches_any(host, &["bsky.app", "bsky.social"]),
+            Self::Tumblr => host_matches_any(host, &["tumblr.com"]),
+            Self::Pinterest => is_pinterest_host(host),
+            Self::Imgur => host_matches_any(host, &["imgur.com"]),
+            Self::Vimeo => host_matches_any(host, &["vimeo.com"]),
+            Self::Dailymotion => host_matches_any(host, &["dailymotion.com", "dai.ly"]),
+            Self::Twitch => host_matches_any(host, &["twitch.tv"]),
+            Self::Kick => host_matches_any(host, &["kick.com"]),
+            Self::Rumble => host_matches_any(host, &["rumble.com"]),
+            Self::Odysee => host_matches_any(host, &["odysee.com", "lbry.tv"]),
+            Self::PeerTube => is_peertube_url(host, &lower),
+            Self::Vk => host_matches_any(host, &["vk.com", "vkvideo.ru", "vk.ru"]),
+            Self::Bilibili => host_matches_any(host, &["bilibili.com", "b23.tv", "bilibili.tv"]),
+            Self::Douyin => host_matches_any(host, &["douyin.com", "iesdouyin.com"]),
+            Self::Xiaohongshu => host_matches_any(host, &["xiaohongshu.com", "xhslink.com"]),
+            Self::Weibo => host_matches_any(host, &["weibo.com", "weibo.cn"]),
+            Self::Kuaishou => {
+                host_matches_any(host, &["kuaishou.com", "gifshow.com", "chenzhongtech.com"])
             }
-            Self::Reddit => {
-                host == "reddit.com"
-                    || host.ends_with(".reddit.com")
-                    || host == "redd.it"
-                    || host.ends_with(".redd.it")
-            }
-            Self::Instagram => {
-                host == "instagram.com" || host.ends_with(".instagram.com") || host == "instagr.am"
-            }
-            Self::TikTok => {
-                host == "tiktok.com"
-                    || host.ends_with(".tiktok.com")
-                    || host == "vm.tiktok.com"
-                    || host == "vt.tiktok.com"
-            }
+            Self::Loom => host_matches_any(host, &["loom.com"]),
+            Self::Ted => host_matches_any(host, &["ted.com"]),
+            Self::InternetArchive => host_matches_any(host, &["archive.org"]),
+            Self::Streamable => host_matches_any(host, &["streamable.com"]),
+            Self::SoundCloud => host_matches_any(host, &["soundcloud.com", "snd.sc"]),
+            Self::Mixcloud => host_matches_any(host, &["mixcloud.com"]),
+            Self::Bandcamp => host_matches_any(host, &["bandcamp.com"]),
             Self::DirectStream => is_public_stream_manifest_url(&lower),
+            Self::WebPage => is_public_https_url(&lower),
             Self::Local | Self::Edited | Self::Split60 => false,
         };
 
@@ -794,10 +1140,11 @@ impl MediaPlatform {
         Ok(url.to_string())
     }
 
-    /// Detects the platform from a shared URL (useful for Android Share intents).
+    /// Detects the platform from a shared URL: first tries all 31 named sites, then HLS/DASH
+    /// manifests, and finally accepts any public `https://` page that plays video (`WebPage`).
     #[must_use]
     pub fn detect_from_url(raw_url: &str) -> Option<Self> {
-        Self::download_platforms()
+        Self::supported_sites()
             .iter()
             .copied()
             .find(|platform| platform.validate_url(raw_url).is_ok())
@@ -807,12 +1154,41 @@ impl MediaPlatform {
                     .ok()
                     .map(|_| Self::DirectStream)
             })
+            .or_else(|| {
+                Self::WebPage
+                    .validate_url(raw_url)
+                    .ok()
+                    .map(|_| Self::WebPage)
+            })
     }
 }
 
-/// Accepts public `https://` HLS (`.m3u8`), MPEG-DASH (`.mpd`), or `.m3u` manifest URLs while
-/// blocking loopback, link-local, and private network hosts (SSRF protection).
-fn is_public_stream_manifest_url(lower: &str) -> bool {
+fn url_path_only(lower: &str) -> &str {
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or("");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    rest.split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .strip_prefix(authority)
+        .unwrap_or("")
+}
+
+fn is_disallowed_ipv4(v4: std::net::Ipv4Addr) -> bool {
+    v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
+}
+
+/// Accepts public `https://` URLs while blocking loopback, link-local, CGNAT, and private
+/// network hosts (SSRF protection for arbitrary web pages and stream manifests).
+fn is_public_https_url(lower: &str) -> bool {
     let Some(rest) = lower.strip_prefix("https://") else {
         return false;
     };
@@ -830,39 +1206,38 @@ fn is_public_stream_manifest_url(lower: &str) -> bool {
         || host.ends_with(".localhost")
         || host.ends_with(".local")
         || host.ends_with(".internal")
+        || host.starts_with('.')
+        || host.ends_with('.')
         || !host.contains('.')
     {
         return false;
     }
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
         let disallowed = match ip {
-            std::net::IpAddr::V4(v4) => {
-                v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || v4.is_unspecified()
-                    || v4.is_broadcast()
-                    || v4.is_multicast()
-                    || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
-            }
+            std::net::IpAddr::V4(v4) => is_disallowed_ipv4(v4),
             std::net::IpAddr::V6(v6) => {
                 v6.is_loopback()
                     || v6.is_unspecified()
                     || v6.is_multicast()
                     || (v6.segments()[0] & 0xfe00) == 0xfc00
                     || (v6.segments()[0] & 0xffc0) == 0xfe80
+                    || v6.to_ipv4_mapped().is_some_and(is_disallowed_ipv4)
             }
         };
         if disallowed {
             return false;
         }
     }
-    let path_only = rest
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("")
-        .strip_prefix(authority)
-        .unwrap_or("");
+    true
+}
+
+/// Accepts public `https://` HLS (`.m3u8`), MPEG-DASH (`.mpd`), or `.m3u` manifest URLs while
+/// blocking loopback, link-local, and private network hosts (SSRF protection).
+fn is_public_stream_manifest_url(lower: &str) -> bool {
+    if !is_public_https_url(lower) {
+        return false;
+    }
+    let path_only = url_path_only(lower);
     path_only.ends_with(".m3u8") || path_only.ends_with(".mpd") || path_only.ends_with(".m3u")
 }
 
@@ -882,7 +1257,36 @@ impl FromStr for MediaPlatform {
             "reddit" => Ok(Self::Reddit),
             "instagram" | "ig" | "reels" => Ok(Self::Instagram),
             "tiktok" => Ok(Self::TikTok),
+            "facebook" | "fb" => Ok(Self::Facebook),
+            "threads" => Ok(Self::Threads),
+            "bluesky" | "bsky" => Ok(Self::Bluesky),
+            "tumblr" => Ok(Self::Tumblr),
+            "pinterest" | "pin" => Ok(Self::Pinterest),
+            "imgur" => Ok(Self::Imgur),
+            "vimeo" => Ok(Self::Vimeo),
+            "dailymotion" | "dm" => Ok(Self::Dailymotion),
+            "twitch" => Ok(Self::Twitch),
+            "kick" => Ok(Self::Kick),
+            "rumble" => Ok(Self::Rumble),
+            "odysee" | "lbry" => Ok(Self::Odysee),
+            "peertube" => Ok(Self::PeerTube),
+            "vk" | "vkvideo" => Ok(Self::Vk),
+            "bilibili" | "bili" => Ok(Self::Bilibili),
+            "douyin" => Ok(Self::Douyin),
+            "xiaohongshu" | "xhs" | "rednote" => Ok(Self::Xiaohongshu),
+            "weibo" => Ok(Self::Weibo),
+            "kuaishou" => Ok(Self::Kuaishou),
+            "loom" => Ok(Self::Loom),
+            "ted" => Ok(Self::Ted),
+            "internet_archive" | "internet-archive" | "archive" | "archive.org" => {
+                Ok(Self::InternetArchive)
+            }
+            "streamable" => Ok(Self::Streamable),
+            "soundcloud" | "sc" => Ok(Self::SoundCloud),
+            "mixcloud" => Ok(Self::Mixcloud),
+            "bandcamp" => Ok(Self::Bandcamp),
             "stream" | "hls" | "dash" | "directstream" => Ok(Self::DirectStream),
+            "web" | "webpage" | "page" | "any" => Ok(Self::WebPage),
             "local" => Ok(Self::Local),
             "edited" | "edit" => Ok(Self::Edited),
             "split60" | "60s" => Ok(Self::Split60),
@@ -2977,6 +3381,161 @@ mod tests {
             assert!(
                 MediaPlatform::DirectStream.validate_url(bad).is_err(),
                 "must reject {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn detects_all_26_new_named_sites_and_public_video_webpages() {
+        let cases: &[(&str, MediaPlatform)] = &[
+            (
+                "https://www.facebook.com/watch/?v=123456",
+                MediaPlatform::Facebook,
+            ),
+            ("https://fb.watch/abc123/", MediaPlatform::Facebook),
+            (
+                "https://www.threads.net/@user/post/ABC",
+                MediaPlatform::Threads,
+            ),
+            (
+                "https://www.threads.com/@user/post/ABC",
+                MediaPlatform::Threads,
+            ),
+            (
+                "https://bsky.app/profile/alice.bsky.social/post/123",
+                MediaPlatform::Bluesky,
+            ),
+            (
+                "https://www.tumblr.com/blog/view/123",
+                MediaPlatform::Tumblr,
+            ),
+            (
+                "https://www.pinterest.com/pin/123456/",
+                MediaPlatform::Pinterest,
+            ),
+            (
+                "https://br.pinterest.com/pin/123456/",
+                MediaPlatform::Pinterest,
+            ),
+            ("https://pin.it/abc123", MediaPlatform::Pinterest),
+            ("https://imgur.com/gallery/abc123", MediaPlatform::Imgur),
+            ("https://vimeo.com/76979871", MediaPlatform::Vimeo),
+            (
+                "https://www.dailymotion.com/video/x8abc",
+                MediaPlatform::Dailymotion,
+            ),
+            ("https://dai.ly/x8abc", MediaPlatform::Dailymotion),
+            ("https://www.twitch.tv/videos/123456", MediaPlatform::Twitch),
+            ("https://kick.com/channel/clip/123", MediaPlatform::Kick),
+            ("https://rumble.com/v1abc-test.html", MediaPlatform::Rumble),
+            (
+                "https://odysee.com/@channel:1/video:2",
+                MediaPlatform::Odysee,
+            ),
+            ("https://framatube.org/w/abc123", MediaPlatform::PeerTube),
+            (
+                "https://video.example.org/videos/watch/1234-5678",
+                MediaPlatform::PeerTube,
+            ),
+            ("https://vk.com/video-123_456", MediaPlatform::Vk),
+            ("https://vkvideo.ru/video-123_456", MediaPlatform::Vk),
+            (
+                "https://www.bilibili.com/video/BV1xx411c7mD",
+                MediaPlatform::Bilibili,
+            ),
+            ("https://b23.tv/abc123", MediaPlatform::Bilibili),
+            ("https://www.douyin.com/video/123456", MediaPlatform::Douyin),
+            (
+                "https://www.xiaohongshu.com/explore/123456",
+                MediaPlatform::Xiaohongshu,
+            ),
+            ("https://xhslink.com/a/abc123", MediaPlatform::Xiaohongshu),
+            (
+                "https://weibo.com/tv/show/1034:123456",
+                MediaPlatform::Weibo,
+            ),
+            (
+                "https://www.kuaishou.com/short-video/123456",
+                MediaPlatform::Kuaishou,
+            ),
+            (
+                "https://www.loom.com/share/abcdef123456",
+                MediaPlatform::Loom,
+            ),
+            ("https://www.ted.com/talks/sample_talk", MediaPlatform::Ted),
+            (
+                "https://archive.org/details/BigBuckBunny_124",
+                MediaPlatform::InternetArchive,
+            ),
+            ("https://streamable.com/abc123", MediaPlatform::Streamable),
+            (
+                "https://soundcloud.com/artist/track",
+                MediaPlatform::SoundCloud,
+            ),
+            (
+                "https://www.mixcloud.com/user/show/",
+                MediaPlatform::Mixcloud,
+            ),
+            (
+                "https://artist.bandcamp.com/track/song",
+                MediaPlatform::Bandcamp,
+            ),
+            (
+                "https://video-site.example.org/watch/42",
+                MediaPlatform::WebPage,
+            ),
+            (
+                "https://youtube.com.evil.test/watch?v=1",
+                MediaPlatform::WebPage,
+            ),
+        ];
+
+        for &(url, expected) in cases {
+            assert_eq!(MediaPlatform::detect_from_url(url), Some(expected), "{url}");
+            assert!(expected.validate_url(url).is_ok(), "validate {url}");
+            assert!(expected.is_remote(), "{expected:?} should be remote");
+            assert_eq!(
+                expected.as_str().parse::<MediaPlatform>(),
+                Ok(expected),
+                "round-trip {}",
+                expected.as_str()
+            );
+        }
+
+        // Verify exact count: 31 named sites + DirectStream + WebPage = 33 remote platforms
+        assert_eq!(MediaPlatform::supported_sites().len(), 31);
+        assert_eq!(MediaPlatform::all_remote_platforms().len(), 33);
+
+        // SSRF and malformed links must NEVER be accepted as WebPage or any platform
+        for blocked in [
+            "",
+            "youtube.com/watch?v=1",
+            "ftp://example.com/video.mp4",
+            "file:///C:/secret.mp4",
+            "http://example.com/video",
+            "https://localhost/video",
+            "https://127.0.0.1/video",
+            "https://10.0.0.1/video",
+            "https://172.16.0.1/video",
+            "https://192.168.0.1/video",
+            "https://169.254.169.254/latest/meta-data",
+            "https://100.64.0.1/video",
+            "https://[::1]/video",
+            "https://[::ffff:127.0.0.1]/video",
+            "https://[fe80::1]/video",
+            "https://server.local/video",
+            "https://api.internal/video",
+            "https://user:pass@example.com/video",
+            "https://intranet/video",
+        ] {
+            assert_eq!(
+                MediaPlatform::detect_from_url(blocked),
+                None,
+                "must refuse {blocked}"
+            );
+            assert!(
+                MediaPlatform::WebPage.validate_url(blocked).is_err(),
+                "WebPage must refuse {blocked}"
             );
         }
     }

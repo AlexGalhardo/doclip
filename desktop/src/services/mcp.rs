@@ -241,24 +241,30 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "probe_media_url",
-            description: "Inspect a public YouTube, X.com, Reddit, Instagram, TikTok, or HLS/DASH stream URL (title, duration, resolution, available video qualities, subtitles, 2-hour ceiling check) before downloading.",
+            description: "Inspect any supported video, audio, social, HLS/DASH stream, or public video webpage URL (31+ named sites + any video page; checks title, duration, resolution, available video qualities, subtitles, and 2-hour ceiling) before downloading.",
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "platform": { "type": "string", "enum": ["youtube", "x", "reddit", "instagram", "tiktok", "stream"] },
-                    "url": { "type": "string", "description": "Public video or HLS/DASH manifest URL to inspect" }
+                    "platform": {
+                        "type": "string",
+                        "description": "Optional platform slug (e.g. youtube, vimeo, twitch, soundcloud, stream, web). Auto-detected from url when omitted."
+                    },
+                    "url": { "type": "string", "description": "Public video, audio, HLS/DASH manifest, or video webpage URL to inspect" }
                 },
-                "required": ["platform", "url"]
+                "required": ["url"]
             }),
         },
         McpToolSpec {
             name: "download_media",
-            description: "Download a video (mp4, mkv, webm, mov), audio (mp3, m4a, aac, flac, wav, ogg, opus), or companion subtitles from YouTube, X.com, Reddit, Instagram, TikTok, or HLS/DASH streams (max 2 h).",
+            description: "Download a video (mp4, mkv, webm, mov), audio (mp3, m4a, aac, flac, wav, ogg, opus), or companion subtitles from any of 31+ supported sites, HLS/DASH streams, or any public video webpage (max 2 h).",
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "platform": { "type": "string", "enum": ["youtube", "x", "reddit", "instagram", "tiktok", "stream"] },
-                    "url": { "type": "string", "description": "Public video or HLS/DASH manifest URL" },
+                    "platform": {
+                        "type": "string",
+                        "description": "Optional platform slug (auto-detected from url when omitted)"
+                    },
+                    "url": { "type": "string", "description": "Public video, audio, HLS/DASH manifest, or video webpage URL" },
                     "custom_name": { "type": "string", "description": "Unified asset name (4-128 chars, globally unique)" },
                     "format": {
                         "type": "string",
@@ -278,7 +284,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                     "subtitle_auto": { "type": "boolean", "default": false, "description": "Whether to fetch auto-generated subtitles for subtitle_lang" },
                     "subtitles_only": { "type": "boolean", "default": false, "description": "When true, save only the requested subtitle track without video/audio" }
                 },
-                "required": ["platform", "url", "custom_name", "vault_id"]
+                "required": ["url", "custom_name", "vault_id"]
             }),
         },
         McpToolSpec {
@@ -1025,11 +1031,16 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "probe_media_url" => {
-            let platform_str = req_str(args, "platform")?;
-            let platform: MediaPlatform = platform_str.parse()?;
             let url = req_str(args, "url")?;
+            let platform = match opt_str(args, "platform")? {
+                Some(raw) => raw.parse::<MediaPlatform>()?,
+                None => MediaPlatform::detect_from_url(url)
+                    .ok_or_else(|| "URL is not a supported public media link.".to_string())?,
+            };
             let info = backend.probe_remote_url(platform, url)?;
             Ok(json!({
+                "platform": platform.as_str(),
+                "platform_name": platform.display_name(),
                 "title": info.title,
                 "uploader": info.uploader,
                 "duration_secs": info.duration_secs,
@@ -1044,9 +1055,12 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
             }))
         }
         "download_media" => {
-            let platform_str = req_str(args, "platform")?;
-            let platform: MediaPlatform = platform_str.parse()?;
             let url = req_str(args, "url")?;
+            let platform = match opt_str(args, "platform")? {
+                Some(raw) => raw.parse::<MediaPlatform>()?,
+                None => MediaPlatform::detect_from_url(url)
+                    .ok_or_else(|| "URL is not a supported public media link.".to_string())?,
+            };
             let custom_name = req_str(args, "custom_name")?;
             let format: DownloadFormat = opt_str(args, "format")?.unwrap_or("mp4").parse()?;
             let vault_id = req_i64(args, "vault_id")?;

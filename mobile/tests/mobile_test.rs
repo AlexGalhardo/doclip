@@ -673,7 +673,7 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
     );
     window
         .app()
-        .set_download_url("https://example.com/video".into());
+        .set_download_url("https://127.0.0.1/video".into());
     window.app().invoke_download_inputs_changed();
     assert_eq!(window.app().get_download_error_title(), "");
     window.app().invoke_start_download();
@@ -681,6 +681,16 @@ fn library_callbacks_apply_the_change_and_keep_the_app_open() {
         window.app().get_download_error_title(),
         "Link not recognised"
     );
+    window
+        .app()
+        .set_download_url("https://vimeo.com/76979871".into());
+    window.app().invoke_download_inputs_changed();
+    assert_eq!(window.app().get_download_site(), "Vimeo");
+    window
+        .app()
+        .set_download_url("https://example.com/video".into());
+    window.app().invoke_download_inputs_changed();
+    assert_eq!(window.app().get_download_site(), "Web Page");
     window
         .app()
         .set_download_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into());
