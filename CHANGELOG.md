@@ -17,10 +17,14 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 - **export:** Export history in 5 formats and playlists/artists in zip and rar ([76e9ad0](https://github.com/AlexGalhardo/doclip/commit/76e9ad0aa4747deff4519ce7bdb6d9710440badf))
 - **cli:** Add complete doclip CLI for downloads, editing, splits, GIF, playlists and exports ([3d019eb](https://github.com/AlexGalhardo/doclip/commit/3d019ebb5a0c79ef2d86d23faee83c4f292582e3))
 - **installer:** Upgrade Windows installer to Inno Setup 7.1.1 with doclip CLI and localhost audit ([c57885e](https://github.com/AlexGalhardo/doclip/commit/c57885e7dcabad049cb1c721bf400d3a2e3384fa))
+- **media:** Allow 3h videos, show download size previews and cap manual-only categories at 100 ([117e2b1](https://github.com/AlexGalhardo/doclip/commit/117e2b14c0133f1dbe3f6501c8cbc8ef15a76a2a))
 
 ### Fixed
 
 - **i18n:** Update download link placeholder for 31+ sites and any video page ([1a10365](https://github.com/AlexGalhardo/doclip/commit/1a1036590d34a6a983244b31dc080fe9a442a853))
+- **cli:** Honor --name, --playlist and --category when extracting audio from asset ID ([b50e7da](https://github.com/AlexGalhardo/doclip/commit/b50e7da893fc8e62352cf202299bd5efc7af55f9))
+- **mobile:** Add automatic YouTube bot-gate fallback and fresh upstream yt-dlp bundling ([ec9056f](https://github.com/AlexGalhardo/doclip/commit/ec9056fabb47fa2223f085c1c2251fd7aafe934c))
+- **desktop:** Add a11y labels, localize uncategorized clips and refresh views on navigation ([1b74e1d](https://github.com/AlexGalhardo/doclip/commit/1b74e1d5c6a76dfaceff7761216b9b6ccd515dd4))
 
 ## [0.18.1] - 2026-12-27
 
