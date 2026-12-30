@@ -20,17 +20,15 @@ use crate::ui::DoClipApp;
 use crate::ui::common::highlight;
 use crate::ui::components::{ButtonKind, Look, Tone};
 use crate::ui::download::cookies_select;
-use crate::ui::error_reports::render_error_reports;
 use crate::ui::two_factor::render_two_factor_row;
 use crate::ui::update::{UpdatePhase, render_update_control};
 
 /// The sections, in the order of the index.
-const SECTIONS: [(&str, LucideIcon); 5] = [
+const SECTIONS: [(&str, LucideIcon); 4] = [
     ("cfg.appearance", LucideIcon::Palette),
     ("ui.cfg.account", LucideIcon::ShieldCheck),
     ("ui.cfg.folders", LucideIcon::FolderOpen),
     ("ui.cfg.updates", LucideIcon::Download),
-    ("report.title", LucideIcon::Bug),
 ];
 /// Width of the index, and the least each column of sections takes.
 const INDEX_W: f32 = 230.0;
@@ -41,7 +39,7 @@ const ZOOM_CHOICES: [u16; 3] = [80, 100, 120];
 pub struct SettingsUi {
     section: usize,
     scroll: ScrollHandle,
-    anchors: [ScrollAnchor; 5],
+    anchors: [ScrollAnchor; 4],
 }
 
 impl SettingsUi {
@@ -640,7 +638,6 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
     let account = section(app, 1, account_rows(app, cx));
     let folders = section(app, 2, folder_rows(app, cx));
     let updates = section(app, 3, update_rows(app, cx));
-    let reports = section(app, 4, vec![render_error_reports(app, cx)]);
     // One column keeps the order of the index.
     let view = app.view();
     let room = view.width - view.side - view.pad * 2.0 - INDEX_W - 16.0;
@@ -684,21 +681,15 @@ pub fn render_configuracoes_page(app: &DoClipApp, cx: &mut Context<DoClipApp>) -
                                 .gap(look.px(16.0))
                                 .map(|page| {
                                     if two_columns {
-                                        page.child(
-                                            column()
-                                                .child(appearance)
-                                                .child(folders)
-                                                .child(updates),
-                                        )
-                                        .child(column().child(account).child(reports))
+                                        page.child(column().child(appearance).child(folders))
+                                            .child(column().child(account).child(updates))
                                     } else {
                                         page.child(
                                             column()
                                                 .child(appearance)
                                                 .child(account)
                                                 .child(folders)
-                                                .child(updates)
-                                                .child(reports),
+                                                .child(updates),
                                         )
                                     }
                                 }),

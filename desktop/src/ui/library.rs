@@ -707,6 +707,15 @@ pub(crate) fn render_library_header(app: &DoClipApp, cx: &mut Context<DoClipApp>
     let view = cx.entity();
     let vault = app.library_ui.selected_vault_id;
 
+    let back = (!app.nav_history.is_empty()).then(|| {
+        look.icon_button(
+            "lib-go-back",
+            tr(lang, "nav.go_back"),
+            LucideIcon::ArrowLeft,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)))
+    });
+
     h_flex()
         .h(look.px(92.0))
         .w_full()
@@ -714,10 +723,17 @@ pub(crate) fn render_library_header(app: &DoClipApp, cx: &mut Context<DoClipApp>
         .px(pad)
         .gap(pad)
         .child(
-            look.text(text::TITLE, look.ui.text, tr(lang, "nav.library"))
+            h_flex()
                 .flex_shrink_0()
-                .min_w(look.px(156.0))
-                .font_bold(),
+                .items_center()
+                .gap(look.px(10.0))
+                .children(back)
+                .child(
+                    look.text(text::TITLE, look.ui.text, tr(lang, "nav.library"))
+                        .flex_shrink_0()
+                        .min_w(look.px(140.0))
+                        .font_bold(),
+                ),
         )
         .child(
             h_flex()
