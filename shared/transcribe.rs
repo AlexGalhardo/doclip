@@ -26,6 +26,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const HF_BASE_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1";
 
+/// Pinned official `ggml-org/whisper.cpp` release tag hosting prebuilt CPU binaries.
+const WHISPER_BIN_BASE_URL: &str =
+    "https://github.com/ggml-org/whisper.cpp/releases/download/b5907";
+
 /// Errors returned by local Whisper transcription and model management.
 #[derive(Debug, Error)]
 pub enum TranscribeError {
@@ -33,17 +37,26 @@ pub enum TranscribeError {
     UnknownModel(String),
     #[error("whisper model `{0}` is not downloaded yet")]
     ModelNotInstalled(String),
-    #[error("whisper-cli binary not found on PATH or WHISPER_PATH")]
+    #[error("whisper-cli binary not found on PATH, WHISPER_PATH, or DoClip bin directory")]
     WhisperCliMissing,
+    #[error(
+        "automatic whisper-cli download is not available for {os}/{arch}; install whisper.cpp (e.g. `brew install whisper-cpp`) or set WHISPER_PATH"
+    )]
+    AutoInstallUnsupported {
+        os: &'static str,
+        arch: &'static str,
+    },
     #[error("ffmpeg binary not found; required to extract 16 kHz WAV audio")]
     FfmpegMissing,
-    #[error("curl binary not found; required to download whisper models")]
+    #[error("curl binary not found; required to download whisper models and whisper-cli")]
     CurlMissing,
+    #[error("tar binary not found; required to extract the whisper-cli archive")]
+    TarMissing,
     #[error("input media file does not exist: {0}")]
     InputMissing(String),
-    #[error("downloaded model size mismatch: expected {expected} bytes, got {actual}")]
+    #[error("downloaded file size mismatch: expected {expected} bytes, got {actual}")]
     SizeMismatch { expected: u64, actual: u64 },
-    #[error("downloaded model SHA-256 mismatch: expected {expected}, got {actual}")]
+    #[error("downloaded file SHA-256 mismatch: expected {expected}, got {actual}")]
     ChecksumMismatch { expected: String, actual: String },
     #[error("subprocess `{bin}` failed (exit {code}): {detail}")]
     ProcessFailed {
@@ -51,10 +64,86 @@ pub enum TranscribeError {
         code: i32,
         detail: String,
     },
-    #[error("invalid whisper JSON output: {0}")]
+    #[error("invalid whisper output: {0}")]
     InvalidOutput(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// Static metadata for one pinned prebuilt `whisper.cpp` CPU binary archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WhisperBinarySpec {
+    pub os: &'static str,
+    pub arch: &'static str,
+    pub filename: &'static str,
+    pub size_bytes: u64,
+    pub sha256: &'static str,
+    pub exe_name: &'static str,
+}
+
+impl WhisperBinarySpec {
+    /// Full HTTPS download URL pinned to `ggml-org/whisper.cpp` release `b5907`.
+    #[must_use]
+    pub fn download_url(self) -> String {
+        format!("{WHISPER_BIN_BASE_URL}/{}", self.filename)
+    }
+}
+
+/// Pinned official `ggml-org/whisper.cpp` (`b5907`) CPU binary archives with exact SHA-256 digests.
+pub const WHISPER_BINARIES: &[WhisperBinarySpec] = &[
+    WhisperBinarySpec {
+        os: "windows",
+        arch: "x86_64",
+        filename: "whisper-bin-x64.zip",
+        size_bytes: 9_168_428,
+        sha256: "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+        exe_name: "whisper-cli.exe",
+    },
+    WhisperBinarySpec {
+        os: "windows",
+        arch: "aarch64",
+        filename: "whisper-bin-win-cpu-arm64.zip",
+        size_bytes: 4_379_517,
+        sha256: "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd",
+        exe_name: "whisper-cli.exe",
+    },
+    WhisperBinarySpec {
+        os: "linux",
+        arch: "x86_64",
+        filename: "whisper-bin-ubuntu-x64.tar.gz",
+        size_bytes: 10_413_708,
+        sha256: "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd",
+        exe_name: "whisper-cli",
+    },
+    WhisperBinarySpec {
+        os: "linux",
+        arch: "aarch64",
+        filename: "whisper-bin-ubuntu-arm64.tar.gz",
+        size_bytes: 4_623_550,
+        sha256: "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef",
+        exe_name: "whisper-cli",
+    },
+];
+
+/// Looks up a pinned prebuilt `whisper-cli` archive for a target OS/architecture pair.
+#[must_use]
+pub fn find_whisper_binary_spec_for(os: &str, arch: &str) -> Option<WhisperBinarySpec> {
+    WHISPER_BINARIES
+        .iter()
+        .copied()
+        .find(|spec| spec.os == os && spec.arch == arch)
+}
+
+/// Returns the pinned prebuilt `whisper-cli` archive for the current host, if supported.
+#[must_use]
+pub fn current_whisper_binary_spec() -> Option<WhisperBinarySpec> {
+    find_whisper_binary_spec_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Whether DoClip can automatically download and verify `whisper-cli` on this host.
+#[must_use]
+pub fn can_auto_install_whisper_cli() -> bool {
+    current_whisper_binary_spec().is_some()
 }
 
 /// Static metadata for one pinned `whisper.cpp` GGML model.
@@ -308,7 +397,7 @@ pub fn verify_file_sha256(path: &Path, expected_hex: &str) -> Result<(), Transcr
     Ok(())
 }
 
-/// Discovers the `whisper-cli` (or legacy `whisper`) binary from `WHISPER_PATH`, `PATH`, or `data_dir`.
+/// Discovers the `whisper-cli` (or legacy `whisper`) binary from `WHISPER_PATH`, `data_dir`, or `PATH`.
 #[must_use]
 pub fn discover_whisper_cli(data_dir: Option<&Path>) -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("WHISPER_PATH") {
@@ -316,12 +405,6 @@ pub fn discover_whisper_cli(data_dir: Option<&Path>) -> Option<PathBuf> {
         if p.is_file() {
             return Some(p);
         }
-    }
-    if let Some(p) = find_on_path("whisper-cli") {
-        return Some(p);
-    }
-    if let Some(p) = find_on_path("whisper") {
-        return Some(p);
     }
     if let Some(dir) = data_dir {
         let exe_name = if cfg!(windows) {
@@ -334,7 +417,231 @@ pub fn discover_whisper_cli(data_dir: Option<&Path>) -> Option<PathBuf> {
             return Some(local);
         }
     }
+    if let Some(p) = find_on_path("whisper-cli") {
+        return Some(p);
+    }
+    #[cfg(target_os = "macos")]
+    for candidate in [
+        "/opt/homebrew/bin/whisper-cli",
+        "/usr/local/bin/whisper-cli",
+    ] {
+        let p = PathBuf::from(candidate);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(p) = find_on_path("whisper") {
+        return Some(p);
+    }
     None
+}
+
+fn find_file_recursive(root: &Path, filename: &str) -> Option<PathBuf> {
+    let entries = fs::read_dir(root).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case(filename))
+        {
+            return Some(path);
+        }
+        if path.is_dir()
+            && let Some(found) = find_file_recursive(&path, filename)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn is_whisper_runtime_file(name: &str, exe_name: &str) -> bool {
+    if name.eq_ignore_ascii_case(exe_name) {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    if cfg!(windows) {
+        lower.ends_with(".dll")
+            && (lower.starts_with("whisper")
+                || lower.starts_with("ggml")
+                || lower.starts_with("libomp"))
+    } else {
+        (lower.starts_with("libwhisper.so") || lower.starts_with("libggml"))
+            && lower.contains(".so")
+    }
+}
+
+fn copy_runtime_entry(src: &Path, dest: &Path, executable: bool) -> Result<(), TranscribeError> {
+    let meta = fs::symlink_metadata(src)?;
+    if dest.exists() || fs::symlink_metadata(dest).is_ok() {
+        let _ = fs::remove_file(dest);
+    }
+    #[cfg(unix)]
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(src)?;
+        std::os::unix::fs::symlink(target, dest)?;
+        return Ok(());
+    }
+    if !meta.is_file() {
+        return Ok(());
+    }
+    fs::copy(src, dest)?;
+    #[cfg(unix)]
+    if executable {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut perms = fs::metadata(dest)?.permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(dest, perms)?;
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    Ok(())
+}
+
+/// Downloads, verifies (size + SHA-256), and installs `whisper-cli` plus its runtime libraries
+/// into `<data_dir>/bin/`.
+///
+/// # Errors
+/// Returns [`TranscribeError`] if this host has no prebuilt archive, `curl`/`tar` are missing,
+/// integrity checks fail, or extraction/copying fails.
+pub fn install_whisper_cli(data_dir: &Path) -> Result<PathBuf, TranscribeError> {
+    if let Some(existing) = discover_whisper_cli(Some(data_dir)) {
+        return Ok(existing);
+    }
+    let spec = current_whisper_binary_spec().ok_or(TranscribeError::AutoInstallUnsupported {
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+    })?;
+    let curl = find_on_path("curl").ok_or(TranscribeError::CurlMissing)?;
+    let tar = find_on_path("tar").ok_or(TranscribeError::TarMissing)?;
+
+    let bin_dir = data_dir.join("bin");
+    fs::create_dir_all(&bin_dir)?;
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let staging = bin_dir.join(format!(".whisper-install-{stamp}"));
+    let extract_dir = staging.join("extract");
+    fs::create_dir_all(&extract_dir)?;
+    let archive_path = staging.join(spec.filename);
+
+    let install_result = (|| -> Result<PathBuf, TranscribeError> {
+        let mut dl_cmd = Command::new(&curl);
+        dl_cmd
+            .args([
+                "-fsSL",
+                "--retry",
+                "2",
+                "-o",
+                &archive_path.to_string_lossy(),
+                &spec.download_url(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        dl_cmd.creation_flags(CREATE_NO_WINDOW);
+
+        let dl_out = dl_cmd.output()?;
+        if !dl_out.status.success() {
+            return Err(TranscribeError::ProcessFailed {
+                bin: "curl",
+                code: dl_out.status.code().unwrap_or(-1),
+                detail: String::from_utf8_lossy(&dl_out.stderr)
+                    .trim()
+                    .chars()
+                    .take(300)
+                    .collect(),
+            });
+        }
+
+        let actual_size = fs::metadata(&archive_path)?.len();
+        if actual_size != spec.size_bytes {
+            return Err(TranscribeError::SizeMismatch {
+                expected: spec.size_bytes,
+                actual: actual_size,
+            });
+        }
+        verify_file_sha256(&archive_path, spec.sha256)?;
+
+        let mut tar_cmd = Command::new(&tar);
+        tar_cmd
+            .args([
+                "-xf",
+                &archive_path.to_string_lossy(),
+                "-C",
+                &extract_dir.to_string_lossy(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        tar_cmd.creation_flags(CREATE_NO_WINDOW);
+
+        let tar_out = tar_cmd.output()?;
+        if !tar_out.status.success() {
+            return Err(TranscribeError::ProcessFailed {
+                bin: "tar",
+                code: tar_out.status.code().unwrap_or(-1),
+                detail: String::from_utf8_lossy(&tar_out.stderr)
+                    .trim()
+                    .chars()
+                    .take(300)
+                    .collect(),
+            });
+        }
+
+        let extracted_exe = find_file_recursive(&extract_dir, spec.exe_name).ok_or_else(|| {
+            TranscribeError::InvalidOutput(format!(
+                "{} not found inside downloaded archive",
+                spec.exe_name
+            ))
+        })?;
+        let source_dir = extracted_exe.parent().ok_or_else(|| {
+            TranscribeError::InvalidOutput("invalid extracted binary path".to_owned())
+        })?;
+
+        for entry in fs::read_dir(source_dir)? {
+            let entry = entry?;
+            let file_name = entry.file_name();
+            let Some(name_str) = file_name.to_str() else {
+                continue;
+            };
+            if !is_whisper_runtime_file(name_str, spec.exe_name) {
+                continue;
+            }
+            let dest = bin_dir.join(name_str);
+            let is_exe = name_str.eq_ignore_ascii_case(spec.exe_name);
+            copy_runtime_entry(&entry.path(), &dest, is_exe)?;
+        }
+
+        let final_exe = bin_dir.join(spec.exe_name);
+        if !final_exe.is_file() {
+            return Err(TranscribeError::InvalidOutput(format!(
+                "failed to install {} into {}",
+                spec.exe_name,
+                bin_dir.display()
+            )));
+        }
+        Ok(final_exe)
+    })();
+
+    let _ = fs::remove_dir_all(&staging);
+    install_result
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn prepend_env_path(cmd: &mut Command, var: &str, dir: &Path) {
+    let mut paths = vec![dir.to_path_buf()];
+    if let Some(existing) = std::env::var_os(var) {
+        paths.extend(std::env::split_paths(&existing));
+    }
+    if let Ok(joined) = std::env::join_paths(paths) {
+        cmd.env(var, joined);
+    }
 }
 
 /// Supported transcript export formats.
@@ -564,8 +871,18 @@ pub fn transcribe_media(
     }
 
     let ffmpeg = tools.ffmpeg.clone().ok_or(TranscribeError::FfmpegMissing)?;
-    let whisper_cli =
-        discover_whisper_cli(store.root().parent()).ok_or(TranscribeError::WhisperCliMissing)?;
+    let whisper_cli = match discover_whisper_cli(store.root().parent()) {
+        Some(path) => path,
+        None => {
+            if let Some(data_dir) = store.root().parent()
+                && can_auto_install_whisper_cli()
+            {
+                install_whisper_cli(data_dir)?
+            } else {
+                return Err(TranscribeError::WhisperCliMissing);
+            }
+        }
+    };
 
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -620,6 +937,16 @@ pub fn transcribe_media(
         let lang = req.language.trim();
         let lang_arg = if lang.is_empty() { "auto" } else { lang };
         let mut w_cmd = Command::new(&whisper_cli);
+        if let Some(bin_dir) = whisper_cli.parent() {
+            #[cfg(windows)]
+            prepend_env_path(&mut w_cmd, "PATH", bin_dir);
+            #[cfg(target_os = "linux")]
+            prepend_env_path(&mut w_cmd, "LD_LIBRARY_PATH", bin_dir);
+            #[cfg(target_os = "macos")]
+            prepend_env_path(&mut w_cmd, "DYLD_LIBRARY_PATH", bin_dir);
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+            let _ = bin_dir;
+        }
         w_cmd
             .args([
                 "-m",
@@ -741,6 +1068,77 @@ mod tests {
         let vtt = format_vtt(&segs);
         assert!(vtt.starts_with("WEBVTT\n\n"));
         assert!(vtt.contains("00:00:00.000 --> 00:00:04.250\nOlá mundo."));
+    }
+
+    #[test]
+    fn whisper_binary_catalog_has_valid_pinned_archives() {
+        assert_eq!(WHISPER_BINARIES.len(), 4);
+        for spec in WHISPER_BINARIES {
+            assert_eq!(
+                spec.sha256.len(),
+                64,
+                "binary {}/{} sha256 length",
+                spec.os,
+                spec.arch
+            );
+            assert!(spec.size_bytes > 1_000_000);
+            assert!(
+                spec.download_url()
+                    .starts_with("https://github.com/ggml-org/whisper.cpp/releases/download/")
+            );
+        }
+        assert_eq!(
+            find_whisper_binary_spec_for("windows", "x86_64").map(|s| s.exe_name),
+            Some("whisper-cli.exe")
+        );
+        assert_eq!(
+            find_whisper_binary_spec_for("linux", "x86_64").map(|s| s.exe_name),
+            Some("whisper-cli")
+        );
+        assert!(find_whisper_binary_spec_for("macos", "aarch64").is_none());
+    }
+
+    #[test]
+    fn discover_whisper_cli_finds_local_data_dir_binary() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin_dir = dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).expect("create bin dir");
+        let exe_name = if cfg!(windows) {
+            "whisper-cli.exe"
+        } else {
+            "whisper-cli"
+        };
+        let exe_path = bin_dir.join(exe_name);
+        fs::write(&exe_path, b"stub").expect("write stub");
+        let found = discover_whisper_cli(Some(dir.path()));
+        if std::env::var_os("WHISPER_PATH").is_none() {
+            assert_eq!(found, Some(exe_path));
+        }
+    }
+
+    #[test]
+    #[ignore = "downloads pinned whisper-cli archive from GitHub"]
+    fn live_install_whisper_cli_and_run_help() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = install_whisper_cli(dir.path()).expect("install whisper-cli");
+        assert!(bin.is_file(), "installed binary exists: {}", bin.display());
+        let mut cmd = Command::new(&bin);
+        cmd.arg("--help")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(bin_dir) = bin.parent() {
+            #[cfg(windows)]
+            prepend_env_path(&mut cmd, "PATH", bin_dir);
+            #[cfg(target_os = "linux")]
+            prepend_env_path(&mut cmd, "LD_LIBRARY_PATH", bin_dir);
+        }
+        let out = cmd.output().expect("spawn whisper-cli --help");
+        assert!(
+            out.status.success(),
+            "whisper-cli --help failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]
