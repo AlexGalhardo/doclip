@@ -247,8 +247,11 @@ fn part_tile(
     let ui = look.ui;
     let index = segment.index;
     let include = tr(lang, "ui.split.include").replace("{n}", &index.to_string());
+    let part_label = tr(lang, "ui.split.part").replace("{n}", &index.to_string());
     let picture = div()
         .id(("split-tile", index))
+        .role(accesskit::Role::Button)
+        .aria_label(SharedString::from(part_label.clone()))
         .rounded(look.px(8.0))
         .border_2()
         .border_color(if checked { ui.accent } else { ui.line })

@@ -1095,8 +1095,13 @@ impl DoClipApp {
             self.active_page = page;
             self.restore_session(window, cx);
         }
-        if page == PageId::History {
+        if matches!(
+            page,
+            PageId::Library | PageId::EditVideo | PageId::Split60 | PageId::History
+        ) {
             self.reload_snapshot();
+        }
+        if page == PageId::History {
             self.select_default_history(window);
         }
         if page == PageId::Changelog && !self.changelog_ui.fetched_once {

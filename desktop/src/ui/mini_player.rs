@@ -346,6 +346,7 @@ pub(crate) fn render_audio_bar(
             Button::new("mini-close")
                 .ghost()
                 .small()
+                .accessibility_label(tr(lang, "player.close"))
                 .icon(IconName::Close)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.close_mini(window, cx);
@@ -488,6 +489,8 @@ pub(crate) fn render_video_window(
                 .when(mini.origin.is_some(), |row| {
                     row.child(
                         control_chip("mini-open", accent.color)
+                            .role(accesskit::Role::Button)
+                            .aria_label(tr(lang, "player.open"))
                             .child(tr(lang, "player.open"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_session_origin(window, cx);
@@ -496,6 +499,8 @@ pub(crate) fn render_video_window(
                 })
                 .child(
                     control_chip("mini-fullscreen", theme.foreground)
+                        .role(accesskit::Role::Button)
+                        .aria_label(tr(lang, "player.fullscreen"))
                         .child(tr(lang, "player.fullscreen"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_video_fullscreen(window, cx);

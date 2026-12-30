@@ -1349,6 +1349,7 @@ fn render_category(
         ElementId::from(SharedString::from(format!("lib-cat-{id}"))),
         selected,
     )
+    .aria_label(SharedString::from(category_title(&category.name)))
     .h(look.px(38.0))
     .flex_shrink_0()
     .items_center()
@@ -1704,8 +1705,16 @@ fn render_clip_row(
                             .bg(dot),
                     )
                     .child(
-                        look.text(text::SUPPORT, ui.text, category_title(&asset.category_name))
-                            .truncate(),
+                        look.text(
+                            text::SUPPORT,
+                            ui.text,
+                            if asset.category_id.is_none() {
+                                tr(lang, "ui.form.no_category").to_string()
+                            } else {
+                                category_title(&asset.category_name)
+                            },
+                        )
+                        .truncate(),
                     ),
             )
         })
@@ -2246,7 +2255,11 @@ pub(crate) fn render_clip_panel(
             )
     });
 
-    let category_name = category_title(&asset.category_name);
+    let category_name = if asset.category_id.is_none() {
+        tr(lang, "ui.form.no_category").to_string()
+    } else {
+        category_title(&asset.category_name)
+    };
     panel.child(player).child(
         div().flex_1().min_h_0().child(
             v_flex()
