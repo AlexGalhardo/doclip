@@ -8,11 +8,10 @@ All core business invariants live in `shared/domain.rs` and `shared/store.rs` an
 - 12 default vaults are seeded automatically:
   `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
 
-## 2. Linked Categories (Max 20)
+## 2. Categories (Max 100)
 - Categories accept **only ASCII letters, digits, and single spaces**, saved and typed in **UPPERCASE** with zero special characters and case-insensitive uniqueness.
-- Maximum **20** categories total (`MAX_CATEGORIES = 20`).
-- Every Vault folder automatically creates/links its matching UPPERCASE category (e.g., creating `nao_acredito` ensures category `NAO ACREDITO`; `games` ensures `GAMES`).
-- The exception is a playlist or channel download: its playlist subfolders get no category, only the parent folder does, so that they do not fill the 20. Starting the app gives a missing category back to root folders only.
+- Maximum **100** categories total (`MAX_CATEGORIES = 100`).
+- Categories are created explicitly by the user; creating, renaming, or batch-downloading playlists never creates categories automatically.
 
 ## 3. Unified Asset Naming & Duplicate Prevention
 - Every asset's `title` and physical filename stem on disk are always identical.
@@ -20,8 +19,8 @@ All core business invariants live in `shared/domain.rs` and `shared/store.rs` an
 - **Global duplicate blocking:** Saving two assets with the same name is blocked across ALL vaults and ALL categories.
 - **Duplicate audio blocking:** Extracting `.mp3` audio from the same video asset twice is blocked.
 
-## 4. 2-Hour Maximum Duration
-- Every download, local upload/import, edit, and 60-second split enforces `duration_secs <= 7200.0` (2 hours).
+## 4. 3-Hour Maximum Duration
+- Every download, local upload/import, edit, and 60-second split enforces `duration_secs <= 10800.0` (3 hours).
 
 ## 5. Session Delete Protection
 - At startup of every session, item deletion is **disabled** (`session_delete_enabled = false`) and all Delete buttons remain completely hidden from the UI.
