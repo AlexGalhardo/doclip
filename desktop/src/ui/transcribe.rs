@@ -32,6 +32,7 @@ pub struct TranscribeUiState {
     pub attach_subtitle: Option<TranscriptFormat>,
     pub models: Vec<WhisperModelStatus>,
     pub whisper_available: bool,
+    pub installing_whisper: bool,
     pub downloading_model: Option<String>,
     pub busy: bool,
     pub result: Option<TranscribeResult>,
@@ -49,6 +50,7 @@ impl TranscribeUiState {
             attach_subtitle: Some(TranscriptFormat::Srt),
             models,
             whisper_available,
+            installing_whisper: false,
             downloading_model: None,
             busy: false,
             result: None,
@@ -57,7 +59,7 @@ impl TranscribeUiState {
 }
 
 impl DoClipApp {
-    fn whisper_data_dir(&self) -> PathBuf {
+    pub(crate) fn whisper_data_dir(&self) -> PathBuf {
         self.backend
             .db_path()
             .parent()
@@ -71,6 +73,37 @@ impl DoClipApp {
         self.transcribe_ui.models = store.list_models();
         self.transcribe_ui.whisper_available =
             transcribe::discover_whisper_cli(Some(&dir)).is_some();
+    }
+
+    pub(crate) fn install_whisper_cli(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transcribe_ui.installing_whisper {
+            return;
+        }
+        let dir = self.whisper_data_dir();
+        self.transcribe_ui.installing_whisper = true;
+        cx.notify();
+
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    transcribe::install_whisper_cli(&dir).map_err(|err| err.to_string())
+                })
+                .await;
+
+            let _ = this.update_in(cx, |app, window, cx| {
+                app.transcribe_ui.installing_whisper = false;
+                app.refresh_whisper_models();
+                match result {
+                    Ok(_) => {
+                        app.toast_success(tr(app.lang, "transcribe.cli_ready"), window, cx);
+                    }
+                    Err(err) => app.toast_error(err, window, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn download_whisper_model(
@@ -173,6 +206,7 @@ impl DoClipApp {
 
             let _ = this.update_in(cx, |app, window, cx| {
                 app.transcribe_ui.busy = false;
+                app.refresh_whisper_models();
                 match result {
                     Ok(res) => {
                         let count = res.segments.len();
@@ -286,8 +320,28 @@ pub(crate) fn render_transcribe_page(app: &DoClipApp, cx: &mut Context<DoClipApp
         "WebVTT (.vtt)".into(),
     ];
 
-    let whisper_warning = (!state.whisper_available)
-        .then(|| look.status_bar(Tone::Warning, tr(lang, "transcribe.whisper_missing"), None));
+    let whisper_warning = (!state.whisper_available).then(|| {
+        let install_btn = transcribe::can_auto_install_whisper_cli().then(|| {
+            look.button(
+                "tr-install-cli",
+                ButtonKind::Secondary,
+                Some(LucideIcon::Download),
+                if state.installing_whisper {
+                    tr(lang, "transcribe.installing_cli")
+                } else {
+                    tr(lang, "transcribe.install_cli")
+                },
+            )
+            .loading(state.installing_whisper)
+            .disabled(state.installing_whisper || state.busy)
+            .on_click(cx.listener(|this, _, window, cx| this.install_whisper_cli(window, cx)))
+        });
+        look.status_bar(
+            Tone::Warning,
+            tr(lang, "transcribe.whisper_missing"),
+            install_btn,
+        )
+    });
 
     let clip_field = if assets.is_empty() {
         look.status_bar(Tone::Warning, tr(lang, "convert.no_clips"), None)

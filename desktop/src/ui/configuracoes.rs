@@ -394,6 +394,32 @@ fn folder_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
         .into_any_element()
     };
 
+    let whisper_dir = app.whisper_data_dir();
+    let whisper_path = crate::transcribe::discover_whisper_cli(Some(&whisper_dir));
+    let installing_whisper = app.transcribe_ui.installing_whisper;
+    let whisper_control = if whisper_path.is_some() {
+        found(true).into_any_element()
+    } else if crate::transcribe::can_auto_install_whisper_cli() {
+        look.button(
+            "cfg-install-whisper",
+            ButtonKind::Secondary,
+            None,
+            tr(
+                lang,
+                if installing_whisper {
+                    "ui.cfg.installing"
+                } else {
+                    "ui.cfg.install"
+                },
+            ),
+        )
+        .disabled(installing_whisper)
+        .on_click(cx.listener(|this, _, window, cx| this.install_whisper_cli(window, cx)))
+        .into_any_element()
+    } else {
+        found(false).into_any_element()
+    };
+
     vec![
         path_row(
             app,
@@ -425,6 +451,12 @@ fn folder_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
         ),
         setting_row(
             look,
+            "whisper-cli",
+            tool_hint(whisper_path.as_ref()),
+            whisper_control,
+        ),
+        setting_row(
+            look,
             tr(lang, "ui.cookies.title"),
             tr(lang, "ui.cookies.help"),
             div()
@@ -440,6 +472,7 @@ fn folder_rows(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> Vec<Div> {
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.tools = this.backend.discover_tools();
+                this.refresh_whisper_models();
                 cx.notify();
             })),
         ),

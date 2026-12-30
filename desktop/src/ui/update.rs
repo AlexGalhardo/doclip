@@ -141,6 +141,9 @@ impl DoClipApp {
             || self.uploading_media
             || self.compressing_media
             || self.installing_yt_dlp
+            || self.transcribe_ui.installing_whisper
+            || self.transcribe_ui.busy
+            || self.transcribe_ui.downloading_model.is_some()
             || self.preview.extracting_mp3
             || self.mini.as_ref().is_some_and(|mini| mini.extracting_mp3)
     }
