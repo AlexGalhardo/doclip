@@ -151,6 +151,44 @@ pub fn window_of(process: u32) -> Option<isize> {
     (search.found != 0).then_some(search.found)
 }
 
+struct WindowList {
+    process: u32,
+    found: Vec<isize>,
+}
+
+unsafe extern "system" fn collect_windows(window: isize, data: isize) -> i32 {
+    // SAFETY: `data` is the `&mut WindowList` that `windows_of` passes, alive for the enumeration.
+    let list = unsafe { &mut *(data as *mut WindowList) };
+    let mut owner = 0;
+    // SAFETY: `window` comes from the enumeration and `owner` is a valid output.
+    let visible = unsafe {
+        GetWindowThreadProcessId(window, &mut owner);
+        IsWindowVisible(window) != 0
+    };
+
+    if owner == list.process && visible {
+        let (w, h) = client_size(window);
+        if w > 50 && h > 50 {
+            list.found.push(window);
+        }
+    }
+
+    1
+}
+
+/// Every visible top-level window belonging to `process` (including unowned Open/Save file dialogs).
+pub fn windows_of(process: u32) -> Vec<isize> {
+    let mut list = WindowList {
+        process,
+        found: Vec::new(),
+    };
+    // SAFETY: the callback only uses the pointer during this call.
+    unsafe {
+        EnumWindows(collect_windows, std::ptr::from_mut(&mut list) as isize);
+    }
+    list.found
+}
+
 /// Places the window behind all other windows at `(width, height)` without stealing focus.
 pub fn send_to_back(window: isize, width: i32, height: i32) {
     // SAFETY: a stale handle makes these calls fail without effect.

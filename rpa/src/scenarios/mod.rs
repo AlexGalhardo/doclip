@@ -28,7 +28,8 @@ pub struct Scenario {
 /// Creates the first account on a fresh database so subsequent scenarios can sign in.
 pub const FIRST_RUN: &str = "first-run";
 
-/// All 17 screen scenarios and 4 whole-task human workflows in execution order.
+/// All 18 screen scenarios and 4 whole-task human workflows in execution order.
+/// `download-all-sites` runs last so remote probe notices never overlap subsequent UI screens.
 #[must_use]
 pub fn all() -> Vec<Scenario> {
     [
@@ -39,6 +40,7 @@ pub fn all() -> Vec<Scenario> {
         system::SCENARIOS,
         navigation::LATE_SCENARIOS,
         workflows::SCENARIOS,
+        media::ALL_SITES_SCENARIOS,
     ]
     .concat()
 }
@@ -100,6 +102,7 @@ mod tests {
             "delete",
             "send-file",
             "download",
+            "download-all-sites",
             "edit",
             "split60",
             "history",

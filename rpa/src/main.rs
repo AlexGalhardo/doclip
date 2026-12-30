@@ -42,9 +42,9 @@ enum Command {
         /// Posts the input to the app window instead: the mouse does not move.
         #[arg(long)]
         background: bool,
-        /// Pause after each action, in milliseconds.
-        #[arg(long, default_value_t = 300)]
-        pace_ms: u64,
+        /// Pause after each action, in milliseconds (defaults to 60 ms in --background mode, 300 ms in real mode).
+        #[arg(long)]
+        pace_ms: Option<u64>,
         /// Leave the app open at the end.
         #[arg(long)]
         keep_open: bool,
@@ -126,6 +126,7 @@ fn execute() -> Result<bool> {
                 bail!("there is no scenario \"{unknown}\"; see `list`");
             }
 
+            let pace_ms = pace_ms.unwrap_or(if background { 60 } else { 300 });
             let options = Options {
                 only,
                 mode: if background {

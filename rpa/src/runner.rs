@@ -127,11 +127,24 @@ impl Context<'_> {
     /// Clicks an entry of the sidebar (works with or without `Role::Button` on sidebar rows).
     pub fn nav(&mut self, label: &str) -> Result<()> {
         self.ui.click(&any(label).in_sidebar())?;
-        self.ui.pause(Duration::from_millis(700))
+        let settle = if self.ui.mode() == InputMode::Background {
+            Duration::from_millis(200)
+        } else {
+            Duration::from_millis(500)
+        };
+        self.ui.pause(settle)
     }
 
     pub fn click(&mut self, query: &Query) -> Result<()> {
         self.ui.click(query)
+    }
+
+    /// Clicks a row item (e.g. a playlist) and then clicks an action button on that exact row's vertical band.
+    pub fn click_row_action(&mut self, row: &Query, action: &Query) -> Result<()> {
+        self.ui.click(row)?;
+        let node = self.ui.wait(row)?;
+        let scoped = action.clone().in_rows(node.rect[1] - 8, node.rect[3] + 8);
+        self.ui.click(&scoped)
     }
 
     pub fn fill(&mut self, label: &str, text: &str) -> Result<()> {
@@ -144,7 +157,12 @@ impl Context<'_> {
 
     pub fn press(&mut self, key: Press) -> Result<()> {
         self.ui.press(key)?;
-        self.ui.pause(Duration::from_millis(500))
+        let settle = if self.ui.mode() == InputMode::Background {
+            Duration::from_millis(150)
+        } else {
+            Duration::from_millis(400)
+        };
+        self.ui.pause(settle)
     }
 
     pub fn tick(&mut self, label: &str) -> Result<()> {
@@ -164,7 +182,19 @@ impl Context<'_> {
         what: &str,
         predicate: impl Fn(&Value) -> bool,
     ) -> Result<Value> {
-        let end = Instant::now() + Duration::from_secs(30);
+        self.mcp_until_within(tool, args, what, Duration::from_secs(30), predicate)
+    }
+
+    /// Polls an MCP tool until `predicate` accepts the response or `limit` elapses.
+    pub fn mcp_until_within(
+        &mut self,
+        tool: &str,
+        args: Value,
+        what: &str,
+        limit: Duration,
+        predicate: impl Fn(&Value) -> bool,
+    ) -> Result<Value> {
+        let end = Instant::now() + limit;
 
         loop {
             let reply = self.sandbox.mcp(tool, args.clone())?;
@@ -175,7 +205,7 @@ impl Context<'_> {
                 let preview: String = reply.to_string().chars().take(400).collect();
                 bail!("MCP `{tool}` {what}; last reply: {preview}");
             }
-            self.ui.pause(Duration::from_millis(700))?;
+            self.ui.pause(Duration::from_millis(200))?;
         }
     }
 
@@ -211,7 +241,12 @@ impl Context<'_> {
     /// Waits for the authenticated DoClip sidebar to appear.
     pub fn signed_in(&mut self) -> Result<()> {
         self.see(&any("Library").in_sidebar())?;
-        self.ui.pause(Duration::from_secs(2))
+        let settle = if self.ui.mode() == InputMode::Background {
+            Duration::from_millis(350)
+        } else {
+            Duration::from_secs(1)
+        };
+        self.ui.pause(settle)
     }
 }
 

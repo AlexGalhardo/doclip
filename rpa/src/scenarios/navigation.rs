@@ -6,7 +6,7 @@ use anyhow::{Result, bail};
 use serde_json::json;
 
 use super::{Scenario, ensure_asset};
-use crate::driver::{Press, any, button, menu_item};
+use crate::driver::{Press, any, button, field, menu_item};
 use crate::runner::Context;
 
 pub const EARLY_SCENARIOS: &[Scenario] = &[Scenario {
@@ -32,21 +32,44 @@ pub const LATE_SCENARIOS: &[Scenario] = &[
 ];
 
 fn sidebar(c: &mut Context) -> Result<()> {
-    c.step("Visit every sidebar entry and verify version text", |c| {
-        for label in [
-            "Download",
-            "Edit Video",
-            "60 Seconds",
-            "History",
-            "Agents",
-            "Settings",
-            "Changelog",
-        ] {
-            c.nav(label)?;
-        }
-        c.see(&button("Refresh"))?;
-        c.nav("Library")
-    })?;
+    c.step(
+        "Visit every sidebar entry and Learn tabs, and verify version text",
+        |c| {
+            for label in [
+                "Download",
+                "Edit Video",
+                "60 Seconds",
+                "History",
+                "Agents",
+                "Settings",
+                "Changelog",
+                "Learn",
+            ] {
+                c.nav(label)?;
+            }
+            for tab in [
+                "The basics",
+                "Video",
+                "Audio",
+                "Subtitles",
+                "Tutorial",
+                "Which one?",
+            ] {
+                if c.ui.has_enabled(&button(tab)) {
+                    c.click(&button(tab))?;
+                }
+            }
+            if c.ui.has_enabled(&button("Tutorial")) {
+                c.click(&button("Tutorial"))?;
+                if c.ui.has_enabled(&button("Go to Download")) {
+                    c.click(&button("Go to Download"))?;
+                }
+            }
+            c.nav("Changelog")?;
+            c.see(&button("Refresh"))?;
+            c.nav("Library")
+        },
+    )?;
 
     c.step("Collapse and expand the sidebar and verify via MCP", |c| {
         c.click(&button("Collapse the side bar").in_sidebar())?;
@@ -97,38 +120,48 @@ fn mini_player(c: &mut Context) -> Result<()> {
 
     c.step("Start playing a video in Library", |c| {
         let _ = ensure_asset(c, &clip_path, "qa_mini_clip")?;
-        c.nav("History")?;
         c.nav("Library")?;
+        if c.ui.has_enabled(&button("Show playlists")) {
+            c.click(&button("Show playlists"))?;
+        }
+        if c.ui.has_enabled(&button("All").left_of(460)) {
+            c.click(&button("All").left_of(460))?;
+        }
+        c.ui.replace(&field("Search by name"), 40, "qa_mini_clip")?;
+        c.ui.pause(Duration::from_millis(300))?;
+        c.click(&any("qa_mini_clip"))?;
+        c.ui.replace(&field("Search by name"), 40, "")?;
         c.click(&button("Play"))?;
-        c.ui.pause(Duration::from_secs(2))
+        c.ui.pause(Duration::from_secs(1))
     })?;
 
     c.step(
         "Navigate away and verify floating mini-player stays active",
         |c| {
             c.nav("Settings")?;
-            c.see(&any("Open"))?;
-            c.see(&any("Fullscreen"))?;
+            c.see(&button("Open").right_of(900))?;
+            c.see(&button("Fullscreen"))?;
             // Scroll Settings panel to the end to verify clearance room works without crash.
             c.ui.scroll_at(640, 420, 8)?;
-            c.nav("History")?;
-            c.see(&any("Open"))?;
+            // Navigate to Agents (History docks the same clip inline when it is top-most).
+            c.nav("Agents")?;
+            c.see(&button("Open").right_of(900))?;
             c.ui.scroll_at(500, 420, 6)
         },
     )?;
 
     c.step("Use Fullscreen, Esc, Open, and close mini-player", |c| {
-        c.click(&any("Fullscreen"))?;
+        c.click(&button("Fullscreen"))?;
         c.ui.pause(Duration::from_secs(1))?;
         c.press(Press::Escape)?;
-        c.click(&any("Open"))?;
+        c.click(&button("Open").right_of(900))?;
         c.see(&button("Send file"))?;
 
         // Navigate away again so mini-player reappears, then close it cleanly.
         c.nav("Download")?;
-        c.see(&any("Open"))?;
-        if c.ui.has(&any("Close")) {
-            c.click(&any("Close"))?;
+        c.see(&button("Open").right_of(900))?;
+        if c.ui.has(&button("Close").on_screen().right_of(900)) {
+            c.click(&button("Close").on_screen().right_of(900))?;
         }
         c.nav("Library")
     })
@@ -153,12 +186,20 @@ fn sizes(c: &mut Context) -> Result<()> {
             for zoom in ["80%", "120%"] {
                 set_zoom(c, zoom)?;
                 for theme_label in ["Dark", "Light"] {
+                    c.nav("Settings")?;
+                    c.click(&any("Appearance & Display"))?;
                     c.click(&button(theme_label))?;
                     c.ui.pause(Duration::from_millis(400))?;
                     c.nav("Library")?;
 
                     for (w, h) in RESOLUTIONS {
                         c.ui.resize(w, h)?;
+                        if w == 1024 && c.ui.has_enabled(&button("Hide playlists")) {
+                            c.click(&button("Hide playlists"))?;
+                            if c.ui.has_enabled(&button("Show playlists")) {
+                                c.click(&button("Show playlists"))?;
+                            }
+                        }
                         let oob = c.ui.out_of_bounds()?;
                         if !oob.is_empty() {
                             let sample: Vec<String> = oob

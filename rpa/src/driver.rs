@@ -19,7 +19,7 @@ use crate::win32::{self, Point};
 
 /// How long a control may take to appear. Generous on purpose: media work and the first load are slow.
 const APPEAR: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(350);
+const POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InputMode {
@@ -69,6 +69,8 @@ pub struct Query {
     pub columns: (i32, i32),
     /// Nothing above this line: the window controls of the title bar share names with buttons of the screens.
     pub top: i32,
+    /// Nothing below this line (used to scope clicks to a single list/table row).
+    pub bottom: i32,
 }
 
 impl Query {
@@ -80,6 +82,7 @@ impl Query {
             nth: 0,
             columns: (i32::MIN, i32::MAX),
             top: i32::MIN,
+            bottom: i32::MAX,
         }
     }
 
@@ -118,6 +121,14 @@ impl Query {
         self
     }
 
+    /// Only within the vertical span `[top, bottom]`.
+    #[must_use]
+    pub fn in_rows(mut self, top: i32, bottom: i32) -> Self {
+        self.top = top;
+        self.bottom = bottom;
+        self
+    }
+
     #[must_use]
     pub fn nth(mut self, nth: usize) -> Self {
         self.nth = nth;
@@ -128,6 +139,7 @@ impl Query {
         (self.role.is_empty() || node.role == self.role)
             && (self.columns.0..=self.columns.1).contains(&node.rect[0])
             && node.rect[1] >= self.top
+            && node.rect[1] <= self.bottom
             && if self.exact {
                 node.name == self.name
             } else {
@@ -191,6 +203,9 @@ pub struct Driver {
     /// Coverage tracking: every interactive control seen and used during the run.
     seen: Mutex<BTreeSet<String>>,
     used: Mutex<BTreeSet<String>>,
+    /// Temporarily paused while verifying translated UI labels (PT/ES) so localized duplicates
+    /// of already-covered English controls do not inflate `seen`.
+    record_coverage: AtomicBool,
 }
 
 impl Driver {
@@ -230,9 +245,15 @@ impl Driver {
             acted: Instant::now(),
             seen: Mutex::new(BTreeSet::new()),
             used: Mutex::new(BTreeSet::new()),
+            record_coverage: AtomicBool::new(true),
         };
         // The first read turns accessibility on; the redraw that follows publishes the controls.
-        sleep(Duration::from_millis(800));
+        let settle = if mode == InputMode::Background {
+            Duration::from_millis(300)
+        } else {
+            Duration::from_millis(800)
+        };
+        sleep(settle);
         driver.snapshot()?;
         if mode == InputMode::Real {
             win32::redraw(window);
@@ -242,7 +263,7 @@ impl Driver {
                 win32::foreground(prev_foreground);
             }
         }
-        sleep(Duration::from_millis(800));
+        sleep(settle);
 
         Ok(driver)
     }
@@ -257,15 +278,21 @@ impl Driver {
         self.mode
     }
 
+    /// Enables or pauses coverage recording (paused during PT/ES i18n verification steps).
+    pub fn set_record_coverage(&self, enabled: bool) {
+        self.record_coverage.store(enabled, Ordering::Relaxed);
+    }
+
     /// Resizes the window to `(width, height)` for responsive layout verification.
     pub fn resize(&self, width: i32, height: i32) -> Result<()> {
         self.check_stop()?;
         if self.mode == InputMode::Background {
             win32::send_to_back(self.window, width, height);
+            sleep(Duration::from_millis(220));
         } else {
             win32::resize(self.window, width, height);
+            sleep(Duration::from_millis(500));
         }
-        sleep(Duration::from_millis(700));
         Ok(())
     }
 
@@ -274,14 +301,17 @@ impl Driver {
         self.check_stop()?;
         if self.mode == InputMode::Background {
             win32::send_to_back(self.window, 1920, 1000);
+            sleep(Duration::from_millis(200));
         } else {
             win32::maximize(self.window);
+            sleep(Duration::from_millis(400));
         }
-        sleep(Duration::from_millis(500));
         Ok(())
     }
 
-    /// Returns visible interactive controls whose bounding rect lies outside the window client area.
+    /// Returns visible interactive controls clipped horizontally or above the client area.
+    /// Vertically scrolling panels (`overflow_y_scrollbar`) intentionally lay out items below
+    /// the scroll viewport bottom, so vertical overflow below `height` is excluded.
     pub fn out_of_bounds(&self) -> Result<Vec<Node>> {
         let (width, height) = win32::client_size(self.window);
         if width <= 0 || height <= 0 {
@@ -299,8 +329,7 @@ impl Driver {
                     && !is_window_chrome(&n.name)
                     && (n.rect[0] < -tolerance
                         || n.rect[1] < -tolerance
-                        || n.rect[2] > width + tolerance
-                        || n.rect[3] > height + tolerance)
+                        || n.rect[2] > width + tolerance)
             })
             .collect();
         Ok(bad)
@@ -346,13 +375,12 @@ impl Driver {
             .collect();
         nodes.sort_by_key(|node| (node.rect[1], node.rect[0]));
 
-        if let Ok(mut seen) = self.seen.lock() {
+        if self.record_coverage.load(Ordering::Relaxed)
+            && let Ok(mut seen) = self.seen.lock()
+        {
             for node in &nodes {
-                if !node.name.is_empty()
-                    && !is_window_chrome(&node.name)
-                    && is_interactive_role(&node.role)
-                {
-                    seen.insert(format!("{}:{}", node.role, node.name));
+                if let Some(key) = canonical_control_key(&node.role, &node.name) {
+                    seen.insert(key);
                 }
             }
         }
@@ -404,7 +432,11 @@ impl Driver {
 
             // Half way through, redraw once: a screen that changed without a repaint publishes nothing new.
             if !nudged && Instant::now() + limit / 2 >= end {
-                win32::redraw(self.window);
+                if self.mode == InputMode::Real {
+                    win32::redraw(self.window);
+                } else {
+                    win32::redraw_background(self.window);
+                }
                 nudged = true;
             }
 
@@ -418,6 +450,11 @@ impl Driver {
 
     pub fn has(&self, query: &Query) -> bool {
         self.look(query).is_ok_and(|node| node.is_some())
+    }
+
+    pub fn has_enabled(&self, query: &Query) -> bool {
+        self.look(query)
+            .is_ok_and(|node| node.is_some_and(|n| n.enabled))
     }
 
     pub fn wait_gone(&self, query: &Query) -> Result<()> {
@@ -452,10 +489,14 @@ impl Driver {
             bail!("window client area is unavailable ({width}x{height}) while clicking {query}");
         }
 
-        // Top-right toast notifications briefly cover controls in that corner.
+        // Top-right toast notifications briefly cover controls in that corner; only wait when a
+        // toast dismiss button is actually present in that region.
         if node.rect[0] > width - 440 && node.rect[1] < 150 {
-            self.pause(Duration::from_secs(6).saturating_sub(self.acted.elapsed()))?;
-            node = self.wait(query)?;
+            let toast_query = button("Close").right_of(width - 440).in_rows(40, 160);
+            if self.has(&toast_query) {
+                self.pause(Duration::from_secs(5).saturating_sub(self.acted.elapsed()))?;
+                node = self.wait(query)?;
+            }
         }
 
         for _ in 0..30 {
@@ -479,11 +520,11 @@ impl Driver {
         }
 
         let node = self.settled(query, node)?;
-        if !node.name.is_empty() {
+        if let Some(key) = canonical_control_key(&node.role, &node.name) {
             self.used
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(format!("{}:{}", node.role, node.name));
+                .insert(key);
         }
         let (x, y) = node.center();
 
@@ -496,9 +537,14 @@ impl Driver {
 
     /// The control once it stops moving.
     fn settled(&self, query: &Query, mut node: Node) -> Result<Node> {
+        let wait_ms = if self.mode == InputMode::Background {
+            80
+        } else {
+            200
+        };
         for _ in 0..10 {
             win32::post(self.window, win32::WM_MOUSEMOVE, 0, win32::packed(1, 100));
-            sleep(Duration::from_millis(350));
+            sleep(Duration::from_millis(wait_ms));
             let again = self.wait(query)?;
 
             if again.rect == node.rect {
@@ -557,9 +603,9 @@ impl Driver {
             None => {
                 let at = win32::packed(x, y);
                 win32::post(self.window, win32::WM_MOUSEMOVE, 0, at);
-                sleep(Duration::from_millis(80));
+                sleep(Duration::from_millis(20));
                 win32::post(self.window, win32::WM_LBUTTONDOWN, win32::MK_LBUTTON, at);
-                sleep(Duration::from_millis(60));
+                sleep(Duration::from_millis(20));
                 win32::post(self.window, win32::WM_LBUTTONUP, 0, at);
             }
         }
@@ -654,6 +700,11 @@ impl Driver {
     /// Types into whatever has the focus.
     pub fn type_text(&mut self, text: &str) -> Result<()> {
         self.acted = Instant::now();
+        let char_delay = if self.mode == InputMode::Background {
+            Duration::from_millis(2)
+        } else {
+            Duration::from_millis(12)
+        };
 
         for character in text.chars() {
             self.check_stop()?;
@@ -672,7 +723,7 @@ impl Driver {
                 }
             }
 
-            sleep(Duration::from_millis(12));
+            sleep(char_delay);
         }
 
         sleep(self.pace);
@@ -691,8 +742,19 @@ impl Driver {
         self.click(query)?;
         self.press(Press::End)?;
 
-        for _ in 0..old {
-            self.press(Press::Backspace)?;
+        if self.mode == InputMode::Background {
+            let code = Press::Backspace.virtual_key();
+            for _ in 0..old {
+                self.check_stop()?;
+                win32::post(self.window, win32::WM_KEYDOWN, code, 1);
+                win32::post(self.window, win32::WM_KEYUP, code, 0xC000_0001_u32 as isize);
+                sleep(Duration::from_millis(2));
+            }
+            sleep(Duration::from_millis(20));
+        } else {
+            for _ in 0..old {
+                self.press(Press::Backspace)?;
+            }
         }
 
         self.type_text(text)
@@ -703,16 +765,18 @@ impl Driver {
         self.ensure_front()?;
 
         match self.enigo.as_mut() {
-            Some(enigo) => enigo.key(key.enigo(), Direction::Click)?,
+            Some(enigo) => {
+                enigo.key(key.enigo(), Direction::Click)?;
+                sleep(Duration::from_millis(30));
+            }
             None => {
                 let code = key.virtual_key();
                 win32::post(self.window, win32::WM_KEYDOWN, code, 1);
-                sleep(Duration::from_millis(20));
+                sleep(Duration::from_millis(8));
                 win32::post(self.window, win32::WM_KEYUP, code, 0xC000_0001_u32 as isize);
+                sleep(Duration::from_millis(12));
             }
         }
-
-        sleep(Duration::from_millis(30));
 
         Ok(())
     }
@@ -774,45 +838,59 @@ impl Driver {
             sleep(POLL);
         }
 
-        sleep(Duration::from_secs(1));
+        sleep(Duration::from_millis(300));
         self.acted = Instant::now();
 
         Ok(())
     }
 
     fn answer_dialog(&self, path: &str) -> Result<bool> {
-        let root = self
-            .automation
-            .element_from_handle(Handle::from(self.window))?;
-        let all = self.automation.create_true_condition()?;
-        let elements = root.find_all(TreeScope::Descendants, &all)?;
-        let by_id = |ids: &[&str], kind: ControlType| {
-            elements.iter().find(|e| {
-                e.get_control_type().is_ok_and(|t| t == kind)
-                    && e.get_automation_id()
-                        .is_ok_and(|id| ids.contains(&id.as_str()))
-            })
-        };
-        // 1148 is the name box of "Open", 1001 the one of "Save"; "Open" also has a 1001 that is something else.
-        let Some(name) =
-            by_id(&["1148"], ControlType::Edit).or_else(|| by_id(&["1001"], ControlType::Edit))
-        else {
-            return Ok(false);
-        };
-        let Some(confirm) = by_id(&["1"], ControlType::Button) else {
-            return Ok(false);
-        };
-        let control: isize = name.get_native_window_handle()?.into();
-        win32::set_text(control, path);
-        sleep(Duration::from_millis(400));
-
-        // Confirming with another name would save over, or into, a folder of yours: never without reading it back.
-        if name.get_pattern::<UIValuePattern>()?.get_value()? != path {
-            bail!("the file dialog did not take the path, so it was not confirmed");
+        let pid = win32::process_of(self.window);
+        let mut candidates = win32::windows_of(pid);
+        // Check unowned dialogs (`rfd::FileDialog` opens a separate top-level window) before the main window.
+        candidates.sort_by_key(|&hwnd| usize::from(hwnd == self.window));
+        if !candidates.contains(&self.window) {
+            candidates.push(self.window);
         }
-        confirm.get_pattern::<UIInvokePattern>()?.invoke()?;
 
-        Ok(true)
+        let all = self.automation.create_true_condition()?;
+        for hwnd in candidates {
+            let Ok(root) = self.automation.element_from_handle(Handle::from(hwnd)) else {
+                continue;
+            };
+            let Ok(elements) = root.find_all(TreeScope::Descendants, &all) else {
+                continue;
+            };
+            let by_id = |ids: &[&str], kind: ControlType| {
+                elements.iter().find(|e| {
+                    e.get_control_type().is_ok_and(|t| t == kind)
+                        && e.get_automation_id()
+                            .is_ok_and(|id| ids.contains(&id.as_str()))
+                })
+            };
+            // 1148 is the name box of "Open", 1001 the one of "Save"; "Open" also has a 1001 that is something else.
+            let Some(name) =
+                by_id(&["1148"], ControlType::Edit).or_else(|| by_id(&["1001"], ControlType::Edit))
+            else {
+                continue;
+            };
+            let Some(confirm) = by_id(&["1"], ControlType::Button) else {
+                continue;
+            };
+            let control: isize = name.get_native_window_handle()?.into();
+            win32::set_text(control, path);
+            sleep(Duration::from_millis(150));
+
+            // Confirming with another name would save over, or into, a folder of yours: never without reading it back.
+            if name.get_pattern::<UIValuePattern>()?.get_value()? != path {
+                bail!("the file dialog did not take the path, so it was not confirmed");
+            }
+            confirm.get_pattern::<UIInvokePattern>()?.invoke()?;
+
+            return Ok(true);
+        }
+
+        Ok(false)
     }
 
     pub fn pause(&self, time: Duration) -> Result<()> {
@@ -887,11 +965,121 @@ fn is_window_chrome(name: &str) -> bool {
             | "Maximize"
             | "Restore"
             | "Close"
+            | "System"
             | "Sistema"
             | "Minimizar"
+            | "Maximizar"
             | "Restaurar"
             | "Fechar"
+            | "Cerrar"
     )
+}
+
+/// Excluded by design from automated coverage (see `rpa/README.md` & `rpa/CHECKLIST.md`):
+/// - OS-external launchers (`Open folder`, `Open in another player`, `Open on GitHub`) steal focus.
+/// - Live GitHub error-report token inputs (`Paste the token`, `Test`, `Report`) are never armed during QA.
+/// - Passive post-click confirmation / busy progress labels (`Copied all 5 codes`, `Downloading %`, `…`).
+/// - Optional third-party WinRAR CLI export (`Download as .rar`) when `rar` is not installed.
+fn is_excluded_from_coverage(name: &str) -> bool {
+    name.starts_with("Downloading ")
+        || name.ends_with('…')
+        || name.ends_with("...")
+        || matches!(
+            name,
+            "Open folder"
+                | "Open in another player"
+                | "Open on GitHub"
+                | "Paste the token"
+                | "Test"
+                | "Report"
+                | "Copied all 5 codes"
+                | "Download as .rar"
+        )
+}
+
+/// Maps an interactive UIA `(role, name)` pair to a stable coverage key, collapsing dynamic
+/// counts (`All  17` -> `All`), durations (`Save clip of 00:07` -> `Save clip of <duration>`),
+/// per-item data rows (`qa_*`, `mini_*`, `mcp_*`, `outros`), and per-track subtitle/quality labels
+/// so coverage measures distinct UI controls rather than N copies of test data rows.
+fn canonical_control_key(role: &str, name: &str) -> Option<String> {
+    if name.is_empty()
+        || !is_interactive_role(role)
+        || is_window_chrome(name)
+        || is_excluded_from_coverage(name)
+    {
+        return None;
+    }
+
+    // History filter chips append a double-space counter: "All  17", "Organisation  4", etc.
+    if let Some((prefix, suffix)) = name.rsplit_once("  ")
+        && !suffix.is_empty()
+        && suffix.chars().all(|c| c.is_ascii_digit())
+    {
+        return Some(format!("{role}:{prefix}"));
+    }
+
+    if name.starts_with("More actions for ") {
+        return Some(format!("{role}:More actions for <clip>"));
+    }
+    if name.starts_with("Save clip of ") {
+        return Some(format!("{role}:Save clip of <duration>"));
+    }
+    if name.starts_with("Category: ") {
+        return Some(format!("{role}:Category: <item>"));
+    }
+    if name.starts_with("Create ") && name.ends_with(" clips") {
+        return Some(format!("{role}:Create <N> clips"));
+    }
+
+    // Dynamic quality chips (e.g. "2160p", "1440p", "1080p", "720p", "480p", "360p", "240p")
+    if role == "Button"
+        && name.ends_with('p')
+        && name.len() >= 3
+        && name[..name.len() - 1].chars().all(|c| c.is_ascii_digit())
+    {
+        return Some("Button:<video quality>".to_owned());
+    }
+
+    // Dynamic test fixture / sandbox data items (clips, playlists, categories in lists & menus)
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with("qa_")
+        || lower.starts_with("qa-")
+        || lower.starts_with("qa ")
+        || lower.starts_with("mini_")
+        || lower.starts_with("mcp_")
+        || lower.starts_with("site_")
+        || lower == "outros"
+    {
+        return Some(format!("{role}:<data item>"));
+    }
+
+    // Dynamic probed subtitle track names or ISO language codes on Download screen
+    if role == "Button"
+        && ((name.len() == 2 && name.bytes().all(|b| b.is_ascii_lowercase()))
+            || matches!(
+                name,
+                "English"
+                    | "German"
+                    | "French"
+                    | "Spanish"
+                    | "Portuguese"
+                    | "Italian"
+                    | "Japanese"
+                    | "Korean"
+                    | "Chinese"
+                    | "Russian"
+                    | "Arabic"
+                    | "Hindi"
+                    | "Dutch"
+                    | "Polish"
+                    | "Turkish"
+                    | "Swedish"
+            ))
+    {
+        return Some("Button:<subtitle track>".to_owned());
+    }
+
+    Some(format!("{role}:{name}"))
 }
 
 /// Moves the pointer there in a few steps, as a hand does.
