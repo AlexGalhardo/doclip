@@ -31,6 +31,18 @@ pub const SCENARIOS: &[Scenario] = &[
         title: "60 Seconds: uncheck a part, play one, base name and create clips",
         run: split60,
     },
+    Scenario {
+        id: "convert",
+        screen: "Convert",
+        title: "Convert: Video, Audio (-16 LUFS), Video to GIF and Compress tabs",
+        run: convert,
+    },
+    Scenario {
+        id: "transcribe",
+        screen: "Transcribe",
+        title: "Transcribe: local Whisper AI models list, language picker and subtitle options",
+        run: transcribe,
+    },
 ];
 
 pub const ALL_SITES_SCENARIOS: &[Scenario] = &[Scenario {
@@ -823,6 +835,45 @@ fn split60(c: &mut Context) -> Result<()> {
                     bail!("split part invalid ({path}): {info:?}");
                 }
             }
+            Ok(())
+        },
+    )
+}
+
+fn convert(c: &mut Context) -> Result<()> {
+    let v20 = c.fixtures.video_20s.clone();
+
+    c.step(
+        "Open Convert, verify all 4 tabs and run Audio (-16 LUFS) conversion",
+        |c| {
+            let _ = ensure_asset(c, &v20, "qa_convert_src")?;
+            c.nav("Convert")?;
+            for tab in ["Video", "Audio (-16 LUFS)", "Video to GIF", "Compress"] {
+                c.click(&button(tab))?;
+            }
+            c.click(&button("Audio (-16 LUFS)"))?;
+            c.click(&button("Convert & save"))?;
+            let deadline = Instant::now() + Duration::from_secs(45);
+            while Instant::now() < deadline {
+                if c.ui.has(&button("Open output folder")) {
+                    return Ok(());
+                }
+                c.ui.pause(Duration::from_millis(500))?;
+            }
+            bail!("Convert & save did not show Open output folder within 45s")
+        },
+    )
+}
+
+fn transcribe(c: &mut Context) -> Result<()> {
+    let v20 = c.fixtures.video_20s.clone();
+
+    c.step(
+        "Open Transcribe and verify Whisper AI form & models list",
+        |c| {
+            let _ = ensure_asset(c, &v20, "qa_transcribe_src")?;
+            c.nav("Transcribe")?;
+            c.see(&button("Download model").containing())?;
             Ok(())
         },
     )
