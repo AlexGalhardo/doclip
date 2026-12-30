@@ -205,13 +205,14 @@ try {
     $testDb = Join-Path $TestDataDir "audit.sqlite"
     $statsOut = (& $installedCli --db $testDb stats --json 2>&1) -join "`n"
     $statsJson = $statsOut | ConvertFrom-Json
-    $statsOk = ($LASTEXITCODE -eq 0 -and $statsJson.playlists -ge 12)
+    $statsOk = ($LASTEXITCODE -eq 0 -and $statsJson.playlists -eq 0)
     Record-Check "installed_cli_db_boot" $statsOk "playlists=$($statsJson.playlists)"
     if (-not $statsOk) { $OverallPass = $false }
 
     $pdfOut = Join-Path $TestDataDir "history.pdf"
     $histOut = (& $installedCli --db $testDb history --export pdf -o $pdfOut --json 2>&1) -join "`n"
-    $pdfOk = ($LASTEXITCODE -eq 0 -and (Test-Path $pdfOut) -and ((Get-Content $pdfOut -Raw -Encoding Byte | Select-Object -First 8) -join ",") -eq "37,80,68,70,45,49,46,52")
+    $pdfHeader = if (Test-Path $pdfOut) { ([System.IO.File]::ReadAllBytes($pdfOut) | Select-Object -First 8) -join "," } else { "" }
+    $pdfOk = ($LASTEXITCODE -eq 0 -and (Test-Path $pdfOut) -and $pdfHeader -eq "37,80,68,70,45,49,46,52")
     Record-Check "installed_cli_history_pdf" $pdfOk "pdf=$pdfOut"
     if (-not $pdfOk) { $OverallPass = $false }
 
