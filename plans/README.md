@@ -59,6 +59,7 @@ The state of every open plan and the next steps are in [`STATUS.md`](../STATUS.m
 | [045](045-history-export-formats.md) | Export activity history to `.txt`, `.csv`, `.json`, `.xlsx`, and `.pdf` (Tri-target + CLI) | P1 | M | 039, 041 | DONE |
 | [046](046-playlist-zip-rar-archive-export.md) | Export playlists and author collections as `.zip` and `.rar` archives (Tri-target + CLI) | P1 | M | 039, 041 | DONE |
 | [047](047-google-drive-cloud-backup.md) | Google Drive cloud backup and folder sync (Feasibility study & tri-target architecture) | P2 | L | 046 | STANDBY (needs owner Google Cloud OAuth client + FigCraft UI approval) |
+| [048](048-media-convert-transcribe-and-unified-design-system.md) | Port Video/Audio/GIF/Compress & local `whisper.cpp` Transcription from Toolsusy + unify Tri-Target Design System (`design/v2/`, Convert, Transcribe, Licenses, Report Bug, Go Back, Ecosystem links) | P1 | L | 046 | DONE |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with the reason), REJECTED (with the reason),
 STANDBY (kept for later; starts only when the owner asks for that plan by name).
