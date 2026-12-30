@@ -1,6 +1,6 @@
 ---
 name: media-pipeline
-description: Operational guide for yt-dlp/youtube-dl downloads across 31+ sites and public video pages, SponsorBlock/section/rate/proxy/cookies controls, FFmpeg/FFprobe trim, visual crop, GIF export, MP4-to-MP3 extraction, 2-hour ceiling, and 60-second Reels splitting.
+description: Operational guide for yt-dlp/youtube-dl downloads across 31+ sites and public video pages, SponsorBlock/section/rate/proxy/cookies controls, FFmpeg/FFprobe trim, visual crop, GIF export, MP4-to-MP3 extraction, 3-hour ceiling, and 60-second Reels splitting.
 ---
 
 # Skill: Media Pipeline (`yt-dlp` & FFmpeg)
@@ -11,7 +11,7 @@ description: Operational guide for yt-dlp/youtube-dl downloads across 31+ sites 
 2. **Supported Sites & Domain Invariants Before Running External Processes:**
    - Validate platform URL via `MediaPlatform::detect_from_url` / `MediaPlatform::validate_url`: supports **31 named sites** (YouTube, X.com, Reddit, Instagram, TikTok, Facebook, Threads, Bluesky, Tumblr, Pinterest, Imgur, Vimeo, Dailymotion, Twitch, Kick, Rumble, Odysee, PeerTube, VK, Bilibili, Douyin, Xiaohongshu, Weibo, Kuaishou, Loom, TED, Internet Archive, SoundCloud, Mixcloud, Bandcamp, Streamable) + **HLS/DASH** streams + **any public `https://` video webpage** (`WebPage`, SSRF-safe blocking private/loopback/link-local hosts).
    - Validate asset name (`4..=128` chars, unified `title == disk file_stem`) via `validate_asset_name` and check global uniqueness via `store::assert_unique_asset_name`.
-   - Enforce the strict **2-hour (`7200s`) ceiling** via `validate_duration` on both remote probe and local probe.
+   - Enforce the strict **3-hour (`10800s`) ceiling** via `validate_duration` on both remote probe and local probe.
 3. **Advanced Download Controls (`DownloadExtraOptions`):**
    - Supports `--section` (`--download-sections`), SponsorBlock (`remove` / `mark`), `--rate` (`--limit-rate`), `--proxy`, playlist item ranges (`--items` / `CollectionItems`), per-call cookies overrides, and URL deduplication (`find_asset_by_source_url`).
 4. **Output Directory Structure:**

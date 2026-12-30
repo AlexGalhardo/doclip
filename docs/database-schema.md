@@ -56,8 +56,8 @@ Per-user security state (`user_id` primary key with `ON DELETE CASCADE` to `user
 Stores asset classification categories.
 - Strictly **UPPERCASE alphanumeric** (`A-Z`, `0-9`, single spaces; no special characters).
 - Case-insensitive unique (`name` and `slug`).
-- Maximum **20** categories enforced in `shared/store.rs`.
-- Automatically linked 1:1 with every Vault folder name (`games` -> `GAMES`, `nao_acredito` -> `NAO ACREDITO`, etc.).
+- Maximum **100** categories enforced in `shared/store.rs` (`MAX_CATEGORIES = 100`).
+- Created explicitly by the user (playlists never create categories automatically).
 
 ### `vaults`
 Stores managed Vault folders located strictly under `exports/<snake_case>/`.

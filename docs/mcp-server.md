@@ -71,7 +71,7 @@ An optional argument that is absent or `null` counts as not given. An argument o
 
 | Tool | Description |
 | :--- | :--- |
-| `list_categories` | List all UPPERCASE categories (max 20). |
+| `list_categories` | List all UPPERCASE categories (max 100). |
 | `create_category` | Create a new UPPERCASE alphanumeric category. |
 | `rename_category` | Rename an existing UPPERCASE category (rejecting duplicates/special chars). |
 | `move_all_assets_between_categories` | Bulk-reassign all assets from one category to another (or clear category). |
@@ -82,13 +82,13 @@ An optional argument that is absent or `null` counts as not given. An argument o
 | Tool | Description |
 | :--- | :--- |
 | `list_assets` | Filter assets by `query` (title/file/category), `vault_id`, `category_id`, `format` (`mp4`/`mkv`/`webm`/`mov`/`mp3`/`m4a`/`aac`/`flac`/`wav`/`ogg`/`opus`), and `compressed` (`true`/`false`). Each item includes any companion `subtitles`. |
-| `upload_local_media` | Import and auto-compress a local video or audio file into a playlist (or lazily into `exports/outros/`), enforcing `<= 2 h`. |
+| `upload_local_media` | Import and auto-compress a local video or audio file into a playlist (or lazily into `exports/outros/`), enforcing `<= 3 h`. |
 | `compress_media` | Batch-compress uncompressed lossy video/audio items in a playlist or the full library, skipping already-compressed (`✓`) and lossless (`flac`/`wav`) items. |
-| `probe_media_url` | Inspect any of 31+ supported video/audio/social sites, HLS/DASH (`stream`), or public video webpage URLs (`platform` is optional and auto-detected from `url`) — returns detected platform, title, duration, resolution, `available_qualities`, `subtitles`, and 2-hour limit check before downloading. |
-| `download_media` | Download video (`mp4`, `mkv`, `webm`, `mov`), audio (`mp3`, `m4a`, `aac`, `flac`, `wav`, `ogg`, `opus`), or companion subtitles from 31+ supported sites, HLS/DASH (`stream`), or any public video webpage (`<= 2 h`; `platform` is optional and auto-detected from `url`). Supports optional `max_height`, `subtitle_lang`, `subtitle_format` (`srt`/`vtt`/`ass`/`ssa`), `subtitle_auto`, and `subtitles_only`. |
+| `probe_media_url` | Inspect any of 31+ supported video/audio/social sites, HLS/DASH (`stream`), or public video webpage URLs (`platform` is optional and auto-detected from `url`) — returns detected platform, title, duration, resolution, `available_qualities` (with estimated sizes), `estimated_audio_sizes`, `subtitles`, and 3-hour limit check before downloading. |
+| `download_media` | Download video (`mp4`, `mkv`, `webm`, `mov`), audio (`mp3`, `m4a`, `aac`, `flac`, `wav`, `ogg`, `opus`), or companion subtitles from 31+ supported sites, HLS/DASH (`stream`), or any public video webpage (`<= 3 h`; `platform` is optional and auto-detected from `url`). Supports optional `max_height`, `subtitle_lang`, `subtitle_format` (`srt`/`vtt`/`ass`/`ssa`), `subtitle_auto`, and `subtitles_only`. |
 | `extract_audio_mp3` | Extract standalone `.mp3` audio from a video asset into `<vault>/audio/` (duplicate-guarded). |
 | `edit_video` | Trim (`start_secs`/`end_secs`; a missing one is the beginning or the end of the video) and/or crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`, all four together) an existing video asset via FFmpeg. |
-| `split_video_60s` | Automatically split a `> 1 min` (`<= 2 h`) video asset into numbered 60-second Reels clips. |
+| `split_video_60s` | Automatically split a `> 1 min` (`<= 3 h`) video asset into numbered 60-second Reels clips. |
 | `rename_or_move_asset` | Rename an asset (`title == disk file_stem`, 4–128 chars) and/or move it across playlists/categories. Without `category_id` the clip keeps its category; `category_id: null` clears it. |
 | `delete_asset` | Permanently delete a saved media asset (requires explicit `confirm: true`). |
 
@@ -112,11 +112,11 @@ The assistant calls `download_playlist` with that `url` and gets `{ "job_id": 1,
 #### What a job does
 
 - **Folders:** `exports/<channel>/<playlist>/audio/` (or `video/`), at most two levels. A single playlist goes in the same place. The playlist title is the folder description. A folder that already exists is used again.
-- **Categories:** one for the whole channel, named after the parent folder, or the `category_id` you give. Playlists do not get their own, and a library that already has 20 categories gets none.
+- **Categories:** optional `category_id` if you want to tag downloaded clips; playlists and channels never create categories automatically.
 - **Parallel:** all cores for MP3 and a quarter of them for MP4, changed with `parallel`. MP3 files are encoded once, already compressed.
 - **One copy per video:** a video that is in two playlists, or already in another folder of the library in that format, is downloaded once and copied.
 - **Too many requests:** when the site asks to slow down, the job halves the downloads at once, waits 30, 60 and 120 seconds, and tries the video at most three more times. It never stops for one video.
-- **Limits:** 5,000 videos per job; videos over 2 hours and live streams are reported as failures. One job at a time.
+- **Limits:** 5,000 videos per job; videos over 3 hours and live streams are reported as failures. One job at a time.
 
 #### What continues and what does not
 

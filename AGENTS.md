@@ -25,7 +25,7 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
 
 ## 2. Inviolable Rules
 
-1. **Tri-target parity (`desktop/`, `web/`, `mobile/`):** All 8 main sidebar sections (`Home`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 Seconds`), Settings, account creation on first run and sign-in, collapsible sidebar, session-guarded delete buttons (hidden when disabled), disk usage per vault and per asset, 2-hour ceiling, and full video preview must work across all 3 targets.
+1. **Tri-target parity (`desktop/`, `web/`, `mobile/`):** All 8 main sidebar sections (`Home`, `YouTube`, `X.com`, `Reddit`, `Instagram`, `TikTok`, `Edit Video`, `60 Seconds`), Settings, account creation on first run and sign-in, collapsible sidebar, session-guarded delete buttons (hidden when disabled), disk usage per vault and per asset, 3-hour ceiling, and full video preview must work across all 3 targets.
 2. **Single source of truth:**
     - Pure domain rules, authentication, i18n, SQLite store, and media pipeline live in `shared/` (`shared/auth.rs`, `shared/domain.rs`, `shared/i18n.rs`, `shared/store.rs`, `shared/media.rs`).
     - SQLite migrations in `desktop/database/migrations/` must remain byte-for-byte identical in `mobile/database/migrations/` and `web/database/migrations/`.
@@ -39,9 +39,9 @@ Also read the rules in `.agents/rules/`, follow the workflow in `.agents/workflo
     - **No ready-made account** (PBKDF2-HMAC-SHA256): a new database has no user, the first screen creates one (an administrator), and an existing database keeps its accounts. The public password of older versions (`OLD_PUBLIC_PASSWORD` in `shared/auth.rs`) is refused from other computers.
     - Default SQLite path: **`shared/doclip.sqlite`**.
     - All Vault folders live strictly under **`exports/`** in lowercase ASCII `snake_case` with `video/` and `audio/` subfolders. Pre-seeded 12 defaults: `games`, `risadas`, `dancando`, `comemoracao`, `filmes`, `outros`, `nao_acredito`, `musicas`, `memes`, `tech`, `animais`, `engracado`.
-    - Categories are linked 1:1 with Vault folder names, stored strictly in **UPPERCASE alphanumeric** (letters, digits, spaces only — no special characters, no duplicates, max **20** categories).
+    - Categories are created explicitly by the user (playlists never auto-create categories), stored strictly in **UPPERCASE alphanumeric** (letters, digits, spaces only — no special characters, no duplicates, max **100** categories).
     - Every asset's `title` and disk `file_stem` are ALWAYS identical (`4` to `128` characters), globally unique across all folders and categories; duplicate `.mp3` audio extraction from the same video is blocked.
-    - Strict **2-hour (`7200` seconds)** maximum duration ceiling for downloads, imports, edits, and 60-second splits.
+    - Strict **3-hour (`10800` seconds)** maximum duration ceiling for downloads, imports, edits, and 60-second splits.
     - Full i18n in Settings: **English (default)**, **Português**, and **Español**.
 8. **Mandatory Rust quality (`BeautifulRust`):** Activate `.agents/skills/rust-best-practices/SKILL.md` and `.agents/skills/rust-review/SKILL.md` in every Rust session.
 

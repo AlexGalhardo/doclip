@@ -23,9 +23,9 @@ vault/
 Each target includes `shared/` modules via `#[path = "../../shared/..."]` inside its crate root (`src/lib.rs`):
 
 - `shared/auth.rs`: PBKDF2-HMAC-SHA256 (`ring`) hashing and verification. No account is seeded.
-- `shared/domain.rs`: Pure domain types (`MediaPlatform`, `DownloadFormat`, `VaultFolder`, `Category`, `MediaAsset`, `AppPrefs`, `TrimRange`, `CropRect`, `SplitSegment`), `snake_case` Vault normalization, UPPERCASE alphanumeric category validation (max 20), 4–128 char unified asset naming, and the 2-hour (`7200s`) duration ceiling.
+- `shared/domain.rs`: Pure domain types (`MediaPlatform`, `DownloadFormat`, `VaultFolder`, `Category`, `MediaAsset`, `AppPrefs`, `TrimRange`, `CropRect`, `SplitSegment`), `snake_case` Vault normalization, UPPERCASE alphanumeric category validation (max 100), 4–128 char unified asset naming, and the 3-hour (`10800s`) duration ceiling.
 - `shared/i18n.rs`: Tri-lingual UI dictionary (`en` default, `pt`, `es`).
-- `shared/store.rs`: SQLite persistence via `laravel-rust`, auto-seeding 12 default vaults + 12 linked UPPERCASE categories, automatic Vault-to-Category linking, global asset name uniqueness, duplicate MP3 extraction blocking, and workspace-relative `exports/` / `uploads/` resolution.
+- `shared/store.rs`: SQLite persistence via `laravel-rust`, user-created Vault folders and independent custom UPPERCASE categories (up to 100; playlists never auto-create categories), global asset name uniqueness, duplicate MP3 extraction blocking, and workspace-relative `exports/` / `uploads/` resolution.
 - `shared/media.rs`: External tool discovery (`yt-dlp`, `ffmpeg`, `ffprobe`, plus `cookies.txt` / `--cookies-from-browser`), two-stage downloads with progress callbacks across 31+ sites + HLS/DASH + any public video webpage, section/SponsorBlock/rate/proxy controls, FFmpeg trim & visual crop, two-pass Video-to-GIF, MP4-to-MP3 extraction, and 60-second Reels splitting.
 - `shared/history_export.rs`: Pure-Rust activity history export in `.txt`, `.csv` (UTF-8 BOM + formula guard), `.json`, `.xlsx` (OOXML), and `.pdf` (PDF 1.4 with clickable URI links).
 - `shared/archive_export.rs`: Pure-Rust streaming `.zip` (ZIP64 + `manifest.json`) and native `.rar` (`rar`/WinRAR CLI) export for single playlists or entire artist parent folders.
