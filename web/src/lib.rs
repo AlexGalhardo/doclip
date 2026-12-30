@@ -6,6 +6,8 @@ pub mod auth;
 #[path = "../../shared/changelog.rs"]
 pub mod changelog;
 pub mod config;
+#[path = "../../shared/convert.rs"]
+pub mod convert;
 #[path = "../../shared/design.rs"]
 pub mod design;
 #[path = "../../shared/domain.rs"]
@@ -17,6 +19,8 @@ pub mod http;
 pub mod i18n;
 #[path = "../../shared/learn.rs"]
 pub mod learn;
+#[path = "../../shared/licenses.rs"]
+pub mod licenses;
 #[path = "../../shared/media.rs"]
 pub mod media;
 pub mod routes;
@@ -24,6 +28,8 @@ pub mod routes;
 pub mod store;
 #[path = "../../shared/telemetry.rs"]
 pub mod telemetry;
+#[path = "../../shared/transcribe.rs"]
+pub mod transcribe;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BUILD_TAG: &str = env!("DOCLIP_BUILD_TAG");
