@@ -15,5 +15,4 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: Linux accessibility bus of GPUI and Slint, through accesskit" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: same source as zvariant" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: same source as zvariant" },
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0: Linux D-Bus accessibility/portal dep of gpui_platform_linux (accesskit_unix/atspi/ashpd 0.13) with no 5.x fix; zbus 6.x updated to 6.9.0" },
 ]
