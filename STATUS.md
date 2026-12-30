@@ -1,38 +1,24 @@
 # DoClip — Project Status
 
-Last updated: **2026-12-29 21:38 BRT (`America/Sao_Paulo`)**
-Current release: **`v0.19.0`** (PR [#23](https://github.com/AlexGalhardo/doclip/pull/23), branch `release/v0.19.0` -> `main`)
+Last updated: **2026-12-30 15:28 BRT (`America/Sao_Paulo`)**
+Current release: **`v0.20.0`** (branch `release/v0.20.0` -> `main`)
 
 ---
 
-## Shipped in `v0.19.0`
+## Shipped in `v0.20.0`
 
-- **31+ sites & any public video webpage:** expanded `yt-dlp` support with 26 additional official sites plus generic public webpage fallback, updated UI placeholders, CLI, MCP, and docs.
-- **Advanced media pipeline:** section downloads, SponsorBlock segment removal, rate-limit & proxy controls, playlist item selection, URL deduplication, and GIF export.
-- **3-hour ceiling (`10800s`) & explicit download size previews:** raised maximum video/media duration from 2 hours to 3 hours (up to 180×60s split parts) and added explicit estimated file-size previews per video quality (`1080p`, `720p`, etc.) and per audio format (`MP3`, `M4A`, `AAC`, `FLAC`, `WAV`, `OGG`, `OPUS`) across Desktop, Web, Mobile, CLI, and MCP.
-- **Manual-only categories capped at 100:** playlists and batch downloads no longer auto-create categories; users manage up to `100` manual UPPERCASE alphanumeric categories.
-- **Exports & CLI:** history export in 5 formats (JSON, CSV, Markdown, HTML, PDF), playlist/artist ZIP/RAR export, complete `doclip` CLI, and fixed `doclip audio <asset_id>` to honor `--name`, `--playlist`, and `--category`.
-- **Windows Inno Setup 7.1.1 installer & CI:** switched Inno Setup download to official GitHub release URL (`jrsoftware/issrc`), bundled `doclip.exe` CLI, and verified isolated localhost installer audit (`packaging/windows/test-installer.ps1`).
-- **Android Mobile fixes:** automatic YouTube bot-gate fallback (`YouTubeFallback.java` + unit test in CI) and fresh upstream `yt-dlp` bundling in `mobile/scripts/bundle-ytdlp-apk.ps1`.
-- **Desktop UI polish & RPA QA Human improvements:** added UIA accessibility labels across mini-player, download status tag, studio, split60, and library; localized uncategorized clip label (`EN`/`PT`/`ES`); refreshed library/editor views on navigation; optimized `rpa/` pacing, added the 31-site + HLS/DASH + webpage matrix (`download-all-sites`), and created `rpa/CHECKLIST.md`.
-- **Docs, site & FigCraft sync:** updated `README.md`, `site/`, `design/v2/`, `docs/`, `.agents/rules/`, and `.agents/skills/`.
+- **Convert (Video, Audio, GIF, Compression):** shared FFmpeg conversion engine (`shared/convert.rs`) supporting MP4, WebM, MKV, MOV, GIF, MP3, WAV, FLAC, Ogg, AAC, M4A, AIFF, AMR, WMA, CRF quality presets, and audio bitrate controls across Web, Desktop GPUI, and Mobile Slint.
+- **Transcribe (Local Whisper AI):** shared local Whisper transcription engine (`shared/transcribe.rs`) with on-demand model downloads (`tiny`, `base`, `small`, `medium`, `large-v3`), auto/PT/EN/ES language selection, and TXT/SRT/VTT/JSON exports across Web, Desktop, and Mobile.
+- **Licenses (`Licenses`) & Standalone Report Bug (`Report Bug`):** dedicated OSS licenses screen (`shared/licenses.rs`) and standalone bug-report & error-logs screen with one-click copy-all-logs and GitHub Issues link (removed from inline Settings).
+- **Unified Navigation & Ecosystem Links:** consistent Go Back (`ArrowLeft`) header button on every screen and `<hr/>` Ecosystem links (`Toolsusy`, `Stuarty`) across Web, Desktop, and Mobile, backed by updated FigCraft `design/v2/` specs.
+- **Release `v0.20.0` Packaging & Site:** bumped `Cargo.toml` / `Cargo.lock`, `AndroidManifest.xml`, Inno Setup `doclip.iss`, `build-all-release.bat`, and `site/` direct download URLs to `v0.20.0`.
 
 ---
 
-## Verification Summary (`v0.19.0`)
+## Verification Summary (`v0.20.0`)
 
-- `web/` frontend: `bun run typecheck` PASS, `bun test` (60/60) PASS, `bun run build` PASS.
+- `web/`: `bun run typecheck`, `bun test` (60/60), `bun run build`, `cargo fmt --check`, `cargo clippy --all-targets -j 1 -- -D warnings`, `cargo test -j 1` PASS.
+- `desktop/`: `cargo fmt --check`, `cargo clippy --all-targets -j 1 -- -D warnings`, `cargo test -j 1` (223 unit + all integration tests) PASS.
+- `mobile/`: `cargo fmt --check`, `cargo clippy --all-targets -j 1 -- -D warnings`, Slint ASCII/icon hygiene PASS; full `cargo test --locked` validated on CI.
 - `site/`: `bun run build` PASS.
-- `web/`, `desktop/`, `mobile/`, `rpa/` Rust: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` (0 warnings), and `cargo test` PASS.
-- Android Java helpers: `ZipModesTest` PASS, `YouTubeFallbackTest` PASS.
-- `python scripts/changelog.py check 0.19.0` PASS.
-
----
-
-## Next Session (`v0.20.0`)
-
-1. **Finish RPA QA Human (`rpa/`) to 100% deterministic pass rate:**
-   - Stabilize intermittent Windows `#32770` file-dialog focus/timing in `mini-music` and `library` scenarios under `--background`.
-   - Complete live-link verification across all 31 official sites in `rpa/CHECKLIST.md`.
-2. **Android APK release upload (when on a machine with `DOCLIP_ANDROID_KEYSTORE`):**
-   - Run `mobile/build-apk.bat` with the release signing env vars (`docs/release-workflow.md`) and attach `doclip-android-arm64.apk` via `gh release upload v0.19.0 mobile/doclip-mobile.apk#doclip-android-arm64.apk --clobber`.
+- Hygiene: tri-target migrations & `logo.png` parity, CRLF `.bat` check, and `python scripts/changelog.py check 0.20.0` PASS.
