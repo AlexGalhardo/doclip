@@ -80,6 +80,7 @@ gpui_kit::assets::icon_assets!(
         Repeat,
         RotateCcw,
         RotateCcwClock,
+        Scale,
         Scissors,
         ShieldCheck,
         SkipBack,

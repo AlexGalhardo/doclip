@@ -3,12 +3,14 @@ pub mod changelog;
 pub mod common;
 pub mod components;
 pub mod configuracoes;
+pub mod convert;
 pub mod download;
 pub mod edit_video;
 pub mod error_reports;
 pub mod history;
 pub mod learn;
 pub mod library;
+pub mod licenses;
 pub mod login;
 pub mod mcp;
 pub mod mini_player;
@@ -18,6 +20,7 @@ pub mod preview;
 pub mod sidebar;
 pub mod split60;
 pub mod studio;
+pub mod transcribe;
 pub mod two_factor;
 pub mod update;
 
@@ -26,6 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
@@ -52,16 +56,18 @@ use crate::ui::changelog::{ChangelogUiState, render_changelog_page};
 use crate::ui::common::{PageId, Ui, apply_theme_and_zoom, size_label};
 use crate::ui::components::Look;
 use crate::ui::configuracoes::{SettingsUi, render_configuracoes_page};
+use crate::ui::convert::{ConvertUiState, render_convert_page};
 use crate::ui::download::{DownloadStage, DownloadUiState, render_download_page};
 use crate::ui::edit_video::{
     CropFormat, EditVideoUiState, TrimDragMode, VisualCropBox, preset_crop, render_edit_video_page,
 };
-use crate::ui::error_reports::ReportUiState;
+use crate::ui::error_reports::{ReportUiState, render_report_bug_page};
 use crate::ui::history::render_history_page;
 use crate::ui::learn::{LearnTab, learn_subtitle, render_learn_page, render_learn_tabs};
 use crate::ui::library::{
     FormatFilter, LibraryUiState, render_library_header, render_library_page,
 };
+use crate::ui::licenses::render_licenses_page;
 use crate::ui::mcp::{AssistantUi, render_mcp_page};
 use crate::ui::mini_player::{drop_live_frame, render_audio_bar, render_video_window};
 use crate::ui::modals::{ActiveModal, ModalInputs, render_active_modal};
@@ -70,6 +76,7 @@ use crate::ui::preview::{LocalPreview, PreviewState, render_video_fullscreen};
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::split60::{Split60UiState, chosen_parts, render_split60_page};
 use crate::ui::studio::Filmstrip;
+use crate::ui::transcribe::{TranscribeUiState, render_transcribe_page};
 use crate::ui::update::UpdateUiState;
 
 pub struct LogoutRequested;
@@ -111,6 +118,7 @@ pub struct DoClipApp {
     pub update_error: Option<String>,
     pub update_ui: UpdateUiState,
     pub active_page: PageId,
+    pub nav_history: Vec<PageId>,
     pub installing_yt_dlp: bool,
     checking_updates: bool,
     scanning_vault: bool,
@@ -127,6 +135,8 @@ pub struct DoClipApp {
     pub download_ui: DownloadUiState,
     pub edit_ui: EditVideoUiState,
     pub split_ui: Split60UiState,
+    pub convert_ui: ConvertUiState,
+    pub transcribe_ui: TranscribeUiState,
     pub active_modal: Option<ActiveModal>,
     pub modal_inputs: ModalInputs,
     pub history_entries: Vec<HistoryEntry>,
@@ -247,6 +257,12 @@ impl DoClipApp {
             window,
             cx,
         );
+        let data_dir = backend
+            .db_path()
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| backend.default_vault_root().to_path_buf());
+        let transcribe_ui = TranscribeUiState::new(&data_dir);
 
         let mut app = Self {
             backend,
@@ -273,6 +289,7 @@ impl DoClipApp {
             update_error: None,
             update_ui: UpdateUiState::default(),
             active_page: PageId::Library,
+            nav_history: Vec::new(),
             installing_yt_dlp: false,
             checking_updates: false,
             scanning_vault: false,
@@ -287,6 +304,8 @@ impl DoClipApp {
             download_ui,
             edit_ui,
             split_ui,
+            convert_ui: ConvertUiState::default(),
+            transcribe_ui,
             active_modal: None,
             modal_inputs,
             history_entries,
@@ -1068,8 +1087,31 @@ impl DoClipApp {
     /// Switches to another sidebar section. Playing media moves to the mini player; the screen
     /// preview is cleared so idle clips do not bleed across screens.
     pub fn navigate_to(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate_internal(page, true, window, cx);
+    }
+
+    /// Returns to the previous screen in `nav_history`.
+    pub fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(prev) = self.nav_history.pop() {
+            self.navigate_internal(prev, false, window, cx);
+        }
+    }
+
+    fn navigate_internal(
+        &mut self,
+        page: PageId,
+        push_history: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.last_activity_at = Instant::now();
         if self.active_page != page {
+            if push_history {
+                self.nav_history.push(self.active_page);
+                if self.nav_history.len() > 50 {
+                    self.nav_history.remove(0);
+                }
+            }
             self.detach_session();
             drop_live_frame(&mut self.preview, window);
             self.preview.clear();
@@ -1097,9 +1139,17 @@ impl DoClipApp {
         }
         if matches!(
             page,
-            PageId::Library | PageId::EditVideo | PageId::Split60 | PageId::History
+            PageId::Library
+                | PageId::EditVideo
+                | PageId::Split60
+                | PageId::Convert
+                | PageId::Transcribe
+                | PageId::History
         ) {
             self.reload_snapshot();
+        }
+        if page == PageId::Transcribe {
+            self.refresh_whisper_models();
         }
         if page == PageId::History {
             self.select_default_history(window);
@@ -2568,24 +2618,44 @@ impl Render for DoClipApp {
                                     PageId::Learn => learn_subtitle(self),
                                     page => page.subtitle_for(lang),
                                 };
-                                let title = v_flex()
+                                let back_btn = (!self.nav_history.is_empty()).then(|| {
+                                    look.icon_button(
+                                        "page-go-back",
+                                        tr(lang, "nav.go_back"),
+                                        LucideIcon::ArrowLeft,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            this.go_back(window, cx);
+                                        },
+                                    ))
+                                });
+                                let title = h_flex()
                                     .flex_1()
                                     .min_w(look.px(360.0))
+                                    .items_center()
+                                    .gap(look.px(12.0))
+                                    .children(back_btn)
                                     .child(
-                                        look.text(
-                                            text::TITLE,
-                                            look.ui.text,
-                                            active_page.label_for(lang),
-                                        )
-                                        .font_bold(),
-                                    )
-                                    .when(!subtitle.is_empty(), |header| {
-                                        header.child(look.text(
-                                            text::SUPPORT,
-                                            look.ui.muted,
-                                            subtitle,
-                                        ))
-                                    });
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(
+                                                look.text(
+                                                    text::TITLE,
+                                                    look.ui.text,
+                                                    active_page.label_for(lang),
+                                                )
+                                                .font_bold(),
+                                            )
+                                            .when(!subtitle.is_empty(), |header| {
+                                                header.child(look.text(
+                                                    text::SUPPORT,
+                                                    look.ui.muted,
+                                                    subtitle,
+                                                ))
+                                            }),
+                                    );
                                 column.child(
                                     h_flex()
                                         .w_full()
@@ -2611,6 +2681,8 @@ impl Render for DoClipApp {
                                         PageId::Download => render_download_page(self, cx),
                                         PageId::EditVideo => render_edit_video_page(self, cx),
                                         PageId::Split60 => render_split60_page(self, cx),
+                                        PageId::Convert => render_convert_page(self, cx),
+                                        PageId::Transcribe => render_transcribe_page(self, cx),
                                         PageId::History => render_history_page(self, cx),
                                         PageId::Mcp => render_mcp_page(self, cx),
                                         PageId::Configuracoes => {
@@ -2618,6 +2690,8 @@ impl Render for DoClipApp {
                                         }
                                         PageId::Changelog => render_changelog_page(self, cx),
                                         PageId::Learn => render_learn_page(self, cx),
+                                        PageId::Licenses => render_licenses_page(self, cx),
+                                        PageId::ReportBug => render_report_bug_page(self, cx),
                                     }),
                             )
                             // A flex sibling of the page, so it never covers its content.

@@ -8,50 +8,56 @@ use gpui_kit::*;
 
 use crate::design::text;
 use crate::i18n::tr;
+use crate::licenses::ECOSYSTEM_LINKS;
 use crate::ui::assets::LOGO_ASSET_PATH;
 use crate::ui::common::PageId;
 use crate::ui::components::Look;
 use crate::ui::update::render_update_control;
 use crate::ui::{DoClipApp, LogoutRequested};
 
-const MAIN_ITEMS: [(PageId, LucideIcon); 5] = [
+const MAIN_ITEMS: [(PageId, LucideIcon); 6] = [
     (PageId::Library, LucideIcon::Library),
     (PageId::Download, LucideIcon::Download),
     (PageId::EditVideo, LucideIcon::Scissors),
     (PageId::Split60, LucideIcon::Timer),
-    (PageId::History, LucideIcon::RotateCcwClock),
+    (PageId::Convert, LucideIcon::Repeat),
+    (PageId::Transcribe, LucideIcon::Captions),
 ];
-const FOOT_ITEMS: [(PageId, LucideIcon); 4] = [
-    (PageId::Mcp, LucideIcon::Bot),
-    (PageId::Configuracoes, LucideIcon::Settings),
-    (PageId::Changelog, LucideIcon::Info),
+const FOOT_ITEMS: [(PageId, LucideIcon); 7] = [
+    (PageId::History, LucideIcon::RotateCcwClock),
     (PageId::Learn, LucideIcon::GraduationCap),
+    (PageId::Mcp, LucideIcon::Bot),
+    (PageId::Changelog, LucideIcon::Info),
+    (PageId::Licenses, LucideIcon::Scale),
+    (PageId::ReportBug, LucideIcon::Bug),
+    (PageId::Configuracoes, LucideIcon::Settings),
 ];
 
 /// Heights in design units.
-const HEADER_H: f32 = 72.0;
-const ROW_H: f32 = 42.0;
+const HEADER_H: f32 = 56.0;
+const ROW_H: f32 = 38.0;
 /// The shortest row, in a window too short for all of them at `ROW_H`.
-const MIN_ROW_H: f32 = 36.0;
-const ROW_GAP: f32 = 4.0;
-const UPDATE_H: f32 = 42.0;
-const USER_H: f32 = 66.0;
+const MIN_ROW_H: f32 = 22.0;
+const ROW_GAP: f32 = 2.0;
+const DIVIDER_H: f32 = 6.0;
+const UPDATE_H: f32 = 34.0;
+const USER_H: f32 = 52.0;
 /// Space between the blocks and under the last one.
-const BLOCK_GAP: f32 = 8.0;
+const BLOCK_GAP: f32 = 6.0;
 
-/// The pages and the theme switch.
-const ROWS: usize = MAIN_ITEMS.len() + FOOT_ITEMS.len() + 1;
+/// The pages, ecosystem links and the theme switch.
+const ROWS: usize = MAIN_ITEMS.len() + ECOSYSTEM_LINKS.len() + FOOT_ITEMS.len() + 1;
 
 /// Height of everything in the column but its rows.
 const fn fixed_height(with_update: bool) -> f32 {
-    // Header, pages, spacer, foot and user, plus the update button: a gap between each.
+    // Header, main, ecosystem, spacer, foot and user, plus optional update button.
     let update = if with_update {
         UPDATE_H + BLOCK_GAP
     } else {
         0.0
     };
-    // The rows are in two groups, each with a gap between its rows.
-    HEADER_H + USER_H + BLOCK_GAP * 4.0 + update + (ROWS - 2) as f32 * ROW_GAP
+    // Three row groups (main, ecosystem, foot+theme), each with gaps between its own rows.
+    HEADER_H + USER_H + DIVIDER_H + BLOCK_GAP * 5.0 + update + (ROWS - 3) as f32 * ROW_GAP
 }
 
 /// Height of a row in a window of `view_height`: they get shorter before the column overflows.
@@ -71,22 +77,23 @@ fn side_row(
     height: f32,
 ) -> Stateful<Div> {
     let ui = look.ui;
+    let icon_size = (height - 12.0).clamp(16.0, 20.0);
     look.row(id, active)
         .h(look.px(height))
         .flex_shrink_0()
         .items_center()
-        .gap(look.px(12.0))
+        .gap(look.px(10.0))
         .aria_label(label)
         .when(collapsed, |row| {
             row.justify_center()
                 .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
         })
-        .when(!collapsed, |row| row.px(look.px(16.0)))
-        .child(Icon::new(icon).size(look.px(22.0)).text_color(if active {
-            ui.accent
-        } else {
-            ui.muted
-        }))
+        .when(!collapsed, |row| row.px(look.px(14.0)))
+        .child(
+            Icon::new(icon)
+                .size(look.px(icon_size))
+                .text_color(if active { ui.accent } else { ui.muted }),
+        )
         .when(!collapsed, |row| {
             row.child(
                 look.text(text::BODY, if active { ui.text } else { ui.muted }, label)
@@ -95,6 +102,28 @@ fn side_row(
                     .when(active, |t| t.font_semibold()),
             )
         })
+}
+
+fn ecosystem_row(
+    look: Look,
+    index: usize,
+    label: &'static str,
+    url: &'static str,
+    collapsed: bool,
+    height: f32,
+) -> Stateful<Div> {
+    side_row(
+        look,
+        ("eco", index),
+        label,
+        LucideIcon::ExternalLink,
+        false,
+        collapsed,
+        height,
+    )
+    .on_click(move |_, _, cx| {
+        cx.open_url(url);
+    })
 }
 
 fn nav_row(
@@ -128,7 +157,7 @@ fn avatar(look: Look, username: &str) -> Div {
         .map(|c| c.to_uppercase().collect())
         .unwrap_or_default();
     div()
-        .size(look.px(36.0))
+        .size(look.px(32.0))
         .flex_shrink_0()
         .rounded_full()
         .bg(look.ui.raised)
@@ -232,6 +261,11 @@ pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> An
         .iter()
         .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, row_h, cx))
         .collect();
+    let ecosystem: Vec<_> = ECOSYSTEM_LINKS
+        .iter()
+        .enumerate()
+        .map(|(index, link)| ecosystem_row(look, index, link.label, link.url, collapsed, row_h))
+        .collect();
     let foot: Vec<_> = FOOT_ITEMS
         .iter()
         .map(|&(page, icon)| nav_row(app, look, page, icon, collapsed, row_h, cx))
@@ -263,20 +297,20 @@ pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> An
                 LucideIcon::PanelLeftClose
             },
         )
-        .w(look.px(36.0))
-        .h(look.px(36.0))
+        .w(look.px(32.0))
+        .h(look.px(32.0))
         .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
     });
 
     let logo = img(LOGO_ASSET_PATH)
-        .size(look.px(36.0))
+        .size(look.px(32.0))
         .object_fit(ObjectFit::Contain);
     let header = if collapsed {
         v_flex()
             .h(look.px(HEADER_H))
             .items_center()
             .justify_center()
-            .gap(look.px(4.0))
+            .gap(look.px(2.0))
             .child(logo)
             .children(toggle)
     } else {
@@ -306,6 +340,15 @@ pub(crate) fn render_sidebar(app: &DoClipApp, cx: &mut Context<DoClipApp>) -> An
         .gap(look.px(BLOCK_GAP))
         .child(header.w_full().flex_shrink_0())
         .child(v_flex().w_full().gap(look.px(ROW_GAP)).children(main))
+        .child(
+            v_flex()
+                .w_full()
+                .border_t_1()
+                .border_color(ui.line)
+                .pt(look.px(DIVIDER_H))
+                .gap(look.px(ROW_GAP))
+                .children(ecosystem),
+        )
         .child(div().flex_1().min_h_0())
         .child(
             v_flex()

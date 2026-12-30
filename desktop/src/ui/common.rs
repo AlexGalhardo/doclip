@@ -15,11 +15,15 @@ pub enum PageId {
     Download,
     EditVideo,
     Split60,
+    Convert,
+    Transcribe,
     History,
     Mcp,
     Configuracoes,
     Changelog,
     Learn,
+    Licenses,
+    ReportBug,
 }
 
 impl PageId {
@@ -30,11 +34,15 @@ impl PageId {
             Self::Download => tr(lang, "ui.nav.download"),
             Self::EditVideo => tr(lang, "nav.edit_video"),
             Self::Split60 => tr(lang, "nav.split60"),
+            Self::Convert => tr(lang, "nav.convert"),
+            Self::Transcribe => tr(lang, "nav.transcribe"),
             Self::History => tr(lang, "nav.history"),
             Self::Mcp => tr(lang, "ui.nav.assistants"),
             Self::Configuracoes => tr(lang, "nav.settings"),
             Self::Changelog => tr(lang, "ui.nav.changelog"),
             Self::Learn => tr(lang, "ui.nav.learn"),
+            Self::Licenses => tr(lang, "nav.licenses"),
+            Self::ReportBug => tr(lang, "nav.report_bug"),
         }
     }
 
@@ -45,12 +53,16 @@ impl PageId {
             Self::Download => tr(lang, "ui.sub.download"),
             Self::EditVideo => tr(lang, "ui.sub.edit"),
             Self::Split60 => tr(lang, "ui.sub.split"),
+            Self::Convert => tr(lang, "sub.convert"),
+            Self::Transcribe => tr(lang, "sub.transcribe"),
             Self::History => tr(lang, "ui.sub.history"),
             Self::Mcp => tr(lang, "ui.sub.assistants"),
             Self::Configuracoes => "",
             Self::Changelog => tr(lang, "ui.sub.changelog"),
             // Of the first tab: the header shows the one of the open tab.
             Self::Learn => learn::content(lang).tabs[0].subtitle,
+            Self::Licenses => tr(lang, "sub.licenses"),
+            Self::ReportBug => tr(lang, "sub.report_bug"),
         }
     }
 }
