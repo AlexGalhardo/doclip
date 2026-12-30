@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Link, router, usePage } from "@inertiajs/react";
 import {
+    ArrowLeft,
     ArrowUpCircle,
+    BookOpen,
+    Bug,
+    Captions,
     Download,
-    FileText,
-    GraduationCap,
+    ExternalLink,
     History,
     Library,
     LogOut,
@@ -12,8 +15,11 @@ import {
     Moon,
     PanelLeftClose,
     PanelLeftOpen,
+    Repeat,
+    Scale,
     Scissors,
     Settings,
+    Sparkles,
     Sun,
     Timer,
     X,
@@ -48,10 +54,60 @@ export type NavId =
     | "download"
     | "edit"
     | "split60"
+    | "convert"
+    | "transcribe"
     | "history"
     | "settings"
     | "changelog"
-    | "learn";
+    | "learn"
+    | "licenses"
+    | "report_bug";
+
+const NAV_HISTORY_KEY = "doclip_nav_history_v1";
+
+function recordNavPath(path: string): string[] {
+    try {
+        const raw = sessionStorage.getItem(NAV_HISTORY_KEY);
+        const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+        const stack = Array.isArray(parsed)
+            ? parsed.filter((p): p is string => typeof p === "string")
+            : [];
+        if (stack[stack.length - 1] !== path) {
+            stack.push(path);
+            if (stack.length > 50) stack.shift();
+            sessionStorage.setItem(NAV_HISTORY_KEY, JSON.stringify(stack));
+        }
+        return stack;
+    } catch {
+        return [path];
+    }
+}
+
+function goBackInHistory(): void {
+    try {
+        const raw = sessionStorage.getItem(NAV_HISTORY_KEY);
+        const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+        const stack = Array.isArray(parsed)
+            ? parsed.filter((p): p is string => typeof p === "string")
+            : [];
+        if (stack.length > 1) {
+            stack.pop();
+            const target = stack[stack.length - 1];
+            sessionStorage.setItem(NAV_HISTORY_KEY, JSON.stringify(stack));
+            if (target) {
+                router.visit(target);
+                return;
+            }
+        }
+    } catch {
+        // fall back to browser history
+    }
+    if (window.history.length > 1) {
+        window.history.back();
+    } else {
+        router.visit("/biblioteca");
+    }
+}
 
 /** One line of the sidebar. */
 function sideRowClass(collapsed: boolean): string {
@@ -287,8 +343,19 @@ export function AppLayout({
         { id: "download", label: t(lang, "nav.download"), href: "/download", icon: Download },
         { id: "edit", label: t(lang, "nav.edit_video"), href: "/edit-video", icon: Scissors },
         { id: "split60", label: t(lang, "nav.split60"), href: "/split-60s", icon: Timer },
-        { id: "history", label: t(lang, "nav.history"), href: "/historico", icon: History },
+        { id: "convert", label: t(lang, "nav.convert"), href: "/convert", icon: Repeat },
+        { id: "transcribe", label: t(lang, "nav.transcribe"), href: "/transcribe", icon: Captions },
     ];
+    const ecosystem = [
+        { label: "Toolsusy", href: "https://alexgalhardo.github.io/toolsusy/" },
+        { label: "Stuarty", href: "https://stuarty.com/" },
+    ];
+    const [canGoBack, setCanGoBack] = useState(false);
+    useEffect(() => {
+        const current = window.location.pathname + window.location.search;
+        const stack = recordNavPath(current);
+        setCanGoBack(stack.length > 1 || window.history.length > 1);
+    }, [active]);
     const navProps = { collapsed: sideMin, onClick: () => setDrawerOpen(false) };
     const username = shared.auth?.username ?? "";
     const themeLabel = t(lang, dark ? "theme.light" : "theme.dark");
@@ -342,7 +409,31 @@ export function AppLayout({
                     ))}
                 </nav>
 
+                <hr className="my-2 border-line" />
+
+                <nav aria-label="Ecosystem" className="flex flex-col gap-1">
+                    {ecosystem.map((item) => (
+                        <a
+                            key={item.href}
+                            href={item.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={sideMin ? item.label : undefined}
+                            aria-label={sideMin ? item.label : undefined}
+                            className={cx(
+                                sideRowClass(sideMin),
+                                "text-muted hover:bg-raised hover:text-fg"
+                            )}
+                        >
+                            <ExternalLink aria-hidden="true" className="size-[1.25rem] shrink-0" />
+                            {!sideMin && <span className="truncate">{item.label}</span>}
+                        </a>
+                    ))}
+                </nav>
+
                 <div className="min-h-3 flex-1" />
+
+                <hr className="my-2 border-line" />
 
                 {update && (
                     <a
@@ -358,24 +449,45 @@ export function AppLayout({
                     </a>
                 )}
                 <NavItem
-                    href="/configuracoes"
-                    icon={Settings}
-                    label={t(lang, "nav.settings")}
-                    active={active === "settings"}
+                    href="/historico"
+                    icon={History}
+                    label={t(lang, "nav.history")}
+                    active={active === "history"}
+                    {...navProps}
+                />
+                <NavItem
+                    href="/learn"
+                    icon={BookOpen}
+                    label={t(lang, "nav.learn")}
+                    active={active === "learn"}
                     {...navProps}
                 />
                 <NavItem
                     href="/changelog"
-                    icon={FileText}
+                    icon={Sparkles}
                     label={t(lang, "nav.changelog")}
                     active={active === "changelog"}
                     {...navProps}
                 />
                 <NavItem
-                    href="/learn"
-                    icon={GraduationCap}
-                    label={t(lang, "nav.learn")}
-                    active={active === "learn"}
+                    href="/licenses"
+                    icon={Scale}
+                    label={t(lang, "nav.licenses")}
+                    active={active === "licenses"}
+                    {...navProps}
+                />
+                <NavItem
+                    href="/report-bug"
+                    icon={Bug}
+                    label={t(lang, "nav.report_bug")}
+                    active={active === "report_bug"}
+                    {...navProps}
+                />
+                <NavItem
+                    href="/configuracoes"
+                    icon={Settings}
+                    label={t(lang, "nav.settings")}
+                    active={active === "settings"}
                     {...navProps}
                 />
 
@@ -437,6 +549,13 @@ export function AppLayout({
                         icon={MenuIcon}
                         onClick={() => setDrawerOpen(true)}
                         className="lg:hidden"
+                    />
+                    <IconButton
+                        size="sm"
+                        label={t(lang, "nav.go_back")}
+                        icon={ArrowLeft}
+                        disabled={!canGoBack}
+                        onClick={goBackInHistory}
                     />
                     {header ?? (
                         <>

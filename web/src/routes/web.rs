@@ -42,8 +42,12 @@ pub fn routes(route: &mut Router) {
     route.get("/download/{platform}", pages::download_platform_page);
     route.get("/edit-video", pages::edit_video_page);
     route.get("/split-60s", pages::split60_page);
+    route.get("/convert", pages::convert_page);
+    route.get("/transcribe", pages::transcribe_page);
     route.get("/historico", pages::history_page);
     route.get("/configuracoes", pages::settings_page);
     route.get("/changelog", pages::changelog_page);
     route.get("/learn", pages::learn_page);
+    route.get("/licenses", pages::licenses_page);
+    route.get("/report-bug", pages::report_bug_page);
 }
