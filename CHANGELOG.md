@@ -8,6 +8,15 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-30
+
+### Added
+
+- **media:** Add shared FFmpeg media converter, Whisper transcription engine and licenses registry ([b8ec9f4](https://github.com/AlexGalhardo/doclip/commit/b8ec9f4fdfa734489984860b24190066256c529d))
+- **web:** Add Convert, Transcribe, Licenses, Report Bug pages, Go Back header and ecosystem links ([e6bbb18](https://github.com/AlexGalhardo/doclip/commit/e6bbb187649b8c3f8ee5bb8e47e1c2dce94b3d64))
+- **desktop:** Add Convert, Transcribe, Licenses, Report Bug views, Go Back nav and ecosystem sidebar ([9ce9f68](https://github.com/AlexGalhardo/doclip/commit/9ce9f68a5c02097d00a96d3493c0fedda73a7a07))
+- **mobile:** Add Convert, Transcribe, Licenses, Report Bug screens, Go Back nav and ecosystem links ([89b67ad](https://github.com/AlexGalhardo/doclip/commit/89b67ade2fcdc2d910ac68b35aef63209ebb8d84))
+
 ## [0.19.0] - 2026-12-29
 
 ### Added
@@ -437,7 +446,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/AlexGalhardo/doclip/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/AlexGalhardo/doclip/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/AlexGalhardo/doclip/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/AlexGalhardo/doclip/compare/v0.17.1...v0.18.0
