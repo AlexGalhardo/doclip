@@ -51,11 +51,25 @@ const showcaseTabs = [
         caption: 'Split videos from 1 minute to 3 hours into numbered 60-second parts for Reels, Shorts, and TikTok.',
     },
     {
+        id: 'convert',
+        label: 'Convert',
+        image: `${base}images/doclip-convert.png`,
+        alt: 'DoClip Convert screen with Video, Audio, Video to GIF and Compress tabs',
+        caption: 'Convert videos and audios across MP4, WebM, MKV, MOV, GIF, MP3, WAV, FLAC and Opus, balance audio loudness, and compress heavy recordings right on your device.',
+    },
+    {
+        id: 'transcribe',
+        label: 'Transcribe',
+        image: `${base}images/doclip-transcribe.png`,
+        alt: 'DoClip Transcribe screen running offline speech-to-text with downloadable models and subtitle exports',
+        caption: 'Turn any saved clip into searchable text and ready-to-use SRT or VTT subtitles completely offline with on-device speech models.',
+    },
+    {
         id: 'android',
         label: 'Android',
         image: `${base}images/doclip-android.png`,
         alt: 'DoClip on three Android phones: the playlist library, the video player, and the trim screen',
-        caption: 'Carry your library on your phone: browse the same kind of playlists, watch at up to 2x speed, and trim clips without a computer.',
+        caption: 'Carry your library on your phone: browse the same kind of playlists, watch at up to 2x speed, convert, transcribe, and trim clips without a computer.',
     },
 ];
 
@@ -93,7 +107,7 @@ const osDownloads = [
 
 <Layout
     title="DoClip | Local Short-Video Studio for Windows, macOS, Linux, and Android"
-    description="Download from 31+ sites and any public video page, trim, visually crop, create GIFs, split 60-second Reels, export playlists and history, and organize every clip offline."
+    description="Download from 31+ sites and any public video page, convert video and audio, transcribe speech offline, trim, visually crop, create GIFs, split 60-second Reels, and organize every clip offline."
 >
     <SiteHeader base={base} repoUrl={repoUrl} />
 
@@ -106,8 +120,9 @@ const osDownloads = [
                     Download, save, edit and play short video clips easily.
                 </h1>
                 <p class="type-body ink-muted hero-rise hero-rise-delay-1 mx-auto mt-5 max-w-[54ch]">
-                    Download from 31+ sites and any public video page, trim and visually crop,
-                    split 60-second Reels, export playlists and history, and organize every clip offline.
+                    Download from 31+ sites and any public video page, convert video and audio,
+                    transcribe speech offline, trim and visually crop, split 60-second Reels,
+                    export playlists and history, and organize every clip offline.
                 </p>
                 <div class="hero-rise hero-rise-delay-2 mt-7 flex flex-col items-center gap-3.5">
                     <div
