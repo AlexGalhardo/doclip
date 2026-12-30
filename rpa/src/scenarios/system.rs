@@ -55,17 +55,74 @@ fn history(c: &mut Context) -> Result<()> {
             c.ui.pause(Duration::from_millis(600))?;
             c.ui.replace(&field("Search history..."), 20, "")?;
 
-            // Click a media entry and open its "..." menu if available.
+            // Click a media entry and exercise its "..." menu & Cut into 60 s button.
+            if c.ui.has(&any("qa_split_source")) {
+                c.click(&any("qa_split_source"))?;
+                if c.ui.has_enabled(&button("Cut into 60 s")) {
+                    c.click(&button("Cut into 60 s"))?;
+                    c.nav("History")?;
+                }
+            }
             if c.ui.has(&button("More actions for ").containing()) {
                 c.click(&button("More actions for ").containing())?;
                 c.see(&menu_item("Copy file path"))?;
                 c.click(&menu_item("Copy file path"))?;
+            }
+            if c.ui.has_enabled(&button("More actions for ").containing()) {
+                c.click(&button("More actions for ").containing())?;
+                if c.ui.has(&menu_item("Show in the library")) {
+                    c.click(&menu_item("Show in the library"))?;
+                    c.nav("History")?;
+                } else {
+                    c.press(Press::Escape)?;
+                }
+            }
+            if c.ui.has_enabled(&button("Edit")) {
+                c.click(&button("Edit"))?;
+                c.nav("History")?;
+            }
+            if c.ui.has_enabled(&button("60 s")) {
+                c.click(&button("60 s"))?;
+                c.nav("History")?;
             }
 
             // Verify deleted-clip history entry displays cleanly without crashing.
             if c.ui.has(&any("qa_delete_target")) {
                 c.click(&any("qa_delete_target"))?;
                 c.see(&any("no longer in the library").containing())?;
+            }
+            Ok(())
+        },
+    )?;
+
+    c.step(
+        "Export History via UI dropdown in all 5 formats (.txt, .csv, .json, .xlsx, .pdf)",
+        |c| {
+            let formats: [(&str, &str, &[u8]); 5] = [
+                ("TXT (.txt)", "qa_hist.txt", b"DoClip"),
+                ("CSV (.csv)", "qa_hist.csv", "\u{feff}Date/Time".as_bytes()),
+                ("JSON (.json)", "qa_hist.json", b"{"),
+                ("XLSX (.xlsx)", "qa_hist.xlsx", b"PK\x03\x04"),
+                ("PDF (.pdf)", "qa_hist.pdf", b"%PDF-1.4"),
+            ];
+            for (menu_label, filename, magic) in formats {
+                let out_path = c.sandbox.files().join(filename);
+                c.click(&button("Export"))?;
+                c.click(&menu_item(menu_label))?;
+                c.ui.file_dialog(&out_path.to_string_lossy())?;
+                c.ui.pause(Duration::from_secs(1))?;
+                let bytes = std::fs::read(&out_path).map_err(|err| {
+                    anyhow::anyhow!(
+                        "History export {menu_label} not written to {}: {err}",
+                        out_path.display()
+                    )
+                })?;
+                if !bytes.starts_with(magic) {
+                    bail!(
+                        "History export {menu_label} has unexpected header ({} bytes)",
+                        bytes.len()
+                    );
+                }
             }
             Ok(())
         },
@@ -77,6 +134,10 @@ fn assistants(c: &mut Context) -> Result<()> {
         "Select each assistant and validate copied config on clipboard",
         |c| {
             c.nav("Agents")?;
+            // Close any lingering floating mini-player so it never overlaps the right-side Agents cards.
+            if c.ui.has_enabled(&button("Close").on_screen().right_of(900)) {
+                c.click(&button("Close").on_screen().right_of(900))?;
+            }
 
             for (label, expect_json) in [
                 ("Claude Desktop", true),
@@ -197,6 +258,9 @@ fn settings(c: &mut Context) -> Result<()> {
         "Languages: switch English -> Português -> Español -> English and verify UI text",
         |c| {
             c.click(&button("Language"))?;
+            // Pause coverage capture while UI labels are in PT/ES so translated duplicates
+            // of already-covered English controls do not inflate `unused_controls`.
+            c.ui.set_record_coverage(false);
             c.click(&menu_item("Português"))?;
             c.see(&any("Configurações").in_sidebar())?;
             c.mcp_until("get_settings", json!({}), "lang not pt", |v| {
@@ -213,6 +277,7 @@ fn settings(c: &mut Context) -> Result<()> {
             c.click(&button("Idioma"))?;
             c.click(&menu_item("English"))?;
             c.see(&any("Settings").in_sidebar())?;
+            c.ui.set_record_coverage(true);
             c.mcp_until("get_settings", json!({}), "lang not en", |v| {
                 v["prefs"]["lang"] == json!("en")
             })?;
@@ -222,7 +287,13 @@ fn settings(c: &mut Context) -> Result<()> {
 
     c.step("Account: auto-logout choices", |c| {
         c.click(&any("Account and security"))?;
-        for (label, mins) in [("15 minutes", 15), ("Never", 0)] {
+        for (label, mins) in [
+            ("5 minutes", 5),
+            ("15 minutes", 15),
+            ("30 minutes", 30),
+            ("1 hour", 60),
+            ("Never", 0),
+        ] {
             c.click(&button("Auto-logout"))?;
             c.click(&menu_item(label))?;
             c.mcp_until(
@@ -244,7 +315,7 @@ fn settings(c: &mut Context) -> Result<()> {
             if c.clipboard()?.trim().is_empty() {
                 bail!("Settings Copy file path left clipboard empty");
             }
-            c.click(&button("Reddit cookies"))?;
+            c.click(&button("Account cookies"))?;
             c.press(Press::Escape)?;
 
             c.click(&any("Updates"))?;

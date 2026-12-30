@@ -140,19 +140,32 @@ impl Sandbox {
         "mpeg4"
     }
 
-    /// Generates all 6 synthetic test fixtures required by Plan 033 using FFmpeg.
+    /// Generates (or reuses cached) synthetic test fixtures using FFmpeg so repeated runs start instantly.
     pub fn fixtures(&self) -> Result<TestFixtures> {
-        let files = self.files();
-        let video_20s = files.join("qa-20s.mp4");
-        let video_150s = files.join("qa-150s.mp4");
-        let video_vertical = files.join("qa-vertical.mp4");
-        let audio_mp3 = files.join("qa-audio.mp3");
-        let cover_png = files.join("qa-cover.png");
-        let not_media = files.join("qa-not-media.txt");
+        let cache = std::env::temp_dir()
+            .join("doclip-rpa")
+            .join("fixtures-cache-v1");
+        fs::create_dir_all(&cache)?;
 
-        let vcodec = self.video_encoder();
+        let cached_video_20s = cache.join("qa-20s.mp4");
+        let cached_video_150s = cache.join("qa-150s.mp4");
+        let cached_video_vertical = cache.join("qa-vertical.mp4");
+        let cached_audio_mp3 = cache.join("qa-audio.mp3");
+        let cached_cover_png = cache.join("qa-cover.png");
+        let cached_not_media = cache.join("qa-not-media.txt");
 
-        if !video_20s.is_file() {
+        let need_ffmpeg = !cached_video_20s.is_file()
+            || !cached_video_150s.is_file()
+            || !cached_video_vertical.is_file()
+            || !cached_audio_mp3.is_file()
+            || !cached_cover_png.is_file();
+        let vcodec = if need_ffmpeg {
+            self.video_encoder()
+        } else {
+            "mpeg4"
+        };
+
+        if !cached_video_20s.is_file() {
             self.ffmpeg(
                 &[
                     "-f",
@@ -171,12 +184,12 @@ impl Sandbox {
                     "aac",
                     "-shortest",
                 ],
-                &video_20s,
+                &cached_video_20s,
             )?;
         }
 
-        if !video_150s.is_file() {
-            let seed_5s = files.join("qa-150s-seed.mp4");
+        if !cached_video_150s.is_file() {
+            let seed_5s = cache.join("qa-150s-seed.mp4");
             if !seed_5s.is_file() {
                 self.ffmpeg(
                     &[
@@ -212,11 +225,11 @@ impl Sandbox {
                     "-t",
                     "150",
                 ],
-                &video_150s,
+                &cached_video_150s,
             )?;
         }
 
-        if !video_vertical.is_file() {
+        if !cached_video_vertical.is_file() {
             self.ffmpeg(
                 &[
                     "-f",
@@ -235,11 +248,11 @@ impl Sandbox {
                     "aac",
                     "-shortest",
                 ],
-                &video_vertical,
+                &cached_video_vertical,
             )?;
         }
 
-        if !audio_mp3.is_file() {
+        if !cached_audio_mp3.is_file() {
             self.ffmpeg(
                 &[
                     "-f",
@@ -251,11 +264,11 @@ impl Sandbox {
                     "-b:a",
                     "128k",
                 ],
-                &audio_mp3,
+                &cached_audio_mp3,
             )?;
         }
 
-        if !cover_png.is_file() {
+        if !cached_cover_png.is_file() {
             self.ffmpeg(
                 &[
                     "-f",
@@ -265,24 +278,33 @@ impl Sandbox {
                     "-frames:v",
                     "1",
                 ],
-                &cover_png,
+                &cached_cover_png,
             )?;
         }
 
-        if !not_media.is_file() {
+        if !cached_not_media.is_file() {
             fs::write(
-                &not_media,
+                &cached_not_media,
                 "This plain text file is intentionally not a video or audio file.\n",
             )?;
         }
 
+        let files = self.files();
+        let stage = |src: &Path, name: &str| -> Result<PathBuf> {
+            let dst = files.join(name);
+            if !dst.is_file() {
+                fs::copy(src, &dst)?;
+            }
+            Ok(dst)
+        };
+
         Ok(TestFixtures {
-            video_20s,
-            video_150s,
-            video_vertical,
-            audio_mp3,
-            cover_png,
-            not_media,
+            video_20s: stage(&cached_video_20s, "qa-20s.mp4")?,
+            video_150s: stage(&cached_video_150s, "qa-150s.mp4")?,
+            video_vertical: stage(&cached_video_vertical, "qa-vertical.mp4")?,
+            audio_mp3: stage(&cached_audio_mp3, "qa-audio.mp3")?,
+            cover_png: stage(&cached_cover_png, "qa-cover.png")?,
+            not_media: stage(&cached_not_media, "qa-not-media.txt")?,
         })
     }
 
@@ -341,7 +363,7 @@ impl Sandbox {
 
         loop {
             if let Some(window) = win32::window_of(process) {
-                sleep(Duration::from_secs(2));
+                sleep(Duration::from_millis(450));
                 return Ok(window);
             }
 
@@ -349,7 +371,7 @@ impl Sandbox {
                 bail!("DoClip desktop opened no window");
             }
 
-            sleep(Duration::from_millis(200));
+            sleep(Duration::from_millis(80));
         }
     }
 

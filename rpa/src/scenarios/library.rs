@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use serde_json::json;
 
 use super::{Scenario, ensure_asset};
-use crate::driver::{Press, any, button, field, menu_item};
+use crate::driver::{Press, any, button, field, menu_item, role};
 use crate::runner::Context;
 
 pub const SCENARIOS: &[Scenario] = &[
@@ -118,39 +118,69 @@ fn library(c: &mut Context) -> Result<()> {
     })?;
 
     c.step(
-        "Test format filters (All, Videos, Audios) and search by name",
+        "Test format filters (All, Videos, Audios), playlists toggle, and search by name",
         |c| {
+            if c.ui.has_enabled(&button("Hide playlists")) {
+                c.click(&button("Hide playlists"))?;
+                if c.ui.has_enabled(&button("Show playlists")) {
+                    c.click(&button("Show playlists"))?;
+                }
+            }
             c.click(&button("Videos"))?;
             c.click(&button("Audios"))?;
             c.click(&button("All"))?;
             c.fill("Search by name", "qa_library_video")?;
-            c.ui.pause(Duration::from_millis(700))?;
+            c.ui.pause(Duration::from_millis(400))?;
+            c.click(&any("qa_library_video"))?;
             c.ui.replace(&field("Search by name"), 30, "")
         },
     )?;
 
     c.step(
-        "Exercise inline player: play, speed, mute, next/previous, fullscreen",
+        "Exercise inline player: play, seek, volume, repeat, speed, next/previous, fullscreen",
         |c| {
             c.click(&button("Play"))?;
-            c.ui.pause(Duration::from_secs(2))?;
+            c.ui.pause(Duration::from_millis(600))?;
+            if c.ui.has_enabled(&role(
+                "Slider",
+                "Click anywhere on the timeline to jump to that point",
+            )) {
+                c.click(&role(
+                    "Slider",
+                    "Click anywhere on the timeline to jump to that point",
+                ))?;
+            }
+            if c.ui.has_enabled(&role("Slider", "Volume")) {
+                c.click(&role("Slider", "Volume"))?;
+            }
+            if c.ui.has_enabled(&button("Repeat")) {
+                c.click(&button("Repeat"))?;
+                c.click(&button("Repeat"))?;
+            }
             if c.ui.has(&any("Playback speed")) {
                 c.click(&any("Playback speed"))?;
             }
-            if c.ui.has(&any("Next clip")) {
+            // Step forward then back to exercise both Next and Previous.
+            if c.ui.has_enabled(&button("Next")) {
+                c.click(&button("Next"))?;
+                c.ui.pause(Duration::from_millis(300))?;
+            } else if c.ui.has(&any("Next clip")) {
                 c.click(&any("Next clip"))?;
-                c.ui.pause(Duration::from_secs(1))?;
             }
-            if c.ui.has(&any("Previous clip")) {
+            if c.ui.has_enabled(&button("Previous")) {
+                c.click(&button("Previous"))?;
+                c.ui.pause(Duration::from_millis(300))?;
+            } else if c.ui.has(&any("Previous clip")) {
                 c.click(&any("Previous clip"))?;
-                c.ui.pause(Duration::from_secs(1))?;
             }
-            if c.ui.has(&any("Fullscreen")) {
-                c.click(&any("Fullscreen"))?;
-                c.ui.pause(Duration::from_secs(1))?;
+            // Ensure qa_library_video is selected before testing Fullscreen.
+            c.click(&any("qa_library_video"))?;
+            if c.ui.has_enabled(&button("Fullscreen")) {
+                c.click(&button("Fullscreen"))?;
+                c.ui.pause(Duration::from_millis(500))?;
                 c.press(Press::Escape)?;
             }
-            if c.ui.has(&button("Pause")) {
+            if c.ui.has_enabled(&button("Pause")) {
                 c.click(&button("Pause"))?;
             }
             Ok(())
@@ -158,37 +188,79 @@ fn library(c: &mut Context) -> Result<()> {
     )?;
 
     c.step(
-        "Copy file path, extract Save MP3, and rename clip with pencil button",
+        "Copy file path, extract Save MP3, exercise clip actions & rename modal",
         |c| {
+            c.click(&any("qa_library_video"))?;
             c.click(&button("Copy file path"))?;
-            c.ui.pause(Duration::from_millis(500))?;
+            c.ui.pause(Duration::from_millis(300))?;
             let copied_path = c.clipboard()?;
             if copied_path.trim().is_empty() {
                 bail!("Copy file path left clipboard empty");
             }
 
-            if c.ui.has(&button("Save MP3")) {
+            if c.ui.has_enabled(&button("Move to another playlist")) {
+                c.click(&button("Move to another playlist"))?;
+                c.press(Press::Escape)?;
+            }
+            if c.ui.has_enabled(&button("Change category")) {
+                c.click(&button("Change category"))?;
+                c.press(Press::Escape)?;
+            }
+            if c.ui.has_enabled(&button("Edit video")) {
+                c.click(&button("Edit video"))?;
+                c.nav("Library")?;
+                c.click(&any("qa_library_video"))?;
+            }
+
+            if c.ui.has_enabled(&button("Save MP3")) {
                 c.click(&button("Save MP3"))?;
-                let mp3s = c.mcp_until(
-                    "list_assets",
-                    json!({ "format": "mp3" }),
-                    "Save MP3 did not create an mp3 asset",
-                    |v| v["count"].as_u64().unwrap_or(0) >= 2,
-                )?;
-                if let Some(path) = mp3s["assets"]
-                    .as_array()
-                    .and_then(|arr| arr.last())
-                    .and_then(|a| a["file_path"].as_str())
-                {
-                    let info = c.probe(Path::new(path))?;
-                    if !info.has_audio {
-                        bail!("extracted mp3 has no audio stream: {info:?}");
-                    }
+            }
+            let mp3s = c.mcp_until(
+                "list_assets",
+                json!({ "format": "mp3" }),
+                "Save MP3 did not create an mp3 asset",
+                |v| v["count"].as_u64().unwrap_or(0) >= 2,
+            )?;
+            if let Some(path) = mp3s["assets"]
+                .as_array()
+                .and_then(|arr| arr.last())
+                .and_then(|a| a["file_path"].as_str())
+            {
+                let info = c.probe(Path::new(path))?;
+                if !info.has_audio {
+                    bail!("extracted mp3 has no audio stream: {info:?}");
                 }
             }
 
+            // Exercise the row's Clip actions menu (Save MP3 + Rename or move), then open rename modal cleanly.
+            if c.click_row_action(&any("qa_library_video"), &button("Clip actions"))
+                .is_ok()
+            {
+                if c.ui.has(&menu_item("Save MP3")) {
+                    let _ = c.click(&menu_item("Save MP3"));
+                } else {
+                    c.press(Press::Escape)?;
+                }
+            }
+            if c.click_row_action(&any("qa_library_video"), &button("Clip actions"))
+                .is_ok()
+            {
+                if c.ui.has(&menu_item("Rename or move")) {
+                    c.click(&menu_item("Rename or move"))?;
+                    if c.ui.has_enabled(&button("Cancel")) {
+                        c.click(&button("Cancel"))?;
+                    }
+                } else {
+                    c.press(Press::Escape)?;
+                }
+            }
+            c.click(&any("qa_library_video"))?;
             c.click(&button("Rename or move"))?;
             c.see(&button("Save"))?;
+            if c.ui.has_enabled(&button("Category")) {
+                c.click(&button("Category"))?;
+                c.press(Press::Escape)?;
+            }
             c.ui.replace(&field("Name"), 64, "qa_library_renamed")?;
             c.click(&button("Save"))?;
             c.mcp_until(
@@ -202,12 +274,32 @@ fn library(c: &mut Context) -> Result<()> {
     )?;
 
     c.step(
-        "Open library More actions menu and check Compress control",
+        "Open library More actions menu and exercise menu items + Compress",
         |c| {
+            c.click(&button("More actions"))?;
+            if c.ui.has(&menu_item("New playlist")) {
+                c.click(&menu_item("New playlist"))?;
+                c.click(&button("Cancel"))?;
+            } else {
+                c.press(Press::Escape)?;
+            }
+            c.click(&button("More actions"))?;
+            if c.ui.has(&menu_item("New category")) {
+                c.click(&menu_item("New category"))?;
+                c.click(&button("Cancel"))?;
+            } else {
+                c.press(Press::Escape)?;
+            }
+            c.click(&button("More actions"))?;
+            if c.ui.has(&menu_item("Import files added to the folder")) {
+                c.click(&menu_item("Import files added to the folder"))?;
+            } else {
+                c.press(Press::Escape)?;
+            }
             c.click(&button("More actions"))?;
             c.see(&menu_item("Compress"))?;
             c.click(&menu_item("Compress"))?;
-            c.ui.pause(Duration::from_secs(2))
+            c.ui.pause(Duration::from_secs(1))
         },
     )
 }
@@ -216,13 +308,13 @@ fn playlists(c: &mut Context) -> Result<()> {
     let cover = c.fixtures.cover_png.clone();
 
     c.step(
-        "Create a root playlist and a level-2 child playlist inside it",
+        "Create a root artist folder and a level-2 child playlist inside it",
         |c| {
             c.nav("Library")?;
             c.click(&button("New playlist"))?;
             c.fill("Name", "qa_parent")?;
             c.fill("Description", "Parent QA playlist")?;
-            c.click(&button("Create playlist"))?;
+            c.click(&button("Create artist"))?;
             c.mcp_until(
                 "list_vaults",
                 json!({}),
@@ -235,7 +327,15 @@ fn playlists(c: &mut Context) -> Result<()> {
             )?;
 
             c.click(&button("New playlist"))?;
-            c.click(&button("Inside"))?;
+            c.click(&button("Playlist inside artist"))?;
+            c.click(&button("Artist / folder"))?;
+            c.click(&button("Playlist inside artist"))?;
+            c.click(&button("Artist / parent folder"))?;
+            if c.ui.has(&menu_item("None (create as Artist / folder)")) {
+                c.click(&menu_item("None (create as Artist / folder)"))?;
+                c.click(&button("Playlist inside artist"))?;
+                c.click(&button("Artist / parent folder"))?;
+            }
             c.click(&menu_item("qa_parent"))?;
             c.fill("Name", "qa_child")?;
             c.click(&button("Create playlist"))?;
@@ -258,42 +358,90 @@ fn playlists(c: &mut Context) -> Result<()> {
         },
     )?;
 
-    c.step("Set and remove playlist cover and rename playlist", |c| {
-        c.click(&any("qa_parent/qa_child"))?;
-        c.click(&button("Playlist actions"))?;
-        c.click(&menu_item("Change cover"))?;
-        c.ui.file_dialog(&cover.to_string_lossy())?;
-        c.mcp_until(
-            "list_vaults",
-            json!({}),
-            "cover_image_path never persisted",
-            |v| {
-                v["vaults"].as_array().is_some_and(|arr| {
-                    arr.iter().any(|x| {
-                        x["name"] == "qa_parent/qa_child"
-                            && !x["cover_image_path"].as_str().unwrap_or("").is_empty()
+    c.step(
+        "Set playlist cover, export artist archive (.zip), and rename child playlist",
+        |c| {
+            c.click_row_action(&any("qa_child"), &button("Playlist actions"))?;
+            c.click(&menu_item("Change cover"))?;
+            c.ui.file_dialog(&cover.to_string_lossy())?;
+            c.mcp_until(
+                "list_vaults",
+                json!({}),
+                "cover_image_path never persisted",
+                |v| {
+                    v["vaults"].as_array().is_some_and(|arr| {
+                        arr.iter().any(|x| {
+                            x["name"] == "qa_parent/qa_child"
+                                && !x["cover_image_path"].as_str().unwrap_or("").is_empty()
+                        })
                     })
-                })
-            },
-        )?;
+                },
+            )?;
 
-        c.click(&button("Playlist actions"))?;
-        c.click(&menu_item("Edit playlist"))?;
-        c.ui.replace(&field("Name"), 32, "qa_child_renamed")?;
-        c.click(&button("Save"))?;
-        c.mcp_until(
-            "list_vaults",
-            json!({}),
-            "renamed playlist never appeared",
-            |v| {
-                v["vaults"].as_array().is_some_and(|arr| {
-                    arr.iter()
-                        .any(|x| x["name"] == "qa_parent/qa_child_renamed")
-                })
-            },
-        )?;
-        Ok(())
-    })?;
+            c.click_row_action(&any("qa_parent"), &button("Playlist actions"))?;
+            if c.ui.has(&menu_item("Copy folder path")) {
+                c.click(&menu_item("Copy folder path"))?;
+            } else {
+                c.press(Press::Escape)?;
+            }
+            c.click_row_action(&any("qa_parent"), &button("Playlist actions"))?;
+            if c.ui.has(&menu_item("New playlist inside")) {
+                c.click(&menu_item("New playlist inside"))?;
+                c.click(&button("Cancel"))?;
+            } else {
+                c.press(Press::Escape)?;
+            }
+
+            let zip_out = c.sandbox.files().join("qa_parent_export.zip");
+            c.click_row_action(&any("qa_parent"), &button("Playlist actions"))?;
+            c.click(&menu_item("Download as .zip"))?;
+            c.ui.file_dialog(&zip_out.to_string_lossy())?;
+            c.ui.pause(Duration::from_secs(1))?;
+            let zip_bytes = std::fs::read(&zip_out).map_err(|err| {
+                anyhow::anyhow!(
+                    "ZIP archive was not written to {}: {err}",
+                    zip_out.display()
+                )
+            })?;
+            if !zip_bytes.starts_with(b"PK\x03\x04") {
+                bail!("exported playlist ZIP has invalid signature");
+            }
+
+            c.click_row_action(&any("qa_child"), &button("Playlist actions"))?;
+            c.click(&menu_item("Edit playlist"))?;
+            if c.ui.has_enabled(&button("Change cover")) {
+                c.click(&button("Change cover"))?;
+                c.ui.file_dialog(&cover.to_string_lossy())?;
+            }
+            if c.ui.has_enabled(&button("Remove cover")) {
+                c.click(&button("Remove cover"))?;
+            }
+            c.ui.replace(&field("Name"), 32, "qa_child_renamed")?;
+            c.click(&button("Save"))?;
+            c.mcp_until(
+                "list_vaults",
+                json!({}),
+                "renamed playlist never appeared",
+                |v| {
+                    v["vaults"].as_array().is_some_and(|arr| {
+                        arr.iter()
+                            .any(|x| x["name"] == "qa_parent/qa_child_renamed")
+                    })
+                },
+            )?;
+            // Re-apply cover and test Remove cover from the playlist actions menu.
+            c.click_row_action(&any("qa_child_renamed"), &button("Playlist actions"))?;
+            c.click(&menu_item("Change cover"))?;
+            c.ui.file_dialog(&cover.to_string_lossy())?;
+            c.click_row_action(&any("qa_child_renamed"), &button("Playlist actions"))?;
+            if c.ui.has(&menu_item("Remove cover")) {
+                c.click(&menu_item("Remove cover"))?;
+            } else {
+                c.press(Press::Escape)?;
+            }
+            Ok(())
+        },
+    )?;
 
     c.step(
         "Create and rename a category via UI and verify via MCP",
@@ -326,6 +474,13 @@ fn playlists(c: &mut Context) -> Result<()> {
                         .is_some_and(|arr| arr.iter().any(|x| x["name"] == "QA EDITED"))
                 },
             )?;
+            // Clear category filter and reset to All playlists so subsequent scenarios see all clips.
+            if c.ui.has(&button("Category: ").containing()) {
+                c.click(&button("Category: ").containing())?;
+            }
+            if c.ui.has_enabled(&button("All").left_of(460)) {
+                c.click(&button("All").left_of(460))?;
+            }
             Ok(())
         },
     )
@@ -364,8 +519,14 @@ fn delete_guard(c: &mut Context) -> Result<()> {
                 .to_owned();
 
             c.nav("Library")?;
-            c.fill("Search by name", "qa_delete_target")?;
-            c.ui.pause(Duration::from_millis(600))?;
+            if c.ui.has(&button("Category: ").containing()) {
+                c.click(&button("Category: ").containing())?;
+            }
+            if c.ui.has_enabled(&button("All").left_of(460)) {
+                c.click(&button("All").left_of(460))?;
+            }
+            c.ui.replace(&field("Search by name"), 40, "qa_delete_target")?;
+            c.ui.pause(Duration::from_millis(400))?;
             c.click(&any("qa_delete_target"))?;
             c.click(&button("Delete clip"))?;
             c.click(&button("Delete clip"))?;
@@ -392,10 +553,8 @@ fn delete_guard(c: &mut Context) -> Result<()> {
                 .unwrap_or("")
                 .to_owned();
 
-            c.nav("History")?;
             c.nav("Library")?;
-            c.click(&any("qa_temp_delete"))?;
-            c.click(&button("Playlist actions"))?;
+            c.click_row_action(&any("qa_temp_delete"), &button("Playlist actions"))?;
             c.click(&menu_item("Delete playlist"))?;
             c.tick("Also delete the folder from the computer")?;
             c.click(&button("Delete playlist"))?;
@@ -412,6 +571,23 @@ fn delete_guard(c: &mut Context) -> Result<()> {
             )?;
             if !folder.is_empty() && Path::new(&folder).exists() {
                 bail!("deleted playlist folder still exists on disk: {folder}");
+            }
+
+            // Also delete a temporary category while session delete guard is active.
+            let _ = c.mcp("create_category", json!({ "name": "QA TEMP DEL" }))?;
+            c.nav("History")?;
+            c.nav("Library")?;
+            if c.ui.has(&any("Qa temp del")) {
+                c.click(&any("Qa temp del"))?;
+                c.click(&button("Rename or delete category"))?;
+                if c.ui.has_enabled(&button("Delete")) {
+                    c.click(&button("Delete"))?;
+                    if c.ui.has_enabled(&button("Delete")) {
+                        c.click(&button("Delete"))?;
+                    }
+                } else {
+                    c.click(&button("Cancel"))?;
+                }
             }
 
             // Restore session delete guard back to off.

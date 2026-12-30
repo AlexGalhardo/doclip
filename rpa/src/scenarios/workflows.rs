@@ -52,8 +52,8 @@ fn mini_short(c: &mut Context) -> Result<()> {
             if c.ui.has(&button("Change video")) {
                 c.click(&button("Change video"))?;
             }
-            c.fill("Search by name...", "mini_short_src")?;
-            c.ui.pause(Duration::from_millis(700))?;
+            c.ui.replace(&field("Search by name..."), 40, "mini_short_src")?;
+            c.ui.pause(Duration::from_millis(400))?;
             c.click(&any("mini_short_src"))?;
             c.click(&any("9:16"))?;
             c.ui.replace(&field("00:00"), 10, "00:01")?;
@@ -98,8 +98,8 @@ fn mini_reels(c: &mut Context) -> Result<()> {
             if c.ui.has(&button("Change video")) {
                 c.click(&button("Change video"))?;
             }
-            c.fill("Search by name...", "mini_reels_src")?;
-            c.ui.pause(Duration::from_millis(700))?;
+            c.ui.replace(&field("Search by name..."), 40, "mini_reels_src")?;
+            c.ui.pause(Duration::from_millis(400))?;
             c.click(&any("mini_reels_src"))?;
             c.ui.replace(&field("Base name"), 64, "mini_reel_part")?;
             c.click(&button("Create 3 clips"))?;
@@ -151,15 +151,14 @@ fn mini_music(c: &mut Context) -> Result<()> {
             c.nav("Library")?;
             c.click(&button("New playlist"))?;
             c.fill("Name", "mini_music_mix")?;
-            c.click(&button("Create playlist"))?;
+            c.click(&button("Create artist"))?;
             c.mcp_until("list_vaults", json!({}), "mini_music_mix missing", |v| {
                 v["vaults"]
                     .as_array()
                     .is_some_and(|arr| arr.iter().any(|x| x["name"] == "mini_music_mix"))
             })?;
 
-            c.click(&any("mini_music_mix"))?;
-            c.click(&button("Playlist actions"))?;
+            c.click_row_action(&any("mini_music_mix"), &button("Playlist actions"))?;
             c.click(&menu_item("Change cover"))?;
             c.ui.file_dialog(&cover.to_string_lossy())?;
 

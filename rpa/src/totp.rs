@@ -5,10 +5,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 
+/// Returns the current 30-second RFC 6238 time step.
+pub fn current_step() -> Result<i64> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
+    Ok(now / 30)
+}
+
 /// Computes the 6-digit RFC 6238 TOTP code for a Base32 secret at the current Unix time (with optional step offset).
 pub fn current_code(secret_base32: &str, step_offset: i64) -> Result<String> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
-    code_at_step(secret_base32, (now / 30) + step_offset)
+    code_at_step(secret_base32, current_step()? + step_offset)
 }
 
 pub fn code_at_step(secret_base32: &str, step: i64) -> Result<String> {

@@ -54,6 +54,12 @@ fn first_run(c: &mut Context) -> Result<()> {
     c.step("Create the first account and receive 5 backup codes", |c| {
         c.fill("Username", &username)?;
         c.fill("Password", &password)?;
+        if c.ui.has_enabled(&button("Show password")) {
+            c.click(&button("Show password"))?;
+            if c.ui.has_enabled(&button("Hide password")) {
+                c.click(&button("Hide password"))?;
+            }
+        }
         c.click(&button("Create account"))?;
         c.see(&button("Copy the codes"))
     })?;
@@ -216,6 +222,7 @@ fn recovery(c: &mut Context) -> Result<()> {
 
 fn two_factor(c: &mut Context) -> Result<()> {
     let mut secret = String::new();
+    let mut enabled_step: i64 = 0;
 
     c.step(
         "Enable offline TOTP 2FA in Settings with a real code",
@@ -230,7 +237,8 @@ fn two_factor(c: &mut Context) -> Result<()> {
             if secret.len() < 16 {
                 bail!("expected Base32 TOTP secret on clipboard, got {secret:?}");
             }
-            let code = totp::current_code(&secret, 0)?;
+            enabled_step = totp::current_step()?;
+            let code = totp::code_at_step(&secret, enabled_step)?;
             c.fill("123456", &code)?;
             c.click(&button("Verify & Enable 2FA"))?;
             c.see(&button("Turn off"))
@@ -247,7 +255,9 @@ fn two_factor(c: &mut Context) -> Result<()> {
             c.click(&button("Sign in"))?;
             c.see(&button("Verify & Sign In"))?;
 
-            let login_code = totp::current_code(&secret, 0)?;
+            // Replay protection rejects reusing `enabled_step`; pick the next valid step within ±1.
+            let login_step = totp::current_step()?.max(enabled_step + 1);
+            let login_code = totp::code_at_step(&secret, login_step)?;
             c.fill("123456", &login_code)?;
             c.click(&button("Verify & Sign In"))?;
             c.signed_in()

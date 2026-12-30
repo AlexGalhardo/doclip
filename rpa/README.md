@@ -41,13 +41,17 @@ when another window is in front of the app or covers the point it is about to cl
   tracking of unavailable remote sites), `issues.json` (sanitized, fingerprinted GitHub issue drafts), `app.log`,
   `diagnostics.jsonl`, and a `.bmp` picture of the window for each failure.
 
-## Scenarios
+## Scenarios & Auditable Checklist
 
-- **17 screen scenarios** in `src/scenarios/`:
+See [`CHECKLIST.md`](./CHECKLIST.md) for the complete auditable mapping of every screen, button, input, menu, workflow,
+all 31 official download sites (+ HLS/DASH + Web Page), all 29 MCP tools & 4 live resources, and every `doclip` CLI
+command to its automated QA proof.
+
+- **18 screen scenarios** in `src/scenarios/`:
     - Auth (`auth.rs`): `first-run`, `sign-in`, `recovery`, `two-factor`
     - Navigation & layout (`navigation.rs`): `sidebar`, `mini-player`, `sizes`
     - Library & management (`library.rs`): `library`, `playlists`, `delete`, `send-file`
-    - Media studio (`media.rs`): `download`, `edit`, `split60`
+    - Media studio (`media.rs`): `download`, `download-all-sites` (31 official sites + HLS/DASH + Web Page + multi-link formats), `edit`, `split60`
     - System (`system.rs`): `history`, `assistants`, `settings`
 - **4 whole-task human workflows** in `src/scenarios/workflows.rs`: `mini-short`, `mini-reels`, `mini-music`, and
   `mini-assistant`.
