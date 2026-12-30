@@ -12,23 +12,23 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ### Added
 
-- **download:** Support 26 additional sites and any public video webpage ([9cfa8d5](https://github.com/AlexGalhardo/doclip/commit/9cfa8d567dc5be23b9d1e751ed1d11a79fb7a39f))
-- **media:** Add section downloads, SponsorBlock, rate/proxy controls, item selection, URL dedup and GIF export ([3940fd4](https://github.com/AlexGalhardo/doclip/commit/3940fd4dca675fd93de6f5f03dacce843a6d8c77))
-- **export:** Export history in 5 formats and playlists/artists in zip and rar ([76e9ad0](https://github.com/AlexGalhardo/doclip/commit/76e9ad0aa4747deff4519ce7bdb6d9710440badf))
-- **cli:** Add complete doclip CLI for downloads, editing, splits, GIF, playlists and exports ([3d019eb](https://github.com/AlexGalhardo/doclip/commit/3d019ebb5a0c79ef2d86d23faee83c4f292582e3))
-- **installer:** Upgrade Windows installer to Inno Setup 7.1.1 with doclip CLI and localhost audit ([c57885e](https://github.com/AlexGalhardo/doclip/commit/c57885e7dcabad049cb1c721bf400d3a2e3384fa))
-- **media:** Allow 3h videos, show download size previews and cap manual-only categories at 100 ([117e2b1](https://github.com/AlexGalhardo/doclip/commit/117e2b14c0133f1dbe3f6501c8cbc8ef15a76a2a))
+- **download:** Support 26 additional sites and any public video webpage ([bf36da6](https://github.com/AlexGalhardo/doclip/commit/bf36da603ae2b094de2015f57043baebfc2431d0))
+- **media:** Add section downloads, SponsorBlock, rate/proxy controls, item selection, URL dedup and GIF export ([121b526](https://github.com/AlexGalhardo/doclip/commit/121b526ac37ca33bbefd02f2d06474461dacb2d7))
+- **export:** Export history in 5 formats and playlists/artists in zip and rar ([1ddf1f6](https://github.com/AlexGalhardo/doclip/commit/1ddf1f6cc08573da061cd1a47b339f8d423d019c))
+- **cli:** Add complete doclip CLI for downloads, editing, splits, GIF, playlists and exports ([1611c45](https://github.com/AlexGalhardo/doclip/commit/1611c456cd321e3b2db6d20f1ec0d22f6a1590b8))
+- **installer:** Upgrade Windows installer to Inno Setup 7.1.1 with doclip CLI and localhost audit ([66054c3](https://github.com/AlexGalhardo/doclip/commit/66054c38e8e616e7502507154427604c8a21157b))
+- **media:** Allow 3h videos, show download size previews and cap manual-only categories at 100 ([8877f18](https://github.com/AlexGalhardo/doclip/commit/8877f18d4b519645aca1b1be39f348da049aaed5))
 
 ### Fixed
 
-- **i18n:** Update download link placeholder for 31+ sites and any video page ([1a10365](https://github.com/AlexGalhardo/doclip/commit/1a1036590d34a6a983244b31dc080fe9a442a853))
-- **cli:** Honor --name, --playlist and --category when extracting audio from asset ID ([b50e7da](https://github.com/AlexGalhardo/doclip/commit/b50e7da893fc8e62352cf202299bd5efc7af55f9))
-- **mobile:** Add automatic YouTube bot-gate fallback and fresh upstream yt-dlp bundling ([ec9056f](https://github.com/AlexGalhardo/doclip/commit/ec9056fabb47fa2223f085c1c2251fd7aafe934c))
-- **desktop:** Add a11y labels, localize uncategorized clips and refresh views on navigation ([1b74e1d](https://github.com/AlexGalhardo/doclip/commit/1b74e1d5c6a76dfaceff7761216b9b6ccd515dd4))
+- **i18n:** Update download link placeholder for 31+ sites and any video page ([365dbdd](https://github.com/AlexGalhardo/doclip/commit/365dbddce12c2f0f7156458c6ad7ab3e01c942cd))
+- **cli:** Honor --name, --playlist and --category when extracting audio from asset ID ([7ea6858](https://github.com/AlexGalhardo/doclip/commit/7ea685810100d45f3df7bd2fefa5dc481cac4265))
+- **mobile:** Add automatic YouTube bot-gate fallback and fresh upstream yt-dlp bundling ([bb7b4b8](https://github.com/AlexGalhardo/doclip/commit/bb7b4b816609da4b7f0a7dcd616c9575aff39288))
+- **desktop:** Add a11y labels, localize uncategorized clips and refresh views on navigation ([70c3c5d](https://github.com/AlexGalhardo/doclip/commit/70c3c5de621c54eb18b0ee8b0f8b6768713fec60))
 
 ### Security
 
-- **security:** Update zbus and zvariant to resolve RUSTSEC-2026-0740 and RUSTSEC-2026-0741 ([92064eb](https://github.com/AlexGalhardo/doclip/commit/92064eb9db112fd25803708bde2d38bd5c621073))
+- **security:** Update zbus and zvariant to resolve RUSTSEC-2026-0740 and RUSTSEC-2026-0741 ([b80920e](https://github.com/AlexGalhardo/doclip/commit/b80920ece2dc29d51813b4fa437a33b3ec080bc9))
 
 ## [0.18.1] - 2026-12-27
 
