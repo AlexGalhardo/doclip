@@ -17,6 +17,11 @@ pub mod text;
 
 use crate::auth;
 use crate::changelog;
+use crate::convert::{
+    self, AudioChannels, AudioConvertRequest, AudioOutputFormat, GifDither, LoudnessMode,
+    VideoAudioCodec, VideoCodec, VideoCompressPreset, VideoConvertRequest, VideoOutputFormat,
+    VideoToGifRequest,
+};
 use crate::design;
 #[cfg(target_os = "android")]
 use crate::domain::validate_duration;
@@ -27,14 +32,16 @@ use crate::domain::{
     sanitize_filename, split_part_stem, validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
+use crate::licenses;
 #[cfg(target_os = "android")]
 use crate::media::unique_output_path;
 use crate::media::{CompressionBatchSummary, MediaTools};
 use crate::store::{self, NewAssetRecord, VaultDeleteMode};
 use crate::telemetry;
+use crate::transcribe::{self, ModelStore, TranscribeRequest, TranscriptFormat};
 use crate::{
     AccentOption, AssetItemData, CategoryItemData, ChangelogItemData, DoClipWindow,
-    HistoryItemData, SplitPartData, VaultItemData,
+    HistoryItemData, LicenseItemData, SplitPartData, VaultItemData, WhisperModelItemData,
 };
 use display::{category_title, size_label, total_size_label};
 
@@ -43,6 +50,10 @@ const SETTINGS_TAB: i32 = 8;
 const HISTORY_TAB: i32 = 9;
 const CHANGELOG_TAB: i32 = 10;
 const LEARN_TAB: i32 = 11;
+const CONVERT_TAB: i32 = 12;
+const TRANSCRIBE_TAB: i32 = 13;
+const LICENSES_TAB: i32 = 14;
+const REPORT_BUG_TAB: i32 = 15;
 /// Shown where there is nothing to choose from.
 const NONE: &str = "—";
 
@@ -812,11 +823,77 @@ pub(crate) struct UiController {
     search: String,
     edit_source: Option<PickedVideo>,
     split_source: Option<PickedVideo>,
+    nav_history: Vec<i32>,
     media: screens::MediaState,
     bridge: Rc<dyn PlatformBridge>,
 }
 
 impl UiController {
+    fn whisper_data_dir(&self) -> PathBuf {
+        self.backend
+            .db_path
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.backend.vault_root.clone())
+    }
+
+    fn sync_whisper_models(&self, ui: &DoClipWindow) {
+        let store = ModelStore::in_data_dir(&self.whisper_data_dir());
+        let models: Vec<WhisperModelItemData> = store
+            .list_models()
+            .into_iter()
+            .map(|m| WhisperModelItemData {
+                id: m.id.into(),
+                label: m.label.into(),
+                note: m.note.into(),
+                installed: m.installed,
+            })
+            .collect();
+        ui.app()
+            .set_whisper_models(ModelRc::new(VecModel::from(models)));
+    }
+
+    fn sync_media_tool_clips(&self, ui: &DoClipWindow) {
+        let cur_conv = i64::from(ui.app().get_convert_clip_id());
+        let conv_asset = self
+            .snapshot
+            .assets
+            .iter()
+            .find(|a| a.id == cur_conv)
+            .or_else(|| self.snapshot.assets.first());
+        match conv_asset {
+            Some(a) => {
+                ui.app()
+                    .set_convert_clip_id(i32::try_from(a.id).unwrap_or(0));
+                ui.app()
+                    .set_convert_clip_label(format!("{} ({})", a.title, a.format).into());
+            }
+            None => {
+                ui.app().set_convert_clip_id(0);
+                ui.app().set_convert_clip_label("".into());
+            }
+        }
+
+        let cur_tr = i64::from(ui.app().get_transcribe_clip_id());
+        let tr_asset = self
+            .snapshot
+            .assets
+            .iter()
+            .find(|a| a.id == cur_tr)
+            .or_else(|| self.snapshot.assets.first());
+        match tr_asset {
+            Some(a) => {
+                ui.app()
+                    .set_transcribe_clip_id(i32::try_from(a.id).unwrap_or(0));
+                ui.app()
+                    .set_transcribe_clip_label(format!("{} ({})", a.title, a.format).into());
+            }
+            None => {
+                ui.app().set_transcribe_clip_id(0);
+                ui.app().set_transcribe_clip_label("".into());
+            }
+        }
+    }
     fn reload(&mut self) {
         if let Ok(snap) = self.backend.load_snapshot() {
             self.snapshot = snap;
@@ -1305,6 +1382,11 @@ impl UiController {
             .filter(|id| self.snapshot.assets.iter().any(|a| a.id == *id));
         ui.app()
             .set_library_active_id(playing.and_then(|id| i32::try_from(id).ok()).unwrap_or(0));
+
+        self.sync_media_tool_clips(ui);
+        if active_tab == TRANSCRIBE_TAB {
+            self.sync_whisper_models(ui);
+        }
 
         let src_v_label = self
             .snapshot
@@ -1808,6 +1890,21 @@ pub fn wire(
         .app()
         .set_auto_logout_mins(i32::try_from(initial_auto_logout).unwrap_or(30));
     window.app().set_session_delete_enabled(false);
+    window
+        .app()
+        .set_copyleft_notice(licenses::COPYLEFT_NOTICE.into());
+    let license_items: Vec<LicenseItemData> = licenses::all_licenses()
+        .iter()
+        .map(|entry| LicenseItemData {
+            name: entry.name.into(),
+            spdx: entry.spdx.into(),
+            purpose: entry.purpose.into(),
+            url: entry.url.into(),
+        })
+        .collect();
+    window
+        .app()
+        .set_license_items(ModelRc::new(VecModel::from(license_items)));
 
     // A read that fails is not a first run: it opens sign-in.
     let is_first_setup = backend.list_users().is_ok_and(|users| users.is_empty());
@@ -1891,9 +1988,11 @@ pub fn wire(
         search: String::new(),
         edit_source: None,
         split_source: None,
+        nav_history: Vec::new(),
         media: screens::MediaState::default(),
         bridge: Rc::clone(bridge),
     }));
+    state.borrow().sync_whisper_models(window);
     state.borrow().sync_window(window);
 
     // Register global JNI event hooks via Slint callbacks or shared Rc
@@ -2408,17 +2507,17 @@ pub fn wire(
             if let Some(ui) = weak.upgrade() {
                 let prev_tab = ui.app().get_active_tab();
                 if prev_tab != tab {
-                    st.borrow_mut().reset_media_preview_context(&ui);
-                }
-                // Coming back from a screen opened by Settings keeps where Settings returns to.
-                if tab == SETTINGS_TAB
-                    && !matches!(prev_tab, SETTINGS_TAB | CHANGELOG_TAB | LEARN_TAB)
-                {
-                    ui.app().set_return_tab(prev_tab);
+                    let mut ctrl = st.borrow_mut();
+                    ctrl.reset_media_preview_context(&ui);
+                    ctrl.nav_history.push(prev_tab);
+                    if ctrl.nav_history.len() > 50 {
+                        ctrl.nav_history.remove(0);
+                    }
+                    ui.app().set_can_go_back(!ctrl.nav_history.is_empty());
                 }
                 ui.app().set_active_tab(tab);
                 ui.app().set_status_message("".into());
-                if tab == HISTORY_TAB {
+                if matches!(tab, HISTORY_TAB | CONVERT_TAB | TRANSCRIBE_TAB) {
                     st.borrow_mut().reload();
                 } else if tab == CHANGELOG_TAB {
                     let weak_cl = weak.window.clone();
@@ -2437,8 +2536,329 @@ pub fn wire(
                         }
                     });
                 }
+                let _ = (LICENSES_TAB, REPORT_BUG_TAB);
                 st.borrow().sync_window(&ui);
             }
+        });
+    }
+    // Generic open URL & copy text callbacks
+    {
+        let br = Rc::clone(bridge);
+        let weak = user.clone();
+        window.app().on_open_url(move |url| {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Err(err) = br.open_url(&url) {
+                show_error(&ui, err);
+            }
+        });
+    }
+    {
+        let br = Rc::clone(bridge);
+        let weak = user.clone();
+        window.app().on_copy_text(move |content| {
+            let Some(ui) = weak.upgrade() else { return };
+            let lang = current_lang(&ui);
+            match br.copy_to_clipboard(&content) {
+                Ok(()) => {
+                    ui.app().set_status_is_error(false);
+                    ui.app().set_status_is_warning(false);
+                    ui.app()
+                        .set_status_message(tr(lang, "transcribe.copied").into());
+                }
+                Err(err) => show_error(&ui, err),
+            }
+        });
+    }
+    // Convert screen callbacks
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_cycle_convert_clip(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let ctrl = st.borrow();
+            let assets = &ctrl.snapshot.assets;
+            if assets.is_empty() {
+                return;
+            }
+            let cur = i64::from(ui.app().get_convert_clip_id());
+            let next_idx = assets
+                .iter()
+                .position(|a| a.id == cur)
+                .map_or(0, |i| (i + 1) % assets.len());
+            if let Some(a) = assets.get(next_idx) {
+                ui.app()
+                    .set_convert_clip_id(i32::try_from(a.id).unwrap_or(0));
+                ui.app()
+                    .set_convert_clip_label(format!("{} ({})", a.title, a.format).into());
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_start_convert(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.app().get_convert_busy() {
+                return;
+            }
+            let ctrl = st.borrow();
+            let clip_id = i64::from(ui.app().get_convert_clip_id());
+            let Some(asset) = ctrl
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| a.id == clip_id)
+                .cloned()
+            else {
+                return;
+            };
+            let prefs = ctrl.backend.load_prefs().unwrap_or_default();
+            let tools = crate::media::discover_tools(
+                &prefs.yt_dlp_path,
+                &prefs.ffmpeg_path,
+                &prefs.ffprobe_path,
+            );
+            let mode = ui.app().get_convert_mode().to_string();
+            let v_fmt = ui.app().get_convert_video_format().to_string();
+            let a_fmt = ui.app().get_convert_audio_format().to_string();
+            let loud = ui.app().get_convert_loudness().to_string();
+            let preset = ui.app().get_convert_preset().to_string();
+            let out_dir = ctrl.backend.vault_root.join("converted");
+            let input = PathBuf::from(&asset.file_path);
+            let stem = input
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("converted")
+                .to_owned();
+            let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+
+            ui.app().set_convert_busy(true);
+            ui.app().set_convert_result("".into());
+            let weak_win = weak.window.clone();
+            let lang = current_lang(&ui);
+            std::thread::spawn(move || {
+                let res = match mode.as_str() {
+                    "audio" => {
+                        let format = AudioOutputFormat::parse(&a_fmt).unwrap_or_default();
+                        let loudness = match loud.as_str() {
+                            "off" => LoudnessMode::Off,
+                            "single_pass" => LoudnessMode::SinglePass,
+                            _ => LoudnessMode::TwoPass,
+                        };
+                        let output = out_dir.join(format!("{stem}_{stamp}.{}", format.extension()));
+                        convert::convert_audio(
+                            &tools,
+                            &AudioConvertRequest {
+                                input,
+                                output,
+                                format,
+                                bitrate_kbps: None,
+                                sample_rate: None,
+                                channels: AudioChannels::Original,
+                                loudness,
+                            },
+                        )
+                    }
+                    "gif" => {
+                        let output = out_dir.join(format!("{stem}_{stamp}.gif"));
+                        convert::convert_video_to_gif_advanced(
+                            &tools,
+                            &VideoToGifRequest {
+                                input,
+                                output,
+                                start_secs: 0.0,
+                                duration_secs: 6.0,
+                                fps: 15,
+                                width: 480,
+                                dither: GifDither::Sierra24a,
+                            },
+                        )
+                    }
+                    "compress" => {
+                        let p = VideoCompressPreset::parse(&preset).unwrap_or_default();
+                        let output = out_dir.join(format!("{stem}_compressed_{stamp}.mp4"));
+                        convert::compress_video_preset(&tools, &input, &output, p)
+                    }
+                    _ => {
+                        let format = VideoOutputFormat::parse(&v_fmt).unwrap_or_default();
+                        let (video_codec, audio_codec) = if format == VideoOutputFormat::Webm {
+                            (VideoCodec::Vp9, VideoAudioCodec::Opus)
+                        } else {
+                            (VideoCodec::H264, VideoAudioCodec::Aac)
+                        };
+                        let output = out_dir.join(format!("{stem}_{stamp}.{}", format.extension()));
+                        convert::convert_video(
+                            &tools,
+                            &VideoConvertRequest {
+                                input,
+                                output,
+                                format,
+                                video_codec,
+                                audio_codec,
+                                crf: None,
+                                max_height: None,
+                                fps: None,
+                                audio_bitrate_kbps: None,
+                            },
+                        )
+                    }
+                }
+                .map_err(|err| err.to_string());
+
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak_win.upgrade() {
+                        ui.app().set_convert_busy(false);
+                        match res {
+                            Ok(out) => {
+                                let name = out
+                                    .output_path
+                                    .file_name()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("output")
+                                    .to_owned();
+                                let msg = tr(lang, "convert.done")
+                                    .replace("{name}", &name)
+                                    .replace("{size}", &size_label(out.output_bytes, lang));
+                                ui.app().set_convert_result(msg.clone().into());
+                                ui.app().set_status_is_error(false);
+                                ui.app().set_status_message(msg.into());
+                            }
+                            Err(err) => show_error(&ui, err),
+                        }
+                    }
+                });
+            });
+        });
+    }
+    // Transcribe screen callbacks
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_cycle_transcribe_clip(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let ctrl = st.borrow();
+            let assets = &ctrl.snapshot.assets;
+            if assets.is_empty() {
+                return;
+            }
+            let cur = i64::from(ui.app().get_transcribe_clip_id());
+            let next_idx = assets
+                .iter()
+                .position(|a| a.id == cur)
+                .map_or(0, |i| (i + 1) % assets.len());
+            if let Some(a) = assets.get(next_idx) {
+                ui.app()
+                    .set_transcribe_clip_id(i32::try_from(a.id).unwrap_or(0));
+                ui.app()
+                    .set_transcribe_clip_label(format!("{} ({})", a.title, a.format).into());
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_download_whisper_model(move |model_id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let dir = st.borrow().whisper_data_dir();
+            let id = model_id.to_string();
+            let lang = current_lang(&ui);
+            let weak_win = weak.window.clone();
+            ui.app().set_status_is_error(false);
+            ui.app()
+                .set_status_message(tr(lang, "transcribe.downloading").into());
+            std::thread::spawn(move || {
+                let store = ModelStore::in_data_dir(&dir);
+                let res = store.download_model(&id).map_err(|e| e.to_string());
+                let updated: Vec<WhisperModelItemData> = store
+                    .list_models()
+                    .into_iter()
+                    .map(|m| WhisperModelItemData {
+                        id: m.id.into(),
+                        label: m.label.into(),
+                        note: m.note.into(),
+                        installed: m.installed,
+                    })
+                    .collect();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak_win.upgrade() {
+                        ui.app()
+                            .set_whisper_models(ModelRc::new(VecModel::from(updated)));
+                        match res {
+                            Ok(_) => {
+                                ui.app().set_transcribe_model(id.clone().into());
+                                ui.app().set_status_is_error(false);
+                                ui.app().set_status_message(
+                                    tr(lang, "transcribe.model_ready")
+                                        .replace("{name}", &id)
+                                        .into(),
+                                );
+                            }
+                            Err(err) => show_error(&ui, err),
+                        }
+                    }
+                });
+            });
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let weak = user.clone();
+        window.app().on_start_transcribe(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.app().get_transcribe_busy() {
+                return;
+            }
+            let ctrl = st.borrow();
+            let clip_id = i64::from(ui.app().get_transcribe_clip_id());
+            let Some(asset) = ctrl
+                .snapshot
+                .assets
+                .iter()
+                .find(|a| a.id == clip_id)
+                .cloned()
+            else {
+                return;
+            };
+            let prefs = ctrl.backend.load_prefs().unwrap_or_default();
+            let tools = crate::media::discover_tools(
+                &prefs.yt_dlp_path,
+                &prefs.ffmpeg_path,
+                &prefs.ffprobe_path,
+            );
+            let dir = ctrl.whisper_data_dir();
+            let req = TranscribeRequest {
+                input: PathBuf::from(&asset.file_path),
+                model: ui.app().get_transcribe_model().to_string(),
+                language: ui.app().get_transcribe_lang().to_string(),
+                attach_subtitle_format: Some(TranscriptFormat::Srt),
+            };
+            let lang = current_lang(&ui);
+            let weak_win = weak.window.clone();
+            ui.app().set_transcribe_busy(true);
+            std::thread::spawn(move || {
+                let store = ModelStore::in_data_dir(&dir);
+                let res =
+                    transcribe::transcribe_media(&tools, &store, &req).map_err(|e| e.to_string());
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak_win.upgrade() {
+                        ui.app().set_transcribe_busy(false);
+                        match res {
+                            Ok(tr_res) => {
+                                let count = tr_res.segments.len();
+                                ui.app().set_transcribe_text(tr_res.text.into());
+                                ui.app().set_transcribe_srt(tr_res.srt.into());
+                                ui.app().set_status_is_error(false);
+                                ui.app().set_status_message(
+                                    tr(lang, "transcribe.done")
+                                        .replace("{n}", &count.to_string())
+                                        .into(),
+                                );
+                            }
+                            Err(err) => show_error(&ui, err),
+                        }
+                    }
+                });
+            });
         });
     }
     {
@@ -3250,14 +3670,33 @@ pub fn wire(
             if let Some(ui) = weak.upgrade() {
                 if !ui.app().get_modal_kind().is_empty() {
                     ui.app().set_modal_kind("".into());
-                } else if matches!(ui.app().get_active_tab(), CHANGELOG_TAB | LEARN_TAB) {
-                    ui.app().invoke_select_tab(SETTINGS_TAB);
-                } else if ui.app().get_active_tab() == SETTINGS_TAB {
-                    ui.app().invoke_select_tab(ui.app().get_return_tab());
                 } else if !st.borrow_mut().leave_source(&ui) {
-                    if ui.app().get_active_tab() != 0 {
+                    let popped = {
+                        let mut ctrl = st.borrow_mut();
+                        let prev = ctrl.nav_history.pop();
+                        ui.app().set_can_go_back(!ctrl.nav_history.is_empty());
+                        prev
+                    };
+                    if let Some(prev_tab) = popped {
+                        st.borrow_mut().reset_media_preview_context(&ui);
+                        ui.app().set_active_tab(prev_tab);
+                        ui.app().set_status_message("".into());
+                        st.borrow().sync_window(&ui);
+                    } else if matches!(
+                        ui.app().get_active_tab(),
+                        CHANGELOG_TAB
+                            | LEARN_TAB
+                            | CONVERT_TAB
+                            | TRANSCRIBE_TAB
+                            | LICENSES_TAB
+                            | REPORT_BUG_TAB
+                    ) {
+                        ui.app().set_active_tab(SETTINGS_TAB);
+                        st.borrow().sync_window(&ui);
+                    } else if ui.app().get_active_tab() != 0 {
                         st.borrow_mut().reset_media_preview_context(&ui);
                         ui.app().set_active_tab(0);
+                        st.borrow().sync_window(&ui);
                     } else {
                         let _ = ui.hide();
                     }

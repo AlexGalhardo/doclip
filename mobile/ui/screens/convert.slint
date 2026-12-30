@@ -1,0 +1,106 @@
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs } from "../icons.slint";
+import { Button, ButtonKind, Card, Chip, Divider, Notice, SectionTitle, SettingLink } from "../widgets.slint";
+
+export component ConvertScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        Chip {
+            text: AppState.text.convert-mode-video;
+            active: AppState.convert-mode == "video";
+            clicked => { AppState.convert-mode = "video"; }
+        }
+        Chip {
+            text: AppState.text.convert-mode-audio;
+            active: AppState.convert-mode == "audio";
+            clicked => { AppState.convert-mode = "audio"; }
+        }
+        Chip {
+            text: AppState.text.convert-mode-gif;
+            active: AppState.convert-mode == "gif";
+            clicked => { AppState.convert-mode = "gif"; }
+        }
+        Chip {
+            text: AppState.text.convert-mode-compress;
+            active: AppState.convert-mode == "compress";
+            clicked => { AppState.convert-mode = "compress"; }
+        }
+    }
+
+    if AppState.convert-clip-id == 0: Notice {
+        title: AppState.text.convert-source-clip;
+        text: AppState.text.convert-no-clips;
+        icon: AppGlyphs.triangle-alert();
+        tone: Tokens.warn;
+    }
+
+    if AppState.convert-clip-id > 0: Card {
+        inner-padding: 0px;
+        inner-spacing: 0px;
+        SettingLink {
+            title: AppState.text.convert-source-clip;
+            value: AppState.convert-clip-label;
+            clicked => { AppState.cycle-convert-clip(); }
+        }
+    }
+
+    if AppState.convert-mode == "video": Card {
+        SectionTitle { text: AppState.text.convert-format; }
+        HorizontalLayout {
+            spacing: 8px;
+            Chip { text: "MP4"; active: AppState.convert-video-format == "mp4"; clicked => { AppState.convert-video-format = "mp4"; } }
+            Chip { text: "WebM"; active: AppState.convert-video-format == "webm"; clicked => { AppState.convert-video-format = "webm"; } }
+            Chip { text: "MKV"; active: AppState.convert-video-format == "mkv"; clicked => { AppState.convert-video-format = "mkv"; } }
+            Chip { text: "MOV"; active: AppState.convert-video-format == "mov"; clicked => { AppState.convert-video-format = "mov"; } }
+        }
+    }
+
+    if AppState.convert-mode == "audio": Card {
+        SectionTitle { text: AppState.text.convert-format; }
+        HorizontalLayout {
+            spacing: 6px;
+            Chip { text: "MP3"; active: AppState.convert-audio-format == "mp3"; clicked => { AppState.convert-audio-format = "mp3"; } }
+            Chip { text: "WAV"; active: AppState.convert-audio-format == "wav"; clicked => { AppState.convert-audio-format = "wav"; } }
+            Chip { text: "FLAC"; active: AppState.convert-audio-format == "flac"; clicked => { AppState.convert-audio-format = "flac"; } }
+            Chip { text: "Opus"; active: AppState.convert-audio-format == "opus"; clicked => { AppState.convert-audio-format = "opus"; } }
+            Chip { text: "AAC"; active: AppState.convert-audio-format == "aac"; clicked => { AppState.convert-audio-format = "aac"; } }
+        }
+        Divider {}
+        SectionTitle { text: AppState.text.convert-loudness; }
+        HorizontalLayout {
+            spacing: 6px;
+            Chip { text: AppState.text.convert-loudness-off; active: AppState.convert-loudness == "off"; clicked => { AppState.convert-loudness = "off"; } }
+            Chip { text: AppState.text.convert-loudness-1pass; active: AppState.convert-loudness == "single_pass"; clicked => { AppState.convert-loudness = "single_pass"; } }
+            Chip { text: AppState.text.convert-loudness-2pass; active: AppState.convert-loudness == "two_pass"; clicked => { AppState.convert-loudness = "two_pass"; } }
+        }
+    }
+
+    if AppState.convert-mode == "compress": Card {
+        SectionTitle { text: AppState.text.convert-preset; }
+        VerticalLayout {
+            spacing: 6px;
+            Chip { text: AppState.text.convert-preset-balanced; active: AppState.convert-preset == "balanced"; clicked => { AppState.convert-preset = "balanced"; } }
+            Chip { text: AppState.text.convert-preset-compact; active: AppState.convert-preset == "compact"; clicked => { AppState.convert-preset = "compact"; } }
+            Chip { text: AppState.text.convert-preset-hq; active: AppState.convert-preset == "high_quality"; clicked => { AppState.convert-preset = "high_quality"; } }
+        }
+    }
+
+    Button {
+        kind: ButtonKind.primary;
+        icon: AppGlyphs.repeat();
+        text: AppState.convert-busy ? AppState.text.convert-running : AppState.text.convert-run;
+        enabled: !AppState.convert-busy && AppState.convert-clip-id > 0;
+        clicked => { AppState.start-convert(); }
+    }
+
+    if AppState.convert-result != "": Notice {
+        title: AppState.text.tab-convert;
+        text: AppState.convert-result;
+        icon: AppGlyphs.circle-check();
+        tone: Tokens.ok;
+    }
+}

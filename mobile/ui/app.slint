@@ -14,11 +14,15 @@ import { SettingsScreen } from "screens/settings.slint";
 import { ChangelogScreen } from "screens/changelog.slint";
 import { LearnScreen, LearnTabs } from "screens/learn.slint";
 import { LibraryScreen } from "screens/library.slint";
+import { ConvertScreen } from "screens/convert.slint";
+import { TranscribeScreen } from "screens/transcribe.slint";
+import { LicensesScreen } from "screens/licenses.slint";
+import { ReportBugScreen } from "screens/report_bug.slint";
 import { Toast } from "shell/toast.slint";
 import { Modals } from "shell/modals.slint";
 
 export { AppState } from "state.slint";
-export { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, ChangelogItemData, AccentOption, UiText } from "types.slint";
+export { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, ChangelogItemData, LicenseItemData, WhisperModelItemData, AccentOption, UiText } from "types.slint";
 export { LearnContent, LearnBasics, LearnVideo, LearnAudio, LearnChoose, LearnSubtitles, LearnTutorial, LearnNote, LearnVideoFormat, LearnAudioFormat, LearnWish, LearnSubtitleKind } from "types.slint";
 
 export component DoClipWindow inherits Window {
@@ -65,8 +69,14 @@ export component DoClipWindow inherits Window {
                     || (AppState.active-tab == 7 && AppState.split-ready && !AppState.split-busy);
                 property <bool> picking: (AppState.active-tab == 6 && !AppState.edit-ready)
                     || (AppState.active-tab == 7 && !AppState.split-ready);
-                // Settings and the screens opened from it show the back arrow instead of the gear.
-                property <bool> has-back: AppState.active-tab == 8 || AppState.active-tab == 10 || AppState.active-tab == 11;
+                property <bool> is-secondary-screen: AppState.active-tab == 8
+                    || AppState.active-tab == 10
+                    || AppState.active-tab == 11
+                    || AppState.active-tab == 12
+                    || AppState.active-tab == 13
+                    || AppState.active-tab == 14
+                    || AppState.active-tab == 15;
+                property <bool> has-back: AppState.can-go-back || is-secondary-screen;
 
                 VerticalLayout {
                     width: 100%;
@@ -100,7 +110,11 @@ export component DoClipWindow inherits Window {
                                       AppState.active-tab == 7 ? AppState.text.split-title :
                                       AppState.active-tab == 9 ? AppState.text.history :
                                       AppState.active-tab == 10 ? AppState.text.changelog :
-                                      AppState.active-tab == 11 ? AppState.learn.title : AppState.text.settings;
+                                      AppState.active-tab == 11 ? AppState.learn.title :
+                                      AppState.active-tab == 12 ? AppState.text.tab-convert :
+                                      AppState.active-tab == 13 ? AppState.text.tab-transcribe :
+                                      AppState.active-tab == 14 ? AppState.text.licenses :
+                                      AppState.active-tab == 15 ? AppState.text.report-bug : AppState.text.settings;
                                 font-size: Tokens.text-title;
                                 font-weight: 700;
                                 color: Tokens.text;
@@ -111,6 +125,10 @@ export component DoClipWindow inherits Window {
                                       AppState.active-tab == 1 ? AppState.text.download-sources :
                                       AppState.active-tab == 6 ? (AppState.edit-ready ? AppState.edit-source-label : AppState.text.edit-subtitle) :
                                       AppState.active-tab == 10 ? AppState.text.changelog-subtitle :
+                                      AppState.active-tab == 12 ? AppState.text.convert-subtitle :
+                                      AppState.active-tab == 13 ? AppState.text.transcribe-subtitle :
+                                      AppState.active-tab == 14 ? AppState.text.licenses-subtitle :
+                                      AppState.active-tab == 15 ? AppState.text.report-bug-subtitle :
                                       (AppState.split-ready ? AppState.split-source-label : AppState.text.split-subtitle);
                                 font-size: Tokens.text-support;
                                 color: Tokens.muted;
@@ -141,7 +159,7 @@ export component DoClipWindow inherits Window {
                                 clicked => { AppState.change-source(); }
                             }
                         }
-                        if !can-change-source && !has-back: VerticalLayout {
+                        if !can-change-source && !is-secondary-screen: VerticalLayout {
                             alignment: center;
                             IconButton {
                                 icon: AppGlyphs.settings();
@@ -196,6 +214,10 @@ export component DoClipWindow inherits Window {
                             if AppState.active-tab == 8: SettingsScreen {}
                             if AppState.active-tab == 10: ChangelogScreen {}
                             if AppState.active-tab == 11: LearnScreen {}
+                            if AppState.active-tab == 12: ConvertScreen {}
+                            if AppState.active-tab == 13: TranscribeScreen {}
+                            if AppState.active-tab == 14: LicensesScreen {}
+                            if AppState.active-tab == 15: ReportBugScreen {}
                         }
                     }
 

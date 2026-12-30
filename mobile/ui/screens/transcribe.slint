@@ -1,0 +1,108 @@
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs } from "../icons.slint";
+import { Button, ButtonKind, Card, Chip, Divider, Notice, SectionTitle, SettingLink } from "../widgets.slint";
+
+export component TranscribeScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    if AppState.transcribe-clip-id == 0: Notice {
+        title: AppState.text.convert-source-clip;
+        text: AppState.text.convert-no-clips;
+        icon: AppGlyphs.triangle-alert();
+        tone: Tokens.warn;
+    }
+
+    if AppState.transcribe-clip-id > 0: Card {
+        inner-padding: 0px;
+        inner-spacing: 0px;
+        SettingLink {
+            title: AppState.text.convert-source-clip;
+            value: AppState.transcribe-clip-label;
+            clicked => { AppState.cycle-transcribe-clip(); }
+        }
+    }
+
+    Card {
+        SectionTitle { text: AppState.text.transcribe-language; }
+        HorizontalLayout {
+            spacing: 6px;
+            Chip { text: AppState.text.transcribe-lang-auto; active: AppState.transcribe-lang == "auto"; clicked => { AppState.transcribe-lang = "auto"; } }
+            Chip { text: "EN"; active: AppState.transcribe-lang == "en"; clicked => { AppState.transcribe-lang = "en"; } }
+            Chip { text: "PT"; active: AppState.transcribe-lang == "pt"; clicked => { AppState.transcribe-lang = "pt"; } }
+            Chip { text: "ES"; active: AppState.transcribe-lang == "es"; clicked => { AppState.transcribe-lang = "es"; } }
+        }
+        Divider {}
+        SectionTitle { text: AppState.text.transcribe-models-title; }
+        for model in AppState.whisper-models: HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: model.label;
+                    font-size: Tokens.text-body;
+                    font-weight: model.id == AppState.transcribe-model ? 700 : 500;
+                    color: model.id == AppState.transcribe-model ? Tokens.acc : Tokens.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: model.note;
+                    font-size: Tokens.text-caption;
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                }
+            }
+            if model.installed: Chip {
+                text: AppState.text.transcribe-installed;
+                active: model.id == AppState.transcribe-model;
+                clicked => { AppState.transcribe-model = model.id; }
+            }
+            if !model.installed: Button {
+                horizontal-stretch: 0;
+                text: AppState.text.transcribe-download-model;
+                clicked => { AppState.download-whisper-model(model.id); }
+            }
+        }
+    }
+
+    Button {
+        kind: ButtonKind.primary;
+        icon: AppGlyphs.captions();
+        text: AppState.transcribe-busy ? AppState.text.transcribe-running : AppState.text.transcribe-run;
+        enabled: !AppState.transcribe-busy && AppState.transcribe-clip-id > 0;
+        clicked => { AppState.start-transcribe(); }
+    }
+
+    Card {
+        if AppState.transcribe-text == "": Text {
+            text: AppState.text.transcribe-empty;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+        if AppState.transcribe-text != "": VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    icon: AppGlyphs.copy();
+                    text: AppState.text.transcribe-copy-txt;
+                    clicked => { AppState.copy-text(AppState.transcribe-text); }
+                }
+                Button {
+                    icon: AppGlyphs.copy();
+                    text: AppState.text.transcribe-copy-srt;
+                    clicked => { AppState.copy-text(AppState.transcribe-srt); }
+                }
+            }
+            Text {
+                text: AppState.transcribe-text;
+                font-size: Tokens.text-support;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

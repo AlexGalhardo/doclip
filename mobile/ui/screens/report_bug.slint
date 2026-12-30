@@ -1,0 +1,144 @@
+import { ControlSize, KitTextField, TextPurpose } from "@kit";
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs } from "../icons.slint";
+import { Button, ButtonKind, Card, Divider, SectionTitle, SettingLink, Switch } from "../widgets.slint";
+
+export component ReportBugScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    Card {
+        Text {
+            text: AppState.text.bug-github-section;
+            font-size: Tokens.text-body;
+            font-weight: 700;
+            color: Tokens.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppState.text.bug-github-desc;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+        Button {
+            kind: ButtonKind.primary;
+            icon: AppGlyphs.external-link();
+            text: AppState.text.bug-open-github;
+            clicked => { AppState.open-url("https://github.com/AlexGalhardo/doclip/issues"); }
+        }
+        Button {
+            icon: AppGlyphs.copy();
+            text: AppState.text.bug-copy-all-logs;
+            clicked => { AppState.copy-all-error-logs(); }
+        }
+    }
+
+    Card {
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: AppState.report-text.title;
+                    font-size: Tokens.text-body;
+                    font-weight: 600;
+                    color: Tokens.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: AppState.report-text.description;
+                    font-size: Tokens.text-support;
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                }
+            }
+            Switch {
+                accessible-name: AppState.report-text.title;
+                checked: AppState.error-reports-enabled;
+                toggled => { AppState.toggle-error-reports(); }
+            }
+        }
+        KitTextField {
+            theme: AppState.theme;
+            control-size: ControlSize.comfortable;
+            label: AppState.report-text.token-label;
+            placeholder: AppState.report-has-token ? AppState.report-text.token-saved : AppState.report-text.token-placeholder;
+            purpose: TextPurpose.password;
+            reveal-label: AppState.text.show-password;
+            hide-label: AppState.text.hide-password;
+            text <=> AppState.report-token;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: AppState.report-text.save;
+                clicked => { AppState.save-report-token(); }
+            }
+            Button {
+                text: AppState.report-testing ? "…" : AppState.report-text.test;
+                enabled: !AppState.report-testing;
+                clicked => { AppState.test-report-token(); }
+            }
+            if AppState.report-has-token: Button {
+                kind: ButtonKind.quiet;
+                text: AppState.report-text.remove;
+                clicked => { AppState.remove-report-token(); }
+            }
+        }
+        Text {
+            text: AppState.report-text.hint;
+            font-size: Tokens.text-caption;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+    }
+
+    Card {
+        Text {
+            text: AppState.report-text.recent;
+            font-size: Tokens.text-body;
+            font-weight: 600;
+            color: Tokens.text;
+        }
+        if AppState.report-items.length == 0: Text {
+            text: AppState.text.bug-no-logs;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+        }
+        for item in AppState.report-items: VerticalLayout {
+            spacing: 4px;
+            Divider {}
+            Text {
+                text: item.line;
+                font-size: Tokens.text-support;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+            if item.url != "": Button {
+                kind: ButtonKind.quiet;
+                text: item.action;
+                clicked => { AppState.open-report(item.url); }
+            }
+        }
+    }
+
+    SectionTitle { text: AppState.text.bug-ecosystem; }
+    Card {
+        inner-padding: 0px;
+        inner-spacing: 0px;
+        SettingLink {
+            title: "Toolsusy";
+            value: "alexgalhardo.github.io/toolsusy";
+            clicked => { AppState.open-url("https://alexgalhardo.github.io/toolsusy/"); }
+        }
+        Divider {}
+        SettingLink {
+            title: "Stuarty";
+            value: "stuarty.com";
+            clicked => { AppState.open-url("https://stuarty.com/"); }
+        }
+    }
+}

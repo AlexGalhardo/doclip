@@ -1,0 +1,49 @@
+import { AppState } from "../state.slint";
+import { Tokens } from "../tokens.slint";
+import { AppGlyphs } from "../icons.slint";
+import { Button, ButtonKind, Card, Notice } from "../widgets.slint";
+
+export component LicensesScreen inherits VerticalLayout {
+    alignment: start;
+    spacing: 12px;
+
+    Notice {
+        title: AppState.text.licenses-notice-title;
+        text: AppState.copyleft-notice;
+        icon: AppGlyphs.info();
+        tone: Tokens.info;
+    }
+
+    for entry in AppState.license-items: Card {
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: entry.name;
+                font-size: Tokens.text-body;
+                font-weight: 700;
+                color: Tokens.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: entry.spdx;
+                font-size: Tokens.text-caption;
+                font-weight: 600;
+                color: Tokens.acc;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: entry.purpose;
+            font-size: Tokens.text-support;
+            color: Tokens.muted;
+            wrap: word-wrap;
+        }
+        Button {
+            kind: ButtonKind.quiet;
+            icon: AppGlyphs.external-link();
+            text: AppState.text.licenses-open-project;
+            clicked => { AppState.open-url(entry.url); }
+        }
+    }
+}
