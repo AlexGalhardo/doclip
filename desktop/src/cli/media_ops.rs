@@ -198,7 +198,32 @@ pub(crate) fn cmd_audio(
         resolve_media_target(backend, &args.target)?;
 
     let saved = if let Some(id) = asset_id {
-        backend.extract_asset_audio_mp3(id)?
+        let custom_name = args.name.as_deref().map(validate_asset_name).transpose()?;
+        let target_vault_id = args
+            .playlist
+            .as_deref()
+            .map(|spec| resolve_vault_id(backend, spec))
+            .transpose()?;
+        let target_category_id = args
+            .category
+            .as_deref()
+            .map(|spec| resolve_category_id(backend, spec))
+            .transpose()?;
+        let extracted = backend.extract_asset_audio_mp3(id)?;
+        if custom_name.is_some() || target_vault_id.is_some() || target_category_id.is_some() {
+            let final_name = custom_name.as_deref().unwrap_or(&extracted.title);
+            let final_category = target_category_id.or(extracted.category_id);
+            backend.edit_asset_full(
+                extracted.id,
+                final_name,
+                Some(final_name),
+                final_category,
+                target_vault_id,
+            )?;
+            backend.find_asset(extracted.id)?
+        } else {
+            extracted
+        }
     } else {
         let vault_id = match args.playlist.as_deref() {
             Some(spec) => resolve_vault_id(backend, spec)?,

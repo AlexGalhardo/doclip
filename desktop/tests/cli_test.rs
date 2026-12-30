@@ -171,11 +171,21 @@ fn cli_sites_version_stats_settings_playlists_categories_and_exports_work_end_to
         assert_eq!(edited["height"], 120);
         let edited_id = edited["asset_id"].as_i64().expect("edited id");
 
-        // Audio extraction
-        let (code, out, err) = run_cli(&db, &["audio", &edited_id.to_string(), "--json"]);
+        // Audio extraction (verifies --name is honored for library asset IDs)
+        let (code, out, err) = run_cli(
+            &db,
+            &[
+                "audio",
+                &edited_id.to_string(),
+                "--name",
+                "cli_demo_cut_mp3",
+                "--json",
+            ],
+        );
         assert_eq!(code, 0, "audio stderr: {err}");
         let mp3: Value = serde_json::from_str(&out).expect("audio json");
         assert_eq!(mp3["format"], "mp3");
+        assert_eq!(mp3["title"], "cli_demo_cut_mp3");
 
         // GIF conversion
         let gif_out = tmp.path().join("cli_demo.gif");
