@@ -532,12 +532,14 @@ pub async fn transcribe_page(request: Request) -> laravel::Result<Response> {
         .unwrap_or_else(|| PathBuf::from("."));
     let model_store = crate::transcribe::ModelStore::in_data_dir(&data_dir);
     let whisper_available = crate::transcribe::discover_whisper_cli(Some(&data_dir)).is_some();
+    let can_auto_install = crate::transcribe::can_auto_install_whisper_cli();
     Ok(inertia::render(
         "Transcribe",
         props! {
             assets => snapshot.assets,
             models => model_store.list_models(),
             whisper_available => whisper_available,
+            can_auto_install => can_auto_install,
         },
     )
     .into_response())

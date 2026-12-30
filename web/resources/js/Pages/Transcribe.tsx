@@ -39,6 +39,7 @@ interface TranscribeProps {
     assets: MediaAsset[];
     models: WhisperModelStatus[];
     whisper_available: boolean;
+    can_auto_install?: boolean;
 }
 
 function downloadText(filename: string, content: string): void {
@@ -63,12 +64,15 @@ export default function Transcribe({
     assets,
     models: initialModels,
     whisper_available,
+    can_auto_install = true,
 }: TranscribeProps) {
     const { props } = usePage<{ [key: string]: unknown }>();
     const shared = props as unknown as SharedProps;
     const lang = normalizeLang(shared.prefs?.lang);
 
     const [models, setModels] = useState<WhisperModelStatus[]>(initialModels);
+    const [whisperAvailable, setWhisperAvailable] = useState<boolean>(whisper_available);
+    const [installingEngine, setInstallingEngine] = useState<boolean>(false);
     const [assetId, setAssetId] = useState<number>(assets[0]?.id ?? 0);
     const [modelId, setModelId] = useState<string>(
         initialModels.find((m) => m.installed)?.id ?? "small"
@@ -81,10 +85,29 @@ export default function Transcribe({
 
     const refreshModels = async () => {
         try {
-            const data = await apiJson<{ models: WhisperModelStatus[] }>("/api/v1/transcribe/models");
+            const data = await apiJson<{
+                models: WhisperModelStatus[];
+                whisper_available?: boolean;
+            }>("/api/v1/transcribe/models");
             setModels(data.models);
+            if (typeof data.whisper_available === "boolean") {
+                setWhisperAvailable(data.whisper_available);
+            }
         } catch (err) {
             showError(lang, err);
+        }
+    };
+
+    const installWhisperEngine = async () => {
+        setInstallingEngine(true);
+        try {
+            await apiJson("/api/v1/transcribe/install-engine", { method: "POST" });
+            setWhisperAvailable(true);
+            pushToast("success", "whisper-cli installed and verified (SHA-256).");
+        } catch (err) {
+            showError(lang, err);
+        } finally {
+            setInstallingEngine(false);
         }
     };
 
@@ -131,11 +154,13 @@ export default function Transcribe({
                 })
             );
             setResult(reply.result);
+            setWhisperAvailable(true);
             pushToast("success", "Transcription finished locally.");
         } catch (err) {
             showError(lang, err);
         } finally {
             setBusy(false);
+            await refreshModels();
         }
     };
 
@@ -146,9 +171,27 @@ export default function Transcribe({
             subtitle={t(lang, "sub.transcribe")}
         >
             <div className="flex flex-col gap-5">
-                {!whisper_available && (
-                    <StatusBar tone="warn">
-                        whisper-cli was not found on PATH or WHISPER_PATH. Install whisper.cpp to run offline transcription.
+                {!whisperAvailable && (
+                    <StatusBar
+                        tone="warn"
+                        action={
+                            can_auto_install ? (
+                                <Button
+                                    size="sm"
+                                    icon={Download}
+                                    disabled={installingEngine || busy}
+                                    onClick={() => void installWhisperEngine()}
+                                >
+                                    {installingEngine
+                                        ? "Installing whisper-cli…"
+                                        : "Install whisper-cli"}
+                                </Button>
+                            ) : undefined
+                        }
+                    >
+                        {can_auto_install
+                            ? "whisper-cli is not installed yet. Click Install whisper-cli (or it will download automatically when you transcribe)."
+                            : "whisper-cli was not found on PATH or WHISPER_PATH. Install whisper.cpp to run offline transcription."}
                     </StatusBar>
                 )}
 
@@ -202,7 +245,12 @@ export default function Transcribe({
                                     type="submit"
                                     variant="primary"
                                     icon={Captions}
-                                    disabled={busy || !whisper_available || assets.length === 0}
+                                    disabled={
+                                        busy ||
+                                        installingEngine ||
+                                        (!whisperAvailable && !can_auto_install) ||
+                                        assets.length === 0
+                                    }
                                 >
                                     {busy ? "Transcribing…" : "Transcribe now"}
                                 </Button>

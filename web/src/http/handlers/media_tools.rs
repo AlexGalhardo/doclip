@@ -21,7 +21,8 @@ use crate::http::handlers::api::{resolve_db_path, resolve_tools};
 use crate::licenses::{COPYLEFT_NOTICE, ECOSYSTEM_LINKS, GITHUB_ISSUES_URL, all_licenses};
 use crate::store;
 use crate::transcribe::{
-    ModelStore, TranscribeRequest, TranscriptFormat, discover_whisper_cli, transcribe_media,
+    ModelStore, TranscribeRequest, TranscriptFormat, can_auto_install_whisper_cli,
+    discover_whisper_cli, install_whisper_cli, transcribe_media,
 };
 
 fn json_err(status: StatusCode, message: impl Into<String>) -> Response {
@@ -323,9 +324,27 @@ pub async fn list_whisper_models(session: Session) -> Response {
     let whisper_cli = discover_whisper_cli(Some(&data_dir));
     Json(json!({
         "whisper_available": whisper_cli.is_some(),
+        "can_auto_install": can_auto_install_whisper_cli(),
         "models": models,
     }))
     .into_response()
+}
+
+pub async fn install_whisper_engine(session: Session) -> Response {
+    let Ok(Some(_)) = current_session(&session).await else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required.");
+    };
+    let data_dir = data_dir_from_db();
+    match tokio::task::spawn_blocking(move || install_whisper_cli(&data_dir)).await {
+        Ok(Ok(path)) => Json(json!({
+            "ok": true,
+            "whisper_available": true,
+            "path": path,
+        }))
+        .into_response(),
+        Ok(Err(err)) => json_err(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()),
+        Err(err) => json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
 }
 
 pub async fn download_whisper_model(session: Session, Params(id): Params<String>) -> Response {
