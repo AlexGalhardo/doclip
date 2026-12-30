@@ -378,6 +378,79 @@ def watch() -> list[Node]:
     return out
 
 
+def convert_mobile() -> list[Node]:
+    """Mobile Convert screen: video, audio, GIF, compress."""
+    out = base("Editar", "Converter", "Vídeo, áudio, GIF ou comprimir", "settings", back=True)
+    out += chips(16, 104, ["Vídeo", "Áudio", "GIF", "Comprimir"], 0, 40, 14)
+    out += [panel(16, 158, W - 32, 82), *thumb(28, 170, 96, 56, "neon.jpg", "14:48"),
+            T(136, 174, "neon_night_walk.mp4", 15, "text", 1, W - 168),
+            T(136, 198, "MP4 · 872p · 179,9 MB", 13, "muted", 0, W - 168)]
+    half = (W - 44) / 2
+    out += field(16, 256, half, "Formato", "MP4", h=46, size=15, select=True)
+    out += field(28 + half, 256, half, "Codec", "H.264", h=46, size=15, select=True)
+    out += field(16, 344, half, "Qualidade", "CRF 23", h=46, size=15, select=True)
+    out += field(28 + half, 344, half, "Áudio", "AAC 192k", h=46, size=15, select=True)
+    out += [M(16, 456, "Normalizar áudio (-16 LUFS)", 15, "text", 1), *switch(W - 68, 442, True)]
+    out += B(16, 496, "Converter agora", "repeat", "primary", 54, 16, W - 32)
+    return out
+
+
+def transcribe_mobile() -> list[Node]:
+    """Mobile Transcribe screen: offline whisper.cpp."""
+    out = base("Editar", "Transcrever", "whisper.cpp offline", "settings", back=True)
+    out += [panel(16, 104, W - 32, 76), *audio(28, 114, 78, 54),
+            T(118, 120, "alpine_ambience.mp3", 15, "text", 1, W - 150),
+            T(118, 144, "MP3 · 02:30 · Small instalado", 13, "muted", 0, W - 150)]
+    half = (W - 44) / 2
+    out += field(16, 196, half, "Modelo", "Small (466 MB)", h=46, size=14, select=True)
+    out += field(28 + half, 196, half, "Idioma", "Auto", h=46, size=14, select=True)
+    out += B(16, 286, "Transcrever", "captions", "primary", 52, 16, W - 32)
+    out += [panel(16, 354, W - 32, 236), M(32, 380, "Resultado (SRT)", 15, "text", 1)]
+    sy = 404
+    for ts, line in [("00:00:00", "Todos os arquivos ficam no dispositivo."),
+                     ("00:00:06", "Exporte em TXT, SRT ou WebVTT."),
+                     ("00:00:12", "Anexe a legenda direto no clipe.")]:
+        out += [T(32, sy, ts, 12, "acc", 1), T(104, sy, line, 13, "muted", 0, W - 136)]
+        sy += 48
+    out += chips(16, 608, ["Exportar TXT", "SRT", "VTT"], 1, 40, 14)
+    return out
+
+
+def licenses_mobile() -> list[Node]:
+    out = base(None, "Licenças", "Open source & créditos", None, back=True)
+    y = 104
+    for name, spdx, desc in [
+        ("DoClip", "MIT", "Desktop, Web e Android open source."),
+        ("FFmpeg", "GPL-2.0+", "Conversão, corte, GIF e normalização LUFS."),
+        ("yt-dlp", "Unlicense", "Download de 31+ sites e páginas públicas."),
+        ("whisper.cpp", "MIT", "Transcrição offline de fala para texto."),
+        ("Slint & GPUI", "GPL-3.0 / Apache", "Interfaces nativas mobile e desktop."),
+    ]:
+        out += [panel(16, y, W - 32, 86), T(32, y + 14, name, 16, "text", 1, 200),
+                M(32, y + 24, spdx, 13, "acc", 1, W - 64, "right"),
+                T(32, y + 46, desc, 13, "muted", 0, W - 64)]
+        y += 98
+    return out
+
+
+def report_bug_mobile() -> list[Node]:
+    out = base(None, "Reportar Bug", "Logs sanitizados & GitHub", None, back=True)
+    out += [panel(16, 104, W - 32, 86), T(32, 122, "Envio automático de erros", 15, "text", 1, 220),
+            T(32, 146, "Sem caminhos pessoais ou segredos", 13, "muted", 0, 230), *switch(W - 82, 130, True)]
+    out += B(16, 204, "Abrir GitHub Issues", "external-link", "primary", 52, 16, W - 32)
+    out += B(16, 268, "Copiar todos os logs de erro", "copy", "secondary", 48, 15, W - 32)
+    out += [panel(16, 332, W - 32, 260), M(32, 358, "Logs recentes (2)", 15, "text", 1)]
+    ly = 384
+    for area, detail in [("yt-dlp · há 12 min", "HTTP 403 em <redacted-url>"), ("ffmpeg · há 2 h", "Falha ao abrir stream de vídeo")]:
+        out += [R(30, ly, W - 60, 74, "bg", 6, "line"), T(42, ly + 12, area, 14, "text", 1, W - 96),
+                T(42, ly + 38, detail, 13, "muted", 0, W - 96)]
+        ly += 86
+    out += [M(16, 622, "Ecossistema", 14, "dim", 1),
+            *B(16, 642, "Toolsusy", "external-link", "secondary", 46, 14, (W - 44) / 2),
+            *B(28 + (W - 44) / 2, 642, "Stuarty", "external-link", "secondary", 46, 14, (W - 44) / 2)]
+    return out
+
+
 SCREENS = [
     ("android-01-entrar", login),
     ("android-01-criar-conta", create_account),
@@ -388,7 +461,11 @@ SCREENS = [
     ("android-06-baixando-e-erro", progress),
     ("android-07-editar", edit),
     ("android-08-60-segundos", split),
+    ("android-08b-converter", convert_mobile),
+    ("android-08c-transcrever", transcribe_mobile),
     ("android-09-historico", history),
     ("android-10-configuracoes", settings),
+    ("android-11-licencas", licenses_mobile),
+    ("android-12-reportar-bug", report_bug_mobile),
 ]
 __all__ = ["CATS", "H", "SCREENS", "W", "tw"]

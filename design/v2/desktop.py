@@ -50,9 +50,27 @@ LISTS = [("cinematic", 4, "424 MB"), ("fashion", 2, "105 MB"), ("music", 3, "87 
          ("sports", 3, "60 MB"), ("food", 2, "43 MB")]
 CATS = [("CINEMATIC", 4, "#2dd4a7"), ("FASHION", 2, "#f5a524"), ("MUSIC", 3, "#f06bb2"), ("TRAVEL", 2, "#5b9df9"),
         ("SPORTS", 3, "#38c6d9"), ("FOOD", 2, "#9b72f7")]
-NAV = [("Biblioteca", "library"), ("Baixar", "download"), ("Editar vídeo", "scissors"), ("60 segundos", "timer"),
-       ("Histórico", "history")]
-NAV2 = [("Agentes", "bot"), ("Configurações", "settings"), ("Changelog", "info"), ("Learn", "graduation-cap")]
+NAV = [
+    ("Biblioteca", "library"),
+    ("Baixar", "download"),
+    ("Editar vídeo", "scissors"),
+    ("60 segundos", "timer"),
+    ("Converter", "repeat"),
+    ("Transcrever", "captions"),
+]
+NAV_ECOSYSTEM = [
+    ("Toolsusy", "external-link"),
+    ("Stuarty", "external-link"),
+]
+NAV2 = [
+    ("Histórico", "history"),
+    ("Learn", "book-open"),
+    ("Agentes", "bot"),
+    ("Changelog", "sparkles"),
+    ("Licenças", "scale"),
+    ("Reportar Bug", "bug"),
+    ("Configurações", "settings"),
+]
 
 
 class View:
@@ -74,42 +92,77 @@ class View:
         return round(min(780, max(400, (self.w - self.side) * 0.29)))
 
 
-def chrome(v: View, active: str, title: str | None = None, sub: str | None = None) -> list[Node]:
+def chrome(v: View, active: str, title: str | None = None, sub: str | None = None, back: bool = True) -> list[Node]:
     out = [R(0, 0, v.w, v.h, "bg", 0), R(0, 0, v.side, v.h, "side", 0), R(v.side, 0, 1, v.h, "line", 0),
-           R(20, 20, 36, 36, None, 0, img="logo.png"), M(66, 38, "DoClip", 21, "text", 2),
-           *iconbtn(v.side - 48, 20, "panel-left-close", 36, "muted")]
+           R(20, 18, 34, 34, None, 0, img="logo.png"), M(64, 35, "DoClip", 20, "text", 2),
+           *iconbtn(v.side - 46, 17, "panel-left-close", 36, "muted")]
+
+    step = 42 if v.h >= 1000 else 38
+    row_h = step - 4
 
     def item(y: float, label: str, icon: str) -> None:
         on = label == active
         if on:
-            out.extend([R(12, y, v.side - 24, 46, "soft", 6), handle(12, y + 8, 30)])
-        out.extend([I(28, y + 12, icon, 22, "acc" if on else "muted"),
-                    M(62, y + 23, label, 17, "text" if on else "muted", 1 if on else 0, v.side - 76)])
+            out.extend([R(12, y, v.side - 24, row_h, "soft", 6), handle(12, y + 6, row_h - 12)])
+        out.extend([I(26, y + (row_h - 20) / 2, icon, 20, "acc" if on else "muted"),
+                    M(58, y + row_h / 2, label, 15, "text" if on else "muted", 1 if on else 0, v.side - 72)])
 
-    for i, (label, icon) in enumerate(NAV):
-        item(84 + i * 50, label, icon)
-    foot_items = [*NAV2, ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")]
-    for i, (label, icon) in enumerate(foot_items):
-        item(v.h - 330 + i * 50, label, icon)
-    out += [hr(12, v.h - 76, v.side - 24), R(20, v.h - 56, 36, 36, "raised", 18), M(20, v.h - 38, "D", 16, "text", 1, 36, "center"),
-            T(66, v.h - 57, "demo", 16, "text", 1, v.side - 114), T(66, v.h - 35, "v0.19.0", 13, "dim", 0, v.side - 114),
-            I(v.side - 40, v.h - 49, "log-out", 20, "muted")]
+    y = 70.0
+    for label, icon in NAV:
+        item(y, label, icon)
+        y += step
+
+    # Ecosystem links separated by <hr/> (DoClip -> Toolsusy & Stuarty)
+    y += 6
+    out.append(hr(12, y, v.side - 24))
+    y += 8
+    for label, icon in NAV_ECOSYSTEM:
+        item(y, label, icon)
+        y += step - 2
+
+    # Footer nav pinned above theme toggle and user/version row
+    user_y = v.h - 72
+    theme_y = user_y - row_h - 10
+    foot_step = 38 if v.h >= 1000 else 35
+    foot_h = foot_step - 3
+    foot_top = theme_y - 10 - len(NAV2) * foot_step
+    out.append(hr(12, foot_top - 8, v.side - 24))
+    for i, (label, icon) in enumerate(NAV2):
+        fy = foot_top + i * foot_step
+        on = label == active
+        if on:
+            out.extend([R(12, fy, v.side - 24, foot_h, "soft", 6), handle(12, fy + 5, foot_h - 10)])
+        out.extend([I(26, fy + (foot_h - 18) / 2, icon, 18, "acc" if on else "muted"),
+                    M(56, fy + foot_h / 2, label, 14, "text" if on else "muted", 1 if on else 0, v.side - 70)])
+
+    out.append(hr(12, theme_y - 6, v.side - 24))
+    theme_label, theme_icon = ("Tema escuro", "moon") if is_light() else ("Tema claro", "sun")
+    out.extend([I(26, theme_y + (row_h - 18) / 2, theme_icon, 18, "muted"),
+                M(56, theme_y + row_h / 2, theme_label, 14, "muted", 1, v.side - 70)])
+
+    out += [hr(12, user_y, v.side - 24), R(20, user_y + 18, 34, 34, "raised", 17), M(20, user_y + 35, "D", 15, "text", 1, 34, "center"),
+            T(64, user_y + 16, "demo", 15, "text", 1, v.side - 110), T(64, user_y + 36, "v0.20.0", 13, "dim", 0, v.side - 110),
+            I(v.side - 38, user_y + 25, "log-out", 19, "muted")]
     if title:
-        out.append(T(v.x, 20, title, 27, "text", 2))
+        tx = v.x
+        if back:
+            out += iconbtn(v.x, 22, "arrow-left", 40, "muted", "card")
+            tx = v.x + 50
+        out.append(T(tx, 20, title, 27, "text", 2))
         if sub:
-            out.append(T(v.x, 55, sub, 15, "muted", 0, v.right - v.x - 40))
+            out.append(T(tx, 55, sub, 15, "muted", 0, v.right - tx - 40))
     return out
 
 
 def link_bar(v: View) -> list[Node]:
-    out = [M(v.x, 44, "Biblioteca", 27, "text", 2)]
+    out = [*iconbtn(v.x, 24, "arrow-left", 40, "muted", "card"), M(v.x + 50, 44, "Biblioteca", 27, "text", 2)]
     more = v.right - 44
     up, uw = button(0, 22, "Enviar arquivo", "upload")
     ux = more - 8 - uw
     out += B(ux, 22, "Enviar arquivo", "upload") + iconbtn(more, 22, "ellipsis")
     down_w = button(0, 0, "Baixar", "download")[1]
-    fx = v.x + 176
-    fw = min(860, ux - 20 - down_w - 8 - fx)
+    fx = v.x + 220
+    fw = min(840, ux - 20 - down_w - 8 - fx)
     hint = "Cole um link de 31+ sites ou qualquer página de vídeo"
     if tw(hint, 17) > fw - 70:
         hint = "Cole o link de um vídeo"
@@ -644,7 +697,7 @@ def settings(v: View) -> list[Node]:
     out = chrome(v, "Configurações", "Configurações")
     iw = 216 if v.narrow else 250
     x, y = v.x, v.top
-    index = [("Aparência", "palette"), ("Conta e segurança", "shield"), ("Pastas e ferramentas", "folder"), ("Atualizações", "download"), ("Relatórios de erro", "bug")]
+    index = [("Aparência", "palette"), ("Conta e segurança", "shield"), ("Pastas e ferramentas", "folder"), ("Atualizações", "download")]
     for i, (label, icon) in enumerate(index):
         if i == 0:
             out += [R(x, y, iw, 46, "soft", 6), handle(x, y + 8, 30)]
@@ -707,8 +760,8 @@ def settings(v: View) -> list[Node]:
         return py + h + v.pad
 
     def extras(px: float, py: float) -> float:
-        rows = [("Pasta dos clipes", "C:\\DoClip\\exports", "Abrir"), ("Ferramentas de vídeo", "yt-dlp e FFmpeg encontrados e atualizados", "Verificar"),
-                ("Atualizações automáticas", "Versão 0.19.0, a mais recente", "Procurar"), ("Relatórios de erro", "Desligados. Nunca enviam nomes, links ou pastas", "Ativar")]
+        rows = [("Pasta dos clipes", "C:\\DoClip\\exports", "Abrir"), ("Ferramentas de vídeo", "yt-dlp, FFmpeg e whisper-cli encontrados", "Verificar"),
+                ("Atualizações automáticas", "Versão 0.20.0, a mais recente", "Procurar")]
         shown = [r for i, r in enumerate(rows) if py + 54 + (i + 1) * 80 <= v.bottom + 2]
         if not shown:
             return py
@@ -845,6 +898,225 @@ def new_playlist_dialog(v: View) -> list[Node]:
     return out
 
 
+def convert_media(v: View) -> list[Node]:
+    """Convert Video, Audio, Video to GIF, and Compress with FFmpeg."""
+    out = chrome(v, "Converter", "Converter mídia", "Converta vídeo, extraia ou converta áudio (com normalização LUFS), gere GIFs ou comprima localmente.")
+    cw = v.aside()
+    x, w = v.x, v.right - cw - v.pad - v.x
+    y = v.top
+    tabs = ["Vídeo", "Áudio", "Vídeo para GIF", "Comprimir"]
+    seg, _ = segmented(x, y, tabs, 0, 44, 15)
+    out += seg
+    y += 58
+    out.append(panel(x, y, w, v.bottom - y))
+    ix, iw = x + 22, w - 44
+    half = (iw - 14) / 2
+    out += [
+        M(ix, y + 28, "Arquivo de entrada", 18, "text", 1),
+        R(ix, y + 52, iw, 68, "bg", 8, "line"),
+        *thumb(ix + 12, y + 60, 92, 52, "neon.jpg", "14:48"),
+        T(ix + 118, y + 64, "neon_night_walk.mp4", 16, "text", 1, iw - 240),
+        T(ix + 118, y + 88, "MP4 · H.264 · 872p · 179,9 MB", 14, "muted", 0, iw - 240),
+        *B(ix + iw - 118, y + 64, "Trocar", "folder", "secondary", 42, 15, 106),
+    ]
+    fy = y + 138
+    out += field(ix, fy, half, "Formato de saída", "MP4 (.mp4)", None, 44, 15, select=True)
+    out += field(ix + half + 14, fy, half, "Codec de vídeo", "H.264 (compatível)", None, 44, 15, select=True)
+    fy += 88
+    out += field(ix, fy, half, "Qualidade (CRF)", "23 (equilibrado)", None, 44, 15, select=True)
+    out += field(ix + half + 14, fy, half, "Resolução máxima", "1080p (original)", None, 44, 15, select=True)
+    fy += 88
+    out += field(ix, fy, half, "FPS", "Manter original", None, 44, 15, select=True)
+    out += field(ix + half + 14, fy, half, "Áudio", "AAC 192 kbps (copiar ou recodificar)", None, 44, 15, select=True)
+    fy += 88
+    if fy + 80 <= v.bottom - 76:
+        out += [hr(ix, fy, iw), M(ix, fy + 26, "Normalização de áudio (EBU R128 -16 LUFS)", 15, "text", 1),
+                *switch(ix + iw - 50, fy + 12, True)]
+    out += B(ix, v.bottom - 68, "Converter e salvar na biblioteca", "repeat", "primary", 50, 16, min(360, iw))
+
+    rx = v.right - cw
+    out += [panel(rx, v.top, cw, v.bottom - v.top), M(rx + 22, v.top + 30, "Perfis rápidos", 18, "text", 1)]
+    py = v.top + 58
+    presets = [
+        ("MP4 compatível", "H.264 + AAC · ideal para celular e web", "film"),
+        ("WebM leve", "VP9 + Opus · até 40% menor", "shrink"),
+        ("Áudio MP3 / FLAC / Opus", "Normalização -16 LUFS de 2 passos", "audio-lines"),
+        ("GIF animado (2 passos)", "Paleta otimizada, até 15 s", "sparkles"),
+    ]
+    for title, desc, icon in presets:
+        if py + 76 > v.bottom - 16:
+            break
+        out += [R(rx + 20, py, cw - 40, 68, "bg", 8, "line"), I(rx + 36, py + 23, icon, 22, "acc"),
+                T(rx + 70, py + 14, title, 15, "text", 1, cw - 110),
+                T(rx + 70, py + 37, desc, 13, "muted", 0, cw - 110)]
+        py += 78
+    return out
+
+
+def transcribe_media(v: View) -> list[Node]:
+    """Local offline speech-to-text using whisper.cpp models with TXT/SRT/VTT export."""
+    out = chrome(v, "Transcrever", "Transcrever áudio e vídeo", "Fala para texto 100% offline com whisper.cpp. Exporte TXT, SRT ou VTT e anexe legendas ao clipe.")
+    cw = v.aside()
+    x, w = v.x, v.right - cw - v.pad - v.x
+    y = v.top
+    out.append(panel(x, y, w, v.bottom - y))
+    ix, iw = x + 22, w - 44
+    half = (iw - 14) / 2
+    out += [
+        R(ix, y + 18, iw, 66, "bg", 8, "line"),
+        *audio(ix + 12, y + 25, 84, 52),
+        T(ix + 110, y + 30, "alpine_ambience.mp3", 16, "text", 1, iw - 230),
+        T(ix + 110, y + 54, "MP3 · 02:30 · 3,2 MB · whisper-cli pronto", 14, "muted", 0, iw - 230),
+        *B(ix + iw - 118, y + 30, "Trocar", "folder", "secondary", 42, 15, 106),
+    ]
+    fy = y + 100
+    out += field(ix, fy, half, "Modelo Whisper (local)", "Small · 466 MB · baixado", None, 44, 15, select=True)
+    out += field(ix + half + 14, fy, half, "Idioma falado", "Detectar automaticamente", None, 44, 15, select=True)
+    fy += 88
+    out += [
+        *B(ix, fy, "Transcrever agora", "captions", "primary", 46, 16, 216),
+        *B(ix + 228, fy, "Anexar .srt ao clipe", "file-text", "secondary", 46, 15, 204),
+    ]
+    fy += 64
+    out += [hr(ix, fy, iw), M(ix, fy + 24, "Transcrição (segmentos com tempo)", 16, "text", 1)]
+    sy = fy + 44
+    segs = [
+        ("00:00:00", "Bem-vindo. Todos os arquivos ficam no seu computador, sem nuvem."),
+        ("00:00:06", "O DoClip usa whisper.cpp localmente e gera legendas SRT e WebVTT."),
+        ("00:00:13", "Você pode anexar a legenda direto ao clipe na biblioteca."),
+        ("00:00:19", "Os modelos são verificados por SHA-256 antes de serem usados."),
+    ]
+    for i, (ts, text) in enumerate(segs):
+        if sy + 46 > v.bottom - 16:
+            break
+        if i == 1:
+            out += [R(ix, sy, iw, 40, "soft", 6), handle(ix, sy + 6, 28)]
+        out += [M(ix + 14, sy + 20, ts, 14, "acc" if i == 1 else "dim", 1),
+                M(ix + 102, sy + 20, text, 14, "text" if i == 1 else "muted", 0, iw - 116)]
+        sy += 44
+
+    rx = v.right - cw
+    out += [panel(rx, v.top, cw, v.bottom - v.top), M(rx + 22, v.top + 30, "Modelos whisper.cpp", 18, "text", 1)]
+    my = v.top + 58
+    models = [
+        ("tiny", "74 MB · mais rápido", True),
+        ("base", "141 MB · equilibrado", False),
+        ("small", "466 MB · recomendado", True),
+        ("medium", "1,43 GB · alta precisão", False),
+        ("large-v3-turbo", "1,51 GB · máxima precisão", False),
+    ]
+    for name, info, installed in models:
+        if my + 66 > v.bottom - 110:
+            break
+        out += [R(rx + 20, my, cw - 40, 58, "bg", 8, "line"),
+                T(rx + 34, my + 10, name, 15, "text", 1, cw - 170),
+                T(rx + 34, my + 32, info, 13, "muted", 0, cw - 170)]
+        if installed:
+            out += tag(rx + cw - 126, my + 15, "Instalado", "ok", "circle-check", 13, 28)
+        else:
+            out += B(rx + cw - 124, my + 11, "Baixar", "download", "secondary", 36, 13, 94)
+        my += 66
+    out += [hr(rx + 20, v.bottom - 88, cw - 40),
+            *B(rx + 20, v.bottom - 70, "Exportar TXT", "copy", "secondary", 42, 14, (cw - 56) / 3),
+            *B(rx + 28 + (cw - 56) / 3, v.bottom - 70, "SRT", "download", "secondary", 42, 14, (cw - 56) / 3),
+            *B(rx + 36 + 2 * (cw - 56) / 3, v.bottom - 70, "VTT", "download", "secondary", 42, 14, (cw - 56) / 3)]
+    return out
+
+
+def licenses_page(v: View) -> list[Node]:
+    """Open-source licenses & credits page matching Toolsusy."""
+    out = chrome(v, "Licenças", "Licenças open source", "O código do DoClip é MIT. Veja todas as ferramentas, bibliotecas e fontes creditadas.")
+    x, w = v.x, v.right - v.x
+    y = v.top
+    out += [
+        R(x, y, w, 64, "infosoft", 8, "line"),
+        I(x + 18, y + 20, "scale", 22, "info"),
+        M(x + 52, y + 32, "Aviso copyleft: FFmpeg é GPL-2.0-or-later quando compilado com libx264/libx265. O código próprio do DoClip é MIT.", 15, "text", 0, w - 72),
+    ]
+    y += 80
+    items = [
+        ("DoClip", "MIT", "Desktop (GPUI), Web (Axum + React) e Mobile (Slint) open source."),
+        ("FFmpeg", "GPL-2.0-or-later", "Conversão, corte, GIF, normalização LUFS e extração de áudio."),
+        ("yt-dlp", "Unlicense", "Download de mídia de 31+ plataformas e páginas públicas."),
+        ("whisper.cpp", "MIT", "Transcrição offline de fala para texto (TXT, SRT, VTT)."),
+        ("GPUI & gpui-kit", "Apache-2.0 / MIT", "Interface nativa acelerada por GPU no Desktop."),
+        ("Slint", "GPL-3.0 / Royalty-Free", "Interface nativa para Android."),
+        ("Axum, Tokio & SQLite", "MIT / Public Domain", "Servidor web local, runtime assíncrono e banco embutido."),
+        ("React, Tailwind & Lucide", "MIT / ISC", "Interface web moderna e conjunto unificado de ícones."),
+    ]
+    cols = 2 if w >= 900 else 1
+    cw = (w - 16 * (cols - 1)) / cols
+    for i, (name, spdx, desc) in enumerate(items):
+        cx = x + (i % cols) * (cw + 16)
+        cy = y + (i // cols) * 102
+        if cy + 90 > v.bottom:
+            break
+        out += [
+            panel(cx, cy, cw, 88),
+            T(cx + 20, cy + 16, name, 17, "text", 1, cw - 180),
+            *tag(cx + cw - 20 - tw(spdx, 13, True) - 24, cy + 14, spdx, "ok" if spdx == "MIT" else "info", None, 13, 26),
+            T(cx + 20, cy + 48, desc, 14, "muted", 0, cw - 40),
+        ]
+    return out
+
+
+def report_bug_page(v: View) -> list[Node]:
+    """Dedicated Report Bug page (removed from Settings), matching Toolsusy."""
+    out = chrome(v, "Reportar Bug", "Reportar Bug", "Veja e copie logs sanitizados de erro, ajuste o envio automático ou abra uma issue no GitHub.")
+    gh_w = button(0, 0, "Abrir GitHub Issues", "external-link", "primary", 42, 15)[1]
+    out += B(v.right - gh_w, 24, "Abrir GitHub Issues", "external-link", "primary", 42, 15, gh_w)
+    half = (v.right - v.x - v.pad) / 2
+    lx, rx = v.x, v.x + half + v.pad
+    y = v.top
+    iw = half - 44
+
+    out += [
+        panel(lx, y, half, 148),
+        M(lx + 22, y + 32, "Envio automático de erros", 18, "text", 1),
+        *switch(lx + half - 72, y + 18, True),
+        T(lx + 22, y + 60, "Remove caminhos pessoais, URLs e segredos localmente antes de gravar qualquer relatório.", 14, "muted", 0, iw, lh=21),
+    ]
+    py = y + 164
+    out += [
+        panel(lx, py, half, 224),
+        M(lx + 22, py + 32, "Token GitHub opcional (Issues: R/W)", 18, "text", 1),
+        *field(lx + 22, py + 58, iw, "Personal Access Token", "github_pat_••••8a2f", "key-round", 44, 15),
+        *B(lx + 22, py + 154, "Salvar", None, "secondary", 42, 15, 108),
+        *B(lx + 140, py + 154, "Testar", None, "secondary", 42, 15, 108),
+        *B(lx + 258, py + 154, "Remover", "trash-2", "danger", 42, 15, 128),
+    ]
+    gy = py + 240
+    if gy + 150 <= v.bottom:
+        out += [
+            panel(lx, gy, half, 146),
+            M(lx + 22, gy + 30, "GitHub Issues", 18, "text", 1),
+            T(lx + 22, gy + 54, "https://github.com/AlexGalhardo/doclip/issues", 14, "acc", 1, iw),
+            *B(lx + 22, gy + 86, "Abrir GitHub Issues", "external-link", "secondary", 40, 14, 210),
+        ]
+
+    out += [panel(rx, y, half, v.bottom - y), M(rx + 22, y + 32, "Logs recentes sanitizados (3)", 18, "text", 1)]
+    copy_w = button(0, 0, "Copiar logs", "copy", "secondary", 38, 14)[1]
+    out += B(rx + half - 22 - copy_w, y + 14, "Copiar logs", "copy", "secondary", 38, 14, copy_w)
+    ly = y + 66
+    for area, fp, msg in [
+        ("yt-dlp · há 12 min", "fp:8a1c04 · exit 1", "HTTP 403 em <redacted-url> (cookies ausentes)"),
+        ("ffmpeg-convert · há 2 h", "fp:2d94e1 · exit 2", "Codec libvpx-vp9 falhou ao abrir stream de vídeo"),
+        ("whisper-cli · ontem", "fp:6f03b8 · timeout", "Modelo small excedeu limite configurado"),
+    ]:
+        if ly + 96 > v.bottom - 16:
+            break
+        out += [
+            R(rx + 22, ly, iw, 84, "bg", 8, "line"),
+            T(rx + 34, ly + 12, area, 15, "text", 1, iw - 116),
+            T(rx + 34, ly + 35, fp, 13, "acc", 0, iw - 116),
+            T(rx + 34, ly + 56, msg, 13, "dim", 0, iw - 28),
+            *iconbtn(rx + half - 22 - 84, ly + 10, "copy", 36, "muted", "raised"),
+            *iconbtn(rx + half - 22 - 42, ly + 10, "external-link", 36, "acc", "soft"),
+        ]
+        ly += 96
+    return out
+
+
 SCREENS = [
     ("01-biblioteca", library),
     ("02-baixar-vazio", download_empty),
@@ -852,9 +1124,13 @@ SCREENS = [
     ("03-editar-escolher", pick),
     ("03-editar-video", edit),
     ("04-60-segundos", split60),
+    ("04b-converter", convert_media),
+    ("04c-transcrever", transcribe_media),
     ("05-historico", history),
     ("06-assistentes", assistants),
     ("07-configuracoes", settings),
+    ("07b-licencas", licenses_page),
+    ("07c-reportar-bug", report_bug_page),
     ("08-entrar", login),
     ("08-criar-conta", create_account),
     ("08-recuperar", recover),

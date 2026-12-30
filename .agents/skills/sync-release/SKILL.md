@@ -13,6 +13,7 @@ description: Compiles and publishes synchronized DoClip releases (Desktop Window
    - Run `packaging/windows/test-installer.ps1` on Windows to audit the Inno Setup installer end-to-end and run `run-e2e-real.bat` when verifying live links.
 2. **Version Bump & Metadata:**
    - Bump `version` in `desktop/Cargo.toml`, `web/Cargo.toml`, and `mobile/Cargo.toml`.
+   - Update `releaseVersion` in `site/src/pages/index.astro` so the landing-page OS download buttons point directly to `/releases/download/vX.Y.Z/<installer>` (never `/releases/latest`), and verify `cd site && bun run build`.
    - Update the default `DOCLIP_RELEASE_TAG` in `build-all-release.bat` (preserving **CRLF** line endings).
    - Write the `CHANGELOG.md` section with `python scripts/changelog.py draft origin/main..HEAD`, check it with `python scripts/changelog.py check X.Y.Z` (`.agents/rules/changelog.md`), and cleanly overwrite `STATUS.md` with an `America/Sao_Paulo` timestamp.
    - Commit, push the `release/vX.Y.Z` branch, open the PR and merge it with a merge commit (never squash or rebase).
