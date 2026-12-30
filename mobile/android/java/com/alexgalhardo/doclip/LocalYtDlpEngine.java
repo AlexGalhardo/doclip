@@ -55,7 +55,7 @@ final class LocalYtDlpEngine {
     private static final String BASE_DIR_NAME = "doclip-ytdlp";
     private static final String YTDLP_LATEST_URL =
             "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
-    static final double MAX_DURATION_SECS = 7200.0;
+    static final double MAX_DURATION_SECS = 10800.0;
     private static final int HTTP_403_MAX_ATTEMPTS = 5;
     private static final long HTTP_403_BACKOFF_MS = 1_000L;
     private static final int STDERR_TAIL_CHARS = 16_384;
@@ -327,41 +327,44 @@ final class LocalYtDlpEngine {
             titleHint = resolved.titleHint;
         }
 
-        List<String> probeCmd = new ArrayList<>();
-        probeCmd.add(pythonBin.getAbsolutePath());
-        probeCmd.add(ytdlp.getAbsolutePath());
-        probeCmd.add("--no-cache-dir");
-        probeCmd.add("--no-playlist");
-        probeCmd.add("--no-warnings");
-        probeCmd.add("--dump-json");
-        if (cookiesFile != null && !cookiesFile.trim().isEmpty()) {
-            File cf = new File(cookiesFile.trim());
-            if (cf.isFile()) {
-                probeCmd.add("--cookies");
-                probeCmd.add(cf.getAbsolutePath());
+        boolean hasCookies = cookiesFile != null && !cookiesFile.trim().isEmpty()
+                && new File(cookiesFile.trim()).isFile();
+        boolean tryYouTubeFallback = !hasCookies && YouTubeFallback.isYouTubeUrl(effectiveUrl);
+        int maxProfiles = tryYouTubeFallback ? YouTubeFallback.profileCount() : 1;
+
+        CommandResult res = null;
+        for (int profileIdx = 0; profileIdx < maxProfiles; profileIdx++) {
+            List<String> probeCmd = buildProbeCommand(
+                    pythonBin,
+                    ytdlp,
+                    qjsBin,
+                    hasCookies ? cookiesFile.trim() : null,
+                    effectiveUrl,
+                    YouTubeFallback.profileArgs(profileIdx)
+            );
+            try {
+                res = runCommand(probeCmd, env, null, false);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Probe interrupted.", ex);
+            } catch (CancelledException ex) {
+                throw new IOException("download_cancelled");
+            }
+            if (res.exitCode == 0) {
+                break;
+            }
+            if (isDrmError(res.stderr) || !YouTubeFallback.shouldTryFallback(res.stderr)) {
+                break;
             }
         }
-        if (qjsBin.isFile()) {
-            probeCmd.add("--js-runtimes");
-            probeCmd.add("quickjs:" + qjsBin.getAbsolutePath());
-        }
-        probeCmd.add("--");
-        probeCmd.add(effectiveUrl);
-
-        CommandResult res;
-        try {
-            res = runCommand(probeCmd, env, null, false);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Probe interrupted.", ex);
-        } catch (CancelledException ex) {
-            throw new IOException("download_cancelled");
-        }
-        if (res.exitCode != 0) {
-            if (isDrmError(res.stderr)) {
+        if (res == null || res.exitCode != 0) {
+            if (res != null && isDrmError(res.stderr)) {
                 throw new IOException("@err.media.drm_protected");
             }
-            throw new IOException(compactError(res.stderr, res.stdout, "yt-dlp probe failed."));
+            throw new IOException(compactError(
+                    res != null ? res.stderr : "",
+                    res != null ? res.stdout : "",
+                    "yt-dlp probe failed."));
         }
 
         String probeLine = firstJsonLine(res.stdout);
@@ -384,7 +387,7 @@ final class LocalYtDlpEngine {
             double durationSecs = meta.optDouble("duration", 0.0);
             if (Double.isNaN(durationSecs) || durationSecs < 0.0) durationSecs = 0.0;
             if (durationSecs > MAX_DURATION_SECS) {
-                throw new IOException("Video exceeds the maximum 2-hour (02:00:00) DoClip ceiling.");
+                throw new IOException("Video exceeds the maximum 3-hour (03:00:00) DoClip ceiling.");
             }
             int width = meta.optInt("width", 0);
             int height = meta.optInt("height", 0);
@@ -403,6 +406,41 @@ final class LocalYtDlpEngine {
         } catch (Exception ex) {
             throw new IOException("Failed to build probe payload: " + ex.getMessage(), ex);
         }
+    }
+
+    private static List<String> buildProbeCommand(
+            File pythonBin,
+            File ytdlp,
+            File qjsBin,
+            String cookiesFile,
+            String effectiveUrl,
+            List<String> extraArgs
+    ) {
+        List<String> probeCmd = new ArrayList<>();
+        probeCmd.add(pythonBin.getAbsolutePath());
+        probeCmd.add(ytdlp.getAbsolutePath());
+        if (!qjsBin.isFile()) {
+            probeCmd.add("--no-cache-dir");
+        }
+        probeCmd.add("--no-playlist");
+        probeCmd.add("--no-warnings");
+        probeCmd.add("--dump-json");
+        if (cookiesFile != null && !cookiesFile.isEmpty()) {
+            probeCmd.add("--cookies");
+            probeCmd.add(cookiesFile);
+        }
+        if (qjsBin.isFile()) {
+            probeCmd.add("--js-runtimes");
+            probeCmd.add("quickjs:" + qjsBin.getAbsolutePath());
+            probeCmd.add("--remote-components");
+            probeCmd.add("ejs:github");
+        }
+        if (extraArgs != null && !extraArgs.isEmpty()) {
+            probeCmd.addAll(extraArgs);
+        }
+        probeCmd.add("--");
+        probeCmd.add(effectiveUrl);
+        return probeCmd;
     }
 
     static boolean isBundled(Context context) {
@@ -630,32 +668,41 @@ final class LocalYtDlpEngine {
                 throw new CancelledException();
             }
 
-            // Stage 1: Probe URL metadata and enforce 2-hour ceiling
+            // Stage 1: Probe URL metadata and enforce 3-hour ceiling
             sink.onProgress(1, 20, "Stage 1/2: Inspecting URL metadata on device...");
-            List<String> probeCmd = new ArrayList<>();
-            probeCmd.add(pythonBin.getAbsolutePath());
-            probeCmd.add(ytdlp.getAbsolutePath());
-            probeCmd.add("--no-cache-dir");
-            probeCmd.add("--no-playlist");
-            probeCmd.add("--no-warnings");
-            probeCmd.add("--dump-json");
-            if (!cookiesFile.isEmpty() && new File(cookiesFile).isFile()) {
-                probeCmd.add("--cookies");
-                probeCmd.add(cookiesFile);
-            }
-            if (qjsBin.isFile()) {
-                probeCmd.add("--js-runtimes");
-                probeCmd.add("quickjs:" + qjsBin.getAbsolutePath());
-            }
-            probeCmd.add("--");
-            probeCmd.add(effectiveUrl);
+            boolean hasCookies = !cookiesFile.isEmpty() && new File(cookiesFile).isFile();
+            boolean tryYouTubeFallback = !hasCookies && YouTubeFallback.isYouTubeUrl(effectiveUrl);
+            int maxProfiles = tryYouTubeFallback ? YouTubeFallback.profileCount() : 1;
+            int winningProfileIdx = 0;
 
-            CommandResult probeRes = runRetryingHttp403(probeCmd, env, outDir, stem, null, true);
-            if (probeRes.exitCode != 0) {
-                if (isDrmError(probeRes.stderr)) {
+            CommandResult probeRes = null;
+            for (int profileIdx = 0; profileIdx < maxProfiles; profileIdx++) {
+                List<String> probeCmd = buildProbeCommand(
+                        pythonBin,
+                        ytdlp,
+                        qjsBin,
+                        hasCookies ? cookiesFile : null,
+                        effectiveUrl,
+                        YouTubeFallback.profileArgs(profileIdx)
+                );
+                probeRes = runRetryingHttp403(probeCmd, env, outDir, stem, null, true);
+                if (probeRes.exitCode == 0) {
+                    winningProfileIdx = profileIdx;
+                    break;
+                }
+                if (isDrmError(probeRes.stderr)
+                        || !YouTubeFallback.shouldTryFallback(probeRes.stderr)) {
+                    break;
+                }
+            }
+            if (probeRes == null || probeRes.exitCode != 0) {
+                if (probeRes != null && isDrmError(probeRes.stderr)) {
                     throw new IOException("@err.media.drm_protected");
                 }
-                throw new IOException(compactError(probeRes.stderr, probeRes.stdout, "yt-dlp probe failed."));
+                throw new IOException(compactError(
+                        probeRes != null ? probeRes.stderr : "",
+                        probeRes != null ? probeRes.stdout : "",
+                        "yt-dlp probe failed."));
             }
 
             String probeLine = firstJsonLine(probeRes.stdout);
@@ -666,7 +713,7 @@ final class LocalYtDlpEngine {
             if (meta.optBoolean("is_live", false)
                     || "is_live".equals(meta.optString("live_status", ""))
                     || "is_upcoming".equals(meta.optString("live_status", ""))) {
-                throw new IOException("Live or scheduled streams exceed the 2-hour DoClip ceiling.");
+                throw new IOException("Live or scheduled streams exceed the 3-hour DoClip ceiling.");
             }
             String remoteTitle = meta.optString("title", stem);
             if (titleHint != null && !titleHint.isEmpty()
@@ -679,7 +726,7 @@ final class LocalYtDlpEngine {
             int height = meta.optInt("height", 0);
 
             if (durationSecs > MAX_DURATION_SECS) {
-                throw new IOException("Video exceeds the maximum 2-hour (02:00:00) DoClip ceiling.");
+                throw new IOException("Video exceeds the maximum 3-hour (03:00:00) DoClip ceiling.");
             }
 
             if (CANCELLED.get()) {
@@ -692,62 +739,80 @@ final class LocalYtDlpEngine {
             String outTemplate = new File(outDir, stem).getAbsolutePath().replace("%", "%%")
                     + ".%(ext)s";
 
-            List<String> dlCmd = new ArrayList<>();
-            dlCmd.add(pythonBin.getAbsolutePath());
-            dlCmd.add(ytdlp.getAbsolutePath());
-            dlCmd.add("--no-cache-dir");
-            dlCmd.add("--no-playlist");
-            dlCmd.add("--match-filter");
-            dlCmd.add("!is_live");
-            dlCmd.add("--newline");
-            dlCmd.add("--progress");
-            dlCmd.add("--progress-template");
-            dlCmd.add("download:DOCLIP_PCT:%(progress._percent_str)s");
-            if (!cookiesFile.isEmpty() && new File(cookiesFile).isFile()) {
-                dlCmd.add("--cookies");
-                dlCmd.add(cookiesFile);
-            }
-            if (qjsBin.isFile()) {
-                dlCmd.add("--js-runtimes");
-                dlCmd.add("quickjs:" + qjsBin.getAbsolutePath());
-            }
-            if (ffmpegBin.isFile()) {
-                dlCmd.add("--ffmpeg-location");
-                dlCmd.add(ffmpegBin.getAbsolutePath());
-            }
-
-            if (!subtitlesOnly) {
-                appendFormatArgs(dlCmd, format, maxHeight, ffmpegBin.isFile());
-            }
-            appendSubtitleArgs(dlCmd, subtitleLang, subtitleFormat, subtitleAuto, subtitlesOnly);
-
-            dlCmd.add("-o");
-            dlCmd.add(outTemplate);
-            dlCmd.add("--");
-            dlCmd.add(effectiveUrl);
-
-            CommandResult dlRes = runRetryingHttp403(dlCmd, env, outDir, stem, line -> {
-                Matcher m = PCT_PATTERN.matcher(line);
-                if (!m.find()) {
-                    m = GENERIC_PCT_PATTERN.matcher(line);
-                    if (!m.find()) return;
+            CommandResult dlRes = null;
+            for (int profileIdx = winningProfileIdx; profileIdx < maxProfiles; profileIdx++) {
+                List<String> dlCmd = new ArrayList<>();
+                dlCmd.add(pythonBin.getAbsolutePath());
+                dlCmd.add(ytdlp.getAbsolutePath());
+                if (!qjsBin.isFile()) {
+                    dlCmd.add("--no-cache-dir");
                 }
-                try {
-                    int pct = Math.max(0, Math.min(99, (int) Math.round(Double.parseDouble(m.group(1)))));
-                    sink.onProgress(2, pct, "Stage 2/2: Downloading on device... " + pct + "%");
-                } catch (NumberFormatException ignored) {
+                dlCmd.add("--no-playlist");
+                dlCmd.add("--match-filter");
+                dlCmd.add("!is_live");
+                dlCmd.add("--newline");
+                dlCmd.add("--progress");
+                dlCmd.add("--progress-template");
+                dlCmd.add("download:DOCLIP_PCT:%(progress._percent_str)s");
+                if (hasCookies) {
+                    dlCmd.add("--cookies");
+                    dlCmd.add(cookiesFile);
                 }
-            }, true);
+                if (qjsBin.isFile()) {
+                    dlCmd.add("--js-runtimes");
+                    dlCmd.add("quickjs:" + qjsBin.getAbsolutePath());
+                    dlCmd.add("--remote-components");
+                    dlCmd.add("ejs:github");
+                }
+                dlCmd.addAll(YouTubeFallback.profileArgs(profileIdx));
+                if (ffmpegBin.isFile()) {
+                    dlCmd.add("--ffmpeg-location");
+                    dlCmd.add(ffmpegBin.getAbsolutePath());
+                }
 
-            if (CANCELLED.get()) {
-                throw new CancelledException();
+                if (!subtitlesOnly) {
+                    appendFormatArgs(dlCmd, format, maxHeight, ffmpegBin.isFile());
+                }
+                appendSubtitleArgs(dlCmd, subtitleLang, subtitleFormat, subtitleAuto, subtitlesOnly);
+
+                dlCmd.add("-o");
+                dlCmd.add(outTemplate);
+                dlCmd.add("--");
+                dlCmd.add(effectiveUrl);
+
+                dlRes = runRetryingHttp403(dlCmd, env, outDir, stem, line -> {
+                    Matcher m = PCT_PATTERN.matcher(line);
+                    if (!m.find()) {
+                        m = GENERIC_PCT_PATTERN.matcher(line);
+                        if (!m.find()) return;
+                    }
+                    try {
+                        int pct = Math.max(0, Math.min(99, (int) Math.round(Double.parseDouble(m.group(1)))));
+                        sink.onProgress(2, pct, "Stage 2/2: Downloading on device... " + pct + "%");
+                    } catch (NumberFormatException ignored) {
+                    }
+                }, true);
+
+                if (CANCELLED.get()) {
+                    throw new CancelledException();
+                }
+                if (dlRes.exitCode == 0) {
+                    break;
+                }
+                if (isDrmError(dlRes.stderr) || !YouTubeFallback.shouldTryFallback(dlRes.stderr)) {
+                    break;
+                }
+                sweepNewStemFiles(outDir, stem, preexisting);
             }
 
-            if (dlRes.exitCode != 0) {
-                if (isDrmError(dlRes.stderr)) {
+            if (dlRes == null || dlRes.exitCode != 0) {
+                if (dlRes != null && isDrmError(dlRes.stderr)) {
                     throw new IOException("@err.media.drm_protected");
                 }
-                throw new IOException(compactError(dlRes.stderr, dlRes.stdout, "yt-dlp download failed."));
+                throw new IOException(compactError(
+                        dlRes != null ? dlRes.stderr : "",
+                        dlRes != null ? dlRes.stdout : "",
+                        "yt-dlp download failed."));
             }
 
             List<File> subtitleFiles = listSubtitleFiles(outDir, stem);
@@ -808,7 +873,7 @@ final class LocalYtDlpEngine {
 
             if (durationSecs > MAX_DURATION_SECS) {
                 sweepNewStemFiles(outDir, stem, preexisting);
-                throw new IOException("Downloaded file exceeds the 2-hour (02:00:00) DoClip limit.");
+                throw new IOException("Downloaded file exceeds the 3-hour (03:00:00) DoClip limit.");
             }
 
             JSONObject payload = new JSONObject();
