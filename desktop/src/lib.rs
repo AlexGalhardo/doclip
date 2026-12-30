@@ -7,6 +7,8 @@ pub mod auth;
 pub mod changelog;
 pub mod cli;
 pub mod config;
+#[path = "../../shared/convert.rs"]
+pub mod convert;
 #[path = "../../shared/design.rs"]
 pub mod design;
 #[path = "../../shared/domain.rs"]
@@ -17,6 +19,8 @@ pub mod history_export;
 pub mod i18n;
 #[path = "../../shared/learn.rs"]
 pub mod learn;
+#[path = "../../shared/licenses.rs"]
+pub mod licenses;
 #[path = "../../shared/media.rs"]
 pub mod media;
 pub mod services;
@@ -24,6 +28,8 @@ pub mod services;
 pub mod store;
 #[path = "../../shared/telemetry.rs"]
 pub mod telemetry;
+#[path = "../../shared/transcribe.rs"]
+pub mod transcribe;
 pub mod ui;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

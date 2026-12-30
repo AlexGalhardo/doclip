@@ -4116,6 +4116,268 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "ui.changelog.refresh") => "Refresh",
         (Lang::Pt, "ui.changelog.refresh") => "Atualizar",
         (Lang::Es, "ui.changelog.refresh") => "Actualizar",
+
+        // Unified Navigation, Convert, Transcribe, Licenses, Report Bug, Go Back
+        (Lang::En, "nav.convert") => "Convert",
+        (Lang::Pt, "nav.convert") => "Converter",
+        (Lang::Es, "nav.convert") => "Convertir",
+        (Lang::En, "nav.transcribe") => "Transcribe",
+        (Lang::Pt, "nav.transcribe") => "Transcrever",
+        (Lang::Es, "nav.transcribe") => "Transcribir",
+        (Lang::En, "nav.licenses") => "Licenses",
+        (Lang::Pt, "nav.licenses") => "Licenças",
+        (Lang::Es, "nav.licenses") => "Licencias",
+        (Lang::En, "nav.report_bug") => "Report Bug",
+        (Lang::Pt, "nav.report_bug") => "Reportar Bug",
+        (Lang::Es, "nav.report_bug") => "Reportar Bug",
+        (Lang::En, "nav.go_back") => "Go back",
+        (Lang::Pt, "nav.go_back") => "Voltar",
+        (Lang::Es, "nav.go_back") => "Volver",
+        (Lang::En, "sub.convert") => {
+            "Convert video, convert or normalize audio (-16 LUFS), build two-pass GIFs, or compress locally."
+        }
+        (Lang::Pt, "sub.convert") => {
+            "Converta vídeo, converta ou normalize áudio (-16 LUFS), crie GIFs em 2 passos ou comprima localmente."
+        }
+        (Lang::Es, "sub.convert") => {
+            "Convierte video, convierte o normaliza audio (-16 LUFS), crea GIFs en 2 pasos o comprime localmente."
+        }
+        (Lang::En, "sub.transcribe") => {
+            "Offline speech-to-text with whisper.cpp. Export TXT, SRT or WebVTT and attach subtitles to clips."
+        }
+        (Lang::Pt, "sub.transcribe") => {
+            "Fala para texto offline com whisper.cpp. Exporte TXT, SRT ou WebVTT e anexe legendas aos clipes."
+        }
+        (Lang::Es, "sub.transcribe") => {
+            "Voz a texto sin conexión con whisper.cpp. Exporta TXT, SRT o WebVTT y adjunta subtítulos a los clips."
+        }
+        (Lang::En, "sub.licenses") => {
+            "Open-source licenses, copyleft notices, and credits for every engine and library."
+        }
+        (Lang::Pt, "sub.licenses") => {
+            "Licenças open source, avisos de copyleft e créditos de todos os motores e bibliotecas."
+        }
+        (Lang::Es, "sub.licenses") => {
+            "Licencias de código abierto, avisos de copyleft y créditos de cada motor y biblioteca."
+        }
+        (Lang::En, "sub.report_bug") => {
+            "Inspect and copy sanitized local error logs, manage automatic reporting, or open GitHub Issues."
+        }
+        (Lang::Pt, "sub.report_bug") => {
+            "Veja e copie logs locais sanitizados, gerencie o envio automático ou abra uma issue no GitHub."
+        }
+        (Lang::Es, "sub.report_bug") => {
+            "Inspecciona y copia registros locales sanitizados, gestiona el envío automático o abre un issue en GitHub."
+        }
+        (Lang::En, "bug.open_github") => "Open GitHub Issues",
+        (Lang::Pt, "bug.open_github") => "Abrir GitHub Issues",
+        (Lang::Es, "bug.open_github") => "Abrir GitHub Issues",
+        (Lang::En, "bug.copy_all_logs") => "Copy all error logs",
+        (Lang::Pt, "bug.copy_all_logs") => "Copiar todos os logs de erro",
+        (Lang::Es, "bug.copy_all_logs") => "Copiar todos los registros de error",
+        (Lang::En, "bug.logs_copied") => "All sanitized error logs copied to clipboard",
+        (Lang::Pt, "bug.logs_copied") => {
+            "Todos os logs sanitizados copiados para a área de transferência"
+        }
+        (Lang::Es, "bug.logs_copied") => "Todos los registros sanitizados copiados al portapapeles",
+        (Lang::En, "bug.no_logs") => "No local error logs recorded yet.",
+        (Lang::Pt, "bug.no_logs") => "Nenhum log de erro local registrado ainda.",
+        (Lang::Es, "bug.no_logs") => "Aún no hay registros de error locales.",
+        (Lang::En, "convert.run") => "Convert & save",
+        (Lang::Pt, "convert.run") => "Converter e salvar",
+        (Lang::Es, "convert.run") => "Convertir y guardar",
+        (Lang::En, "transcribe.run") => "Transcribe now",
+        (Lang::Pt, "transcribe.run") => "Transcrever agora",
+        (Lang::Es, "transcribe.run") => "Transcribir ahora",
+        (Lang::En, "transcribe.download_model") => "Download model",
+        (Lang::Pt, "transcribe.download_model") => "Baixar modelo",
+        (Lang::Es, "transcribe.download_model") => "Descargar modelo",
+        (Lang::En, "transcribe.installed") => "Installed",
+        (Lang::Pt, "transcribe.installed") => "Instalado",
+        (Lang::Es, "transcribe.installed") => "Instalado",
+        (Lang::En, "convert.mode_video") => "Video",
+        (Lang::Pt, "convert.mode_video") => "Vídeo",
+        (Lang::Es, "convert.mode_video") => "Video",
+        (Lang::En, "convert.mode_audio") => "Audio (-16 LUFS)",
+        (Lang::Pt, "convert.mode_audio") => "Áudio (-16 LUFS)",
+        (Lang::Es, "convert.mode_audio") => "Audio (-16 LUFS)",
+        (Lang::En, "convert.mode_gif") => "Video to GIF",
+        (Lang::Pt, "convert.mode_gif") => "Vídeo para GIF",
+        (Lang::Es, "convert.mode_gif") => "Video a GIF",
+        (Lang::En, "convert.mode_compress") => "Compress",
+        (Lang::Pt, "convert.mode_compress") => "Comprimir",
+        (Lang::Es, "convert.mode_compress") => "Comprimir",
+        (Lang::En, "convert.source_clip") => "Source clip",
+        (Lang::Pt, "convert.source_clip") => "Clipe de origem",
+        (Lang::Es, "convert.source_clip") => "Clip de origen",
+        (Lang::En, "convert.no_clips") => "Add or download a clip in the Library first.",
+        (Lang::Pt, "convert.no_clips") => "Adicione ou baixe um clipe na Biblioteca primeiro.",
+        (Lang::Es, "convert.no_clips") => "Añade o descarga un clip en la Biblioteca primero.",
+        (Lang::En, "convert.format") => "Output format",
+        (Lang::Pt, "convert.format") => "Formato de saída",
+        (Lang::Es, "convert.format") => "Formato de salida",
+        (Lang::En, "convert.video_codec") => "Video codec",
+        (Lang::Pt, "convert.video_codec") => "Codec de vídeo",
+        (Lang::Es, "convert.video_codec") => "Códec de video",
+        (Lang::En, "convert.audio_codec") => "Audio codec",
+        (Lang::Pt, "convert.audio_codec") => "Codec de áudio",
+        (Lang::Es, "convert.audio_codec") => "Códec de audio",
+        (Lang::En, "convert.resolution") => "Max resolution",
+        (Lang::Pt, "convert.resolution") => "Resolução máxima",
+        (Lang::Es, "convert.resolution") => "Resolución máxima",
+        (Lang::En, "convert.original") => "Original",
+        (Lang::Pt, "convert.original") => "Original",
+        (Lang::Es, "convert.original") => "Original",
+        (Lang::En, "convert.loudness") => "Loudness normalization",
+        (Lang::Pt, "convert.loudness") => "Normalização de volume",
+        (Lang::Es, "convert.loudness") => "Normalización de volumen",
+        (Lang::En, "convert.loudness_off") => "Off",
+        (Lang::Pt, "convert.loudness_off") => "Desligada",
+        (Lang::Es, "convert.loudness_off") => "Desactivada",
+        (Lang::En, "convert.loudness_1pass") => "1-pass (-16 LUFS)",
+        (Lang::Pt, "convert.loudness_1pass") => "1 passo (-16 LUFS)",
+        (Lang::Es, "convert.loudness_1pass") => "1 paso (-16 LUFS)",
+        (Lang::En, "convert.loudness_2pass") => "2-pass linear (-16 LUFS)",
+        (Lang::Pt, "convert.loudness_2pass") => "2 passos linear (-16 LUFS)",
+        (Lang::Es, "convert.loudness_2pass") => "2 pasos lineal (-16 LUFS)",
+        (Lang::En, "convert.channels") => "Channels",
+        (Lang::Pt, "convert.channels") => "Canais",
+        (Lang::Es, "convert.channels") => "Canales",
+        (Lang::En, "convert.channels_mono") => "Mono",
+        (Lang::Pt, "convert.channels_mono") => "Mono",
+        (Lang::Es, "convert.channels_mono") => "Mono",
+        (Lang::En, "convert.channels_stereo") => "Stereo",
+        (Lang::Pt, "convert.channels_stereo") => "Estéreo",
+        (Lang::Es, "convert.channels_stereo") => "Estéreo",
+        (Lang::En, "convert.gif_fps") => "GIF frame rate",
+        (Lang::Pt, "convert.gif_fps") => "FPS do GIF",
+        (Lang::Es, "convert.gif_fps") => "FPS del GIF",
+        (Lang::En, "convert.gif_width") => "GIF width",
+        (Lang::Pt, "convert.gif_width") => "Largura do GIF",
+        (Lang::Es, "convert.gif_width") => "Ancho del GIF",
+        (Lang::En, "convert.gif_duration") => "Clip duration",
+        (Lang::Pt, "convert.gif_duration") => "Duração do GIF",
+        (Lang::Es, "convert.gif_duration") => "Duración del GIF",
+        (Lang::En, "convert.gif_dither") => "Palette dithering",
+        (Lang::Pt, "convert.gif_dither") => "Dithering da paleta",
+        (Lang::Es, "convert.gif_dither") => "Tramado de paleta",
+        (Lang::En, "convert.preset") => "Compression preset",
+        (Lang::Pt, "convert.preset") => "Perfil de compressão",
+        (Lang::Es, "convert.preset") => "Perfil de compresión",
+        (Lang::En, "convert.preset_balanced") => "Balanced (1080p · CRF 26)",
+        (Lang::Pt, "convert.preset_balanced") => "Equilibrado (1080p · CRF 26)",
+        (Lang::Es, "convert.preset_balanced") => "Equilibrado (1080p · CRF 26)",
+        (Lang::En, "convert.preset_compact") => "Compact (720p · CRF 30)",
+        (Lang::Pt, "convert.preset_compact") => "Compacto (720p · CRF 30)",
+        (Lang::Es, "convert.preset_compact") => "Compacto (720p · CRF 30)",
+        (Lang::En, "convert.preset_hq") => "High quality (Original · CRF 21)",
+        (Lang::Pt, "convert.preset_hq") => "Alta qualidade (Original · CRF 21)",
+        (Lang::Es, "convert.preset_hq") => "Alta calidad (Original · CRF 21)",
+        (Lang::En, "convert.running") => "Converting…",
+        (Lang::Pt, "convert.running") => "Convertendo…",
+        (Lang::Es, "convert.running") => "Convirtiendo…",
+        (Lang::En, "convert.done") => "Converted: {name} ({size})",
+        (Lang::Pt, "convert.done") => "Convertido: {name} ({size})",
+        (Lang::Es, "convert.done") => "Convertido: {name} ({size})",
+        (Lang::En, "convert.open_output") => "Open output folder",
+        (Lang::Pt, "convert.open_output") => "Abrir pasta de saída",
+        (Lang::Es, "convert.open_output") => "Abrir carpeta de salida",
+        (Lang::En, "convert.last_output") => "Last conversion",
+        (Lang::Pt, "convert.last_output") => "Última conversão",
+        (Lang::Es, "convert.last_output") => "Última conversión",
+        (Lang::En, "transcribe.select_clip") => "Clip to transcribe",
+        (Lang::Pt, "transcribe.select_clip") => "Clipe para transcrever",
+        (Lang::Es, "transcribe.select_clip") => "Clip para transcribir",
+        (Lang::En, "transcribe.model") => "Whisper GGML model",
+        (Lang::Pt, "transcribe.model") => "Modelo Whisper GGML",
+        (Lang::Es, "transcribe.model") => "Modelo Whisper GGML",
+        (Lang::En, "transcribe.language") => "Spoken language",
+        (Lang::Pt, "transcribe.language") => "Idioma falado",
+        (Lang::Es, "transcribe.language") => "Idioma hablado",
+        (Lang::En, "transcribe.lang_auto") => "Auto-detect",
+        (Lang::Pt, "transcribe.lang_auto") => "Detectar automaticamente",
+        (Lang::Es, "transcribe.lang_auto") => "Detectar automáticamente",
+        (Lang::En, "transcribe.attach_sub") => "Attach subtitle to clip",
+        (Lang::Pt, "transcribe.attach_sub") => "Anexar legenda ao clipe",
+        (Lang::Es, "transcribe.attach_sub") => "Adjuntar subtítulo al clip",
+        (Lang::En, "transcribe.attach_none") => "Do not attach",
+        (Lang::Pt, "transcribe.attach_none") => "Não anexar",
+        (Lang::Es, "transcribe.attach_none") => "No adjuntar",
+        (Lang::En, "transcribe.running") => "Transcribing…",
+        (Lang::Pt, "transcribe.running") => "Transcrevendo…",
+        (Lang::Es, "transcribe.running") => "Transcribiendo…",
+        (Lang::En, "transcribe.downloading") => "Downloading…",
+        (Lang::Pt, "transcribe.downloading") => "Baixando…",
+        (Lang::Es, "transcribe.downloading") => "Descargando…",
+        (Lang::En, "transcribe.delete_model") => "Remove",
+        (Lang::Pt, "transcribe.delete_model") => "Remover",
+        (Lang::Es, "transcribe.delete_model") => "Eliminar",
+        (Lang::En, "transcribe.model_ready") => "Model ready: {name}",
+        (Lang::Pt, "transcribe.model_ready") => "Modelo pronto: {name}",
+        (Lang::Es, "transcribe.model_ready") => "Modelo listo: {name}",
+        (Lang::En, "transcribe.model_deleted") => "Model removed: {name}",
+        (Lang::Pt, "transcribe.model_deleted") => "Modelo removido: {name}",
+        (Lang::Es, "transcribe.model_deleted") => "Modelo eliminado: {name}",
+        (Lang::En, "transcribe.whisper_missing") => {
+            "whisper-cli not found on PATH or WHISPER_PATH. Install whisper.cpp to transcribe offline."
+        }
+        (Lang::Pt, "transcribe.whisper_missing") => {
+            "whisper-cli não encontrado no PATH nem em WHISPER_PATH. Instale o whisper.cpp para transcrever offline."
+        }
+        (Lang::Es, "transcribe.whisper_missing") => {
+            "whisper-cli no encontrado en PATH ni en WHISPER_PATH. Instala whisper.cpp para transcribir sin conexión."
+        }
+        (Lang::En, "transcribe.copy_txt") => "Copy TXT",
+        (Lang::Pt, "transcribe.copy_txt") => "Copiar TXT",
+        (Lang::Es, "transcribe.copy_txt") => "Copiar TXT",
+        (Lang::En, "transcribe.copy_srt") => "Copy SRT",
+        (Lang::Pt, "transcribe.copy_srt") => "Copiar SRT",
+        (Lang::Es, "transcribe.copy_srt") => "Copiar SRT",
+        (Lang::En, "transcribe.copy_vtt") => "Copy VTT",
+        (Lang::Pt, "transcribe.copy_vtt") => "Copiar VTT",
+        (Lang::Es, "transcribe.copy_vtt") => "Copiar VTT",
+        (Lang::En, "transcribe.copied") => "Transcript copied to clipboard",
+        (Lang::Pt, "transcribe.copied") => "Transcrição copiada para a área de transferência",
+        (Lang::Es, "transcribe.copied") => "Transcripción copiada al portapapeles",
+        (Lang::En, "transcribe.result_title") => "Transcript output",
+        (Lang::Pt, "transcribe.result_title") => "Resultado da transcrição",
+        (Lang::Es, "transcribe.result_title") => "Resultado de la transcripción",
+        (Lang::En, "transcribe.empty_result") => {
+            "Choose a clip and an installed model, then run offline transcription."
+        }
+        (Lang::Pt, "transcribe.empty_result") => {
+            "Escolha um clipe e um modelo instalado para iniciar a transcrição offline."
+        }
+        (Lang::Es, "transcribe.empty_result") => {
+            "Elige un clip y un modelo instalado para iniciar la transcripción sin conexión."
+        }
+        (Lang::En, "transcribe.done") => "Transcription finished ({n} segments)",
+        (Lang::Pt, "transcribe.done") => "Transcrição concluída ({n} segmentos)",
+        (Lang::Es, "transcribe.done") => "Transcripción completada ({n} segmentos)",
+        (Lang::En, "transcribe.models_title") => "Local models (SHA-256 verified)",
+        (Lang::Pt, "transcribe.models_title") => "Modelos locais (verificados por SHA-256)",
+        (Lang::Es, "transcribe.models_title") => "Modelos locales (verificados por SHA-256)",
+        (Lang::En, "licenses.notice_title") => "Open-source & copyleft notice",
+        (Lang::Pt, "licenses.notice_title") => "Aviso open source e copyleft",
+        (Lang::Es, "licenses.notice_title") => "Aviso de código abierto y copyleft",
+        (Lang::En, "licenses.open_project") => "Open project",
+        (Lang::Pt, "licenses.open_project") => "Abrir projeto",
+        (Lang::Es, "licenses.open_project") => "Abrir proyecto",
+        (Lang::En, "bug.github_section") => "Report an issue on GitHub",
+        (Lang::Pt, "bug.github_section") => "Reportar um problema no GitHub",
+        (Lang::Es, "bug.github_section") => "Reportar un problema en GitHub",
+        (Lang::En, "bug.github_desc") => {
+            "Copy your sanitized local logs below and paste them directly into a new GitHub Issue."
+        }
+        (Lang::Pt, "bug.github_desc") => {
+            "Copie os logs locais sanitizados abaixo e cole diretamente em uma nova issue no GitHub."
+        }
+        (Lang::Es, "bug.github_desc") => {
+            "Copia los registros locales sanitizados abajo y pégalos directamente en un nuevo issue de GitHub."
+        }
+        (Lang::En, "bug.ecosystem") => "Ecosystem",
+        (Lang::Pt, "bug.ecosystem") => "Ecossistema",
+        (Lang::Es, "bug.ecosystem") => "Ecosistema",
         _ => "",
     }
 }
