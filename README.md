@@ -12,7 +12,7 @@
 <a href="https://github.com/AlexGalhardo/doclip/releases"><img src="https://img.shields.io/github/v/release/AlexGalhardo/doclip?include_prereleases&label=version" alt="Version"></a>
 <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 
-### Save hours organizing, downloading, editing, and playing your short videos and audios in one place.
+### Save hours organizing, downloading, converting, transcribing, editing, and playing your short videos and audios in one place.
 
 Free, private, and offline for **Windows, macOS, Linux, and Android**.
 
@@ -63,6 +63,22 @@ Turn longer videos into numbered 60-second parts automatically, ready for Reels,
 
 <p align="center">
   <img src="site/public/images/doclip-reels-mobile.png" alt="DoClip splitting a video into numbered 60-second Reels parts" width="100%">
+</p>
+
+## Convert video, audio, animated GIFs, and compress recordings
+
+Convert between **MP4, WebM, MKV, MOV, GIF, MP3, WAV, FLAC, Ogg, AAC, M4A, AIFF, AMR, and WMA**, balance audio loudness (`-16 LUFS`), generate 2-pass looping GIFs, and shrink large clips locally with FFmpeg.
+
+<p align="center">
+  <img src="site/public/images/doclip-convert.png" alt="DoClip Convert screen with Video, Audio, Video to GIF and Compress tabs" width="100%">
+</p>
+
+## Transcribe clips offline with local Whisper AI
+
+Download verified speech models (`tiny` through `large-v3`) on demand, transcribe saved videos and audios in English, Portuguese, Spanish, or auto-detected language, copy or export **TXT, SRT, VTT, and JSON**, and attach sidecar subtitles directly beside your clip.
+
+<p align="center">
+  <img src="site/public/images/doclip-transcribe.png" alt="DoClip Transcribe screen running offline local Whisper AI speech-to-text" width="100%">
 </p>
 
 ## Learn which format to pick
