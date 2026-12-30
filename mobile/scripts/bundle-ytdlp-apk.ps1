@@ -61,7 +61,27 @@ Extract-FromZip $LibAar @{
     "jni/arm64-v8a/libpython.so"     = (Join-Path $Arm64Dir "libpython.so")
     "jni/arm64-v8a/libpython.zip.so" = (Join-Path $Arm64Dir "libpython.zip.so")
     "jni/arm64-v8a/libqjs.so"        = (Join-Path $Arm64Dir "libqjs.so")
-    "res/raw/ytdlp"                  = (Join-Path $AssetsDir "ytdlp")
+    "res/raw/ytdlp"                  = (Join-Path $AssetsDir "ytdlp.aar-fallback")
+}
+
+# Prefer the latest upstream yt-dlp zipapp over the older copy inside youtubedl-android so
+# fresh APKs include up-to-date YouTube extractors and EJS challenge solvers out of the box.
+$YtDlpAsset = Join-Path $AssetsDir "ytdlp"
+$YtDlpFallback = Join-Path $AssetsDir "ytdlp.aar-fallback"
+$YtDlpLatestUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
+try {
+    $YtDlpTmp = "$YtDlpAsset.tmp"
+    Write-Host "[yt-dlp APK] Fetching latest upstream yt-dlp zipapp..."
+    Invoke-WebRequest -Uri $YtDlpLatestUrl -OutFile $YtDlpTmp
+    if ((Get-Item $YtDlpTmp).Length -gt 500000) {
+        Move-Item -Force $YtDlpTmp $YtDlpAsset
+    } else {
+        Remove-Item -Force $YtDlpTmp -ErrorAction SilentlyContinue
+        Copy-Item -Force $YtDlpFallback $YtDlpAsset
+    }
+} catch {
+    Write-Warning "[yt-dlp APK] Could not fetch latest yt-dlp ($($_.Exception.Message)); falling back to bundled AAR copy."
+    Copy-Item -Force $YtDlpFallback $YtDlpAsset
 }
 
 Extract-FromZip $FfmpegAar @{
