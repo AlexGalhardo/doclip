@@ -26,6 +26,10 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 - **mobile:** Add automatic YouTube bot-gate fallback and fresh upstream yt-dlp bundling ([ec9056f](https://github.com/AlexGalhardo/doclip/commit/ec9056fabb47fa2223f085c1c2251fd7aafe934c))
 - **desktop:** Add a11y labels, localize uncategorized clips and refresh views on navigation ([1b74e1d](https://github.com/AlexGalhardo/doclip/commit/1b74e1d5c6a76dfaceff7761216b9b6ccd515dd4))
 
+### Security
+
+- **security:** Update zbus and zvariant to resolve RUSTSEC-2026-0740 and RUSTSEC-2026-0741 ([92064eb](https://github.com/AlexGalhardo/doclip/commit/92064eb9db112fd25803708bde2d38bd5c621073))
+
 ## [0.18.1] - 2026-12-27
 
 ### Added
