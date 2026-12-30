@@ -66,6 +66,10 @@ pub fn routes(route: &mut Router) {
 
         v1.get("/transcribe/models", media_tools::list_whisper_models);
         v1.post(
+            "/transcribe/install-engine",
+            media_tools::install_whisper_engine,
+        );
+        v1.post(
             "/transcribe/models/{id}/download",
             media_tools::download_whisper_model,
         );
