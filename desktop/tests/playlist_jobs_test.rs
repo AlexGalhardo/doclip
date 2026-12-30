@@ -304,12 +304,12 @@ fn a_channel_becomes_one_folder_with_a_folder_per_playlist() {
     assert_eq!(victories, ["Victory", "Victory_2"]);
     site.assert_no_half_files();
 
-    // One category, the parent's, for every clip.
-    assert_eq!(site.category_count(), categories_before + 1);
+    // Playlists never auto-create categories; clips stay uncategorized unless requested.
+    assert_eq!(site.category_count(), categories_before);
     assert!(
         site.clips()
             .iter()
-            .all(|clip| clip.category_name == "THE CHANNEL" && clip.compressed),
+            .all(|clip| clip.category_id.is_none() && clip.compressed),
         "{:?}",
         site.clips()
     );
@@ -335,11 +335,11 @@ fn a_channel_becomes_one_folder_with_a_folder_per_playlist() {
     assert_eq!(site.folders().len(), folders);
     assert_eq!(site.clips().len(), 4);
 
-    // Opening the library again does not give each playlist a category.
+    // Opening the library again does not auto-create any categories for playlists.
     let reopened =
         DesktopBackend::boot(site.tmp.path().join("library.sqlite")).expect("reopen the library");
     let categories = reopened.load_snapshot().expect("snapshot").categories;
-    assert_eq!(categories.len(), categories_before + 1, "{categories:?}");
+    assert_eq!(categories.len(), categories_before, "{categories:?}");
 }
 
 #[test]

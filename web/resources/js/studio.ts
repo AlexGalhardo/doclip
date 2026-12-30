@@ -7,7 +7,7 @@ export const RECENT_LIMIT = 20;
 export const SPLIT_CHUNK_SECS = 60;
 /** Mirrors `FILMSTRIP_FRAMES` in shared/media.rs. */
 export const FILMSTRIP_FRAMES = 16;
-const MAX_SPLIT_SECS = 7200;
+const MAX_SPLIT_SECS = 10800;
 
 export type PickerChip = "recent" | "all" | number;
 

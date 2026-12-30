@@ -18,7 +18,8 @@ use gpui_kit::*;
 
 use crate::design::text;
 use crate::domain::{
-    DownloadFormat, MediaPlatform, SubtitleFormat, format_duration, sanitize_filename,
+    DownloadFormat, MediaPlatform, SubtitleFormat, estimate_audio_size_bytes,
+    estimate_download_size_bytes, estimate_video_quality_bytes, format_duration, sanitize_filename,
     validate_asset_name, vault_media_subdir,
 };
 use crate::i18n::{Lang, tr};
@@ -334,14 +335,32 @@ fn render_sites(look: Look, lang: Lang, url: &str, platform: Option<MediaPlatfor
         .collect::<Vec<_>>()
         .join(", ");
     let (tag, key) = match platform {
-        Some(found) => (
-            Some(look.tag(Tone::Done, found.display_name())),
-            "ui.dl.also",
-        ),
-        None => (
-            (!url.is_empty()).then(|| look.tag(Tone::Error, tr(lang, "ui.dl.unknown"))),
-            "ui.dl.works",
-        ),
+        Some(found) => {
+            let label = found.display_name();
+            (
+                Some(
+                    div()
+                        .id("dl-link-status")
+                        .role(accesskit::Role::Status)
+                        .aria_label(label)
+                        .child(look.tag(Tone::Done, label)),
+                ),
+                "ui.dl.also",
+            )
+        }
+        None => {
+            let label = tr(lang, "ui.dl.unknown");
+            (
+                (!url.is_empty()).then(|| {
+                    div()
+                        .id("dl-link-status")
+                        .role(accesskit::Role::Status)
+                        .aria_label(label)
+                        .child(look.tag(Tone::Error, label))
+                }),
+                "ui.dl.works",
+            )
+        }
     };
     h_flex()
         .w_full()
@@ -476,44 +495,47 @@ fn render_format_selector(
     look: Look,
     lang: Lang,
     selected: DownloadFormat,
+    probe: Option<&RemoteProbe>,
     busy: bool,
     cx: &mut Context<DoClipApp>,
 ) -> Div {
     let mut video_chips = h_flex().flex_wrap().gap(look.px(6.0));
     for (idx, fmt) in DownloadFormat::ALL_VIDEO.into_iter().enumerate() {
         let active = selected == fmt;
+        let code = fmt.extension().to_ascii_uppercase();
         video_chips = video_chips.child(
-            look.chip(
-                ("dl-fmt-v", idx),
-                fmt.extension().to_ascii_uppercase(),
-                active,
-            )
-            .h(look.px(30.0))
-            .px(look.px(10.0))
-            .disabled(busy)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.download_ui.format = fmt;
-                cx.notify();
-            })),
+            look.chip(("dl-fmt-v", idx), code.clone(), active)
+                .accessibility_label(code)
+                .h(look.px(30.0))
+                .px(look.px(10.0))
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.download_ui.format = fmt;
+                    cx.notify();
+                })),
         );
     }
 
     let mut audio_chips = h_flex().flex_wrap().gap(look.px(6.0));
     for (idx, fmt) in DownloadFormat::ALL_AUDIO.into_iter().enumerate() {
         let active = selected == fmt;
+        let code = fmt.extension().to_ascii_uppercase();
+        let display = probe
+            .and_then(|p| estimate_audio_size_bytes(p.duration_secs, fmt))
+            .map_or_else(
+                || code.clone(),
+                |bytes| format!("{code} · ~{}", size_label(bytes, lang)),
+            );
         audio_chips = audio_chips.child(
-            look.chip(
-                ("dl-fmt-a", idx),
-                fmt.extension().to_ascii_uppercase(),
-                active,
-            )
-            .h(look.px(30.0))
-            .px(look.px(10.0))
-            .disabled(busy)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.download_ui.format = fmt;
-                cx.notify();
-            })),
+            look.chip(("dl-fmt-a", idx), display, active)
+                .accessibility_label(code)
+                .h(look.px(30.0))
+                .px(look.px(10.0))
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.download_ui.format = fmt;
+                    cx.notify();
+                })),
         );
     }
 
@@ -541,28 +563,39 @@ fn render_quality_field(
     busy: bool,
     cx: &mut Context<DoClipApp>,
 ) -> Div {
+    let auto_base = tr(lang, "ui.dl.quality_auto");
+    let auto_label = probe
+        .available_qualities
+        .first()
+        .and_then(|top| estimate_video_quality_bytes(probe.duration_secs, top))
+        .map_or_else(
+            || auto_base.to_string(),
+            |bytes| format!("{auto_base} · ~{}", size_label(bytes, lang)),
+        );
     let mut chips = h_flex().flex_wrap().gap(look.px(6.0)).child(
-        look.chip(
-            "dl-quality-auto",
-            tr(lang, "ui.dl.quality_auto"),
-            selected_height.is_none(),
-        )
-        .h(look.px(30.0))
-        .px(look.px(10.0))
-        .disabled(busy)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.download_ui.max_height = None;
-            cx.notify();
-        })),
+        look.chip("dl-quality-auto", auto_label, selected_height.is_none())
+            .accessibility_label(auto_base)
+            .h(look.px(30.0))
+            .px(look.px(10.0))
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.download_ui.max_height = None;
+                cx.notify();
+            })),
     );
     for option in &probe.available_qualities {
         let height = option.height;
+        let display = estimate_video_quality_bytes(probe.duration_secs, option).map_or_else(
+            || option.label.clone(),
+            |bytes| format!("{} · ~{}", option.label, size_label(bytes, lang)),
+        );
         chips = chips.child(
             look.chip(
                 ("dl-quality", u64::from(height)),
-                option.label.clone(),
+                display,
                 selected_height == Some(height),
             )
+            .accessibility_label(option.label.clone())
             .h(look.px(30.0))
             .px(look.px(10.0))
             .disabled(busy)
@@ -721,16 +754,46 @@ fn render_form(
     };
     let busy = state.is_busy();
 
-    let format = render_format_selector(look, lang, state.format, busy, cx);
     let current_probe = state
         .probe
         .as_ref()
         .filter(|(read, _)| read == url)
         .map(|(_, probe)| probe);
+    let format = render_format_selector(look, lang, state.format, current_probe, busy, cx);
     let quality_field = (video && !subs_only_active)
         .then(|| current_probe.filter(|p| !p.available_qualities.is_empty()))
         .flatten()
         .map(|probe| render_quality_field(look, lang, probe, state.max_height, busy, cx));
+    let size_preview = (!subs_only_active)
+        .then(|| {
+            let probe = current_probe?;
+            let bytes = estimate_download_size_bytes(
+                probe.duration_secs,
+                &probe.available_qualities,
+                state.format,
+                state.max_height,
+                probe.height,
+            )?;
+            let formatted = size_label(bytes, lang);
+            let fmt_upper = state.format.extension().to_ascii_uppercase();
+            let text = if video {
+                let quality_desc = state
+                    .max_height
+                    .map(|h| format!("{h}p"))
+                    .or_else(|| probe.available_qualities.first().map(|q| q.label.clone()))
+                    .unwrap_or_else(|| tr(lang, "ui.dl.quality_auto").to_string());
+                let spec = format!("{fmt_upper} · {quality_desc}");
+                tr(lang, "ui.dl.size_preview")
+                    .replace("{size}", &formatted)
+                    .replace("{spec}", &spec)
+            } else {
+                tr(lang, "ui.dl.size_preview_audio")
+                    .replace("{size}", &formatted)
+                    .replace("{format}", &fmt_upper)
+            };
+            Some(look.status_bar(Tone::Info, text, None))
+        })
+        .flatten();
     let subtitles_field = current_probe
         .filter(|p| !p.subtitles.is_empty())
         .map(|probe| render_subtitles_field(look, lang, probe, state, busy, cx));
@@ -836,6 +899,7 @@ fn render_form(
         .when(snap.vaults.is_empty(), |form| {
             form.child(look.status_bar(Tone::Warning, tr(lang, "ui.dl.no_playlists"), None))
         })
+        .children(size_preview)
         .child(
             h_flex()
                 .w_full()

@@ -289,6 +289,17 @@ export component DownloadScreen inherits VerticalLayout {
         }
     }
 
+    if !AppState.dl-busy && AppState.dl-size-preview != "": Card {
+        inner-spacing: 4px;
+        Text {
+            text: AppState.dl-size-preview;
+            font-size: Tokens.text-support;
+            font-weight: 600;
+            color: Tokens.text;
+            wrap: word-wrap;
+        }
+    }
+
     if !AppState.dl-busy: Button {
         height: 56px;
         kind: ButtonKind.primary;

@@ -803,6 +803,8 @@ pub(crate) struct UiController {
     download_subtitle_format: SubtitleFormat,
     download_subtitles_only: bool,
     probed_url: String,
+    probed_duration_secs: f64,
+    probed_height: u32,
     probed_qualities: Vec<VideoQualityOption>,
     probed_subtitles: Vec<SubtitleTrack>,
     format_filter: String,
@@ -940,11 +942,48 @@ impl UiController {
         }
     }
 
-    fn format_quality_chip(opt: &VideoQualityOption, lang: Lang) -> String {
-        match opt.estimated_bytes {
-            Some(bytes) if bytes > 0 => format!("{} · {}", opt.label, size_label(bytes, lang)),
+    fn format_quality_chip(opt: &VideoQualityOption, duration_secs: f64, lang: Lang) -> String {
+        match crate::domain::estimate_video_quality_bytes(duration_secs, opt) {
+            Some(bytes) if bytes > 0 => format!("{} · ~{}", opt.label, size_label(bytes, lang)),
             _ => opt.label.clone(),
         }
+    }
+
+    fn sync_download_size_preview(&self, ui: &DoClipWindow) {
+        let lang = current_lang(ui);
+        if self.download_subtitles_only && self.download_subtitle_lang.is_some() {
+            ui.app().set_dl_size_preview("".into());
+            return;
+        }
+        let est = crate::domain::estimate_download_size_bytes(
+            self.probed_duration_secs,
+            &self.probed_qualities,
+            self.download_format,
+            self.download_max_height,
+            self.probed_height,
+        );
+        let Some(bytes) = est else {
+            ui.app().set_dl_size_preview("".into());
+            return;
+        };
+        let formatted = size_label(bytes, lang);
+        let fmt_upper = self.download_format.extension().to_ascii_uppercase();
+        let text = if self.download_format.is_video() {
+            let q = self
+                .download_max_height
+                .map(|h| format!("{h}p"))
+                .or_else(|| self.probed_qualities.first().map(|o| o.label.clone()))
+                .unwrap_or_else(|| tr(lang, "ui.dl.quality_auto").to_string());
+            let spec = format!("{fmt_upper} · {q}");
+            tr(lang, "ui.dl.size_preview")
+                .replace("{size}", &formatted)
+                .replace("{spec}", &spec)
+        } else {
+            tr(lang, "ui.dl.size_preview_audio")
+                .replace("{size}", &formatted)
+                .replace("{format}", &fmt_upper)
+        };
+        ui.app().set_dl_size_preview(text.into());
     }
 
     fn format_subtitle_chip(track: &SubtitleTrack) -> String {
@@ -957,6 +996,8 @@ impl UiController {
 
     fn clear_download_probe(&mut self, ui: &DoClipWindow) {
         self.probed_url.clear();
+        self.probed_duration_secs = 0.0;
+        self.probed_height = 0;
         self.probed_qualities.clear();
         self.probed_subtitles.clear();
         self.download_max_height = None;
@@ -967,6 +1008,7 @@ impl UiController {
         ui.app()
             .set_dl_qualities(ModelRc::new(VecModel::<SharedString>::default()));
         ui.app().set_dl_quality("".into());
+        ui.app().set_dl_size_preview("".into());
         ui.app()
             .set_dl_subtitles(ModelRc::new(VecModel::<SharedString>::default()));
         ui.app().set_dl_subtitle("".into());
@@ -980,12 +1022,22 @@ impl UiController {
                 .set_dl_qualities(ModelRc::new(VecModel::<SharedString>::default()));
             ui.app().set_dl_quality("".into());
         } else {
-            let auto_label = tr(lang, "ui.dl.quality_auto").to_string();
+            let auto_base = tr(lang, "ui.dl.quality_auto").to_string();
+            let auto_label = self
+                .probed_qualities
+                .first()
+                .and_then(|top| {
+                    crate::domain::estimate_video_quality_bytes(self.probed_duration_secs, top)
+                })
+                .map_or_else(
+                    || auto_base.clone(),
+                    |bytes| format!("{auto_base} · ~{}", size_label(bytes, lang)),
+                );
             let mut items: Vec<SharedString> = Vec::with_capacity(self.probed_qualities.len() + 1);
             items.push(auto_label.as_str().into());
             let mut selected = auto_label;
             for opt in &self.probed_qualities {
-                let chip = Self::format_quality_chip(opt, lang);
+                let chip = Self::format_quality_chip(opt, self.probed_duration_secs, lang);
                 if self.download_max_height == Some(opt.height) {
                     selected.clone_from(&chip);
                 }
@@ -995,6 +1047,7 @@ impl UiController {
                 .set_dl_qualities(ModelRc::new(VecModel::from(items)));
             ui.app().set_dl_quality(selected.into());
         }
+        self.sync_download_size_preview(ui);
 
         if self.probed_subtitles.is_empty() {
             ui.app()
@@ -1829,6 +1882,8 @@ pub fn wire(
         download_subtitle_format: SubtitleFormat::Srt,
         download_subtitles_only: false,
         probed_url: String::new(),
+        probed_duration_secs: 0.0,
+        probed_height: 0,
         probed_qualities: Vec::new(),
         probed_subtitles: Vec::new(),
         format_filter: "all".into(),
@@ -2924,6 +2979,7 @@ pub fn wire(
             ui.app().set_dl_format(parsed.extension().into());
             ui.app().set_dl_format_is_audio(parsed.is_audio());
             ui.app().set_download_is_mp3(parsed.is_audio());
+            st.borrow().sync_download_size_preview(&ui);
         });
     }
     {
@@ -2933,20 +2989,26 @@ pub fn wire(
             let Some(ui) = weak.upgrade() else { return };
             let lang = current_lang(&ui);
             let label_str = label.as_str();
-            let chosen = if label_str.is_empty() || label_str == tr(lang, "ui.dl.quality_auto") {
+            let auto_prefix = tr(lang, "ui.dl.quality_auto");
+            let chosen = if label_str.is_empty()
+                || label_str == auto_prefix
+                || label_str.starts_with(auto_prefix)
+            {
                 None
             } else {
-                st.borrow()
-                    .probed_qualities
+                let ctrl = st.borrow();
+                ctrl.probed_qualities
                     .iter()
                     .find(|opt| {
-                        UiController::format_quality_chip(opt, lang) == label_str
+                        UiController::format_quality_chip(opt, ctrl.probed_duration_secs, lang)
+                            == label_str
                             || opt.label == label_str
                     })
                     .map(|opt| opt.height)
             };
             st.borrow_mut().download_max_height = chosen;
             ui.app().set_dl_quality(label);
+            st.borrow().sync_download_size_preview(&ui);
         });
     }
     {
@@ -3832,6 +3894,8 @@ pub(crate) fn handle_media_job_finished(
                 serde_json::from_value(val["available_qualities"].clone()).unwrap_or_default();
             let subtitles: Vec<SubtitleTrack> =
                 serde_json::from_value(val["subtitles"].clone()).unwrap_or_default();
+            let duration_secs = val["duration_secs"].as_f64().unwrap_or(0.0);
+            let height = val["height"].as_u64().unwrap_or(0) as u32;
             {
                 let mut ctrl = ctrl_rc.borrow_mut();
                 ctrl.probed_url = if probed_url.is_empty() {
@@ -3839,6 +3903,8 @@ pub(crate) fn handle_media_job_finished(
                 } else {
                     probed_url.to_string()
                 };
+                ctrl.probed_duration_secs = duration_secs;
+                ctrl.probed_height = height;
                 ctrl.probed_qualities = qualities;
                 ctrl.probed_subtitles = subtitles;
                 ctrl.download_max_height = None;

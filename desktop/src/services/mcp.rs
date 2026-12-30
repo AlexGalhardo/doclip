@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 
 use crate::domain::{
     AccentColor, CropRect, DownloadFormat, MAX_DURATION_SECS, MediaPlatform, SubtitleFormat,
-    TrimRange, format_bytes, format_duration, normalize_auto_logout_mins, normalize_zoom_pct,
+    TrimRange, estimate_audio_size_bytes, format_bytes, format_duration,
+    normalize_auto_logout_mins, normalize_zoom_pct,
 };
 use crate::media::{self, Collection, CollectionItems};
 use crate::services::backend::{DesktopBackend, DownloadOptions, DownloadOutcome};
@@ -147,12 +148,12 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "list_categories",
-            description: "List all UPPERCASE categories (up to 20 maximum) linked with Vault folders.",
+            description: "List all UPPERCASE user-created categories (up to 100 maximum).",
             schema: json!({ "type": "object", "properties": {}, "additionalProperties": false }),
         },
         McpToolSpec {
             name: "create_category",
-            description: "Create a new UPPERCASE alphanumeric category (letters, numbers, spaces only; max 20 total).",
+            description: "Create a new UPPERCASE alphanumeric category (letters, numbers, spaces only; max 100 total).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -217,7 +218,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "upload_local_media",
-            description: "Import and auto-compress a local video (.mp4/.mov/.mkv/.webm/.avi/.m4v/.flv/.wmv) or audio (.mp3/.wav/.m4a/.ogg/.flac/.aac/.opus) into a playlist (or lazily into exports/outros/ when vault_id is omitted), enforcing <= 2 h.",
+            description: "Import and auto-compress a local video (.mp4/.mov/.mkv/.webm/.avi/.m4v/.flv/.wmv) or audio (.mp3/.wav/.m4a/.ogg/.flac/.aac/.opus) into a playlist (or lazily into exports/outros/ when vault_id is omitted), enforcing <= 3 h.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -241,7 +242,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "probe_media_url",
-            description: "Inspect any supported video, audio, social, HLS/DASH stream, or public video webpage URL (31+ named sites + any video page; checks title, duration, resolution, available video qualities, subtitles, and 2-hour ceiling) before downloading.",
+            description: "Inspect any supported video, audio, social, HLS/DASH stream, or public video webpage URL (31+ named sites + any video page; checks title, duration, resolution, available video qualities with estimated sizes, audio format size estimates, subtitles, and 3-hour ceiling) before downloading.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -256,7 +257,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "download_media",
-            description: "Download a video (mp4, mkv, webm, mov), audio (mp3, m4a, aac, flac, wav, ogg, opus), or companion subtitles from any of 31+ supported sites, HLS/DASH streams, or any public video webpage (max 2 h).",
+            description: "Download a video (mp4, mkv, webm, mov), audio (mp3, m4a, aac, flac, wav, ogg, opus), or companion subtitles from any of 31+ supported sites, HLS/DASH streams, or any public video webpage (max 3 h).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -311,7 +312,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
                         "default": "mp3"
                     },
                     "parent_name": { "type": "string", "description": "Folder that holds the playlists (default: the channel name)" },
-                    "category_id": { "type": "integer", "description": "Category of every clip (default: one named after the parent folder, when the library has room)" },
+                    "category_id": { "type": "integer", "description": "Optional Category ID for every clip (no category is auto-created when omitted)" },
                     "parallel": { "type": "integer", "description": "Downloads at once, from 1 to the number of cores (default: all cores for audio, a quarter for video)" }
                 },
                 "required": ["url"]
@@ -371,7 +372,7 @@ pub fn tool_specs() -> Vec<McpToolSpec> {
         },
         McpToolSpec {
             name: "split_video_60s",
-            description: "Automatically split a >1 min (<=2 h) video asset into numbered 60-second Reels clips.",
+            description: "Automatically split a >1 min (<=3 h) video asset into numbered 60-second Reels clips.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -1038,6 +1039,19 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                     .ok_or_else(|| "URL is not a supported public media link.".to_string())?,
             };
             let info = backend.probe_remote_url(platform, url)?;
+            let audio_sizes: serde_json::Map<String, Value> = DownloadFormat::ALL_AUDIO
+                .into_iter()
+                .filter_map(|fmt| {
+                    let bytes = estimate_audio_size_bytes(info.duration_secs, fmt)?;
+                    Some((
+                        fmt.extension().to_string(),
+                        json!({
+                            "estimated_bytes": bytes,
+                            "estimated_formatted": format_bytes(bytes),
+                        }),
+                    ))
+                })
+                .collect();
             Ok(json!({
                 "platform": platform.as_str(),
                 "platform_name": platform.display_name(),
@@ -1050,6 +1064,7 @@ fn execute_tool(backend: &DesktopBackend, name: &str, args: &Value) -> Result<Va
                 "thumbnail_url": info.thumbnail_url,
                 "local_thumbnail": info.local_thumbnail.map(|p| p.display().to_string()),
                 "available_qualities": info.available_qualities,
+                "estimated_audio_sizes": audio_sizes,
                 "subtitles": info.subtitles,
                 "within_duration_limit": info.duration_secs <= MAX_DURATION_SECS
             }))

@@ -11,8 +11,8 @@ use crate::cli::{
     print_json, print_ndjson, resolve_category_id, resolve_default_vault_id, resolve_vault_id,
 };
 use crate::domain::{
-    DownloadFormat, MAX_DURATION_SECS, MediaPlatform, SubtitleFormat, format_bytes,
-    format_duration, sanitize_filename, validate_asset_name,
+    DownloadFormat, MAX_DURATION_SECS, MediaPlatform, SubtitleFormat, estimate_audio_size_bytes,
+    format_bytes, format_duration, sanitize_filename, validate_asset_name,
 };
 use crate::media::{self, CollectionItems, DownloadExtraOptions};
 use crate::services::backend::{
@@ -69,6 +69,19 @@ pub(crate) fn cmd_info(
         "Target is neither an existing file nor a valid public media URL.".to_string()
     })?;
     let probe = backend.probe_remote_url_with_override(platform, target, cookies)?;
+    let audio_sizes: serde_json::Map<String, serde_json::Value> = DownloadFormat::ALL_AUDIO
+        .into_iter()
+        .filter_map(|fmt| {
+            let bytes = estimate_audio_size_bytes(probe.duration_secs, fmt)?;
+            Some((
+                fmt.extension().to_string(),
+                json!({
+                    "estimated_bytes": bytes,
+                    "estimated_formatted": format_bytes(bytes),
+                }),
+            ))
+        })
+        .collect();
     if global.json {
         print_json(&json!({
             "kind": "remote",
@@ -83,6 +96,7 @@ pub(crate) fn cmd_info(
             "height": probe.height,
             "thumbnail_url": probe.thumbnail_url,
             "available_qualities": probe.available_qualities,
+            "estimated_audio_sizes": audio_sizes,
             "subtitles": probe.subtitles,
             "within_duration_limit": probe.duration_secs <= MAX_DURATION_SECS,
         }));
@@ -100,10 +114,28 @@ pub(crate) fn cmd_info(
             let qs = probe
                 .available_qualities
                 .iter()
-                .map(|q| q.label.as_str())
+                .map(|q| match q.estimated_bytes {
+                    Some(b) => format!("{} (~{})", q.label, format_bytes(b)),
+                    None => q.label.clone(),
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             println!("Qualities : {qs}");
+        }
+        if probe.duration_secs > 0.0 {
+            let aud = DownloadFormat::ALL_AUDIO
+                .into_iter()
+                .filter_map(|fmt| {
+                    let b = estimate_audio_size_bytes(probe.duration_secs, fmt)?;
+                    Some(format!(
+                        "{} (~{})",
+                        fmt.extension().to_ascii_uppercase(),
+                        format_bytes(b)
+                    ))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!("Audio est.: {aud}");
         }
         if !probe.subtitles.is_empty() {
             let subs = probe

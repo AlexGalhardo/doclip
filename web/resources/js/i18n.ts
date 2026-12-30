@@ -580,9 +580,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Dividiendo…",
     },
     "split.too_long": {
-        en: "This video is longer than 2 hours.",
-        pt: "Este vídeo tem mais de 2 horas.",
-        es: "Este video dura más de 2 horas.",
+        en: "This video is longer than 3 hours.",
+        pt: "Este vídeo tem mais de 3 horas.",
+        es: "Este video dura más de 3 horas.",
     },
     "dl.intro": {
         en: "Paste the link. DoClip recognises the site and fills in the rest.",
@@ -595,14 +595,14 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Limpiar",
     },
     "dl.also": {
-        en: "Also works with {sites}, +26 more sites and any video page (up to 2 hours)",
-        pt: "Também funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)",
-        es: "También funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)",
+        en: "Also works with {sites}, +26 more sites and any video page (up to 3 hours)",
+        pt: "Também funciona com {sites}, +26 sites e qualquer página com vídeo (até 3 horas)",
+        es: "También funciona con {sites}, +26 sitios y cualquier página con video (hasta 3 horas)",
     },
     "dl.works": {
-        en: "Works with {sites}, +26 more sites and any video page (up to 2 hours)",
-        pt: "Funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)",
-        es: "Funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)",
+        en: "Works with {sites}, +26 more sites and any video page (up to 3 hours)",
+        pt: "Funciona com {sites}, +26 sites e qualquer página com vídeo (até 3 horas)",
+        es: "Funciona con {sites}, +26 sitios y cualquier página con video (hasta 3 horas)",
     },
     "dl.unknown": {
         en: "Link not recognised",
@@ -708,6 +708,16 @@ const DICT: Record<string, Record<Lang, string>> = {
         en: "Audio",
         pt: "Áudio",
         es: "Audio",
+    },
+    "dl.size_preview": {
+        en: "Estimated file size: ~{size} ({spec})",
+        pt: "Tamanho estimado do arquivo: ~{size} ({spec})",
+        es: "Tamaño estimado del archivo: ~{size} ({spec})",
+    },
+    "dl.size_preview_audio": {
+        en: "Estimated audio size: ~{size} ({format})",
+        pt: "Tamanho estimado do áudio: ~{size} ({format})",
+        es: "Tamaño estimado del audio: ~{size} ({format})",
     },
     "dl.subtitles": {
         en: "Subtitles",
@@ -1405,9 +1415,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Archivo de video o audio",
     },
     "upload.file_hint": {
-        en: "Up to 2 hours. It is compressed when saved.",
-        pt: "Até 2 horas. Ele é comprimido ao salvar.",
-        es: "Hasta 2 horas. Se comprime al guardar.",
+        en: "Up to 3 hours. It is compressed when saved.",
+        pt: "Até 3 horas. Ele é comprimido ao salvar.",
+        es: "Hasta 3 horas. Se comprime al guardar.",
     },
     "upload.pick": {
         en: "Choose a video or audio file first.",
@@ -2142,9 +2152,9 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "{n} clips guardados",
     },
     "split.pick_hint": {
-        en: "Choose a video longer than 1 minute (up to 2 hours).",
-        pt: "Escolha um vídeo com mais de 1 minuto (até 2 horas).",
-        es: "Elige un video de más de 1 minuto (hasta 2 horas).",
+        en: "Choose a video longer than 1 minute (up to 3 hours).",
+        pt: "Escolha um vídeo com mais de 1 minuto (até 3 horas).",
+        es: "Elige un video de más de 1 minuto (hasta 3 horas).",
     },
     "history.filter_title": {
         en: "Filter",

@@ -178,9 +178,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "auth.logout") => "Sair",
         (Lang::Es, "auth.logout") => "Salir",
 
-        (Lang::En, "header.limit") => "Max video length: 2 hours",
-        (Lang::Pt, "header.limit") => "Limite por vídeo: 2 horas",
-        (Lang::Es, "header.limit") => "Límite por video: 2 horas",
+        (Lang::En, "header.limit") => "Max video length: 3 hours",
+        (Lang::Pt, "header.limit") => "Limite por vídeo: 3 horas",
+        (Lang::Es, "header.limit") => "Límite por video: 3 horas",
 
         // Common buttons & labels
         (Lang::En, "btn.create_folder") => "Create Folder",
@@ -208,13 +208,13 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Es, "cat.modal_title") => "Crear Categoría",
 
         (Lang::En, "cat.hint") => {
-            "UPPERCASE letters and numbers only, no special characters, max 20 categories."
+            "UPPERCASE letters and numbers only, no special characters, max 100 categories."
         }
         (Lang::Pt, "cat.hint") => {
-            "Apenas letras e números em MAIÚSCULO, sem caracteres especiais (máx. 20 categorias)."
+            "Apenas letras e números em MAIÚSCULO, sem caracteres especiais (máx. 100 categorias)."
         }
         (Lang::Es, "cat.hint") => {
-            "Solo letras y números en MAYÚSCULAS, sin caracteres especiales (máx. 20 categorías)."
+            "Solo letras y números en MAYÚSCULAS, sin caracteres especiales (máx. 100 categorías)."
         }
 
         (Lang::En, "reddit.auth_title") => "Account Cookies (optional)",
@@ -1675,9 +1675,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.pick.cover") => "Escolha a capa (quadrada, de preferência 512×512)",
         (Lang::Es, "ui.pick.cover") => "Elige la portada (cuadrada, mejor 512×512)",
 
-        (Lang::En, "ui.pick.media") => "Choose a video or audio file (up to 2 hours)",
-        (Lang::Pt, "ui.pick.media") => "Escolha um vídeo ou áudio (até 2 horas)",
-        (Lang::Es, "ui.pick.media") => "Elige un video o audio (hasta 2 horas)",
+        (Lang::En, "ui.pick.media") => "Choose a video or audio file (up to 3 hours)",
+        (Lang::Pt, "ui.pick.media") => "Escolha um vídeo ou áudio (até 3 horas)",
+        (Lang::Es, "ui.pick.media") => "Elige un video o audio (hasta 3 horas)",
 
         (Lang::En, "ui.toast.cover_saved") => "Cover updated.",
         (Lang::Pt, "ui.toast.cover_saved") => "Capa atualizada.",
@@ -1744,23 +1744,23 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Es, "ui.dl.clear") => "Limpiar",
 
         (Lang::En, "ui.dl.also") => {
-            "Also works with {sites}, +26 more sites and any video page (up to 2 hours)"
+            "Also works with {sites}, +26 more sites and any video page (up to 3 hours)"
         }
         (Lang::Pt, "ui.dl.also") => {
-            "Também funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)"
+            "Também funciona com {sites}, +26 sites e qualquer página com vídeo (até 3 horas)"
         }
         (Lang::Es, "ui.dl.also") => {
-            "También funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)"
+            "También funciona con {sites}, +26 sitios y cualquier página con video (hasta 3 horas)"
         }
 
         (Lang::En, "ui.dl.works") => {
-            "Works with {sites}, +26 more sites and any video page (up to 2 hours)"
+            "Works with {sites}, +26 more sites and any video page (up to 3 hours)"
         }
         (Lang::Pt, "ui.dl.works") => {
-            "Funciona com {sites}, +26 sites e qualquer página com vídeo (até 2 horas)"
+            "Funciona com {sites}, +26 sites e qualquer página com vídeo (até 3 horas)"
         }
         (Lang::Es, "ui.dl.works") => {
-            "Funciona con {sites}, +26 sitios y cualquier página con video (hasta 2 horas)"
+            "Funciona con {sites}, +26 sitios y cualquier página con video (hasta 3 horas)"
         }
 
         (Lang::En, "ui.dl.unknown") => "Link not recognised",
@@ -2003,9 +2003,15 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.split.saved") => "{n} clipes salvos",
         (Lang::Es, "ui.split.saved") => "{n} clips guardados",
 
-        (Lang::En, "ui.split.pick_hint") => "Choose a video longer than 1 minute (up to 2 hours).",
-        (Lang::Pt, "ui.split.pick_hint") => "Escolha um vídeo com mais de 1 minuto (até 2 horas).",
-        (Lang::Es, "ui.split.pick_hint") => "Elige un video de más de 1 minuto (hasta 2 horas).",
+        (Lang::En, "ui.dl.size_preview") => "Estimated file size: ~{size} ({spec})",
+        (Lang::Pt, "ui.dl.size_preview") => "Tamanho estimado do arquivo: ~{size} ({spec})",
+        (Lang::Es, "ui.dl.size_preview") => "Tamaño estimado del archivo: ~{size} ({spec})",
+        (Lang::En, "ui.dl.size_preview_audio") => "Estimated audio size: ~{size} ({format})",
+        (Lang::Pt, "ui.dl.size_preview_audio") => "Tamanho estimado do áudio: ~{size} ({format})",
+        (Lang::Es, "ui.dl.size_preview_audio") => "Tamaño estimado del audio: ~{size} ({format})",
+        (Lang::En, "ui.split.pick_hint") => "Choose a video longer than 1 minute (up to 3 hours).",
+        (Lang::Pt, "ui.split.pick_hint") => "Escolha um vídeo com mais de 1 minuto (até 3 horas).",
+        (Lang::Es, "ui.split.pick_hint") => "Elige un video de más de 1 minuto (hasta 3 horas).",
 
         (Lang::En, "ui.history.all") => "All",
         (Lang::Pt, "ui.history.all") => "Tudo",
@@ -2767,9 +2773,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "ui.pick.cookies") => "Escolha o arquivo cookies.txt",
         (Lang::Es, "ui.pick.cookies") => "Elige el archivo cookies.txt",
 
-        (Lang::En, "ui.pick.video") => "Choose a video (up to 2 hours)",
-        (Lang::Pt, "ui.pick.video") => "Escolha um vídeo (até 2 horas)",
-        (Lang::Es, "ui.pick.video") => "Elige un video (hasta 2 horas)",
+        (Lang::En, "ui.pick.video") => "Choose a video (up to 3 hours)",
+        (Lang::Pt, "ui.pick.video") => "Escolha um vídeo (até 3 horas)",
+        (Lang::Es, "ui.pick.video") => "Elige un video (hasta 3 horas)",
 
         (Lang::En, "ui.edit.back_to_source") => "Back to the original",
         (Lang::Pt, "ui.edit.back_to_source") => "Voltar ao original",
@@ -3237,9 +3243,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "mobile.playlist_hint") => "Lowercase letters, numbers and _",
         (Lang::Pt, "mobile.playlist_hint") => "Letras minúsculas, números e _",
         (Lang::Es, "mobile.playlist_hint") => "Letras minúsculas, números y _",
-        (Lang::En, "mobile.category_hint") => "Letters, numbers and spaces. Up to 20 categories.",
-        (Lang::Pt, "mobile.category_hint") => "Letras, números e espaços. Até 20 categorias.",
-        (Lang::Es, "mobile.category_hint") => "Letras, números y espacios. Hasta 20 categorías.",
+        (Lang::En, "mobile.category_hint") => "Letters, numbers and spaces. Up to 100 categories.",
+        (Lang::Pt, "mobile.category_hint") => "Letras, números e espaços. Até 100 categorias.",
+        (Lang::Es, "mobile.category_hint") => "Letras, números y espacios. Hasta 100 categorías.",
         (Lang::En, "mobile.name_hint") => "4 to 128 characters. No two clips with the same name.",
         (Lang::Pt, "mobile.name_hint") => {
             "De 4 a 128 caracteres. Sem dois clipes com o mesmo nome."
@@ -3705,9 +3711,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "mobile.err_cover_import") => "The cover image could not be added.",
         (Lang::Pt, "mobile.err_cover_import") => "Não foi possível adicionar a capa.",
         (Lang::Es, "mobile.err_cover_import") => "No se pudo añadir la portada.",
-        (Lang::En, "mobile.err_too_long") => "This video is longer than 2 hours.",
-        (Lang::Pt, "mobile.err_too_long") => "Este vídeo tem mais de 2 horas.",
-        (Lang::Es, "mobile.err_too_long") => "Este video dura más de 2 horas.",
+        (Lang::En, "mobile.err_too_long") => "This video is longer than 3 hours.",
+        (Lang::Pt, "mobile.err_too_long") => "Este vídeo tem mais de 3 horas.",
+        (Lang::Es, "mobile.err_too_long") => "Este video dura más de 3 horas.",
         (Lang::En, "mobile.err_not_video") => {
             "Only videos and MP3 audio can be added to the library."
         }
@@ -3726,13 +3732,13 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "mobile.err_split") => "Não foi possível salvar as partes.",
         (Lang::Es, "mobile.err_split") => "No se pudieron guardar las partes.",
         (Lang::En, "mobile.err_split_length") => {
-            "Choose a video longer than 1 minute, up to 2 hours."
+            "Choose a video longer than 1 minute, up to 3 hours."
         }
         (Lang::Pt, "mobile.err_split_length") => {
-            "Escolha um vídeo com mais de 1 minuto, até 2 horas."
+            "Escolha um vídeo com mais de 1 minuto, até 3 horas."
         }
         (Lang::Es, "mobile.err_split_length") => {
-            "Elige un video de más de 1 minuto, hasta 2 horas."
+            "Elige un video de más de 1 minuto, hasta 3 horas."
         }
         (Lang::En, "mobile.err_playback") => "This file could not be played.",
         (Lang::Pt, "mobile.err_playback") => "Não foi possível tocar este arquivo.",

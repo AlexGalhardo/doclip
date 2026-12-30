@@ -2150,13 +2150,18 @@ fn extract_available_qualities(
         .iter()
         .rev()
         .filter_map(|&tier| {
-            by_tier
-                .get(&tier)
-                .map(|&estimated_bytes| VideoQualityOption {
+            by_tier.get(&tier).map(|&probed_bytes| {
+                let mut option = VideoQualityOption {
                     height: tier,
                     label: format!("{tier}p"),
-                    estimated_bytes,
-                })
+                    estimated_bytes: probed_bytes,
+                };
+                if option.estimated_bytes.is_none() {
+                    option.estimated_bytes =
+                        crate::domain::estimate_video_quality_bytes(duration_secs, &option);
+                }
+                option
+            })
         })
         .collect()
 }
@@ -2236,7 +2241,7 @@ fn ensure_not_live(probe: &YtDlpJson) -> Result<(), String> {
         );
     if live {
         return Err(
-            "Transmissão ao vivo ou agendada não tem duração definida e excede o limite de 2 horas. Tente de novo quando a gravação estiver disponível."
+            "Transmissão ao vivo ou agendada não tem duração definida e excede o limite de 3 horas. Tente de novo quando a gravação estiver disponível."
                 .into(),
         );
     }
@@ -5071,10 +5076,10 @@ mod tests {
     }
 
     #[test]
-    fn a_two_hour_video_survives_container_rounding() {
-        assert!(validate_downloaded_duration(7200.0).is_ok());
-        assert!(validate_downloaded_duration(7202.0).is_ok());
-        assert!(validate_downloaded_duration(7202.1).is_err());
+    fn a_three_hour_video_survives_container_rounding() {
+        assert!(validate_downloaded_duration(10_800.0).is_ok());
+        assert!(validate_downloaded_duration(10_802.0).is_ok());
+        assert!(validate_downloaded_duration(10_802.1).is_err());
         assert!(validate_downloaded_duration(0.0).is_err());
     }
 

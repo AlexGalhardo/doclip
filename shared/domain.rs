@@ -4,8 +4,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-/// Maximum accepted video duration in seconds (2 hours).
-pub const MAX_DURATION_SECS: f64 = 7200.0;
+/// Maximum accepted video duration in seconds (3 hours).
+pub const MAX_DURATION_SECS: f64 = 10_800.0;
 
 /// Smallest window (logical px) at which the three-column layouts still fit without overlapping.
 pub const MIN_WINDOW_WIDTH: f32 = 1024.0;
@@ -15,7 +15,7 @@ pub const MIN_WINDOW_HEIGHT: f32 = 600.0;
 pub const SPLIT_CHUNK_SECS: f64 = 60.0;
 
 /// Maximum number of categories allowed in DoClip.
-pub const MAX_CATEGORIES: usize = 20;
+pub const MAX_CATEGORIES: usize = 100;
 
 /// Maximum Vault folder nesting depth (`0: exports/`, `1: exports/games/`, `2: exports/games/gta6/`).
 pub const MAX_VAULT_DEPTH: usize = 2;
@@ -369,8 +369,9 @@ pub fn cover_mime_from_path(path: &Path) -> &'static str {
 /// Each user creates their own playlists/folders (or lets uploads lazily create `exports/outros/`).
 pub const DEFAULT_VAULTS: &[(&str, &str)] = &[];
 
-/// Fresh open-source installs do not pre-create personal categories; categories are linked 1:1
-/// automatically whenever the user creates a Vault folder or adds a custom category.
+/// Fresh open-source installs do not pre-create personal categories; users create their own
+/// custom categories explicitly (up to `MAX_CATEGORIES = 100`). Creating a playlist does not
+/// automatically create a category.
 pub const DEFAULT_CATEGORIES: &[(&str, &str, &str)] = &[];
 
 /// Palette used when auto-assigning colors to user-created categories.
@@ -1594,6 +1595,100 @@ pub struct VideoQualityOption {
     pub label: String,
     #[serde(default)]
     pub estimated_bytes: Option<u64>,
+}
+
+/// Typical audio encoding bitrate (kbps) used to estimate output file size before downloading.
+#[must_use]
+pub const fn estimated_audio_kbps(format: DownloadFormat) -> u32 {
+    match format {
+        DownloadFormat::Mp3 => 160,
+        DownloadFormat::M4a | DownloadFormat::Aac => 144,
+        DownloadFormat::Opus => 112,
+        DownloadFormat::Ogg => 128,
+        DownloadFormat::Flac => 900,
+        DownloadFormat::Wav => 1411,
+        DownloadFormat::Mp4 | DownloadFormat::Mkv | DownloadFormat::Webm | DownloadFormat::Mov => {
+            128
+        }
+    }
+}
+
+/// Calibrated fallback combined (video + audio) bitrate (kbps) when a remote probe omits file size
+/// and stream bitrate metadata.
+#[must_use]
+pub const fn fallback_video_total_kbps(height: u32) -> u32 {
+    match height {
+        2160.. => 20_000,
+        1440..=2159 => 10_000,
+        1080..=1439 => 5_000,
+        720..=1079 => 2_500,
+        480..=719 => 1_200,
+        360..=479 => 700,
+        _ => 400,
+    }
+}
+
+/// Estimates audio download size in bytes for a clip of `duration_secs` in `format`.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn estimate_audio_size_bytes(duration_secs: f64, format: DownloadFormat) -> Option<u64> {
+    if !duration_secs.is_finite() || duration_secs <= 0.0 {
+        return None;
+    }
+    let bytes = (f64::from(estimated_audio_kbps(format)) * 1000.0 / 8.0 * duration_secs).round();
+    (bytes >= 1.0).then_some(bytes as u64)
+}
+
+/// Estimates video download size in bytes for one quality tier, using the probed size when
+/// available and falling back to calibrated resolution bitrate when metadata is absent.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn estimate_video_quality_bytes(
+    duration_secs: f64,
+    option: &VideoQualityOption,
+) -> Option<u64> {
+    if let Some(bytes) = option.estimated_bytes.filter(|&b| b > 0) {
+        return Some(bytes);
+    }
+    if !duration_secs.is_finite() || duration_secs <= 0.0 {
+        return None;
+    }
+    let bytes = (f64::from(fallback_video_total_kbps(option.height)) * 1000.0 / 8.0
+        * duration_secs)
+        .round();
+    (bytes >= 1.0).then_some(bytes as u64)
+}
+
+/// Estimates download size in bytes for the currently selected format and optional max height.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn estimate_download_size_bytes(
+    duration_secs: f64,
+    qualities: &[VideoQualityOption],
+    format: DownloadFormat,
+    max_height: Option<u32>,
+    fallback_height: u32,
+) -> Option<u64> {
+    if !format.is_video() {
+        return estimate_audio_size_bytes(duration_secs, format);
+    }
+    let chosen = max_height
+        .and_then(|h| qualities.iter().find(|q| q.height == h))
+        .or_else(|| qualities.first());
+    if let Some(option) = chosen {
+        return estimate_video_quality_bytes(duration_secs, option);
+    }
+    if !duration_secs.is_finite() || duration_secs <= 0.0 {
+        return None;
+    }
+    let height = if fallback_height > 0 {
+        fallback_height
+    } else {
+        720
+    };
+    let bytes =
+        (f64::from(fallback_video_total_kbps(height)) * 1000.0 / 8.0 * duration_secs).round();
+    (bytes >= 1.0).then_some(bytes as u64)
 }
 
 /// Output subtitle format for separate or companion subtitle downloads.
@@ -2891,17 +2986,17 @@ pub struct SplitSegment {
     pub duration_secs: f64,
 }
 
-/// Enforces the 2-hour (7200-second) maximum duration policy across DoClip.
+/// Enforces the 3-hour (10800-second) maximum duration policy across DoClip.
 ///
 /// # Errors
-/// Returns a Portuguese error message when duration is non-positive or greater than 2 hours.
+/// Returns a Portuguese error message when duration is non-positive or greater than 3 hours.
 pub fn validate_duration(duration_secs: f64) -> Result<(), String> {
     if !duration_secs.is_finite() || duration_secs <= 0.0 {
         return Err("Não foi possível identificar uma duração válida para este vídeo.".into());
     }
     if duration_secs > MAX_DURATION_SECS {
         return Err(format!(
-            "Vídeo com {} excede o limite máximo de 2 horas (02:00:00) aceito pelo DoClip.",
+            "Vídeo com {} excede o limite máximo de 3 horas (03:00:00) aceito pelo DoClip.",
             format_duration(duration_secs)
         ));
     }
@@ -2915,7 +3010,7 @@ pub fn split_part_stem(base: &str, index: usize, total: usize) -> String {
     format!("{base}_parte{index:0width$}")
 }
 
-/// Plans automatic 60-second segments for videos longer than 1 minute and up to 2 hours.
+/// Plans automatic 60-second segments for videos longer than 1 minute and up to 3 hours.
 ///
 /// Example: a 2m25s (145s) video produces 3 segments:
 /// - Part 1: 0s..60s (60s)
@@ -2923,7 +3018,7 @@ pub fn split_part_stem(base: &str, index: usize, total: usize) -> String {
 /// - Part 3: 120s..145s (25s)
 ///
 /// # Errors
-/// Returns a Portuguese error when the video is <= 60s or > 7200s.
+/// Returns a Portuguese error when the video is <= 60s or > 10800s.
 pub fn plan_60s_splits(total_duration_secs: f64) -> Result<Vec<SplitSegment>, String> {
     validate_duration(total_duration_secs)?;
     if total_duration_secs <= SPLIT_CHUNK_SECS {
@@ -3183,9 +3278,9 @@ mod tests {
     }
 
     #[test]
-    fn enforces_two_hour_limit_and_60s_split_math() {
-        assert!(validate_duration(7200.0).is_ok());
-        assert!(validate_duration(7200.1).is_err());
+    fn enforces_three_hour_limit_and_60s_split_math() {
+        assert!(validate_duration(10_800.0).is_ok());
+        assert!(validate_duration(10_800.1).is_err());
         assert!(validate_duration(0.0).is_err());
 
         // Example from TODO.md: 2m25s = 145s -> 3 videos (60s, 60s, 25s)
@@ -3204,12 +3299,44 @@ mod tests {
         // <= 60s is rejected for 60s split
         assert!(plan_60s_splits(59.0).is_err());
         assert!(plan_60s_splits(60.0).is_err());
-        // > 2 hours is rejected
-        assert!(plan_60s_splits(7201.0).is_err());
+        // > 3 hours is rejected
+        assert!(plan_60s_splits(10_801.0).is_err());
 
-        let max = plan_60s_splits(7200.0).expect("2h splits into 120 parts");
-        assert_eq!(max.len(), 120);
-        assert_eq!(max[119].end_secs, 7200.0);
+        let max = plan_60s_splits(10_800.0).expect("3h splits into 180 parts");
+        assert_eq!(max.len(), 180);
+        assert_eq!(max[179].end_secs, 10_800.0);
+    }
+
+    #[test]
+    fn estimates_video_quality_and_audio_format_sizes() {
+        let qualities = vec![
+            VideoQualityOption {
+                height: 1080,
+                label: "1080p".into(),
+                estimated_bytes: Some(50_000_000),
+            },
+            VideoQualityOption {
+                height: 720,
+                label: "720p".into(),
+                estimated_bytes: None,
+            },
+        ];
+        // Probed video quality uses exact/probed bytes
+        assert_eq!(
+            estimate_download_size_bytes(120.0, &qualities, DownloadFormat::Mp4, Some(1080), 1080),
+            Some(50_000_000)
+        );
+        // Unprobed video quality falls back to calibrated resolution bitrate
+        let est_720 =
+            estimate_download_size_bytes(120.0, &qualities, DownloadFormat::Mp4, Some(720), 1080)
+                .expect("720p fallback size");
+        assert_eq!(est_720, 37_500_000);
+        // Audio estimates grow monotonically from OPUS -> MP3 -> FLAC -> WAV
+        let opus = estimate_audio_size_bytes(180.0, DownloadFormat::Opus).expect("opus");
+        let mp3 = estimate_audio_size_bytes(180.0, DownloadFormat::Mp3).expect("mp3");
+        let flac = estimate_audio_size_bytes(180.0, DownloadFormat::Flac).expect("flac");
+        let wav = estimate_audio_size_bytes(180.0, DownloadFormat::Wav).expect("wav");
+        assert!(opus < mp3 && mp3 < flac && flac < wav);
     }
 
     #[test]
@@ -3233,7 +3360,8 @@ mod tests {
         let rounded_up = TrimRange::try_new(0.0, 11.0, 10.6).expect("rounded MM:SS end");
         assert_eq!(rounded_up.end_secs, 10.6);
         assert!(TrimRange::try_new(0.0, 12.0, 10.6).is_err());
-        assert!(TrimRange::try_new(0.0, 7300.0, 7300.0).is_err());
+        assert!(TrimRange::try_new(0.0, 10_800.0, 10_800.0).is_ok());
+        assert!(TrimRange::try_new(0.0, 10_900.0, 10_900.0).is_err());
 
         let crop =
             CropRect::try_new(100, 0, 607, 1080, Some(1920), Some(1080)).expect("valid crop");

@@ -209,8 +209,8 @@ export function evaluatePasswordStrength(pw: string): PasswordStrength {
 export const MAX_CATEGORIES = 20;
 export const MIN_ASSET_NAME_LEN = 4;
 export const MAX_ASSET_NAME_LEN = 128;
-/** Mirrors `MAX_DURATION_SECS` in shared/domain.rs. */
-export const MAX_DURATION_SECS = 7200;
+/** Mirrors `MAX_DURATION_SECS` in shared/domain.rs (3 hours). */
+export const MAX_DURATION_SECS = 10800;
 export const PLAYLIST_COVER_MAX_BYTES = 5 * 1024 * 1024;
 export const PLAYLIST_COVER_MIN_DIM = 256;
 export const PLAYLIST_COVER_MAX_DIM = 4096;
