@@ -2311,6 +2311,71 @@ const DICT: Record<string, Record<Lang, string>> = {
         pt: "Atualizar",
         es: "Actualizar",
     },
+    "nav.convert": {
+        en: "Convert",
+        pt: "Converter",
+        es: "Convertir",
+    },
+    "nav.transcribe": {
+        en: "Transcribe",
+        pt: "Transcrever",
+        es: "Transcribir",
+    },
+    "nav.licenses": {
+        en: "Licenses",
+        pt: "Licenças",
+        es: "Licencias",
+    },
+    "nav.report_bug": {
+        en: "Report Bug",
+        pt: "Reportar Bug",
+        es: "Reportar Bug",
+    },
+    "nav.go_back": {
+        en: "Go back",
+        pt: "Voltar",
+        es: "Volver",
+    },
+    "sub.convert": {
+        en: "Convert video, convert or normalize audio (-16 LUFS), create two-pass GIFs, or compress locally.",
+        pt: "Converta vídeo, converta ou normalize áudio (-16 LUFS), gere GIFs em 2 passos ou comprima localmente.",
+        es: "Convierte video, convierte o normaliza audio (-16 LUFS), crea GIFs en 2 pasos o comprime localmente.",
+    },
+    "sub.transcribe": {
+        en: "Offline speech-to-text with whisper.cpp. Export TXT, SRT or WebVTT and attach subtitles to clips.",
+        pt: "Fala para texto offline com whisper.cpp. Exporte TXT, SRT ou WebVTT e anexe legendas aos clipes.",
+        es: "Voz a texto sin conexión con whisper.cpp. Exporta TXT, SRT o WebVTT y adjunta subtítulos a los clips.",
+    },
+    "sub.licenses": {
+        en: "Open-source licenses, copyleft notices, and credits for every engine and library.",
+        pt: "Licenças open source, avisos de copyleft e créditos de todos os motores e bibliotecas.",
+        es: "Licencias de código abierto, avisos de copyleft y créditos de cada motor y biblioteca.",
+    },
+    "sub.report_bug": {
+        en: "Inspect and copy sanitized local error logs, manage automatic reporting, or open GitHub Issues.",
+        pt: "Veja e copie logs locais sanitizados, gerencie o envio automático ou abra uma issue no GitHub.",
+        es: "Inspecciona y copia registros locales sanitizados, gestiona el envío automático o abre un issue en GitHub.",
+    },
+    "bug.open_github": {
+        en: "Open GitHub Issues",
+        pt: "Abrir GitHub Issues",
+        es: "Abrir GitHub Issues",
+    },
+    "bug.copy_all_logs": {
+        en: "Copy all error logs",
+        pt: "Copiar todos os logs de erro",
+        es: "Copiar todos los registros de error",
+    },
+    "bug.logs_copied": {
+        en: "All sanitized error logs copied to clipboard",
+        pt: "Todos os logs sanitizados copiados para a área de transferência",
+        es: "Todos los registros sanitizados copiados al portapapeles",
+    },
+    "bug.no_logs": {
+        en: "No local error logs recorded yet.",
+        pt: "Nenhum log de erro local registrado ainda.",
+        es: "Aún no hay registros de error locales.",
+    },
 };
 
 export function t(lang: Lang, key: string): string {

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import {
-    Bug,
     Check,
     Copy,
     Download,
@@ -13,7 +12,6 @@ import {
 } from "lucide-react";
 import { AccountSecurityRows } from "../components/AccountSecurity";
 import { AppLayout } from "../components/AppLayout";
-import { ErrorReportsCard } from "../components/ErrorReportsCard";
 import { TwoFactorCard } from "../components/TwoFactorCard";
 import { CookiesPanel } from "../components/download/CookiesPanel";
 import { copyText } from "../components/library/text";
@@ -52,7 +50,6 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
     { id: "account", label: "cfg.account", icon: Shield },
     { id: "folders", label: "cfg.folders", icon: FolderOpen },
     { id: "updates", label: "cfg.updates", icon: Download },
-    { id: "reports", label: "report.title", icon: Bug },
 ];
 
 const ZOOM_STEPS = [80, 100, 120];
@@ -429,12 +426,6 @@ export default function Settings({
                                     </Button>
                                 </SettingRow>
                             </Section>
-
-                            <ErrorReportsCard
-                                lang={lang}
-                                enabled={prefs.error_reports !== false}
-                                onToggle={(enabled) => void savePrefs({ error_reports: enabled })}
-                            />
                         </div>
 
                         <div className="flex min-w-0 flex-col gap-5">

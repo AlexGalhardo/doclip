@@ -129,7 +129,29 @@ export function ErrorReportsCard({
             </form>
 
             <div className="border-t border-line py-4">
-                <h3 className="text-body font-semibold">{t(lang, "report.recent")}</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-body font-semibold">{t(lang, "report.recent")}</h3>
+                    <Button
+                        size="sm"
+                        onClick={() => {
+                            if (status.recent.length === 0) {
+                                pushToast("warning", t(lang, "bug.no_logs"));
+                                return;
+                            }
+                            const text = status.recent
+                                .map(
+                                    (e) =>
+                                        `[${e.at}] ${e.area} (${e.status}, ${e.count}x, fp:${e.fingerprint}): ${e.summary}${e.url ? `\n${e.url}` : ""}`
+                                )
+                                .join("\n\n");
+                            void navigator.clipboard.writeText(text).then(() => {
+                                pushToast("success", t(lang, "bug.logs_copied"));
+                            });
+                        }}
+                    >
+                        {t(lang, "bug.copy_all_logs")}
+                    </Button>
+                </div>
                 {status.recent.length === 0 && (
                     <p className="text-support text-muted">{t(lang, "report.none")}</p>
                 )}

@@ -1,7 +1,7 @@
 use laravel::http::middleware::LimitUploads;
 use laravel::prelude::*;
 
-use crate::http::handlers::api;
+use crate::http::handlers::{api, media_tools};
 
 /// A 2 h 1080p video easily reaches several GB; multipart bodies are streamed to disk.
 const MEDIA_UPLOAD_LIMIT_MB: usize = 8 * 1024;
@@ -58,5 +58,19 @@ pub fn routes(route: &mut Router) {
         v1.post("/split-60s", api::split60_from_vault);
         v1.post("/split-60s/upload", api::split60_upload)
             .middleware(LimitUploads::megabytes(MEDIA_UPLOAD_LIMIT_MB));
+
+        v1.post("/convert/video", media_tools::convert_video_asset);
+        v1.post("/convert/audio", media_tools::convert_audio_asset);
+        v1.post("/convert/gif", media_tools::convert_gif_asset);
+        v1.post("/convert/compress", media_tools::compress_video_asset);
+
+        v1.get("/transcribe/models", media_tools::list_whisper_models);
+        v1.post(
+            "/transcribe/models/{id}/download",
+            media_tools::download_whisper_model,
+        );
+        v1.delete("/transcribe/models/{id}", media_tools::delete_whisper_model);
+        v1.post("/transcribe/run", media_tools::run_transcribe_asset);
+        v1.get("/licenses", media_tools::list_licenses);
     });
 }

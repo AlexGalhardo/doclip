@@ -504,6 +504,74 @@ pub async fn learn_page(request: Request) -> laravel::Result<Response> {
     .into_response())
 }
 
+pub async fn convert_page(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_none() {
+        return Ok(Redirect::to("/login").into_response());
+    }
+    let snapshot = store::load_snapshot().await.unwrap_or_default();
+    let tools = resolve_tools().await;
+    Ok(inertia::render(
+        "Convert",
+        props! {
+            assets => snapshot.assets,
+            ffmpeg_available => tools.ffmpeg.is_some(),
+        },
+    )
+    .into_response())
+}
+
+pub async fn transcribe_page(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_none() {
+        return Ok(Redirect::to("/login").into_response());
+    }
+    let snapshot = store::load_snapshot().await.unwrap_or_default();
+    let db = resolve_db_path();
+    let data_dir = db
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let model_store = crate::transcribe::ModelStore::in_data_dir(&data_dir);
+    let whisper_available = crate::transcribe::discover_whisper_cli(Some(&data_dir)).is_some();
+    Ok(inertia::render(
+        "Transcribe",
+        props! {
+            assets => snapshot.assets,
+            models => model_store.list_models(),
+            whisper_available => whisper_available,
+        },
+    )
+    .into_response())
+}
+
+pub async fn licenses_page(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_none() {
+        return Ok(Redirect::to("/login").into_response());
+    }
+    Ok(inertia::render(
+        "Licenses",
+        props! {
+            copyleft_notice => crate::licenses::COPYLEFT_NOTICE,
+            licenses => crate::licenses::all_licenses(),
+        },
+    )
+    .into_response())
+}
+
+pub async fn report_bug_page(request: Request) -> laravel::Result<Response> {
+    if or_error_page(require_auth(&request).await)?.is_none() {
+        return Ok(Redirect::to("/login").into_response());
+    }
+    let prefs = store::load_prefs().await.unwrap_or_default();
+    Ok(inertia::render(
+        "ReportBug",
+        props! {
+            prefs => prefs,
+            github_issues_url => crate::licenses::GITHUB_ISSUES_URL,
+        },
+    )
+    .into_response())
+}
+
 pub async fn learn_image(Params(name): Params<String>) -> Response {
     let Some((_, bytes)) = LEARN_IMAGES.iter().find(|(file, _)| *file == name) else {
         return Response::new("Not found.").with_status(StatusCode::NOT_FOUND);
