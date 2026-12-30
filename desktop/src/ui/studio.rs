@@ -454,6 +454,8 @@ pub(crate) fn render_picker(app: &DoClipApp, page: PageId, cx: &mut Context<DoCl
             let ui = look.ui;
             v_flex()
                 .id(("pick-asset", id.unsigned_abs()))
+                .role(accesskit::Role::Button)
+                .aria_label(SharedString::from(asset.title.clone()))
                 .w(card_w)
                 .flex_shrink_0()
                 .gap(look.px(6.0))
