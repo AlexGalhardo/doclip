@@ -8,6 +8,18 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-30
+
+### Added
+
+- **desktop:** Add 1-click whisper-cli installer in Transcribe and Settings ([c2688f4](https://github.com/AlexGalhardo/doclip/commit/c2688f486c85ac04dae08766c1df270aa7174b31))
+- **web:** Add 1-click whisper-cli install endpoint and Transcribe action ([4688f0f](https://github.com/AlexGalhardo/doclip/commit/4688f0f8a9b2687b40943d6bcae5abb2a2d690f4))
+
+### Fixed
+
+- **transcribe:** Add SHA-256 verified auto-installer for whisper-cli ([e95fe5e](https://github.com/AlexGalhardo/doclip/commit/e95fe5e113670a4c99cafb634b67ebd27a2a73fa))
+- **site:** Display full hero workbench screenshots without horizontal cropping ([5b1555b](https://github.com/AlexGalhardo/doclip/commit/5b1555b0afc2f682dcb933a6fc497015193c54b6))
+
 ## [0.20.0] - 2026-12-30
 
 ### Added
@@ -446,7 +458,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/AlexGalhardo/doclip/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/AlexGalhardo/doclip/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/AlexGalhardo/doclip/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/AlexGalhardo/doclip/compare/v0.18.0...v0.18.1

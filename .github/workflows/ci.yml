@@ -204,9 +204,9 @@ jobs:
             if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
             $iscc = "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe"
           }
-          & $iscc "/DAppVersion=0.20.0" "/DDesktopExe=$(Resolve-Path dist-smoke/doclip-desktop.exe)" "/DCliExe=$(Resolve-Path dist-smoke/doclip.exe)" "/DWebExe=$(Resolve-Path dist-smoke/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist-smoke/doclip.ico)" "/DOutputDir=$(Resolve-Path dist-smoke)" packaging/windows/doclip.iss
+          & $iscc "/DAppVersion=0.20.1" "/DDesktopExe=$(Resolve-Path dist-smoke/doclip-desktop.exe)" "/DCliExe=$(Resolve-Path dist-smoke/doclip.exe)" "/DWebExe=$(Resolve-Path dist-smoke/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist-smoke/doclip.ico)" "/DOutputDir=$(Resolve-Path dist-smoke)" packaging/windows/doclip.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path dist-smoke/doclip-setup-0.20.0-windows-x64.exe)) { exit 1 }
+          if (-not (Test-Path dist-smoke/doclip-setup-0.20.1-windows-x64.exe)) { exit 1 }
 
   desktop-linux:
     name: Desktop Linux (fmt, clippy, tests & FFmpeg E2E)
