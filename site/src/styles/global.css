@@ -352,8 +352,7 @@ body {
     display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 16 / 10;
-    object-fit: cover;
+    object-fit: contain;
     cursor: zoom-in;
     transition-property: opacity, transform;
     transition-duration: 240ms;
