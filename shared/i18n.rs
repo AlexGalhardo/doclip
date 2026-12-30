@@ -4319,14 +4319,23 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Pt, "transcribe.model_deleted") => "Modelo removido: {name}",
         (Lang::Es, "transcribe.model_deleted") => "Modelo eliminado: {name}",
         (Lang::En, "transcribe.whisper_missing") => {
-            "whisper-cli not found on PATH or WHISPER_PATH. Install whisper.cpp to transcribe offline."
+            "whisper-cli is not installed yet. Install it in 1 click (or it will download automatically when you transcribe)."
         }
         (Lang::Pt, "transcribe.whisper_missing") => {
-            "whisper-cli não encontrado no PATH nem em WHISPER_PATH. Instale o whisper.cpp para transcrever offline."
+            "whisper-cli ainda não está instalado. Instale em 1 clique (ou ele será baixado automaticamente ao transcrever)."
         }
         (Lang::Es, "transcribe.whisper_missing") => {
-            "whisper-cli no encontrado en PATH ni en WHISPER_PATH. Instala whisper.cpp para transcribir sin conexión."
+            "whisper-cli aún no está instalado. Instálalo en 1 clic (o se descargará automáticamente al transcribir)."
         }
+        (Lang::En, "transcribe.install_cli") => "Install whisper-cli",
+        (Lang::Pt, "transcribe.install_cli") => "Instalar whisper-cli",
+        (Lang::Es, "transcribe.install_cli") => "Instalar whisper-cli",
+        (Lang::En, "transcribe.installing_cli") => "Installing whisper-cli…",
+        (Lang::Pt, "transcribe.installing_cli") => "Instalando whisper-cli…",
+        (Lang::Es, "transcribe.installing_cli") => "Instalando whisper-cli…",
+        (Lang::En, "transcribe.cli_ready") => "whisper-cli installed and verified (SHA-256).",
+        (Lang::Pt, "transcribe.cli_ready") => "whisper-cli instalado e verificado (SHA-256).",
+        (Lang::Es, "transcribe.cli_ready") => "whisper-cli instalado y verificado (SHA-256).",
         (Lang::En, "transcribe.copy_txt") => "Copy TXT",
         (Lang::Pt, "transcribe.copy_txt") => "Copiar TXT",
         (Lang::Es, "transcribe.copy_txt") => "Copiar TXT",
