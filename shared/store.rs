@@ -10,8 +10,7 @@ use crate::domain::{
     AppPrefs, AuthSession, CATEGORY_COLOR_PALETTE, Category, DEFAULT_CATEGORIES, DEFAULT_VAULTS,
     HistoryEntry, MAX_CATEGORIES, MAX_VAULT_DEPTH, MediaAsset, UserAccount, VaultFolder,
     VaultSnapshot, compute_directory_size, ensure_vault_subfolders, sanitize_category_name,
-    sanitize_vault_folder_name, validate_asset_name, vault_depth, vault_folder_to_category_name,
-    vault_media_subdir,
+    sanitize_vault_folder_name, validate_asset_name, vault_depth, vault_media_subdir,
 };
 
 /// Input payload for registering a new media asset in SQLite.
@@ -480,16 +479,6 @@ pub async fn ensure_seeded(default_vault_root: &Path) -> laravel::Result<()> {
         }
     }
 
-    // 3. Guarantee every root Vault folder has its linked UPPERCASE category. A subfolder got its own
-    //    when it was created, unless it came in a batch that must not fill the categories.
-    let all_vault_rows = db::query!("SELECT name FROM vaults").select().await?;
-    for vrow in all_vault_rows {
-        let vname: String = vrow.try_get("name")?;
-        if !vname.contains('/') {
-            let _ = ensure_category_for_vault(&vname).await;
-        }
-    }
-
     Ok(())
 }
 
@@ -837,29 +826,6 @@ pub async fn delete_category(
     let _ = record_history("category_deleted", "category", &name, &details).await;
 
     Ok(moved)
-}
-
-/// Ensures the linked UPPERCASE category for a Vault folder exists (no-op if already present or at cap).
-pub async fn ensure_category_for_vault(vault_name: &str) -> laravel::Result<Option<Category>> {
-    let cat_name = vault_folder_to_category_name(vault_name);
-    let rows = db::query!(
-        "SELECT id, name, slug, color, sort_order FROM categories WHERE UPPER(name) = {cat_name}"
-    )
-    .select()
-    .await?;
-    if let Some(row) = rows.into_iter().next() {
-        return Ok(Some(Category {
-            id: row.try_get("id")?,
-            name: row.try_get("name")?,
-            slug: row.try_get("slug")?,
-            color: row.try_get("color")?,
-            sort_order: row.try_get("sort_order")?,
-        }));
-    }
-    match create_category(&cat_name).await {
-        Ok(cat) => Ok(Some(cat)),
-        Err(_) => Ok(None),
-    }
 }
 
 /// Validates an asset name (4..=128 chars) and ensures no other asset anywhere uses the same name.
@@ -1362,17 +1328,14 @@ pub async fn create_vault(
 
 /// Creates a new snake_case Vault folder either at Level 1 (`exports/<name>`) or Level 2
 /// (`exports/<parent>/<name>`), strictly enforcing `MAX_VAULT_DEPTH = 2`.
+/// Does not automatically create categories; users create categories explicitly.
 pub async fn create_vault_in_parent(
     name: &str,
     parent_vault_id: Option<i64>,
     description: &str,
     default_root: &Path,
 ) -> laravel::Result<VaultFolder> {
-    let vault =
-        create_vault_without_category(name, parent_vault_id, description, default_root).await?;
-    // Automatically link/create matching UPPERCASE category for the new Vault folder
-    let _ = ensure_category_for_vault(&vault.name).await;
-    Ok(vault)
+    create_vault_without_category(name, parent_vault_id, description, default_root).await
 }
 
 /// [`create_vault_in_parent`] for a batch of folders, which would fill the few categories of the
@@ -1693,8 +1656,6 @@ pub async fn update_vault(
         return Err(err);
     }
 
-    // Ensure linked UPPERCASE category exists for the updated Vault folder name
-    let _ = ensure_category_for_vault(&clean_name).await;
     let _ = record_history("vault_updated", "vault", &clean_name, &final_path).await;
 
     Ok(())

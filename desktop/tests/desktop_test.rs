@@ -172,9 +172,9 @@ fn desktop_backend_boots_seeds_auth_categories_and_manages_vaults() {
 }
 
 #[test]
-fn desktop_enforces_two_hour_limit_and_60s_reels_split() {
-    assert!(validate_duration(7199.0).is_ok());
-    assert!(validate_duration(7201.0).is_err());
+fn desktop_enforces_three_hour_limit_and_60s_reels_split() {
+    assert!(validate_duration(10_800.0).is_ok());
+    assert!(validate_duration(10_801.0).is_err());
 
     let parts = plan_60s_splits(145.0).expect("2m25s splits into 3 parts");
     assert_eq!(parts.len(), 3);

@@ -601,3 +601,34 @@ fn a_preference_change_keeps_the_others_or_fails_without_erasing_them() {
     let prefs = lib.backend.load_prefs().expect("prefs");
     assert_eq!((prefs.lang.as_str(), prefs.zoom_pct), ("pt", 100));
 }
+
+#[test]
+fn playlists_never_auto_create_categories_and_limit_is_100() {
+    let lib = Library::new();
+    let parent = lib.vault("artist_one", None);
+    let child = lib.vault("album_one", Some(parent.id));
+    lib.backend
+        .update_vault(child.id, "album_two", None, "updated")
+        .expect("rename child playlist");
+
+    let snap = lib.snapshot();
+    assert!(
+        snap.categories.is_empty(),
+        "creating or renaming playlists must never auto-create categories: {:?}",
+        snap.categories
+    );
+
+    for i in 1..=app::domain::MAX_CATEGORIES {
+        let created = lib
+            .backend
+            .create_category(&format!("cat {i}"))
+            .expect("create category within 100 limit");
+        assert_eq!(created.name, format!("CAT {i}"));
+    }
+    assert_eq!(app::domain::MAX_CATEGORIES, 100);
+    assert_eq!(lib.snapshot().categories.len(), 100);
+    assert!(
+        lib.backend.create_category("cat 101").is_err(),
+        "101st category must be rejected"
+    );
+}

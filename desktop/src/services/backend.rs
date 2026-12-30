@@ -664,19 +664,6 @@ impl DesktopBackend {
         })))
     }
 
-    /// `None` when the library has no room for another category.
-    pub(crate) fn ensure_category_for_vault(
-        &self,
-        vault_name: &str,
-    ) -> Result<Option<Category>, String> {
-        watch_db(
-            self.rt.block_on(
-                self.app
-                    .scope(async || store::ensure_category_for_vault(vault_name).await),
-            ),
-        )
-    }
-
     pub(crate) fn first_free_asset_name(
         &self,
         stem: &str,

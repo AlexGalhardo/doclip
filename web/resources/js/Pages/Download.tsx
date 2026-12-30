@@ -73,6 +73,42 @@ type DownloadOutcome =
 /** Pause after the last key before the link is read. */
 const PROBE_DELAY_MS = 500;
 
+const AUDIO_KBPS: Record<string, number> = {
+    mp3: 160,
+    m4a: 144,
+    aac: 144,
+    opus: 112,
+    ogg: 128,
+    flac: 900,
+    wav: 1411,
+};
+
+function fallbackVideoKbps(height: number): number {
+    if (height >= 2160) return 20000;
+    if (height >= 1440) return 10000;
+    if (height >= 1080) return 5000;
+    if (height >= 720) return 2500;
+    if (height >= 480) return 1200;
+    if (height >= 360) return 700;
+    return 400;
+}
+
+function estimateAudioBytes(durationSecs: number | undefined, fmt: DownloadFormat): number | null {
+    if (!durationSecs || !Number.isFinite(durationSecs) || durationSecs <= 0) return null;
+    const kbps = AUDIO_KBPS[fmt] ?? 160;
+    return Math.round(((kbps * 1000) / 8) * durationSecs);
+}
+
+function estimateQualityBytes(
+    durationSecs: number | undefined,
+    height: number,
+    probedBytes: number | null | undefined
+): number | null {
+    if (probedBytes && probedBytes > 0) return probedBytes;
+    if (!durationSecs || !Number.isFinite(durationSecs) || durationSecs <= 0) return null;
+    return Math.round(((fallbackVideoKbps(height) * 1000) / 8) * durationSecs);
+}
+
 async function waitForDownload(
     jobId: string,
     onProgress: (percent: number) => void
@@ -232,6 +268,28 @@ export default function Download({ vaults, categories, recent_assets }: Download
         () => availableSubtitles.find((track) => track.lang === subtitleLang) ?? null,
         [availableSubtitles, subtitleLang]
     );
+    const sizePreviewText = useMemo(() => {
+        if (!info || subtitlesOnly) return null;
+        const fmtUpper = format.toUpperCase();
+        if (isVideoFormat(format)) {
+            const chosen =
+                (maxHeight !== null ? availableQualities.find((q) => q.height === maxHeight) : null) ??
+                availableQualities[0] ??
+                null;
+            const height = chosen?.height ?? (info.height > 0 ? info.height : 720);
+            const bytes = estimateQualityBytes(info.duration_secs, height, chosen?.estimated_bytes);
+            if (!bytes) return null;
+            const qLabel = chosen?.label ?? (maxHeight ? `${maxHeight}p` : t(lang, "dl.quality_auto"));
+            return t(lang, "dl.size_preview")
+                .replace("{size}", () => formatBytes(bytes, lang))
+                .replace("{spec}", () => `${fmtUpper} · ${qLabel}`);
+        }
+        const bytes = estimateAudioBytes(info.duration_secs, format);
+        if (!bytes) return null;
+        return t(lang, "dl.size_preview_audio")
+            .replace("{size}", () => formatBytes(bytes, lang))
+            .replace("{format}", () => fmtUpper);
+    }, [info, subtitlesOnly, format, maxHeight, availableQualities, lang]);
 
     // The title of the video is the suggestion until a name is typed.
     const name =
@@ -470,11 +528,16 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                                 ))}
                                             </optgroup>
                                             <optgroup label={t(lang, "dl.audio_formats")}>
-                                                {AUDIO_FORMATS.map((fmt) => (
-                                                    <option key={fmt} value={fmt}>
-                                                        {fmt.toUpperCase()}
-                                                    </option>
-                                                ))}
+                                                {AUDIO_FORMATS.map((fmt) => {
+                                                    const est = estimateAudioBytes(info?.duration_secs, fmt);
+                                                    return (
+                                                        <option key={fmt} value={fmt}>
+                                                            {est
+                                                                ? `${fmt.toUpperCase()} (~${formatBytes(est, lang)})`
+                                                                : fmt.toUpperCase()}
+                                                        </option>
+                                                    );
+                                                })}
                                             </optgroup>
                                         </Select>
 
@@ -488,14 +551,35 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                                     setMaxHeight(raw ? Number(raw) : null);
                                                 }}
                                             >
-                                                <option value="">{t(lang, "dl.quality_auto")}</option>
-                                                {availableQualities.map((option) => (
-                                                    <option key={option.height} value={String(option.height)}>
-                                                        {option.estimated_bytes
-                                                            ? `${option.label} (~${formatBytes(option.estimated_bytes, lang)})`
-                                                            : option.label}
-                                                    </option>
-                                                ))}
+                                                <option value="">
+                                                    {(() => {
+                                                        const top = availableQualities[0];
+                                                        const est = top
+                                                            ? estimateQualityBytes(
+                                                                  info?.duration_secs,
+                                                                  top.height,
+                                                                  top.estimated_bytes
+                                                              )
+                                                            : null;
+                                                        return est
+                                                            ? `${t(lang, "dl.quality_auto")} (~${formatBytes(est, lang)})`
+                                                            : t(lang, "dl.quality_auto");
+                                                    })()}
+                                                </option>
+                                                {availableQualities.map((option) => {
+                                                    const est = estimateQualityBytes(
+                                                        info?.duration_secs,
+                                                        option.height,
+                                                        option.estimated_bytes
+                                                    );
+                                                    return (
+                                                        <option key={option.height} value={String(option.height)}>
+                                                            {est
+                                                                ? `${option.label} (~${formatBytes(est, lang)})`
+                                                                : option.label}
+                                                        </option>
+                                                    );
+                                                })}
                                             </Select>
                                         )}
 
@@ -623,6 +707,11 @@ export default function Download({ vaults, categories, recent_assets }: Download
                                                         />
                                                     </label>
                                                 </StatusBar>
+                                            </div>
+                                        )}
+                                        {sizePreviewText && (
+                                            <div role="status" data-testid="download-size-preview">
+                                                <StatusBar tone="info">{sizePreviewText}</StatusBar>
                                             </div>
                                         )}
                                         <Button

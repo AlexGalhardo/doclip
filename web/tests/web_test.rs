@@ -62,11 +62,18 @@ async fn seeds_default_user_categories_and_vaults_and_serves_inertia_and_api() {
                 );
             }
 
-            // 3. Vault CRUD (snake_case + auto-linked category) & Move asset between folders
+            // 3. Vault CRUD (snake_case, no auto-created categories) & Move asset between folders
             let v1 = store::create_vault("Memes Zap", None, "Grupo", &vault_root).await?;
             assert_eq!(v1.name, "memes_zap");
             let v2 = store::create_vault("Edicao YT", None, "Cortes", &vault_root).await?;
             assert_eq!(v2.name, "edicao_yt");
+            let snap_after_vaults = store::load_snapshot().await?;
+            assert!(
+                snap_after_vaults.categories.is_empty(),
+                "creating playlists must not auto-create categories"
+            );
+            let _ = store::create_category("MEMES ZAP").await?;
+            let _ = store::create_category("EDICAO YT").await?;
             let snap_linked = store::load_snapshot().await?;
             assert!(snap_linked.categories.iter().any(|c| c.name == "MEMES ZAP"));
             assert!(snap_linked.categories.iter().any(|c| c.name == "EDICAO YT"));

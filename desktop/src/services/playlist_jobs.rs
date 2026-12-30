@@ -782,13 +782,8 @@ fn create_folders(
         Some(parent) => parent.clone(),
         None => backend.create_vault_without_category(&prepared.parent_folder, None, "")?,
     };
-    // One category for the whole channel: one per playlist would fill the library's.
-    let category_id = match request.category_id {
-        Some(id) => Some(id),
-        None => backend
-            .ensure_category_for_vault(&parent.name)?
-            .map(|category| category.id),
-    };
+    // Categories are never auto-created for playlists; use only an explicitly requested category.
+    let category_id = request.category_id;
 
     let mut claimed = HashSet::new();
     let folders = playlists
@@ -928,7 +923,7 @@ fn cannot_download(video: &ListedVideo) -> Option<String> {
                 .into(),
         )
     } else if video.duration_secs > MAX_DURATION_SECS {
-        Some("O vídeo passa do limite de 2 horas do DoClip.".into())
+        Some("O vídeo passa do limite de 3 horas do DoClip.".into())
     } else {
         None
     }

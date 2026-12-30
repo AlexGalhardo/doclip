@@ -33,7 +33,10 @@ fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
     backend.create_vault("Reels Celular").expect("create vault");
     let snap2 = backend.load_snapshot().expect("snapshot after create");
     assert!(snap2.vaults.iter().any(|v| v.name == "reels_celular"));
-    assert!(snap2.categories.iter().any(|c| c.name == "REELS CELULAR"));
+    assert!(
+        !snap2.categories.iter().any(|c| c.name == "REELS CELULAR"),
+        "creating a playlist must not auto-create a category"
+    );
 
     let created_cat = backend
         .create_category("cortes top 2026")
@@ -41,8 +44,8 @@ fn mobile_backend_boots_seeds_default_user_categories_and_vaults() {
     assert_eq!(created_cat, "CORTES TOP 2026");
     assert!(backend.create_category("bad@cat!").is_err());
 
-    assert!(validate_duration(7200.0).is_ok());
-    assert!(validate_duration(7201.0).is_err());
+    assert!(validate_duration(10_800.0).is_ok());
+    assert!(validate_duration(10_801.0).is_err());
     assert_eq!(plan_60s_splits(145.0).expect("split 2m25s").len(), 3);
     assert_eq!(
         MediaPlatform::detect_from_url("https://www.tiktok.com/@user/video/123"),
@@ -334,6 +337,14 @@ fn library_picker_lists_splittable_videos_and_names_never_collide() {
     let output = std::path::Path::new(&vault.folder_path)
         .join("video")
         .join("trimmed.mp4");
+    assert!(
+        !snap.categories.iter().any(|c| c.name == "PL PICKER"),
+        "creating a playlist must not auto-create a category"
+    );
+    backend
+        .create_category("PL PICKER")
+        .expect("explicitly create matching category");
+    let snap = backend.load_snapshot().expect("snapshot with category");
     let (vault_id, category_id) =
         output_destination(&snap, &output.to_string_lossy()).expect("output belongs to the vault");
     assert_eq!(vault_id, vault.id);

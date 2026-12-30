@@ -61,7 +61,8 @@ describe("60 seconds plan", () => {
         expect(planSplitParts(145).map((p) => p.duration)).toEqual([60, 60, 25]);
         expect(planSplitParts(120.1)).toHaveLength(2);
         expect(planSplitParts(60)).toEqual([]);
-        expect(planSplitParts(7201)).toEqual([]);
+        expect(planSplitParts(10800)).toHaveLength(180);
+        expect(planSplitParts(10801)).toEqual([]);
     });
 
     test("places each part on a filmstrip frame", () => {
