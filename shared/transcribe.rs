@@ -633,6 +633,20 @@ pub fn install_whisper_cli(data_dir: &Path) -> Result<PathBuf, TranscribeError> 
     install_result
 }
 
+fn configure_whisper_runtime_env(cmd: &mut Command, whisper_cli: &Path) {
+    let Some(bin_dir) = whisper_cli.parent() else {
+        return;
+    };
+    #[cfg(windows)]
+    prepend_env_path(cmd, "PATH", bin_dir);
+    #[cfg(target_os = "linux")]
+    prepend_env_path(cmd, "LD_LIBRARY_PATH", bin_dir);
+    #[cfg(target_os = "macos")]
+    prepend_env_path(cmd, "DYLD_LIBRARY_PATH", bin_dir);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let _ = (cmd, bin_dir);
+}
+
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn prepend_env_path(cmd: &mut Command, var: &str, dir: &Path) {
     let mut paths = vec![dir.to_path_buf()];
@@ -937,16 +951,7 @@ pub fn transcribe_media(
         let lang = req.language.trim();
         let lang_arg = if lang.is_empty() { "auto" } else { lang };
         let mut w_cmd = Command::new(&whisper_cli);
-        if let Some(bin_dir) = whisper_cli.parent() {
-            #[cfg(windows)]
-            prepend_env_path(&mut w_cmd, "PATH", bin_dir);
-            #[cfg(target_os = "linux")]
-            prepend_env_path(&mut w_cmd, "LD_LIBRARY_PATH", bin_dir);
-            #[cfg(target_os = "macos")]
-            prepend_env_path(&mut w_cmd, "DYLD_LIBRARY_PATH", bin_dir);
-            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-            let _ = bin_dir;
-        }
+        configure_whisper_runtime_env(&mut w_cmd, &whisper_cli);
         w_cmd
             .args([
                 "-m",
@@ -1127,12 +1132,7 @@ mod tests {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(bin_dir) = bin.parent() {
-            #[cfg(windows)]
-            prepend_env_path(&mut cmd, "PATH", bin_dir);
-            #[cfg(target_os = "linux")]
-            prepend_env_path(&mut cmd, "LD_LIBRARY_PATH", bin_dir);
-        }
+        configure_whisper_runtime_env(&mut cmd, &bin);
         let out = cmd.output().expect("spawn whisper-cli --help");
         assert!(
             out.status.success(),
