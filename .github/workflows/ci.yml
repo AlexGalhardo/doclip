@@ -199,7 +199,7 @@ jobs:
           ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
           if (-not $iscc) {
             $innoSetupInstaller = Join-Path $env:TEMP "innosetup-7.1.1-x64.exe"
-            Invoke-WebRequest -Uri "https://files.jrsoftware.org/is/7/innosetup-7.1.1-x64.exe" -OutFile $innoSetupInstaller
+            Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe" -OutFile $innoSetupInstaller
             $proc = Start-Process -FilePath $innoSetupInstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait -PassThru
             if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
             $iscc = "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe"
@@ -308,10 +308,12 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-      - name: Test the Java helper that reads zip permissions
+      - name: Test the Java helpers (zip permissions & Android YouTube fallback)
         if: hashFiles('mobile/android/tests/ZipModesTest.java') != ''
         working-directory: mobile/android
         run: |
           out=$(mktemp -d)
           javac -d "$out" java/com/alexgalhardo/doclip/ZipModes.java tests/ZipModesTest.java
           java -cp "$out" com.alexgalhardo.doclip.ZipModesTest
+          javac -d "$out" java/com/alexgalhardo/doclip/YouTubeFallback.java tests/YouTubeFallbackTest.java
+          java -cp "$out" com.alexgalhardo.doclip.YouTubeFallbackTest

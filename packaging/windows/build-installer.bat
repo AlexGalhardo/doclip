@@ -42,7 +42,7 @@ if not defined ISCC_EXE (
 
 if not defined ISCC_EXE (
     echo [ERROR] Inno Setup 7.1.1+ ^(ISCC.exe^) not found.
-    echo Download from: https://files.jrsoftware.org/is/7/innosetup-7.1.1-x64.exe
+    echo Download from: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
     exit /b 1
 )
 
