@@ -261,6 +261,9 @@ fn library(c: &mut Context) -> Result<()> {
                 c.click(&button("Category"))?;
                 c.press(Press::Escape)?;
             }
+            if !c.ui.has(&field("Name")) {
+                c.click(&button("Rename or move"))?;
+            }
             c.ui.replace(&field("Name"), 64, "qa_library_renamed")?;
             c.click(&button("Save"))?;
             c.mcp_until(
@@ -582,7 +585,9 @@ fn delete_guard(c: &mut Context) -> Result<()> {
                 c.click(&button("Rename or delete category"))?;
                 if c.ui.has_enabled(&button("Delete")) {
                     c.click(&button("Delete"))?;
-                    if c.ui.has_enabled(&button("Delete")) {
+                    if c.ui.has_enabled(&button("Delete category")) {
+                        c.click(&button("Delete category"))?;
+                    } else if c.ui.has_enabled(&button("Delete")) {
                         c.click(&button("Delete"))?;
                     }
                 } else {

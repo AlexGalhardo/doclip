@@ -24,9 +24,21 @@ pub const SCENARIOS: &[Scenario] = &[
         run: assistants,
     },
     Scenario {
+        id: "licenses",
+        screen: "Licenses",
+        title: "Licenses: open-source credits, SPDX badges and project links",
+        run: licenses,
+    },
+    Scenario {
+        id: "report-bug",
+        screen: "Report Bug",
+        title: "Report Bug: GitHub Issues CTA, Copy all error logs and automatic error reports toggle",
+        run: report_bug,
+    },
+    Scenario {
         id: "settings",
         screen: "Settings",
-        title: "Settings: theme, 6 colours, text size, 3 languages, fullscreen, logout, tools, updates, reports",
+        title: "Settings: theme, 6 colours, text size, 3 languages, fullscreen, logout, tools and updates",
         run: settings,
     },
 ];
@@ -306,27 +318,46 @@ fn settings(c: &mut Context) -> Result<()> {
         Ok(())
     })?;
 
+    c.step("Folders & tools and Updates", |c| {
+        c.click(&any("Folders and tools"))?;
+        c.click(&button("Check again"))?;
+        c.click(&button("Copy file path"))?;
+        if c.clipboard()?.trim().is_empty() {
+            bail!("Settings Copy file path left clipboard empty");
+        }
+        c.click(&button("Account cookies"))?;
+        c.press(Press::Escape)?;
+
+        c.click(&any("Updates"))?;
+        c.click(&any("Automatic updates"))?;
+        c.click(&any("Automatic updates"))?;
+        c.click(&button("Check now"))?;
+        c.ui.pause(Duration::from_secs(2))
+    })
+}
+
+fn licenses(c: &mut Context) -> Result<()> {
+    c.step("Open Licenses and verify open-source credits render", |c| {
+        c.nav("Licenses")?;
+        c.see(&button("Open project"))?;
+        if c.ui.has_enabled(&button("Go back")) {
+            c.click(&button("Go back"))?;
+            c.nav("Licenses")?;
+        }
+        Ok(())
+    })
+}
+
+fn report_bug(c: &mut Context) -> Result<()> {
     c.step(
-        "Folders & tools, Updates, and Automatic error reports",
+        "Open Report Bug, verify GitHub CTA, copy logs and toggle automatic reports",
         |c| {
-            c.click(&any("Folders and tools"))?;
-            c.click(&button("Check again"))?;
-            c.click(&button("Copy file path"))?;
-            if c.clipboard()?.trim().is_empty() {
-                bail!("Settings Copy file path left clipboard empty");
-            }
-            c.click(&button("Account cookies"))?;
-            c.press(Press::Escape)?;
-
-            c.click(&any("Updates"))?;
-            c.click(&any("Automatic updates"))?;
-            c.click(&any("Automatic updates"))?;
-            c.click(&button("Check now"))?;
-            c.ui.pause(Duration::from_secs(2))?;
-
+            c.nav("Report Bug")?;
+            c.see(&button("Open GitHub Issues"))?;
+            c.click(&button("Copy all error logs"))?;
             c.click(&any("Automatic error reports"))?;
-            c.click(&any("Automatic error reports").nth(1))?;
-            c.click(&any("Automatic error reports").nth(1))
+            c.click(&any("Automatic error reports"))?;
+            Ok(())
         },
     )
 }

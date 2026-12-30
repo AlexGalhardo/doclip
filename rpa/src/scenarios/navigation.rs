@@ -33,20 +33,28 @@ pub const LATE_SCENARIOS: &[Scenario] = &[
 
 fn sidebar(c: &mut Context) -> Result<()> {
     c.step(
-        "Visit every sidebar entry and Learn tabs, and verify version text",
+        "Visit every sidebar entry, Go Back button, and Learn tabs, and verify version text",
         |c| {
             for label in [
                 "Download",
                 "Edit Video",
                 "60 Seconds",
+                "Convert",
+                "Transcribe",
                 "History",
-                "Agents",
-                "Settings",
-                "Changelog",
                 "Learn",
+                "Agents",
+                "Changelog",
+                "Licenses",
+                "Report Bug",
+                "Settings",
             ] {
                 c.nav(label)?;
             }
+            if c.ui.has_enabled(&button("Go back")) {
+                c.click(&button("Go back"))?;
+            }
+            c.nav("Learn")?;
             for tab in [
                 "The basics",
                 "Video",

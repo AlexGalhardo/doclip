@@ -11,7 +11,7 @@ use doclip_rpa::driver::InputMode;
 use doclip_rpa::issues;
 use doclip_rpa::runner::{self, Event, Options};
 use doclip_rpa::sandbox::Binaries;
-use doclip_rpa::{gui, inspect, scenarios, win32};
+use doclip_rpa::{gui, inspect, scenarios, screenshots, win32};
 
 #[derive(Parser)]
 #[command(
@@ -59,6 +59,12 @@ enum Command {
     },
     /// Shows the controls of a screen, to write or repair a scenario: `inspect page:settings "click:Check now"`.
     Inspect { steps: Vec<String> },
+    /// Captures fresh native Desktop screenshots against an isolated AI demo sandbox.
+    Screenshots {
+        /// Destination directory (defaults to `<repo>/site/public/images`).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 fn repository(given: Option<PathBuf>) -> Result<PathBuf> {
@@ -100,6 +106,10 @@ fn execute() -> Result<bool> {
             }
         }
         Command::Inspect { steps } => inspect::run(resolve_binaries(&repo, app)?, &steps)?,
+        Command::Screenshots { out } => {
+            let dest = out.unwrap_or_else(|| repo.join("site/public/images"));
+            screenshots::capture_all(&repo, resolve_binaries(&repo, app)?, &dest)?;
+        }
         Command::ReportIssues { dir } => {
             let raw = std::fs::read_to_string(dir.join("issues.json"))
                 .with_context(|| format!("missing issues.json in {}", dir.display()))?;
