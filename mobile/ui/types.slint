@@ -110,6 +110,20 @@ export struct ChangelogItemData {
     current: bool,
 }
 
+export struct LicenseItemData {
+    name: string,
+    spdx: string,
+    purpose: string,
+    url: string,
+}
+
+export struct WhisperModelItemData {
+    id: string,
+    label: string,
+    note: string,
+    installed: bool,
+}
+
 
 // Reusable compact monochrome pill/chip button matching DoClip v0.8.0 FigCraft design
 // Accent chosen in Settings; the colors come from `AccentColor` in `shared/domain.rs`.
@@ -309,6 +323,50 @@ export struct UiText {
     rule-lower: string,
     rule-digit: string,
     rule-special: string,
+    tab-convert: string,
+    tab-transcribe: string,
+    licenses: string,
+    report-bug: string,
+    convert-subtitle: string,
+    transcribe-subtitle: string,
+    licenses-subtitle: string,
+    report-bug-subtitle: string,
+    convert-mode-video: string,
+    convert-mode-audio: string,
+    convert-mode-gif: string,
+    convert-mode-compress: string,
+    convert-source-clip: string,
+    convert-no-clips: string,
+    convert-format: string,
+    convert-loudness: string,
+    convert-loudness-off: string,
+    convert-loudness-1pass: string,
+    convert-loudness-2pass: string,
+    convert-preset: string,
+    convert-preset-balanced: string,
+    convert-preset-compact: string,
+    convert-preset-hq: string,
+    convert-run: string,
+    convert-running: string,
+    transcribe-model: string,
+    transcribe-language: string,
+    transcribe-lang-auto: string,
+    transcribe-run: string,
+    transcribe-running: string,
+    transcribe-download-model: string,
+    transcribe-installed: string,
+    transcribe-copy-txt: string,
+    transcribe-copy-srt: string,
+    transcribe-empty: string,
+    transcribe-models-title: string,
+    licenses-notice-title: string,
+    licenses-open-project: string,
+    bug-open-github: string,
+    bug-copy-all-logs: string,
+    bug-github-section: string,
+    bug-github-desc: string,
+    bug-ecosystem: string,
+    bug-no-logs: string,
 }
 
 // The Learn screen, filled from `shared/learn.rs` by `learn::content`.

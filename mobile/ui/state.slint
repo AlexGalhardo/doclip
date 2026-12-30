@@ -1,6 +1,6 @@
 import { KitTheme } from "@kit";
 import { Tokens } from "tokens.slint";
-import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, ChangelogItemData, AccentOption, UiText, LearnContent } from "types.slint";
+import { VaultItemData, CategoryItemData, AssetItemData, HistoryItemData, SplitPartData, MediaCardData, ReportText, ReportItemData, FilterChipData, ChangelogItemData, LicenseItemData, WhisperModelItemData, AccentOption, UiText, LearnContent } from "types.slint";
 
 // State and actions of the whole app, shared by the screens and by Rust (`DoClipWindow::app`).
 export global AppState {
@@ -53,14 +53,36 @@ export global AppState {
     in-out property <string> app-version: "0.17.0";
 
     // Navigation: 0 Library, 1 Download, 6 Edit, 7 60 seconds, 8 Settings, 9 History, 10 Changelog,
-    // 11 Learn
+    // 11 Learn, 12 Convert, 13 Transcribe, 14 Licenses, 15 Report Bug
     in-out property <int> active-tab: 0;
-    // Where the back arrow of Settings returns to.
-    in-out property <int> return-tab: 0;
+    in-out property <bool> can-go-back: false;
     in-out property <[ChangelogItemData]> changelog-items;
+    in-out property <[LicenseItemData]> license-items;
+    in-out property <string> copyleft-notice: "";
     in-out property <LearnContent> learn;
     // Chosen tab of Learn: 0 basics, 1 video, 2 audio, 3 choose, 4 subtitles, 5 tutorial.
     in-out property <int> learn-tab: 0;
+
+    // Convert
+    in-out property <string> convert-mode: "video";
+    in-out property <int> convert-clip-id: 0;
+    in-out property <string> convert-clip-label: "";
+    in-out property <string> convert-video-format: "mp4";
+    in-out property <string> convert-audio-format: "mp3";
+    in-out property <string> convert-loudness: "two_pass";
+    in-out property <string> convert-preset: "balanced";
+    in-out property <bool> convert-busy: false;
+    in-out property <string> convert-result: "";
+
+    // Transcribe
+    in-out property <int> transcribe-clip-id: 0;
+    in-out property <string> transcribe-clip-label: "";
+    in-out property <string> transcribe-model: "small";
+    in-out property <string> transcribe-lang: "auto";
+    in-out property <[WhisperModelItemData]> whisper-models;
+    in-out property <bool> transcribe-busy: false;
+    in-out property <string> transcribe-text: "";
+    in-out property <string> transcribe-srt: "";
 
     // Floating Safe Toast notification (always strictly below safe-inset-top)
     in-out property <string> status-message: "";
@@ -291,4 +313,12 @@ export global AppState {
     callback clear-playlist-cover(int);
     callback compress-library-media();
     callback open-update-url();
+    callback open-url(string);
+    callback copy-text(string);
+    callback copy-all-error-logs();
+    callback cycle-convert-clip();
+    callback start-convert();
+    callback cycle-transcribe-clip();
+    callback download-whisper-model(string);
+    callback start-transcribe();
 }

@@ -226,6 +226,18 @@ export component SettingsScreen inherits VerticalLayout {
         inner-padding: 0px;
         inner-spacing: 0px;
         SettingLink {
+            title: AppState.text.tab-convert;
+            description: AppState.text.convert-subtitle;
+            clicked => { AppState.select-tab(12); }
+        }
+        Divider {}
+        SettingLink {
+            title: AppState.text.tab-transcribe;
+            description: AppState.text.transcribe-subtitle;
+            clicked => { AppState.select-tab(13); }
+        }
+        Divider {}
+        SettingLink {
             title: AppState.text.update-downloader;
             description: AppState.text.update-downloader-hint;
             clicked => { AppState.update-ytdlp(); }
@@ -249,101 +261,40 @@ export component SettingsScreen inherits VerticalLayout {
                 AppState.select-tab(11);
             }
         }
-    }
-
-    // Automatic error reports
-    Card {
-        HorizontalLayout {
-            spacing: 12px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 2px;
-                Text {
-                    text: AppState.report-text.title;
-                    font-size: Tokens.text-body;
-                    font-weight: 600;
-                    color: Tokens.text;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: AppState.report-text.description;
-                    font-size: Tokens.text-support;
-                    color: Tokens.muted;
-                    wrap: word-wrap;
-                }
-            }
-            Switch {
-                accessible-name: AppState.report-text.title;
-                checked: AppState.error-reports-enabled;
-                toggled => { AppState.toggle-error-reports(); }
-            }
-        }
-        KitTextField {
-            theme: AppState.theme;
-            control-size: ControlSize.comfortable;
-            label: AppState.report-text.token-label;
-            placeholder: AppState.report-has-token ? AppState.report-text.token-saved : AppState.report-text.token-placeholder;
-            purpose: TextPurpose.password;
-            reveal-label: AppState.text.show-password;
-            hide-label: AppState.text.hide-password;
-            text <=> AppState.report-token;
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            Button {
-                text: AppState.report-text.save;
-                clicked => { AppState.save-report-token(); }
-            }
-            Button {
-                text: AppState.report-testing ? "…" : AppState.report-text.test;
-                enabled: !AppState.report-testing;
-                clicked => { AppState.test-report-token(); }
-            }
-            if AppState.report-has-token: Button {
-                kind: ButtonKind.quiet;
-                text: AppState.report-text.remove;
-                clicked => { AppState.remove-report-token(); }
-            }
-        }
-        Text {
-            text: AppState.report-text.hint;
-            font-size: Tokens.text-caption;
-            color: Tokens.muted;
-            wrap: word-wrap;
-        }
-        Text {
-            text: AppState.report-text.recent;
-            font-size: Tokens.text-support;
-            font-weight: 600;
-            color: Tokens.text;
-        }
-        if AppState.report-items.length == 0: Text {
-            text: AppState.report-text.none;
-            font-size: Tokens.text-support;
-            color: Tokens.muted;
-        }
-        for item in AppState.report-items: VerticalLayout {
-            spacing: 4px;
-            Text {
-                text: item.line;
-                font-size: Tokens.text-support;
-                color: Tokens.text;
-                wrap: word-wrap;
-            }
-            if item.url != "": Button {
-                text: item.action;
-                clicked => { AppState.open-report(item.url); }
-            }
-        }
-    }
-
-    Card {
-        inner-padding: 0px;
-        inner-spacing: 0px;
+        Divider {}
         SettingLink {
             title: AppState.text.changelog;
             value: "v" + AppState.app-version;
             clicked => { AppState.select-tab(10); }
+        }
+        Divider {}
+        SettingLink {
+            title: AppState.text.licenses;
+            description: AppState.text.licenses-subtitle;
+            clicked => { AppState.select-tab(14); }
+        }
+        Divider {}
+        SettingLink {
+            title: AppState.text.report-bug;
+            description: AppState.text.report-bug-subtitle;
+            clicked => { AppState.select-tab(15); }
+        }
+    }
+
+    SectionTitle { text: AppState.text.bug-ecosystem; }
+    Card {
+        inner-padding: 0px;
+        inner-spacing: 0px;
+        SettingLink {
+            title: "Toolsusy";
+            value: "alexgalhardo.github.io/toolsusy";
+            clicked => { AppState.open-url("https://alexgalhardo.github.io/toolsusy/"); }
+        }
+        Divider {}
+        SettingLink {
+            title: "Stuarty";
+            value: "stuarty.com";
+            clicked => { AppState.open-url("https://stuarty.com/"); }
         }
     }
 

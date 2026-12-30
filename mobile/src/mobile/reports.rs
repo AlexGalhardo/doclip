@@ -128,6 +128,49 @@ pub(super) fn wire(
             }
         });
     }
+    {
+        let bridge = Rc::clone(bridge);
+        let weak = window.as_weak();
+        window.app().on_copy_all_error_logs(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let lang = Lang::from_code(ui.app().get_lang().as_str());
+            let entries = telemetry::installed()
+                .map(Reporter::recent)
+                .unwrap_or_default();
+            if entries.is_empty() {
+                status(&ui, "bug.no_logs", false);
+                return;
+            }
+            let mut lines = Vec::with_capacity(entries.len() + 2);
+            lines.push(format!(
+                "DoClip v{} ({})",
+                env!("CARGO_PKG_VERSION"),
+                crate::BUILD_DISPLAY
+            ));
+            lines.push(format!(
+                "OS: {} ({})",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ));
+            for entry in &entries {
+                lines.push(format!(
+                    "[{}] {} | {} (x{}) | {}",
+                    entry.at,
+                    entry.area,
+                    entry.summary,
+                    entry.count,
+                    tr(lang, entry.status.label_key())
+                ));
+            }
+            match bridge.copy_to_clipboard(&lines.join("\n")) {
+                Ok(()) => status(&ui, "bug.logs_copied", false),
+                Err(err) => {
+                    ui.app().set_status_is_error(true);
+                    ui.app().set_status_message(err.into());
+                }
+            }
+        });
+    }
 
     let timer = slint::Timer::default();
     let Some(reporter) = telemetry::installed() else {
