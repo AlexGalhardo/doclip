@@ -1,5 +1,5 @@
-//! In-app update of the Windows desktop app from the GitHub release assets: download, verify,
-//! replace the running executable (or run the installer) and relaunch.
+//! In-app update of the desktop app from GitHub release assets: download, verify SHA-256,
+//! replace the running executable or app bundle (or run the installer), and relaunch.
 
 use std::ffi::OsString;
 use std::io::{Read, Write as _};
@@ -15,10 +15,19 @@ use serde::Deserialize;
 use crate::domain::{GITHUB_REPO, SemVer};
 use crate::media::system_tool;
 
-/// Linux and macOS keep sending the user to the release page.
-pub const IN_APP_UPDATE_SUPPORTED: bool = cfg!(windows);
+/// In-app self-update is supported on Windows x64, macOS Apple Silicon (`.app` bundle via `.dmg`
+/// and portable `.tar.gz`), and Linux x64 (`.AppImage` and portable `.tar.gz`).
+pub const IN_APP_UPDATE_SUPPORTED: bool = cfg!(windows)
+    || (cfg!(target_os = "macos") && cfg!(target_arch = "aarch64"))
+    || (cfg!(target_os = "linux") && cfg!(target_arch = "x86_64"));
 
 const PORTABLE_ASSET: &str = "doclip-desktop-windows-x64.exe";
+const MACOS_PORTABLE_ASSET: &str = "doclip-macos-arm64.tar.gz";
+const MACOS_PORTABLE_DESKTOP_ENTRY: &str = "doclip-desktop-macos-arm64";
+const MACOS_PORTABLE_WEB_ENTRY: &str = "doclip-web-macos-arm64";
+const LINUX_PORTABLE_ASSET: &str = "doclip-linux-x64.tar.gz";
+const LINUX_PORTABLE_DESKTOP_ENTRY: &str = "doclip-desktop-linux-x64";
+const LINUX_PORTABLE_WEB_ENTRY: &str = "doclip-web-linux-x64";
 const INSTALLED_EXE_NAME: &str = "doclip-desktop.exe";
 /// `AppId` of `packaging/windows/doclip.iss`, which Inno Setup writes into its uninstall log.
 const INSTALLER_APP_ID: &[u8] = b"7B4F9E3C-2C19-4C4B-9D8A-1F5E8C3B9D10";
@@ -30,12 +39,20 @@ const LAUNCH_GRACE: Duration = Duration::from_millis(1500);
 static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallKind {
-    /// A single `.exe` in a writable folder, replaced in place.
+    /// A single Windows `.exe` in a writable folder, replaced in place.
     Portable,
-    /// Updated by the release installer, elevated when the folder is not writable.
+    /// Updated by the Windows release installer, elevated when the folder is not writable.
     Installer { all_users: bool },
+    /// A macOS `DoClip.app` bundle, updated in place from the release `.dmg`.
+    MacAppBundle { app_bundle: PathBuf },
+    /// A standalone macOS `doclip-desktop` binary, updated from `doclip-macos-arm64.tar.gz`.
+    MacPortable,
+    /// A Linux `.AppImage` (detected via `APPIMAGE`), replaced in place from the release `.AppImage`.
+    LinuxAppImage { appimage: PathBuf },
+    /// A standalone Linux `doclip-desktop` binary, updated from `doclip-linux-x64.tar.gz`.
+    LinuxPortable,
 }
 
 /// The release asset to install, with what GitHub says its bytes must be.
@@ -63,7 +80,7 @@ pub struct StagedUpdate {
 impl Drop for StagedUpdate {
     fn drop(&mut self) {
         if !self.handed_over {
-            discard_download(&self.file, self.kind);
+            discard_download(&self.file, &self.kind);
         }
     }
 }
@@ -113,7 +130,7 @@ fn is_release_asset_url(url: &str, tag: &str, asset_name: &str) -> bool {
 pub fn plan_update(
     body: &str,
     current_version: &str,
-    kind: InstallKind,
+    kind: &InstallKind,
 ) -> Result<UpdatePlan, String> {
     let release: ReleasePayload = serde_json::from_str(body)
         .map_err(|err| format!("Invalid GitHub latest release JSON: {err}"))?;
@@ -128,6 +145,10 @@ pub fn plan_update(
     let asset_name = match kind {
         InstallKind::Portable => PORTABLE_ASSET.to_string(),
         InstallKind::Installer { .. } => format!("doclip-setup-{version}-windows-x64.exe"),
+        InstallKind::MacAppBundle { .. } => format!("DoClip-{version}-macos-arm64.dmg"),
+        InstallKind::MacPortable => MACOS_PORTABLE_ASSET.to_string(),
+        InstallKind::LinuxAppImage { .. } => format!("DoClip-{version}-x86_64.AppImage"),
+        InstallKind::LinuxPortable => LINUX_PORTABLE_ASSET.to_string(),
     };
     let Some(asset) = release.assets.into_iter().find(|a| a.name == asset_name) else {
         return Err(format!("Release {version} has no {asset_name}."));
@@ -183,9 +204,33 @@ fn is_writable(dir: &Path) -> bool {
     created
 }
 
-/// How the executable at `exe` got there, which decides how it is replaced.
+/// Returns the enclosing `.app` bundle when `exe` lives at `<Name>.app/Contents/MacOS/<bin>`.
 #[must_use]
-pub fn detect_install_kind(exe: &Path) -> InstallKind {
+pub fn detect_macos_app_bundle(exe: &Path) -> Option<PathBuf> {
+    let macos_dir = exe.parent()?;
+    if !macos_dir
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("MacOS"))
+    {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if !contents_dir
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("Contents"))
+    {
+        return None;
+    }
+    let bundle_dir = contents_dir.parent()?;
+    bundle_dir
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+        .then(|| bundle_dir.to_path_buf())
+}
+
+/// Detects the Windows installation kind for `exe`.
+#[must_use]
+pub fn detect_windows_install_kind(exe: &Path) -> InstallKind {
     let Some(dir) = exe.parent() else {
         return InstallKind::Installer { all_users: true };
     };
@@ -199,6 +244,49 @@ pub fn detect_install_kind(exe: &Path) -> InstallKind {
             all_users: !writable,
         }
     } else {
+        InstallKind::Portable
+    }
+}
+
+/// Detects the macOS installation kind for `exe`.
+#[must_use]
+pub fn detect_macos_install_kind(exe: &Path) -> InstallKind {
+    match detect_macos_app_bundle(exe) {
+        Some(app_bundle) => InstallKind::MacAppBundle { app_bundle },
+        None => InstallKind::MacPortable,
+    }
+}
+
+/// Detects the Linux installation kind for `exe` and an optional `APPIMAGE` environment path.
+#[must_use]
+pub fn detect_linux_install_kind(_exe: &Path, appimage_env: Option<&Path>) -> InstallKind {
+    match appimage_env.filter(|p| !p.as_os_str().is_empty()) {
+        Some(appimage) => InstallKind::LinuxAppImage {
+            appimage: appimage.to_path_buf(),
+        },
+        None => InstallKind::LinuxPortable,
+    }
+}
+
+/// How the executable at `exe` got there, which decides how it is replaced.
+#[must_use]
+pub fn detect_install_kind(exe: &Path) -> InstallKind {
+    #[cfg(windows)]
+    {
+        detect_windows_install_kind(exe)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        detect_macos_install_kind(exe)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+        detect_linux_install_kind(exe, appimage.as_deref())
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = exe;
         InstallKind::Portable
     }
 }
@@ -366,9 +454,19 @@ fn create_staging_dir(parent: &Path) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn discard_download(file: &Path, kind: InstallKind) {
+fn uses_temp_staging_dir(kind: &InstallKind) -> bool {
+    matches!(
+        kind,
+        InstallKind::Installer { .. }
+            | InstallKind::MacAppBundle { .. }
+            | InstallKind::MacPortable
+            | InstallKind::LinuxPortable
+    )
+}
+
+fn discard_download(file: &Path, kind: &InstallKind) {
     let _ = std::fs::remove_file(file);
-    if matches!(kind, InstallKind::Installer { .. })
+    if uses_temp_staging_dir(kind)
         && let Some(dir) = file.parent()
     {
         let _ = std::fs::remove_dir(dir);
@@ -409,10 +507,16 @@ pub fn download_update(
     progress: &dyn Fn(u64),
 ) -> Result<StagedUpdate, String> {
     let _guard = OneAtATime::acquire()?;
-    let file = match kind {
+    let file = match &kind {
         // Same folder as the executable, so the final rename stays on one volume.
         InstallKind::Portable => sibling(exe, &format!(".{}.download", std::process::id())),
-        InstallKind::Installer { .. } => {
+        InstallKind::LinuxAppImage { appimage } => {
+            sibling(appimage, &format!(".{}.download", std::process::id()))
+        }
+        InstallKind::Installer { .. }
+        | InstallKind::MacAppBundle { .. }
+        | InstallKind::MacPortable
+        | InstallKind::LinuxPortable => {
             create_staging_dir(&std::env::temp_dir())?.join(&plan.asset_name)
         }
     };
@@ -593,13 +697,316 @@ fn setup_arguments(dir: &Path, all_users: bool) -> String {
     )
 }
 
+fn set_executable(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|err| format!("Cannot mark the updated binary executable: {err}"))?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+
+fn sha256_of_file(path: &Path) -> Result<(u64, String), String> {
+    let mut file =
+        std::fs::File::open(path).map_err(|err| format!("Cannot read extracted update: {err}"))?;
+    let mut context = Context::new(&SHA256);
+    let mut buffer = vec![0_u8; 64 * 1024];
+    let mut length = 0_u64;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|err| format!("Cannot read extracted update: {err}"))?;
+        if read == 0 {
+            break;
+        }
+        length += read as u64;
+        context.update(&buffer[..read]);
+    }
+    Ok((length, hex(context.finish().as_ref())))
+}
+
+/// Escapes one string as a single-quoted POSIX shell literal (`'...'`).
+fn shell_quote(raw: &str) -> String {
+    format!("'{}'", raw.replace('\'', r"'\''"))
+}
+
+struct DmgMount {
+    mount_point: PathBuf,
+}
+
+impl Drop for DmgMount {
+    fn drop(&mut self) {
+        let _ = Command::new("hdiutil")
+            .args(["detach", "-force"])
+            .arg(&self.mount_point)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+fn copy_bundle_dir(src: &Path, dst: &Path) -> Result<(), String> {
+    let status = Command::new("ditto")
+        .arg(src)
+        .arg(dst)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| format!("Cannot copy DoClip.app with ditto: {err}"))?;
+    if !status.status.success() {
+        let stderr = String::from_utf8_lossy(&status.stderr);
+        return Err(format!("Failed to copy DoClip.app: {}", stderr.trim()));
+    }
+    Ok(())
+}
+
+fn launch_macos_app_bundle(app_bundle: &Path, args: &[OsString]) -> Result<(), String> {
+    let mut cmd = Command::new("open");
+    cmd.arg("-n").arg(app_bundle);
+    if !args.is_empty() {
+        cmd.arg("--args").args(args);
+    }
+    let output = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| format!("Cannot relaunch {}: {err}", app_bundle.display()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "Failed to relaunch {}: {}",
+            app_bundle.display(),
+            stderr.trim()
+        ));
+    }
+    Ok(())
+}
+
+/// Replaces `app_bundle` with `new_bundle` and calls `launch`. On failure restores the previous
+/// bundle in place.
+pub fn swap_app_bundle_and_launch(
+    app_bundle: &Path,
+    new_bundle: &Path,
+    launch: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let backup = sibling(app_bundle, ".old");
+    if backup.exists() {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
+    std::fs::rename(app_bundle, &backup)
+        .map_err(|err| format!("Cannot move current app bundle aside: {err}"))?;
+
+    let restore = |cause: String| match std::fs::rename(&backup, app_bundle) {
+        Ok(()) => cause,
+        Err(err) => format!(
+            "{cause} Previous bundle kept at {} ({err}).",
+            backup.display()
+        ),
+    };
+
+    // `rename` fails with EXDEV across volumes (e.g. /var/folders -> /Applications); fall back to `ditto`.
+    let placed = if std::fs::rename(new_bundle, app_bundle).is_ok() {
+        Ok(())
+    } else {
+        copy_bundle_dir(new_bundle, app_bundle).inspect(|()| {
+            let _ = std::fs::remove_dir_all(new_bundle);
+        })
+    };
+    if let Err(err) = placed {
+        let _ = std::fs::remove_dir_all(app_bundle);
+        return Err(restore(err));
+    }
+
+    if let Err(err) = launch(app_bundle) {
+        let _ = std::fs::remove_dir_all(app_bundle);
+        return Err(restore(err));
+    }
+
+    let _ = std::fs::remove_dir_all(&backup);
+    Ok(())
+}
+
+fn install_mac_app_bundle(
+    staged: &StagedUpdate,
+    app_bundle: &Path,
+    args: &[OsString],
+) -> Result<(), String> {
+    verify_file(&staged.file, staged.size, &staged.sha256)?;
+
+    let work_dir = create_staging_dir(&std::env::temp_dir())?;
+    let mount_dir = work_dir.join("mnt");
+    std::fs::create_dir(&mount_dir)
+        .map_err(|err| format!("Cannot create DMG mount folder: {err}"))?;
+
+    let result = (|| -> Result<(), String> {
+        let attach = Command::new("hdiutil")
+            .args(["attach", "-nobrowse", "-readonly", "-mountpoint"])
+            .arg(&mount_dir)
+            .arg(&staged.file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|err| format!("Cannot mount release DMG: {err}"))?;
+        if !attach.status.success() {
+            let stderr = String::from_utf8_lossy(&attach.stderr);
+            return Err(format!("Failed to mount release DMG: {}", stderr.trim()));
+        }
+        let mount_guard = DmgMount {
+            mount_point: mount_dir.clone(),
+        };
+
+        let dmg_app = mount_dir.join("DoClip.app");
+        let dmg_exe = dmg_app.join("Contents/MacOS/doclip-desktop");
+        if !dmg_exe.is_file() {
+            return Err("The downloaded DMG does not contain DoClip.app.".into());
+        }
+
+        let staged_app = work_dir.join("DoClip.app");
+        copy_bundle_dir(&dmg_app, &staged_app)?;
+        drop(mount_guard);
+
+        let _ = Command::new("xattr")
+            .args(["-dr", "com.apple.quarantine"])
+            .arg(&staged_app)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+
+        let parent = app_bundle
+            .parent()
+            .ok_or("The macOS Applications folder cannot be found.")?;
+        if is_writable(parent) {
+            swap_app_bundle_and_launch(app_bundle, &staged_app, |bundle| {
+                launch_macos_app_bundle(bundle, args)
+            })?;
+        } else {
+            // Non-admin macOS account updating inside /Applications: request elevation once.
+            let backup = sibling(app_bundle, ".old");
+            let shell_cmd = format!(
+                "rm -rf {bak} && mv {dst} {bak} && (ditto {src} {dst} && rm -rf {bak} || (rm -rf {dst}; mv {bak} {dst}; exit 1))",
+                bak = shell_quote(&backup.to_string_lossy()),
+                dst = shell_quote(&app_bundle.to_string_lossy()),
+                src = shell_quote(&staged_app.to_string_lossy()),
+            );
+            let apple_script = format!(
+                "do shell script \"{}\" with administrator privileges",
+                shell_cmd.replace('\\', "\\\\").replace('"', "\\\"")
+            );
+            let out = Command::new("osascript")
+                .args(["-e", &apple_script])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .output()
+                .map_err(|err| format!("Cannot run macOS administrator install: {err}"))?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                return Err(format!(
+                    "Administrator install was cancelled or failed: {}",
+                    stderr.trim()
+                ));
+            }
+            launch_macos_app_bundle(app_bundle, args)?;
+        }
+        Ok(())
+    })();
+
+    let _ = std::fs::remove_dir_all(&work_dir);
+    if result.is_ok() {
+        discard_download(&staged.file, &staged.kind);
+    }
+    result
+}
+
+fn install_tarball_portable(
+    staged: &StagedUpdate,
+    desktop_entry: &str,
+    web_entry: &str,
+    args: &[OsString],
+) -> Result<(), String> {
+    verify_file(&staged.file, staged.size, &staged.sha256)?;
+
+    let extract_dir = create_staging_dir(&std::env::temp_dir())?;
+    let result = (|| -> Result<(), String> {
+        let out = Command::new("tar")
+            .arg("-xzf")
+            .arg(&staged.file)
+            .arg("-C")
+            .arg(&extract_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|err| format!("Cannot extract release archive: {err}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "Failed to extract release archive: {}",
+                stderr.trim()
+            ));
+        }
+
+        let extracted_desktop = extract_dir.join(desktop_entry);
+        if !extracted_desktop.is_file() {
+            return Err(format!("Release archive does not contain {desktop_entry}."));
+        }
+
+        let staged_bin = sibling(&staged.exe, &format!(".{}.download", std::process::id()));
+        std::fs::copy(&extracted_desktop, &staged_bin)
+            .map_err(|err| format!("Cannot stage updated binary: {err}"))?;
+        set_executable(&staged_bin)?;
+        let (bin_size, bin_sha256) = sha256_of_file(&staged_bin)?;
+
+        let swapped = swap_and_launch(&staged.exe, &staged_bin, bin_size, &bin_sha256, |exe| {
+            launch_and_confirm(exe, args)
+        });
+        if swapped.is_err() {
+            let _ = std::fs::remove_file(&staged_bin);
+            return swapped;
+        }
+
+        // Keep sibling doclip-web in sync when present next to the portable desktop binary.
+        let extracted_web = extract_dir.join(web_entry);
+        if let Some(dir) = staged.exe.parent() {
+            let sibling_web = dir.join("doclip-web");
+            if sibling_web.is_file() && extracted_web.is_file() {
+                let web_tmp = sibling(&sibling_web, &format!(".{}.new", std::process::id()));
+                if std::fs::copy(&extracted_web, &web_tmp).is_ok()
+                    && set_executable(&web_tmp).is_ok()
+                {
+                    let _ = std::fs::rename(&web_tmp, &sibling_web);
+                } else {
+                    let _ = std::fs::remove_file(&web_tmp);
+                }
+            }
+        }
+        Ok(())
+    })();
+
+    let _ = std::fs::remove_dir_all(&extract_dir);
+    if result.is_ok() {
+        discard_download(&staged.file, &staged.kind);
+    }
+    result
+}
+
 /// Installs a verified update and starts the new version with `args`. On success the caller
 /// must quit the app.
 ///
 /// # Errors
 /// When the update cannot be applied; the running installation is left as it was.
 pub fn install(mut staged: StagedUpdate, args: &[OsString]) -> Result<(), String> {
-    match staged.kind {
+    match &staged.kind {
         InstallKind::Portable => swap_and_launch(
             &staged.exe,
             &staged.file,
@@ -608,6 +1015,7 @@ pub fn install(mut staged: StagedUpdate, args: &[OsString]) -> Result<(), String
             |exe| launch_and_confirm(exe, args),
         )?,
         InstallKind::Installer { all_users } => {
+            let all_users = *all_users;
             let dir = staged
                 .exe
                 .parent()
@@ -623,6 +1031,34 @@ pub fn install(mut staged: StagedUpdate, args: &[OsString]) -> Result<(), String
                 fallback_app: &staged.exe,
                 args,
             })?;
+        }
+        InstallKind::MacAppBundle { app_bundle } => {
+            let bundle = app_bundle.clone();
+            install_mac_app_bundle(&staged, &bundle, args)?;
+        }
+        InstallKind::MacPortable => {
+            install_tarball_portable(
+                &staged,
+                MACOS_PORTABLE_DESKTOP_ENTRY,
+                MACOS_PORTABLE_WEB_ENTRY,
+                args,
+            )?;
+        }
+        InstallKind::LinuxAppImage { appimage } => {
+            verify_file(&staged.file, staged.size, &staged.sha256)?;
+            set_executable(&staged.file)?;
+            let target = appimage.clone();
+            swap_and_launch(&target, &staged.file, staged.size, &staged.sha256, |exe| {
+                launch_and_confirm(exe, args)
+            })?;
+        }
+        InstallKind::LinuxPortable => {
+            install_tarball_portable(
+                &staged,
+                LINUX_PORTABLE_DESKTOP_ENTRY,
+                LINUX_PORTABLE_WEB_ENTRY,
+                args,
+            )?;
         }
     }
     staged.handed_over = true;
@@ -692,6 +1128,12 @@ pub fn cleanup_in_background() {
     };
     std::thread::spawn(move || {
         cleanup_stale_temp_dirs();
+        if let Some(bundle) = detect_macos_app_bundle(&exe) {
+            let backup = sibling(&bundle, ".old");
+            if backup.is_dir() {
+                let _ = std::fs::remove_dir_all(&backup);
+            }
+        }
         for _ in 0..30 {
             if cleanup_leftovers(&exe) == 0 {
                 break;
@@ -730,7 +1172,7 @@ mod tests {
         let digest = format!("sha256:{DIGEST_OF_ABC}");
         let url = official_url("v0.16.0", PORTABLE_ASSET);
         let body = release("v0.16.0", PORTABLE_ASSET, &url, 3, &digest);
-        let plan = plan_update(&body, "0.15.0", InstallKind::Portable).unwrap();
+        let plan = plan_update(&body, "0.15.0", &InstallKind::Portable).unwrap();
         assert_eq!(plan.version, "0.16.0");
         assert_eq!(plan.url, url);
         assert_eq!(plan.size, 3);
@@ -746,17 +1188,77 @@ mod tests {
         );
         let kind = InstallKind::Installer { all_users: false };
         assert_eq!(
-            plan_update(&body, "0.15.0", kind).unwrap().asset_name,
+            plan_update(&body, "0.15.0", &kind).unwrap().asset_name,
             setup
         );
-        assert!(plan_update(&body, "0.15.0", InstallKind::Portable).is_err());
+        assert!(plan_update(&body, "0.15.0", &InstallKind::Portable).is_err());
+
+        // macOS .app bundle (.dmg) & portable (.tar.gz)
+        let dmg = "DoClip-0.20.3-macos-arm64.dmg";
+        let dmg_body = release("v0.20.3", dmg, &official_url("v0.20.3", dmg), 3, &digest);
+        let mac_app = InstallKind::MacAppBundle {
+            app_bundle: PathBuf::from("/Applications/DoClip.app"),
+        };
+        assert_eq!(
+            plan_update(&dmg_body, "0.20.2", &mac_app)
+                .unwrap()
+                .asset_name,
+            dmg
+        );
+
+        let mac_tar_body = release(
+            "v0.20.3",
+            MACOS_PORTABLE_ASSET,
+            &official_url("v0.20.3", MACOS_PORTABLE_ASSET),
+            3,
+            &digest,
+        );
+        assert_eq!(
+            plan_update(&mac_tar_body, "0.20.2", &InstallKind::MacPortable)
+                .unwrap()
+                .asset_name,
+            MACOS_PORTABLE_ASSET
+        );
+
+        // Linux AppImage & portable (.tar.gz)
+        let appimage = "DoClip-0.20.3-x86_64.AppImage";
+        let appimage_body = release(
+            "v0.20.3",
+            appimage,
+            &official_url("v0.20.3", appimage),
+            3,
+            &digest,
+        );
+        let linux_ai = InstallKind::LinuxAppImage {
+            appimage: PathBuf::from("/home/user/DoClip.AppImage"),
+        };
+        assert_eq!(
+            plan_update(&appimage_body, "0.20.2", &linux_ai)
+                .unwrap()
+                .asset_name,
+            appimage
+        );
+
+        let linux_tar_body = release(
+            "v0.20.3",
+            LINUX_PORTABLE_ASSET,
+            &official_url("v0.20.3", LINUX_PORTABLE_ASSET),
+            3,
+            &digest,
+        );
+        assert_eq!(
+            plan_update(&linux_tar_body, "0.20.2", &InstallKind::LinuxPortable)
+                .unwrap()
+                .asset_name,
+            LINUX_PORTABLE_ASSET
+        );
     }
 
     #[test]
     fn rejects_releases_that_cannot_be_trusted() {
         let digest = format!("sha256:{DIGEST_OF_ABC}");
         let url = official_url("v0.16.0", PORTABLE_ASSET);
-        let plan = |body: String| plan_update(&body, "0.15.0", InstallKind::Portable);
+        let plan = |body: String| plan_update(&body, "0.15.0", &InstallKind::Portable);
 
         for bad in ["", "md5:abc", "sha256:1234", DIGEST_OF_ABC] {
             let body = release("v0.16.0", PORTABLE_ASSET, &url, 3, bad);
@@ -912,15 +1414,25 @@ mod tests {
 
     #[test]
     fn install_refuses_a_tampered_download_of_either_kind() {
-        for kind in [
+        let temp_bundle = tempdir().unwrap();
+        let kinds = [
             InstallKind::Portable,
             InstallKind::Installer { all_users: false },
-        ] {
+            InstallKind::MacAppBundle {
+                app_bundle: temp_bundle.path().join("DoClip.app"),
+            },
+            InstallKind::MacPortable,
+            InstallKind::LinuxAppImage {
+                appimage: temp_bundle.path().join("DoClip.AppImage"),
+            },
+            InstallKind::LinuxPortable,
+        ];
+        for kind in kinds {
             let dir = tempdir().unwrap();
             let (exe, downloaded) = swap_fixture(dir.path());
             std::fs::write(&downloaded, b"bad").unwrap();
             let staged = StagedUpdate {
-                kind,
+                kind: kind.clone(),
                 exe: exe.clone(),
                 file: downloaded.clone(),
                 size: 3,
@@ -990,7 +1502,10 @@ mod tests {
     fn detects_portable_and_installed_copies() {
         let dir = tempdir().unwrap();
         let installed = dir.path().join(INSTALLED_EXE_NAME);
-        assert_eq!(detect_install_kind(&installed), InstallKind::Portable);
+        assert_eq!(
+            detect_windows_install_kind(&installed),
+            InstallKind::Portable
+        );
 
         let mut log = b"Inno Setup Uninstall Log (b) 64-bit".to_vec();
         log.resize(64, 0);
@@ -999,12 +1514,83 @@ mod tests {
         log.extend_from_slice(b"}");
         std::fs::write(dir.path().join("unins000.dat"), log).unwrap();
         assert_eq!(
-            detect_install_kind(&installed),
+            detect_windows_install_kind(&installed),
             InstallKind::Installer { all_users: false }
         );
         assert_eq!(
-            detect_install_kind(&dir.path().join(PORTABLE_ASSET)),
+            detect_windows_install_kind(&dir.path().join(PORTABLE_ASSET)),
             InstallKind::Portable
+        );
+
+        let app_exe = PathBuf::from("/Applications/DoClip.app/Contents/MacOS/doclip-desktop");
+        assert_eq!(
+            detect_macos_install_kind(&app_exe),
+            InstallKind::MacAppBundle {
+                app_bundle: PathBuf::from("/Applications/DoClip.app")
+            }
+        );
+        assert_eq!(
+            detect_macos_install_kind(Path::new("/usr/local/bin/doclip-desktop")),
+            InstallKind::MacPortable
+        );
+
+        let appimage = PathBuf::from("/home/user/DoClip.AppImage");
+        assert_eq!(
+            detect_linux_install_kind(Path::new("/tmp/.mount/doclip-desktop"), Some(&appimage)),
+            InstallKind::LinuxAppImage { appimage }
+        );
+        assert_eq!(
+            detect_linux_install_kind(Path::new("/usr/local/bin/doclip-desktop"), None),
+            InstallKind::LinuxPortable
+        );
+    }
+
+    #[test]
+    fn swap_app_bundle_replaces_and_rolls_back_on_failure() {
+        let dir = tempdir().unwrap();
+        let app = dir.path().join("DoClip.app");
+        let new_app = dir.path().join("new-DoClip.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/doclip-desktop"), b"old-mac").unwrap();
+        std::fs::create_dir_all(new_app.join("Contents/MacOS")).unwrap();
+        std::fs::write(new_app.join("Contents/MacOS/doclip-desktop"), b"new-mac").unwrap();
+
+        swap_app_bundle_and_launch(&app, &new_app, |launched| {
+            assert_eq!(
+                std::fs::read(launched.join("Contents/MacOS/doclip-desktop")).unwrap(),
+                b"new-mac"
+            );
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            std::fs::read(app.join("Contents/MacOS/doclip-desktop")).unwrap(),
+            b"new-mac"
+        );
+        assert!(!sibling(&app, ".old").exists());
+
+        // Rollback when relaunch fails
+        let bad_app = dir.path().join("bad-DoClip.app");
+        std::fs::create_dir_all(bad_app.join("Contents/MacOS")).unwrap();
+        std::fs::write(bad_app.join("Contents/MacOS/doclip-desktop"), b"broken").unwrap();
+        let err = swap_app_bundle_and_launch(&app, &bad_app, |_| Err("launch failed".into()))
+            .unwrap_err();
+        assert_eq!(err, "launch failed");
+        assert_eq!(
+            std::fs::read(app.join("Contents/MacOS/doclip-desktop")).unwrap(),
+            b"new-mac"
+        );
+    }
+
+    #[test]
+    fn shell_quote_escapes_single_quotes() {
+        assert_eq!(
+            shell_quote("/Applications/DoClip.app"),
+            "'/Applications/DoClip.app'"
+        );
+        assert_eq!(
+            shell_quote("/Users/o'hara/DoClip.app"),
+            r"'/Users/o'\''hara/DoClip.app'"
         );
     }
 
@@ -1135,7 +1721,7 @@ mod tests {
     #[ignore = "downloads the latest release asset (about 60 MB) from GitHub"]
     fn live_latest_release_downloads_verifies_and_swaps() {
         let body = crate::services::updater::fetch_github_latest_release_json().unwrap();
-        let plan = plan_update(&body, "0.0.0", InstallKind::Portable).unwrap();
+        let plan = plan_update(&body, "0.0.0", &InstallKind::Portable).unwrap();
         let dir = tempdir().unwrap();
         let exe = dir.path().join(PORTABLE_ASSET);
         std::fs::write(&exe, b"dummy").unwrap();
