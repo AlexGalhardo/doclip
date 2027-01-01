@@ -196,7 +196,8 @@ fn run_decoder_thread(
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    cmd.args(["-hide_banner", "-loglevel", "error", "-ss"])
+    cmd.stdin(Stdio::null())
+        .args(["-hide_banner", "-loglevel", "error", "-ss"])
         .arg(format!("{start_secs:.3}"))
         .arg("-i")
         .arg(video_path)
@@ -279,7 +280,10 @@ fn run_decoder_thread(
 
 #[cfg(test)]
 mod tests {
-    use super::{VideoQuality, compute_preview_dimensions};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use super::{LiveVideoStream, VideoQuality, compute_preview_dimensions};
 
     #[test]
     fn fullscreen_decodes_up_to_1080p_without_upscaling() {
@@ -291,5 +295,62 @@ mod tests {
         assert_eq!(vertical, (608, 1080));
         let small = compute_preview_dimensions(640, 360, VideoQuality::Fullscreen);
         assert_eq!(small, (640, 360));
+    }
+
+    #[test]
+    fn streams_decoded_frames_from_synthetic_video() {
+        let tools = crate::media::discover_tools("", "", "");
+        let Some(ffmpeg) = tools.ffmpeg else {
+            return;
+        };
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mp4_path = dir.path().join("sample.mp4");
+        let status = Command::new(&ffmpeg)
+            .stdin(Stdio::null())
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=1.5:size=320x180:rate=15",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&mp4_path)
+            .status()
+            .expect("generate synthetic mp4");
+        assert!(status.success(), "ffmpeg failed to generate synthetic mp4");
+
+        let stream =
+            LiveVideoStream::start(ffmpeg, mp4_path, 0.0, 320, 180, 1.0, VideoQuality::Inline);
+        let mut last_seq = 0;
+        let mut last_ts = 0.0;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            let (frame, ended, err) = stream.poll_frame(last_seq);
+            assert!(err.is_none(), "video decoder reported error: {err:?}");
+            if let Some(f) = frame {
+                last_seq = f.seq;
+                last_ts = f.timestamp_secs;
+                if last_seq >= 3 {
+                    break;
+                }
+            }
+            if ended {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+
+        assert!(
+            last_seq >= 3 && last_ts > 0.1,
+            "expected live video frames to decode (seq={last_seq}, ts={last_ts:.3})"
+        );
+        stream.stop();
     }
 }
