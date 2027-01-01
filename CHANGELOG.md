@@ -8,6 +8,17 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.20.2] - 2027-01-01
+
+### Added
+
+- **desktop:** Add top-right fullscreen toggle across all screens and fix library play resume ([0adba83](https://github.com/AlexGalhardo/doclip/commit/0adba83e681d55e1d7065afb2c6f91f1ba9cd5cc))
+
+### Fixed
+
+- **desktop:** Add native macOS CoreAudio playback and stabilize video stream decoding ([d31ddd7](https://github.com/AlexGalhardo/doclip/commit/d31ddd71b796e328c4d72b633e466fce2fba6aa7))
+- **packaging:** Read macOS app bundle version from Cargo.toml ([b7b42fd](https://github.com/AlexGalhardo/doclip/commit/b7b42fd2741544f2ef7583dad60b0fb82990c42d))
+
 ## [0.20.1] - 2026-12-30
 
 ### Added
@@ -458,7 +469,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.2...HEAD
+[0.20.2]: https://github.com/AlexGalhardo/doclip/compare/v0.20.1...v0.20.2
 [0.20.1]: https://github.com/AlexGalhardo/doclip/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/AlexGalhardo/doclip/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/AlexGalhardo/doclip/compare/v0.18.1...v0.19.0

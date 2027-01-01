@@ -1,13 +1,13 @@
 ; DoClip Windows Installer (Inno Setup 7.1.1+)
 ; Build example:
-;   iscc /DAppVersion=0.20.1 /DDesktopExe=..\..\desktop\target\release\doclip-desktop.exe /DCliExe=..\..\desktop\target\release\doclip.exe /DWebExe=..\..\web\target\release\doclip-web.exe /DIconFile=..\..\dist\doclip.ico /DOutputDir=..\..\dist packaging\windows\doclip.iss
+;   iscc /DAppVersion=0.20.2 /DDesktopExe=..\..\desktop\target\release\doclip-desktop.exe /DCliExe=..\..\desktop\target\release\doclip.exe /DWebExe=..\..\web\target\release\doclip-web.exe /DIconFile=..\..\dist\doclip.ico /DOutputDir=..\..\dist packaging\windows\doclip.iss
 
 #if VER < EncodeVer(7, 1, 1)
     #error Inno Setup 7.1.1 or newer is required to build the DoClip Windows installer.
 #endif
 
 #ifndef AppVersion
-    #define AppVersion "0.20.1"
+    #define AppVersion "0.20.2"
 #endif
 #ifndef DesktopExe
     #define DesktopExe "..\..\desktop\target\release\doclip-desktop.exe"
