@@ -26,7 +26,7 @@ pub mod update;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName as LucideIcon;
@@ -90,6 +90,7 @@ pub struct VideoFullscreen {
 
 /// Root authenticated GPUI Kit application for DoClip Desktop.
 const UPDATE_CHECK_RETRY_SECS: u64 = 300;
+static TOAST_REPORT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub struct DoClipApp {
     pub backend: DesktopBackend,
@@ -444,13 +445,41 @@ impl DoClipApp {
         cx.notify();
     }
 
+    fn report_toast_action(
+        &self,
+        severity: &'static str,
+        message: &str,
+    ) -> (SharedString, String, &'static str) {
+        let seq = TOAST_REPORT_SEQ.fetch_add(1, Ordering::Relaxed);
+        let id = SharedString::from(format!("toast-report-{severity}-{seq}"));
+        let url = telemetry::manual_issue_url_now(
+            telemetry::ReportTarget::Desktop,
+            self.active_page.telemetry_area(),
+            severity,
+            message,
+        );
+        let label = tr(self.lang, "report.action");
+        (id, url, label)
+    }
+
     pub fn toast_error(
         &mut self,
         msg: impl Into<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.push_notification(Notification::error(msg.into()), cx);
+        let message = msg.into();
+        let (id, url, label) = self.report_toast_action("error", &message);
+        let note = Notification::error(message).action(move |_, _, cx| {
+            let url = url.clone();
+            Button::new(id.clone()).label(label).on_click(cx.listener(
+                move |note, _, window, cx| {
+                    cx.open_url(&url);
+                    note.dismiss(window, cx);
+                },
+            ))
+        });
+        window.push_notification(note, cx);
         cx.notify();
     }
 
@@ -460,7 +489,18 @@ impl DoClipApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.push_notification(Notification::warning(msg.into()), cx);
+        let message = msg.into();
+        let (id, url, label) = self.report_toast_action("warning", &message);
+        let note = Notification::warning(message).action(move |_, _, cx| {
+            let url = url.clone();
+            Button::new(id.clone()).label(label).on_click(cx.listener(
+                move |note, _, window, cx| {
+                    cx.open_url(&url);
+                    note.dismiss(window, cx);
+                },
+            ))
+        });
+        window.push_notification(note, cx);
         cx.notify();
     }
 

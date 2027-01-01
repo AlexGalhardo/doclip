@@ -65,6 +65,25 @@ impl PageId {
             Self::ReportBug => tr(lang, "sub.report_bug"),
         }
     }
+
+    #[must_use]
+    pub const fn telemetry_area(self) -> &'static str {
+        match self {
+            Self::Library => "library",
+            Self::Download => "download",
+            Self::EditVideo => "edit",
+            Self::Split60 => "split",
+            Self::Convert => "convert",
+            Self::Transcribe => "transcribe",
+            Self::History => "history",
+            Self::Mcp => "mcp",
+            Self::Configuracoes => "settings",
+            Self::Changelog => "changelog",
+            Self::Learn => "learn",
+            Self::Licenses => "licenses",
+            Self::ReportBug => "report_bug",
+        }
+    }
 }
 
 pub const FONT_FAMILY: &str = "Inter";
