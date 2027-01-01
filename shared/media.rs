@@ -816,8 +816,38 @@ fn format_ytdlp_error(stderr: &str, lang: Lang) -> String {
     tr(lang, "err.media.query_failed").replace("{detail}", snippet)
 }
 
+/// Candidate directories holding media engines (`ffmpeg`, `ffprobe`, `yt-dlp`) bundled inside
+/// DoClip desktop releases across Windows, Linux AppImage/.deb, and macOS `.app` bundles.
+#[must_use]
+pub fn bundled_bin_dirs_for_exe(exe: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(exe_dir) = exe.parent() {
+        dirs.push(exe_dir.join("engines").join("bin"));
+        if let Some(parent) = exe_dir.parent() {
+            dirs.push(parent.join("engines").join("bin"));
+            dirs.push(parent.join("Resources").join("engines").join("bin"));
+        }
+    }
+    if cfg!(target_os = "linux") {
+        dirs.push(PathBuf::from("/usr/lib/doclip/engines/bin"));
+    }
+    dirs
+}
+
+fn bundled_bin_dirs() -> Vec<PathBuf> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    let resolved = std::fs::canonicalize(&exe).unwrap_or(exe);
+    bundled_bin_dirs_for_exe(&resolved)
+        .into_iter()
+        .filter(|dir| dir.is_dir())
+        .collect()
+}
+
 fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
     let mut dirs = vec![managed_bin_dir()];
+    dirs.extend(bundled_bin_dirs());
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let local_path = PathBuf::from(local);
         dirs.push(
@@ -918,10 +948,24 @@ fn extra_yt_dlp_dirs() -> Vec<PathBuf> {
 }
 
 fn resolve_binary(preferred: &str, names: &[&str], extra_dirs: &[PathBuf]) -> Option<PathBuf> {
-    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|raw| std::env::split_paths(&raw).collect())
-        .unwrap_or_default();
-    resolve_binary_in(preferred, names, &path_dirs, extra_dirs)
+    let mut search_dirs: Vec<PathBuf> = Vec::new();
+    let managed = managed_bin_dir();
+    if managed.is_dir() {
+        search_dirs.push(managed);
+    }
+    for dir in bundled_bin_dirs() {
+        if !search_dirs.contains(&dir) {
+            search_dirs.push(dir);
+        }
+    }
+    if let Some(raw) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&raw) {
+            if !search_dirs.contains(&dir) {
+                search_dirs.push(dir);
+            }
+        }
+    }
+    resolve_binary_in(preferred, names, &search_dirs, extra_dirs)
 }
 
 fn resolve_binary_in(
@@ -6230,5 +6274,30 @@ mod tests {
             );
             assert!(err.contains("libx265"), "missing stderr detail: {err}");
         }
+    }
+
+    #[test]
+    fn bundled_bin_dirs_for_exe_covers_macos_linux_and_windows_layouts() {
+        let mac_dirs = bundled_bin_dirs_for_exe(Path::new(
+            "/Applications/DoClip.app/Contents/MacOS/doclip-desktop",
+        ));
+        assert!(
+            mac_dirs.contains(&PathBuf::from(
+                "/Applications/DoClip.app/Contents/Resources/engines/bin"
+            )),
+            "{mac_dirs:?}"
+        );
+
+        let linux_dirs = bundled_bin_dirs_for_exe(Path::new("/tmp/AppDir/usr/bin/doclip-desktop"));
+        assert!(
+            linux_dirs.contains(&PathBuf::from("/tmp/AppDir/usr/engines/bin")),
+            "{linux_dirs:?}"
+        );
+
+        let win_dirs = bundled_bin_dirs_for_exe(Path::new("/opt/DoClip/doclip-desktop.exe"));
+        assert!(
+            win_dirs.contains(&PathBuf::from("/opt/DoClip/engines/bin")),
+            "{win_dirs:?}"
+        );
     }
 }
