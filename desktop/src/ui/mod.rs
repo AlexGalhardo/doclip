@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
@@ -1329,10 +1330,16 @@ impl DoClipApp {
                                 StreamEnd::Repeat(start) => {
                                     app.start_live_audio_stream(start, window, cx);
                                 }
-                                StreamEnd::Stop | StreamEnd::Unplayable => {
+                                StreamEnd::Stop => {
                                     let session = app.session_mut();
                                     session.playing = false;
                                     session.audio_player = None;
+                                }
+                                StreamEnd::Unplayable => {
+                                    let session = app.session_mut();
+                                    session.playing = false;
+                                    session.audio_player = None;
+                                    app.toast_error(tr(app.lang, "ui.msg.unplayable"), window, cx);
                                 }
                             }
                             cx.notify();
@@ -1601,6 +1608,10 @@ impl DoClipApp {
                 let keep_going = this
                     .update_in(cx, |app, window, cx| {
                         let session = app.session_mut();
+                        let audio_notice = session
+                            .audio_player
+                            .as_ref()
+                            .and_then(LiveAudioPlayer::take_notice);
                         let Some(stream) = &session.stream else {
                             return false;
                         };
@@ -1619,6 +1630,9 @@ impl DoClipApp {
                                 return false;
                             }
                             cx.notify();
+                        }
+                        if let Some(notice) = audio_notice {
+                            app.toast_warning(notice, window, cx);
                         }
                         if let Some(err) = err_opt {
                             app.report_playback_failure(&err);
@@ -2574,6 +2588,9 @@ impl Render for DoClipApp {
         if let Some(mini) = &self.mini {
             self.mini_sliders.sync(mini, window, cx);
         }
+        if self.video_fullscreen.is_none() {
+            self.fullscreen = window.is_fullscreen();
+        }
         let lang = self.lang;
         let active_page = self.active_page;
         let look = self.look();
@@ -2656,17 +2673,25 @@ impl Render for DoClipApp {
                                                 ))
                                             }),
                                     );
+                                let header_actions = h_flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap(look.px(12.0))
+                                    .children(learn_tabs)
+                                    .child(render_fullscreen_toggle(self, "page-fullscreen", cx));
                                 column.child(
                                     h_flex()
                                         .w_full()
                                         .flex_shrink_0()
                                         // Tabs that do not fit beside the title go below it.
                                         .flex_wrap()
+                                        .items_center()
+                                        .justify_between()
                                         .gap(look.px(16.0))
                                         .px(library_pad)
                                         .py(look.px(16.0))
                                         .child(title)
-                                        .children(learn_tabs),
+                                        .child(header_actions),
                                 )
                             })
                             // Every screen reaches the bottom and scrolls its own panels.
@@ -2711,6 +2736,34 @@ impl Render for DoClipApp {
                 el.child(render_active_modal(self, &modal, cx))
             })
     }
+}
+
+/// Top-right window fullscreen toggle shared by the Library and every workspace header.
+pub(crate) fn render_fullscreen_toggle(
+    app: &DoClipApp,
+    id: &'static str,
+    cx: &Context<DoClipApp>,
+) -> Button {
+    let lang = app.lang;
+    let look = app.look();
+    let icon = if app.fullscreen {
+        LucideIcon::Minimize2
+    } else {
+        LucideIcon::Maximize
+    };
+    let label = tr(
+        lang,
+        if app.fullscreen {
+            "player.exit_fullscreen"
+        } else {
+            "player.fullscreen"
+        },
+    );
+    look.icon_button(id, label, icon)
+        .border_1()
+        .border_color(look.ui.line)
+        .bg(look.ui.card)
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)))
 }
 
 #[cfg(test)]

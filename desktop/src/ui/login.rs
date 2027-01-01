@@ -849,6 +849,34 @@ impl Render for DesktopRoot {
                 tr(lang, if dark { "theme.light" } else { "theme.dark" }),
             )
             .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)));
+        let is_fullscreen = window.is_fullscreen();
+        let fullscreen_btn = look
+            .icon_button(
+                "auth-fullscreen-window",
+                tr(
+                    lang,
+                    if is_fullscreen {
+                        "player.exit_fullscreen"
+                    } else {
+                        "player.fullscreen"
+                    },
+                ),
+                if is_fullscreen {
+                    LucideIcon::Minimize2
+                } else {
+                    LucideIcon::Maximize
+                },
+            )
+            .border_1()
+            .border_color(look.ui.line)
+            .bg(look.ui.card)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)));
+        let top_bar = h_flex()
+            .w_full()
+            .flex_shrink_0()
+            .justify_end()
+            .pt(look.px(16.0))
+            .child(fullscreen_btn);
         let footer = h_flex()
             .w(look.px(400.0))
             .max_w_full()
@@ -867,6 +895,7 @@ impl Render for DesktopRoot {
             .text_color(look.ui.text)
             .items_center()
             .px(look.px(24.0))
+            .child(top_bar)
             .child(
                 v_flex()
                     .id("auth-form")

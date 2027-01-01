@@ -777,6 +777,11 @@ pub(crate) fn render_library_header(app: &DoClipApp, cx: &mut Context<DoClipApp>
                     library_menu(menu, look, &view, lang, vault)
                 }),
         )
+        .child(crate::ui::render_fullscreen_toggle(
+            app,
+            "lib-fullscreen-window",
+            cx,
+        ))
 }
 
 fn library_menu(
@@ -1438,6 +1443,11 @@ fn render_clip_list(app: &DoClipApp, listed: Rc<Vec<usize>>, cx: &mut Context<Do
     }
 
     let playing = app.preview.playing;
+    let selected_in_list = app
+        .preview
+        .asset
+        .as_ref()
+        .is_some_and(|a| listed.iter().any(|&i| app.snapshot.assets[i].id == a.id));
     let first = listed.first().map(|&i| app.snapshot.assets[i].clone());
     let play = look
         .button(
@@ -1457,9 +1467,9 @@ fn render_clip_list(app: &DoClipApp, listed: Rc<Vec<usize>>, cx: &mut Context<Do
                 },
             ),
         )
-        .disabled(!playing && first.is_none())
+        .disabled(!playing && !selected_in_list && first.is_none())
         .on_click(cx.listener(move |this, _, window, cx| {
-            if this.preview.playing {
+            if this.preview.playing || selected_in_list {
                 if this.preview.is_audio() {
                     this.toggle_audio_play_pause(window, cx);
                 } else {
