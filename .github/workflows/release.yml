@@ -54,6 +54,8 @@ jobs:
             web -> target
             desktop -> target
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install FFmpeg to bundle in macOS app
+        run: NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
       - name: Build Web frontend
         working-directory: web
         run: |
@@ -65,6 +67,9 @@ jobs:
       - name: Build doclip-desktop (Windows x64)
         working-directory: desktop
         run: cargo build --locked --release
+      - name: Fetch bundled media tools (FFmpeg, FFprobe, yt-dlp)
+        shell: bash
+        run: bash scripts/fetch-bundled-media-tools.sh windows amd64 dist/bundled-engines
       - name: Package Windows portable binaries & Inno Setup installer
         shell: pwsh
         env:
@@ -93,9 +98,10 @@ jobs:
             if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
             $iscc = "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe"
           }
-          & $iscc "/DAppVersion=$version" "/DDesktopExe=$(Resolve-Path desktop/target/release/doclip-desktop.exe)" "/DCliExe=$(Resolve-Path desktop/target/release/doclip.exe)" "/DWebExe=$(Resolve-Path web/target/release/doclip-web.exe)" "/DIconFile=$(Resolve-Path dist/doclip.ico)" "/DOutputDir=$(Resolve-Path dist)" packaging/windows/doclip.iss
+          & $iscc "/DAppVersion=$version" "/DDesktopExe=$(Resolve-Path desktop/target/release/doclip-desktop.exe)" "/DCliExe=$(Resolve-Path desktop/target/release/doclip.exe)" "/DWebExe=$(Resolve-Path web/target/release/doclip-web.exe)" "/DEnginesDir=$(Resolve-Path dist/bundled-engines)" "/DIconFile=$(Resolve-Path dist/doclip.ico)" "/DOutputDir=$(Resolve-Path dist)" packaging/windows/doclip.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item dist/doclip.ico -Force
+          Remove-Item dist/bundled-engines -Recurse -Force
           Get-ChildItem dist
       - uses: actions/upload-artifact@v7
         with:
@@ -129,6 +135,8 @@ jobs:
             web -> target
             desktop -> target
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install FFmpeg to bundle in macOS app
+        run: NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
       - name: Build Web frontend
         working-directory: web
         run: |
@@ -182,6 +190,8 @@ jobs:
             web -> target
             desktop -> target
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install FFmpeg to bundle in macOS app
+        run: NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
       - name: Build Web frontend
         working-directory: web
         run: |

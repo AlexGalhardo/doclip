@@ -35,6 +35,16 @@ install -m 0755 "$DESKTOP_BIN" "${APP_BUNDLE}/Contents/MacOS/doclip-desktop"
 install -m 0755 "$WEB_BIN" "${APP_BUNDLE}/Contents/MacOS/doclip-web"
 cp "${REPO_ROOT}/desktop/assets/logo.png" "${APP_BUNDLE}/Contents/Resources/logo.png"
 cp "${REPO_ROOT}/desktop/assets/logo.svg" "${APP_BUNDLE}/Contents/Resources/logo.svg"
+cp "${REPO_ROOT}/packaging/THIRD_PARTY_LICENSES.txt" "${APP_BUNDLE}/Contents/Resources/THIRD_PARTY_LICENSES.txt"
+
+if [ "${BUNDLE_ENGINES:-1}" != "0" ] && [ -f "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" ]; then
+    bash "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" darwin "$ARCH_LABEL" "${APP_BUNDLE}/Contents/Resources/engines"
+    if [ -d "${APP_BUNDLE}/Contents/Resources/engines" ]; then
+        while IFS= read -r -d '' nested; do
+            codesign --force --sign - "$nested"
+        done < <(find "${APP_BUNDLE}/Contents/Resources/engines" -type f \( -name "*.dylib" -o -perm -111 \) -print0)
+    fi
+fi
 
 # Generate native macOS AppIcon.icns from 512x512 logo.png
 if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then

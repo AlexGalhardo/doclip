@@ -42,7 +42,12 @@ install -m 0644 "${REPO_ROOT}/desktop/assets/logo.png" "${APPDIR}/doclip.png"
 install -m 0644 "${REPO_ROOT}/desktop/assets/logo.png" "${APPDIR}/usr/share/icons/hicolor/512x512/apps/doclip.png"
 install -m 0644 "${REPO_ROOT}/desktop/assets/logo.svg" "${APPDIR}/usr/share/icons/hicolor/scalable/apps/doclip.svg"
 install -m 0644 "${REPO_ROOT}/LICENSE.md" "${APPDIR}/usr/share/doc/doclip/copyright"
+install -m 0644 "${REPO_ROOT}/packaging/THIRD_PARTY_LICENSES.txt" "${APPDIR}/usr/share/doc/doclip/THIRD_PARTY_LICENSES.txt"
 ln -sf "doclip.png" "${APPDIR}/.DirIcon"
+
+if [ "${BUNDLE_ENGINES:-1}" != "0" ] && [ -f "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" ]; then
+    bash "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" linux amd64 "${APPDIR}/usr/engines"
+fi
 
 cat > "${APPDIR}/doclip.desktop" <<'EOF'
 [Desktop Entry]
@@ -63,7 +68,11 @@ cat > "${APPDIR}/AppRun" <<'EOF'
 #!/bin/sh
 set -e
 HERE="$(dirname "$(readlink -f "$0")")"
-export PATH="${HERE}/usr/bin:${PATH}"
+if [ -d "${HERE}/usr/engines/bin" ]; then
+    export PATH="${HERE}/usr/engines/bin:${HERE}/usr/bin:${PATH}"
+else
+    export PATH="${HERE}/usr/bin:${PATH}"
+fi
 if [ "${1:-}" = "--web" ]; then
     shift
     exec "${HERE}/usr/bin/doclip-web" "$@"

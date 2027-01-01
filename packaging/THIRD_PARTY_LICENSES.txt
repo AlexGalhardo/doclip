@@ -1,0 +1,32 @@
+DoClip Desktop — Third-Party Licenses & Source Offer
+====================================================
+
+DoClip itself is licensed under the MIT License:
+  https://github.com/AlexGalhardo/doclip
+
+To work offline out-of-the-box without requiring manual installation of media
+tools, DoClip desktop releases bundle the following standalone command-line
+executables as separate subprocesses:
+
+1. FFmpeg & FFprobe
+   License: GPL-2.0-or-later / GPL-3.0 (compiled with libx264, libx265, etc.)
+   Source:  https://ffmpeg.org/
+   Windows/Linux builds: https://github.com/BtbN/FFmpeg-Builds
+
+2. yt-dlp
+   License: Unlicense (public domain)
+   Source:  https://github.com/yt-dlp/yt-dlp
+
+3. whisper.cpp (optional, downloaded on demand with SHA-256 verification)
+   License: MIT
+   Source:  https://github.com/ggml-org/whisper.cpp
+
+Copyleft Notice & Corresponding Source Offer
+--------------------------------------------
+FFmpeg is redistributed unmodified from official upstream builds / Homebrew
+bottles and executed as a separate child process.
+
+In compliance with the GPL-2.0 / GPL-3.0 licenses, the complete corresponding
+source code for FFmpeg is publicly available at https://ffmpeg.org/download.html
+and https://github.com/BtbN/FFmpeg-Builds. You may also request the exact
+corresponding source archive via https://github.com/AlexGalhardo/doclip/issues.
