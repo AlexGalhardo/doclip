@@ -18,6 +18,11 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **desktop:** Add native macOS CoreAudio playback and stabilize video stream decoding ([d31ddd7](https://github.com/AlexGalhardo/doclip/commit/d31ddd71b796e328c4d72b633e466fce2fba6aa7))
 - **packaging:** Read macOS app bundle version from Cargo.toml ([b7b42fd](https://github.com/AlexGalhardo/doclip/commit/b7b42fd2741544f2ef7583dad60b0fb82990c42d))
+- **desktop:** Gate AUDIO_RING_BUFS constant to Windows and macOS ([1fc8afa](https://github.com/AlexGalhardo/doclip/commit/1fc8afab6a4aaddb447f250ea2785a810c685794))
+
+### Security
+
+- **security:** Update zbus and zgvariant for RUSTSEC-2026-0751 and RUSTSEC-2026-0752 ([d76c789](https://github.com/AlexGalhardo/doclip/commit/d76c789c11cb8090e9591d5df4df4bf2d42a707f))
 
 ## [0.20.1] - 2026-12-30
 
