@@ -17,6 +17,7 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ### Fixed
 
+- **media:** Verify ffmpeg on download failure instead of pre-flighting every playlist item ([d220d20](https://github.com/AlexGalhardo/doclip/commit/d220d203327ad98e5688fe1c0494f0ea959a10e5))
 - **media:** Verify runnable ffmpeg, enrich yt-dlp PATH and recover unmerged download outputs ([dc21eeb](https://github.com/AlexGalhardo/doclip/commit/dc21eeba5831f99b5aa98e45a577f5748cf8305c))
 
 ## [0.20.3] - 2027-01-01
