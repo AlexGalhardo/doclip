@@ -82,7 +82,7 @@ fn download_latest(progress: &Progress, lang: Lang) -> Result<StagedUpdate, Stri
         .map_err(|err| tr(lang, "ui.msg.no_app_path").replace("{error}", &err.to_string()))?;
     let body = updater::fetch_github_latest_release_json()?;
     let kind = self_update::detect_install_kind(&exe);
-    let plan = self_update::plan_update(&body, crate::VERSION, kind)?;
+    let plan = self_update::plan_update(&body, crate::VERSION, &kind)?;
     progress.total.store(plan.size, Ordering::Relaxed);
     self_update::download_update(&plan, &exe, kind, &|received| {
         progress.received.store(received, Ordering::Relaxed);
