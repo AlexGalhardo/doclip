@@ -5,7 +5,7 @@ set "SCRIPT_DIR=%~dp0"
 set "REPO_ROOT=%SCRIPT_DIR%..\.."
 set "OUT_DIR=%REPO_ROOT%\dist"
 set "VERSION=%~1"
-if "%VERSION%"=="" set "VERSION=0.20.2"
+if "%VERSION%"=="" set "VERSION=0.20.3"
 
 set "DESKTOP_EXE=%REPO_ROOT%\desktop\target\release\doclip-desktop.exe"
 set "CLI_EXE=%REPO_ROOT%\desktop\target\release\doclip.exe"
