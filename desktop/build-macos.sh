@@ -30,6 +30,12 @@ cp "$BIN_PATH" "${APP_BUNDLE}/Contents/MacOS/doclip-desktop"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/doclip-desktop"
 cp "assets/logo.svg" "${APP_BUNDLE}/Contents/Resources/logo.svg"
 cp "assets/logo.png" "${APP_BUNDLE}/Contents/Resources/logo.png"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cp "${REPO_ROOT}/packaging/THIRD_PARTY_LICENSES.txt" "${APP_BUNDLE}/Contents/Resources/THIRD_PARTY_LICENSES.txt"
+
+if [ "${BUNDLE_ENGINES:-1}" != "0" ] && [ -f "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" ]; then
+    bash "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" darwin arm64 "${APP_BUNDLE}/Contents/Resources/engines"
+fi
 
 # Generate native macOS .icns if sips/iconutil are available
 if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
@@ -44,7 +50,7 @@ if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
 fi
 
 VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${SCRIPT_DIR}/Cargo.toml" | head -n 1)"
-VERSION="${VERSION:-0.20.4}"
+VERSION="${VERSION:-0.20.5}"
 
 cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
