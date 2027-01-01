@@ -8,6 +8,13 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.20.5] - 2027-01-01
+
+### Added
+
+- **media:** Auto-discover bundled ffmpeg, ffprobe and yt-dlp ahead of system PATH ([2d8028f](https://github.com/AlexGalhardo/doclip/commit/2d8028fd465623563348b5b5e644209a97ee16b7))
+- **packaging:** Bundle ffmpeg, ffprobe and yt-dlp in default desktop releases ([e868eac](https://github.com/AlexGalhardo/doclip/commit/e868eac91c2b982fc0c46ab0d3568254e6affd39))
+
 ## [0.20.4] - 2027-01-01
 
 ### Added
@@ -492,7 +499,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.4...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.5...HEAD
+[0.20.5]: https://github.com/AlexGalhardo/doclip/compare/v0.20.4...v0.20.5
 [0.20.4]: https://github.com/AlexGalhardo/doclip/compare/v0.20.3...v0.20.4
 [0.20.3]: https://github.com/AlexGalhardo/doclip/compare/v0.20.2...v0.20.3
 [0.20.2]: https://github.com/AlexGalhardo/doclip/compare/v0.20.1...v0.20.2
