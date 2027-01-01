@@ -4152,13 +4152,13 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Voz a texto sin conexión con whisper.cpp. Exporta TXT, SRT o WebVTT y adjunta subtítulos a los clips."
         }
         (Lang::En, "sub.licenses") => {
-            "Open-source licenses, copyleft notices, and credits for every engine and library."
+            "Every open-source engine, library, and typeface DoClip relies on."
         }
         (Lang::Pt, "sub.licenses") => {
-            "Licenças open source, avisos de copyleft e créditos de todos os motores e bibliotecas."
+            "Todos os motores, bibliotecas e fontes open source usados pelo DoClip."
         }
         (Lang::Es, "sub.licenses") => {
-            "Licencias de código abierto, avisos de copyleft y créditos de cada motor y biblioteca."
+            "Todos los motores, bibliotecas y fuentes de código abierto que usa DoClip."
         }
         (Lang::En, "sub.report_bug") => {
             "Inspect and copy sanitized local error logs, manage automatic reporting, or open GitHub Issues."
@@ -4372,6 +4372,36 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "licenses.open_project") => "Open project",
         (Lang::Pt, "licenses.open_project") => "Abrir projeto",
         (Lang::Es, "licenses.open_project") => "Abrir proyecto",
+        (Lang::En, "licenses.open_source") => "GitHub repository",
+        (Lang::Pt, "licenses.open_source") => "Repositório GitHub",
+        (Lang::Es, "licenses.open_source") => "Repositorio GitHub",
+        (Lang::En, "licenses.app_note") => {
+            "DoClip's own source code is published under the MIT License. External media engines run as separate subprocesses and keep their own licenses."
+        }
+        (Lang::Pt, "licenses.app_note") => {
+            "O código-fonte do DoClip é publicado sob a licença MIT. Os motores externos de mídia rodam como subprocessos independentes e mantêm suas próprias licenças."
+        }
+        (Lang::Es, "licenses.app_note") => {
+            "El código fuente de DoClip se publica bajo licencia MIT. Los motores externos de medios se ejecutan como subprocesos separados y conservan sus propias licencias."
+        }
+        (Lang::En, "licenses.copyleft_notice") => {
+            "Not for commercial use: the following engines carry GPL or AGPL obligations — {list}."
+        }
+        (Lang::Pt, "licenses.copyleft_notice") => {
+            "Uso não comercial: os motores abaixo possuem obrigações GPL ou AGPL — {list}."
+        }
+        (Lang::Es, "licenses.copyleft_notice") => {
+            "No apto para uso comercial: los siguientes motores tienen obligaciones GPL o AGPL — {list}."
+        }
+        (Lang::En, "licenses.components_heading") => "Open-source software & fonts",
+        (Lang::Pt, "licenses.components_heading") => "Softwares e fontes open source",
+        (Lang::Es, "licenses.components_heading") => "Software y fuentes open source",
+        (Lang::En, "licenses.components_count") => "{n} projects",
+        (Lang::Pt, "licenses.components_count") => "{n} projetos",
+        (Lang::Es, "licenses.components_count") => "{n} proyectos",
+        (Lang::En, "licenses.website") => "Project site",
+        (Lang::Pt, "licenses.website") => "Site do projeto",
+        (Lang::Es, "licenses.website") => "Sitio del proyecto",
         (Lang::En, "bug.github_section") => "Report an issue on GitHub",
         (Lang::Pt, "bug.github_section") => "Reportar um problema no GitHub",
         (Lang::Es, "bug.github_section") => "Reportar un problema en GitHub",
