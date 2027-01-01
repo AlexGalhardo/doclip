@@ -324,8 +324,12 @@ export function pushToast(kind: ToastKind, message: string, action?: ToastAction
     const id = _nextToastId++;
     _toasts = [..._toasts, { id, kind, message, action }];
     emitToasts();
-    // A toast with something to press stays until the user closes it.
-    if (!action) setTimeout(() => dismissToast(id), 4500);
+    // A toast with an explicit action stays until closed; error/warning toasts stay longer so
+    // the user has time to read the message or click "Report".
+    if (!action) {
+        const durationMs = kind === "success" ? 4500 : 10_000;
+        setTimeout(() => dismissToast(id), durationMs);
+    }
 }
 
 export function dismissToast(id: number): void {
