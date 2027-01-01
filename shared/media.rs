@@ -830,9 +830,78 @@ fn extra_ffmpeg_dirs() -> Vec<PathBuf> {
     }
     if cfg!(target_os = "macos") {
         // Apps opened from Finder do not get the shell's PATH, which is where Homebrew adds itself.
-        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"].map(PathBuf::from));
+    } else if cfg!(target_os = "linux") {
+        dirs.extend(["/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    }
+    if !cfg!(windows)
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        dirs.push(PathBuf::from(home).join(".local").join("bin"));
     }
     dirs
+}
+
+/// Verifies that a resolved `ffmpeg` binary actually starts cleanly (`ffmpeg -version`).
+///
+/// Catches broken Homebrew dylib links (e.g. `dyld: Library not loaded`) and non-executable files
+/// before `yt-dlp` fails mid-postprocessing or leaves unmerged video/audio fragments on disk.
+///
+/// # Errors
+/// Returns a reportable diagnostic mentioning `ffmpeg not found` / `ffmpeg failed to start`.
+pub fn verify_ffmpeg_runnable(ffmpeg: &Path) -> Result<(), String> {
+    match new_hidden_command(ffmpeg).arg("-version").output() {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => {
+            let detail = String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("non-zero exit status")
+                .to_string();
+            let hint = if cfg!(target_os = "macos") {
+                " Run 'brew upgrade ffmpeg' (or 'brew reinstall ffmpeg') or configure FFmpeg in Settings."
+            } else {
+                " Reinstall FFmpeg or configure its path in Settings."
+            };
+            Err(format!(
+                "ERROR: Postprocessing: ffmpeg failed to start ({detail}).{hint}"
+            ))
+        }
+        Err(err) => Err(format!(
+            "ERROR: Postprocessing: ffmpeg not found or failed to start ({err}). Please install FFmpeg or configure its path in Settings."
+        )),
+    }
+}
+
+/// Passes `--ffmpeg-location` and enriches child `PATH` so `yt-dlp` always finds `ffmpeg` &
+/// `ffprobe`, including inside Finder-launched macOS `.app` bundles with a minimal `PATH`.
+fn apply_ytdlp_ffmpeg_location(cmd: &mut Command, tools: &MediaTools) {
+    let mut prepend: Vec<PathBuf> = Vec::new();
+    if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
+        cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
+        prepend.push(ffmpeg_dir.to_path_buf());
+    }
+    if !cfg!(windows) {
+        for dir in extra_ffmpeg_dirs() {
+            if dir.is_dir() && !prepend.contains(&dir) {
+                prepend.push(dir);
+            }
+        }
+    }
+    if !prepend.is_empty() {
+        let mut combined = prepend;
+        if let Some(existing) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&existing) {
+                if !combined.contains(&dir) {
+                    combined.push(dir);
+                }
+            }
+        }
+        if let Ok(joined) = std::env::join_paths(combined) {
+            cmd.env("PATH", joined);
+        }
+    }
 }
 
 fn extra_yt_dlp_dirs() -> Vec<PathBuf> {
@@ -2286,6 +2355,7 @@ fn query_ytdlp_with_mode(
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
+        apply_ytdlp_ffmpeg_location(&mut cmd, tools);
         cmd.args(YTDLP_UTF8_OUTPUT)
             .args(query)
             .args(["--no-warnings", "--", url])
@@ -3068,6 +3138,17 @@ fn kill_process_tree(child: &mut Child) {
 /// Builds `yt-dlp` format arguments for video and audio formats, respecting an optional `max_height`.
 #[must_use]
 pub fn build_ytdlp_format_args(format: DownloadFormat, max_height: Option<u32>) -> Vec<String> {
+    build_ytdlp_format_args_with_ffmpeg(format, max_height, true)
+}
+
+/// Builds `yt-dlp` format selector arguments, falling back to single-file progressive streams on
+/// video downloads when `has_ffmpeg` is `false` so `yt-dlp` never leaves unmerged fragments behind.
+#[must_use]
+pub fn build_ytdlp_format_args_with_ffmpeg(
+    format: DownloadFormat,
+    max_height: Option<u32>,
+    has_ffmpeg: bool,
+) -> Vec<String> {
     if format.is_audio() {
         let audio_fmt = format.yt_dlp_audio_format().unwrap_or("mp3");
         let mut args = vec![
@@ -3100,6 +3181,32 @@ pub fn build_ytdlp_format_args(format: DownloadFormat, max_height: Option<u32>) 
     let h_filter = max_height
         .map(|h| format!("[height<={h}]"))
         .unwrap_or_default();
+    if !has_ffmpeg {
+        let progressive = match format {
+            DownloadFormat::Mp4 | DownloadFormat::Mov => {
+                if h_filter.is_empty() {
+                    "b[ext=mp4]/b".to_string()
+                } else {
+                    format!("b{h_filter}[ext=mp4]/b{h_filter}/b[ext=mp4]/b")
+                }
+            }
+            DownloadFormat::Webm => {
+                if h_filter.is_empty() {
+                    "b[ext=webm]/b".to_string()
+                } else {
+                    format!("b{h_filter}[ext=webm]/b{h_filter}/b[ext=webm]/b")
+                }
+            }
+            _ => {
+                if h_filter.is_empty() {
+                    "b".to_string()
+                } else {
+                    format!("b{h_filter}/b")
+                }
+            }
+        };
+        return vec!["-f".to_string(), progressive];
+    }
     let selector = match format {
         DownloadFormat::Mp4 | DownloadFormat::Mov => {
             if h_filter.is_empty() {
@@ -3362,9 +3469,24 @@ where
             format!("File '{chosen_stem}.{ext}' already exists. Choose a unique name.").into(),
         );
     }
+    let has_ffmpeg = if req.subtitles_only {
+        tools.ffmpeg.is_some()
+    } else if let Some(ffmpeg_path) = tools.ffmpeg.as_deref() {
+        verify_ffmpeg_runnable(ffmpeg_path)?;
+        true
+    } else if req.format.is_audio() {
+        return Err(
+            "ERROR: Postprocessing: ffmpeg not found in PATH. Please install FFmpeg or configure its path in Settings."
+                .to_string()
+                .into(),
+        );
+    } else {
+        false
+    };
+
     let stem = chosen_stem.clone();
     let template = ytdlp_output_template(&target_dir, &stem);
-    let format_args = build_ytdlp_format_args(req.format, req.max_height);
+    let format_args = build_ytdlp_format_args_with_ffmpeg(req.format, req.max_height, has_ffmpeg);
     let subtitle_args = build_ytdlp_subtitle_args(
         req.subtitle_lang.as_deref(),
         req.subtitle_format,
@@ -3381,6 +3503,7 @@ where
         if with_cookies {
             apply_ytdlp_auth_args(&mut cmd, tools);
         }
+        apply_ytdlp_ffmpeg_location(&mut cmd, tools);
         cmd.args(YTDLP_UTF8_OUTPUT).args([
             "--no-playlist",
             "--no-warnings",
@@ -3390,9 +3513,7 @@ where
             "--progress-template",
             "download:DOCLIP_PCT:%(progress._percent_str)s",
         ]);
-        if let Some(ffmpeg_dir) = tools.ffmpeg.as_deref().and_then(Path::parent) {
-            cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
-        }
+        apply_ytdlp_ffmpeg_location(&mut cmd, tools);
         if !req.subtitles_only {
             cmd.args(&format_args);
         }
@@ -3558,13 +3679,11 @@ where
         });
     }
 
+    let stderr_text = String::from_utf8_lossy(&output.stderr);
     let final_path = if dest_path.is_file() {
         dest_path
     } else {
-        find_downloaded_file(&target_dir, &stem, ext).ok_or_else(|| {
-            "Download finalizado, mas o arquivo de saída não foi encontrado na pasta do vault."
-                .to_string()
-        })?
+        resolve_downloaded_output(&target_dir, &stem, ext, &preexisting, &stderr_text)?
     };
 
     if is_cancelled(cancel) {
@@ -3660,6 +3779,21 @@ fn files_with_stem(dir: &Path, stem: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+fn is_format_id_fragment(file_name: &str, stem: &str) -> bool {
+    let Some(rest) = file_name.strip_prefix(stem) else {
+        return false;
+    };
+    let Some(after_f) = rest.strip_prefix(".f") else {
+        return false;
+    };
+    let Some((digits, ext)) = after_f.split_once('.') else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && DownloadFormat::parse(ext).is_some()
+}
+
 fn find_downloaded_file(dir: &Path, stem: &str, ext: &str) -> Option<PathBuf> {
     let direct = dir.join(format!("{stem}.{ext}"));
     if direct.is_file() {
@@ -3671,11 +3805,77 @@ fn find_downloaded_file(dir: &Path, stem: &str, ext: &str) -> Option<PathBuf> {
         if p.is_file()
             && let Some(name) = p.file_stem().and_then(|s| s.to_str())
             && name == stem
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .and_then(DownloadFormat::parse)
+                .is_some()
         {
             return Some(p);
         }
     }
     None
+}
+
+/// Locates the downloaded media file in `dir`, recovering single progressive `.f<id>.<ext>` files
+/// and reporting an actionable FFmpeg merge error when `yt-dlp` left split video/audio streams.
+fn resolve_downloaded_output(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    preexisting: &[PathBuf],
+    stderr: &str,
+) -> Result<PathBuf, String> {
+    if let Some(found) = find_downloaded_file(dir, stem, ext) {
+        return Ok(found);
+    }
+
+    let mut fragments: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| {
+            p.is_file()
+                && !preexisting.contains(p)
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|name| is_format_id_fragment(name, stem))
+        })
+        .collect();
+    fragments.sort();
+
+    if fragments.len() == 1 {
+        let fragment = &fragments[0];
+        let frag_ext = fragment.extension().and_then(|e| e.to_str()).unwrap_or(ext);
+        let target = dir.join(format!("{stem}.{frag_ext}"));
+        if std::fs::rename(fragment, &target).is_ok() {
+            return Ok(target);
+        }
+        return Ok(fragment.clone());
+    }
+
+    if fragments.len() >= 2 {
+        for frag in &fragments {
+            let _ = std::fs::remove_file(frag);
+        }
+        return Err(
+            "ERROR: Postprocessing: ffmpeg not found or could not merge separate video and audio streams. Please install FFmpeg or configure its path in Settings."
+                .to_string(),
+        );
+    }
+
+    let detail = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty());
+    if let Some(detail) = detail {
+        Err(format!(
+            "Download finalizado, mas o arquivo de saída não foi encontrado na pasta do vault ({detail})."
+        ))
+    } else {
+        Err(
+            "Download finalizado, mas o arquivo de saída não foi encontrado na pasta do vault."
+                .to_string(),
+        )
+    }
 }
 
 /// Picks the best available H.264-compatible video encoder supported by the installed FFmpeg build
@@ -5933,6 +6133,81 @@ mod tests {
             assert!(res.size_bytes > 100);
             let bytes = std::fs::read(&gif).expect("read gif");
             assert!(bytes.starts_with(b"GIF89a"), "valid GIF89a header");
+        }
+    }
+
+    #[test]
+    fn resolve_downloaded_output_ignores_subtitles_recovers_single_fragment_and_reports_unmerged_streams()
+     {
+        // Regression test for issue #29: subtitles/partials must not shadow media, single `.f18.mp4`
+        // should be recovered cleanly, and unmerged split streams must report missing/broken FFmpeg.
+        let tmp = tempfile::tempdir().expect("tempdir");
+
+        // 1. Subtitle sidecar alone must not be mistaken for the media file.
+        std::fs::write(
+            tmp.path().join("clip.en.srt"),
+            b"1\n00:00:00,000 --> 00:00:01,000\nhi\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.path().join("clip.srt"), b"1\n").unwrap();
+        assert!(find_downloaded_file(tmp.path(), "clip", "mp4").is_none());
+
+        // 2. Single progressive format-id file is renamed cleanly to `clip.mp4`.
+        let single_frag = tmp.path().join("clip.f18.mp4");
+        std::fs::write(&single_frag, b"progressive-mp4").unwrap();
+        let recovered =
+            resolve_downloaded_output(tmp.path(), "clip", "mp4", &[], "").expect("recover");
+        assert_eq!(recovered, tmp.path().join("clip.mp4"));
+        assert!(!single_frag.exists());
+        assert_eq!(std::fs::read(&recovered).unwrap(), b"progressive-mp4");
+        std::fs::remove_file(&recovered).unwrap();
+
+        // 3. Unmerged video + audio fragments report a clear FFmpeg postprocessing error and clean up.
+        let v_frag = tmp.path().join("clip.f137.mp4");
+        let a_frag = tmp.path().join("clip.f140.m4a");
+        std::fs::write(&v_frag, b"video").unwrap();
+        std::fs::write(&a_frag, b"audio").unwrap();
+        let err = resolve_downloaded_output(tmp.path(), "clip", "mp4", &[], "").unwrap_err();
+        assert!(err.contains("ffmpeg not found"), "unexpected err: {err}");
+        assert!(!v_frag.exists() && !a_frag.exists());
+    }
+
+    #[test]
+    fn format_args_fall_back_to_progressive_stream_when_ffmpeg_is_absent() {
+        let without_ff = build_ytdlp_format_args_with_ffmpeg(DownloadFormat::Mp4, Some(720), false);
+        assert_eq!(
+            without_ff,
+            vec!["-f", "b[height<=720][ext=mp4]/b[height<=720]/b[ext=mp4]/b"]
+        );
+        assert!(!without_ff.iter().any(|a| a == "--merge-output-format"));
+
+        let with_ff = build_ytdlp_format_args_with_ffmpeg(DownloadFormat::Mp4, Some(720), true);
+        assert!(with_ff.iter().any(|a| a == "--merge-output-format"));
+    }
+
+    #[test]
+    fn verify_ffmpeg_runnable_rejects_missing_or_failing_binary() {
+        let missing = PathBuf::from("/nonexistent-doclip-ffmpeg-test-bin");
+        let err = verify_ffmpeg_runnable(&missing).unwrap_err();
+        assert!(err.contains("ffmpeg not found"), "unexpected err: {err}");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let broken = tmp.path().join("ffmpeg");
+            std::fs::write(
+                &broken,
+                "#!/bin/sh\necho 'dyld: Library not loaded: libx265' >&2\nexit 134\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let err = verify_ffmpeg_runnable(&broken).unwrap_err();
+            assert!(
+                err.contains("ffmpeg failed to start"),
+                "unexpected err: {err}"
+            );
+            assert!(err.contains("libx265"), "missing stderr detail: {err}");
         }
     }
 }

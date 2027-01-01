@@ -165,9 +165,6 @@ const EXPECTED_ERRORS: &[&str] = &[
     "origem não encontrado",
     "file does not exist",
     "yt-dlp / youtube-dl não encontrado",
-    "ffmpeg não encontrado",
-    "ffmpeg not found",
-    "ffmpeg is required",
     "getaddrinfo",
     "name resolution",
     "network is unreachable",
@@ -285,10 +282,18 @@ impl ErrorReport {
     #[must_use]
     pub fn is_reportable(&self) -> bool {
         let lower = self.message.to_lowercase();
-        // A 403 that survived every retry is exactly what must be investigated.
-        if ["http 403", "http error 403", "403 forbidden"]
-            .iter()
-            .any(|needle| lower.contains(needle))
+        // Persistent 403s and missing/broken FFmpeg must always be reportable so users can file an issue.
+        if [
+            "http 403",
+            "http error 403",
+            "403 forbidden",
+            "ffmpeg not found",
+            "ffmpeg não encontrado",
+            "ffmpeg is required",
+            "ffmpeg failed to start",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
         {
             return true;
         }
@@ -1061,20 +1066,31 @@ fn tool_version(program: Option<&Path>, flag: &str) -> String {
     let Some(program) = program else {
         return "not found".into();
     };
-    hidden_command(program)
+    match hidden_command(program)
         .arg(flag)
         .stdin(Stdio::null())
         .output()
-        .ok()
-        .and_then(|out| {
-            String::from_utf8_lossy(&out.stdout)
+    {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .and_then(|line| {
+                line.split_whitespace()
+                    .find(|word| word.chars().any(|c| c.is_ascii_digit()))
+                    .map(|word| word.chars().take(60).collect::<String>())
+            })
+            .unwrap_or_else(|| "unknown".into()),
+        Ok(out) => {
+            let reason = String::from_utf8_lossy(&out.stderr)
                 .lines()
-                .next()?
-                .split_whitespace()
-                .find(|word| word.chars().any(|c| c.is_ascii_digit()))
-                .map(|word| word.chars().take(60).collect::<String>())
-        })
-        .unwrap_or_else(|| "unknown".into())
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(|l| sanitize(l).chars().take(80).collect::<String>())
+                .unwrap_or_else(|| format!("exit {}", out.status));
+            format!("broken ({reason})")
+        }
+        Err(err) => format!("unrunnable ({err})"),
+    }
 }
 
 /// Why a token action failed. Never carries the token.
@@ -1474,6 +1490,22 @@ pub fn send_pending_crash() {
     }
 }
 
+/// Builds a pre-filled, sanitized GitHub "new issue" URL for a toast or UI alert.
+///
+/// Pure in-memory (never spawns child processes), so it is safe to call on the UI thread.
+#[must_use]
+pub fn manual_issue_url_now(
+    target: ReportTarget,
+    area: &str,
+    severity: &str,
+    message: &str,
+) -> String {
+    let occurred_at = chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
+    ErrorReport::new(target, area, message)
+        .with("severity", severity)
+        .manual_issue_url(&occurred_at)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1671,6 +1703,14 @@ mod tests {
         assert!(!crash("fragment 1403 timed out").is_reportable());
         assert!(crash("HTTP 403 Forbidden em 5 tentativas; use um cookies.txt").is_reportable());
         assert!(crash("ffmpeg exited with status 1").is_reportable());
+        assert!(
+            crash("Could not read this video: ERROR: Postprocessing: ffmpeg not found. Please install or provide the path using --ffmpeg-location")
+                .is_reportable()
+        );
+        assert!(
+            crash("FFmpeg não encontrado no PC. Configure o caminho do ffmpeg.").is_reportable()
+        );
+        assert!(crash("FFmpeg is required for this conversion.").is_reportable());
     }
 
     #[test]
@@ -1838,5 +1878,23 @@ mod tests {
         let report = take_pending_crash(dir.path()).expect("pending report");
         assert_eq!(report.target, ReportTarget::Android);
         assert_eq!(take_pending_crash(dir.path()), None);
+    }
+
+    #[test]
+    fn toast_issue_url_is_sanitized_and_includes_severity() {
+        let url = manual_issue_url_now(
+            ReportTarget::Desktop,
+            "download",
+            "warning",
+            "Could not read /Users/alice/clip.mp4 with github_pat_11ABCDEF_secretvalue",
+        );
+        assert!(url.starts_with(&format!(
+            "https://github.com/{GITHUB_REPO}/issues/new?labels={ISSUE_LABEL}&title="
+        )));
+        assert!(url.contains("warning"), "{url}");
+        assert!(url.contains("download"), "{url}");
+        assert!(!url.contains("alice"), "{url}");
+        assert!(!url.contains("secretvalue"), "{url}");
+        assert!(url.len() <= MAX_URL_CHARS);
     }
 }
