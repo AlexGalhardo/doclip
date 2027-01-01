@@ -44,7 +44,7 @@ if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
 fi
 
 VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${SCRIPT_DIR}/Cargo.toml" | head -n 1)"
-VERSION="${VERSION:-0.20.3}"
+VERSION="${VERSION:-0.20.4}"
 
 cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

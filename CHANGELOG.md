@@ -8,6 +8,17 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 ## [Unreleased]
 
+## [0.20.4] - 2027-01-01
+
+### Added
+
+- **ui:** Add Report on GitHub issue action to all error and warning toasts ([aede3de](https://github.com/AlexGalhardo/doclip/commit/aede3de31c6d97a3a30890605f80e64984587bda))
+- **ui:** Align Licenses screen layout with Toolsusy across desktop and web ([1f8136e](https://github.com/AlexGalhardo/doclip/commit/1f8136eaa55b479444bede827d0aeef059ad21cc))
+
+### Fixed
+
+- **media:** Verify runnable ffmpeg, enrich yt-dlp PATH and recover unmerged download outputs ([dc21eeb](https://github.com/AlexGalhardo/doclip/commit/dc21eeba5831f99b5aa98e45a577f5748cf8305c))
+
 ## [0.20.3] - 2027-01-01
 
 ### Fixed
@@ -480,7 +491,8 @@ Each line is one change linked to its commit (see `.agents/rules/changelog.md`).
 
 - **scripts:** CRLF line endings in the Windows release scripts ([fa7bce7](https://github.com/AlexGalhardo/doclip/commit/fa7bce78d64c055aaa852d8a6a08fb721bf7c0b9))
 
-[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.3...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/doclip/compare/v0.20.4...HEAD
+[0.20.4]: https://github.com/AlexGalhardo/doclip/compare/v0.20.3...v0.20.4
 [0.20.3]: https://github.com/AlexGalhardo/doclip/compare/v0.20.2...v0.20.3
 [0.20.2]: https://github.com/AlexGalhardo/doclip/compare/v0.20.1...v0.20.2
 [0.20.1]: https://github.com/AlexGalhardo/doclip/compare/v0.20.0...v0.20.1
