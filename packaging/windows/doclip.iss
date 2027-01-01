@@ -1,13 +1,13 @@
 ; DoClip Windows Installer (Inno Setup 7.1.1+)
 ; Build example:
-;   iscc /DAppVersion=0.20.4 /DDesktopExe=..\..\desktop\target\release\doclip-desktop.exe /DCliExe=..\..\desktop\target\release\doclip.exe /DWebExe=..\..\web\target\release\doclip-web.exe /DIconFile=..\..\dist\doclip.ico /DOutputDir=..\..\dist packaging\windows\doclip.iss
+;   iscc /DAppVersion=0.20.5 /DDesktopExe=..\..\desktop\target\release\doclip-desktop.exe /DCliExe=..\..\desktop\target\release\doclip.exe /DWebExe=..\..\web\target\release\doclip-web.exe /DIconFile=..\..\dist\doclip.ico /DOutputDir=..\..\dist packaging\windows\doclip.iss
 
 #if VER < EncodeVer(7, 1, 1)
     #error Inno Setup 7.1.1 or newer is required to build the DoClip Windows installer.
 #endif
 
 #ifndef AppVersion
-    #define AppVersion "0.20.4"
+    #define AppVersion "0.20.5"
 #endif
 #ifndef DesktopExe
     #define DesktopExe "..\..\desktop\target\release\doclip-desktop.exe"
@@ -76,6 +76,10 @@ Source: "{#DesktopExe}"; DestDir: "{app}"; DestName: "doclip-desktop.exe"; Flags
 Source: "{#CliExe}"; DestDir: "{app}"; DestName: "doclip.exe"; Flags: ignoreversion
 Source: "{#WebExe}"; DestDir: "{app}"; DestName: "doclip-web.exe"; Flags: ignoreversion
 Source: "..\..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef EnginesDir
+Source: "{#EnginesDir}\*"; DestDir: "{app}\engines"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Comment: "DoClip — Local Short-Video & Meme Vault"

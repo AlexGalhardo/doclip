@@ -41,6 +41,11 @@ install -m 0755 "$WEB_BIN" "${PKG_ROOT}/usr/bin/doclip-web"
 install -m 0644 "${REPO_ROOT}/desktop/assets/logo.png" "${PKG_ROOT}/usr/share/icons/hicolor/512x512/apps/doclip.png"
 install -m 0644 "${REPO_ROOT}/desktop/assets/logo.svg" "${PKG_ROOT}/usr/share/icons/hicolor/scalable/apps/doclip.svg"
 install -m 0644 "${REPO_ROOT}/LICENSE.md" "${PKG_ROOT}/usr/share/doc/doclip/copyright"
+install -m 0644 "${REPO_ROOT}/packaging/THIRD_PARTY_LICENSES.txt" "${PKG_ROOT}/usr/share/doc/doclip/THIRD_PARTY_LICENSES.txt"
+
+if [ "${BUNDLE_ENGINES:-1}" != "0" ] && [ -f "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" ]; then
+    bash "${REPO_ROOT}/scripts/fetch-bundled-media-tools.sh" linux amd64 "${PKG_ROOT}/usr/lib/doclip/engines"
+fi
 
 cat > "${PKG_ROOT}/usr/share/applications/doclip.desktop" <<'EOF'
 [Desktop Entry]
