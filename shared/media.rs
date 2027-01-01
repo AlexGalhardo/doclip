@@ -3471,8 +3471,7 @@ where
     }
     let has_ffmpeg = if req.subtitles_only {
         tools.ffmpeg.is_some()
-    } else if let Some(ffmpeg_path) = tools.ffmpeg.as_deref() {
-        verify_ffmpeg_runnable(ffmpeg_path)?;
+    } else if tools.ffmpeg.is_some() {
         true
     } else if req.format.is_audio() {
         return Err(
@@ -3513,7 +3512,6 @@ where
             "--progress-template",
             "download:DOCLIP_PCT:%(progress._percent_str)s",
         ]);
-        apply_ytdlp_ffmpeg_location(&mut cmd, tools);
         if !req.subtitles_only {
             cmd.args(&format_args);
         }
@@ -3642,6 +3640,16 @@ where
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let lower_err = stderr.to_ascii_lowercase();
+        if (lower_err.contains("ffmpeg") || lower_err.contains("postprocessing"))
+            && let Some(ffmpeg_path) = tools.ffmpeg.as_deref()
+            && let Err(diag) = verify_ffmpeg_runnable(ffmpeg_path)
+        {
+            return Err(DownloadFailure {
+                message: diag,
+                throttled: false,
+            });
+        }
         let formatted = format_ytdlp_error(&stderr, tools.lang);
         let message = if let Some(ext) = external_platform {
             tr(tools.lang, "err.media.external_failed")
@@ -3683,7 +3691,20 @@ where
     let final_path = if dest_path.is_file() {
         dest_path
     } else {
-        resolve_downloaded_output(&target_dir, &stem, ext, &preexisting, &stderr_text)?
+        match resolve_downloaded_output(&target_dir, &stem, ext, &preexisting, &stderr_text) {
+            Ok(path) => path,
+            Err(err) => {
+                if let Some(ffmpeg_path) = tools.ffmpeg.as_deref()
+                    && let Err(diag) = verify_ffmpeg_runnable(ffmpeg_path)
+                {
+                    return Err(DownloadFailure {
+                        message: format!("{err} ({diag})"),
+                        throttled: false,
+                    });
+                }
+                return Err(err.into());
+            }
+        }
     };
 
     if is_cancelled(cancel) {
