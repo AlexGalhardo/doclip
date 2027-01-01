@@ -14,6 +14,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// PCM chunk size fed to the OS audio output queue (4096 bytes ~23ms at 44.1kHz stereo s16le).
 const AUDIO_CHUNK_BYTES: usize = 8192;
 /// Number of ring buffers kept in flight for smooth audio playback.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 const AUDIO_RING_BUFS: usize = 4;
 
 /// Negotiated PCM audio format parameters for FFmpeg decoding and WinMM playback.
