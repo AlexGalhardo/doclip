@@ -2347,9 +2347,39 @@ const DICT: Record<string, Record<Lang, string>> = {
         es: "Voz a texto sin conexión con whisper.cpp. Exporta TXT, SRT o WebVTT y adjunta subtítulos a los clips.",
     },
     "sub.licenses": {
-        en: "Open-source licenses, copyleft notices, and credits for every engine and library.",
-        pt: "Licenças open source, avisos de copyleft e créditos de todos os motores e bibliotecas.",
-        es: "Licencias de código abierto, avisos de copyleft y créditos de cada motor y biblioteca.",
+        en: "Every open-source engine, library, and typeface DoClip relies on.",
+        pt: "Todos os motores, bibliotecas e fontes open source usados pelo DoClip.",
+        es: "Todos los motores, bibliotecas y fuentes de código abierto que usa DoClip.",
+    },
+    "licenses.open_source": {
+        en: "GitHub repository",
+        pt: "Repositório GitHub",
+        es: "Repositorio GitHub",
+    },
+    "licenses.app_note": {
+        en: "DoClip's own source code is published under the MIT License. External media engines run as separate subprocesses and keep their own licenses.",
+        pt: "O código-fonte do DoClip é publicado sob a licença MIT. Os motores externos de mídia rodam como subprocessos independentes e mantêm suas próprias licenças.",
+        es: "El código fuente de DoClip se publica bajo licencia MIT. Los motores externos de medios se ejecutan como subprocesos separados y conservan sus propias licencias.",
+    },
+    "licenses.copyleft_notice": {
+        en: "Not for commercial use: the following engines carry GPL or AGPL obligations — {list}.",
+        pt: "Uso não comercial: os motores abaixo possuem obrigações GPL ou AGPL — {list}.",
+        es: "No apto para uso comercial: los siguientes motores tienen obligaciones GPL o AGPL — {list}.",
+    },
+    "licenses.components_heading": {
+        en: "Open-source software & fonts",
+        pt: "Softwares e fontes open source",
+        es: "Software y fuentes open source",
+    },
+    "licenses.components_count": {
+        en: "{n} projects",
+        pt: "{n} projetos",
+        es: "{n} proyectos",
+    },
+    "licenses.website": {
+        en: "Project site",
+        pt: "Site do projeto",
+        es: "Sitio del proyecto",
     },
     "sub.report_bug": {
         en: "Inspect and copy sanitized local error logs, manage automatic reporting, or open GitHub Issues.",
