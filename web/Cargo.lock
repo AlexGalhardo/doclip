@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "doclip-web"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "axum",
  "chrono",
